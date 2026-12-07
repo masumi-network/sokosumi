@@ -238,9 +238,7 @@ async function attachCompensatingRefund(
   }
 
   const refundId = await refund({
-    // shortcut: the legacy transaction writes this deployment's own ledger;
-    // ticket 29 passes the payment's Network.
-    // The callback now owns both the payment and its ledger on that Network.
+    // Use the payment's transaction so the ledger refund and its row link commit together.
     scope,
     tx: tx as unknown as Prisma.TransactionClient,
     charge: payment.transaction,

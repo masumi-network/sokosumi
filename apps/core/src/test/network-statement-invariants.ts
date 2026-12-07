@@ -111,13 +111,11 @@ export function networkStatementInspector() {
 
 const inspectParity = networkStatementInspector();
 
-/** Capture the driver's undefined_table (Prisma P2021) without adding it to a fixture. */
 /** Inspect raw driver text before fixture adapters normalize, hash or discard it. */
 export async function inspectParityStatements(
   log: readonly (string | { text: string })[],
   network: "mainnet" | "preprod" = "mainnet",
 ) {
-  // Plan against the existing Network table so all other relations are still inspected.
   const texts = new Set(
     log.map((entry) => (typeof entry === "string" ? entry : entry.text)),
   );

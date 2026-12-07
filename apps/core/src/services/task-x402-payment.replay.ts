@@ -575,7 +575,7 @@ export async function resolveExistingPayment(
     const changed = await tx.$executeRaw`
       UPDATE ${input.paymentRows.networkTable("task_x402_payment")}
       SET "signAttemptCount" = "signAttemptCount" + 1, "processingAt" = ${signStartedAt},
-          "signRiskExpiresAt" = ${signRiskExpiresAt}, "updatedAt" = statement_timestamp()
+          "signRiskExpiresAt" = ${signRiskExpiresAt}, "updatedAt" = ${new Date()}
       WHERE id = ${existing.id}`;
     if (changed !== 1)
       throw internalServerError("The payment lease row was missing");

@@ -37,12 +37,13 @@ export async function insertPendingPayment(
     signRiskExpiresAt: Date;
   },
 ) {
+  const now = new Date();
   const [record] = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO ${scope.networkTable("task_x402_payment")}
       (id, "createdAt", "updatedAt", "idempotencyKey", "taskId", "agentId",
        "caip2Network", asset, amount, "payTo", "demandFingerprint", "taskEventId",
        "transactionId", "signAttemptCount", "processingAt", "signRiskExpiresAt")
-    VALUES (${uuidv7()}, statement_timestamp(), statement_timestamp(),
+    VALUES (${uuidv7()}, ${now}, ${now},
       ${data.idempotencyKey}, ${data.taskId}, ${data.agentId}, ${data.caip2Network},
       ${data.asset}, ${data.amount}, ${data.payTo}, ${data.demandFingerprint},
       ${data.taskEventId}, ${data.transactionId}, ${data.signAttemptCount},

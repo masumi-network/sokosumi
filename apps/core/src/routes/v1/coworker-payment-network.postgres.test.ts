@@ -1353,14 +1353,7 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
   },
 );
 
-// The x402 stop described below was the historical control before the payment moved.
-// Preprod is on only on the split layout. There the x402 payment and a
-// Masumi payment's price still read Network tables on the default client
-// (tickets 22 and 29) and answer 500 before or after the resolver, so their
-// Network is proven with the database mocked
-// (`tasks/[id]/x402-payments/post.test.ts`) and by the refusals below. Usage
-// runs on its Network there since ticket 29's first slice:
-// `coworkers/me/usage/post-network.postgres.test.ts`.
+// Enabling Preprod on the split layout lets these requests exercise Network routing.
 describe.runIf(enabled && onSplitLayout)(
   "A Coworker's payments with Preprod on, on the split layout",
   () => {

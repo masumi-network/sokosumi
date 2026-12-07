@@ -254,9 +254,6 @@ async function hireAdmitted(
     authorize: input.authorize,
   };
   const [listed, readySources, creditCosts] = await Promise.all([
-    // The following restriction applied before the scoped catalog read below.
-    // As the Task payment: the shared client supplies the Agent table until
-    // ticket 29 selects it by scope, so the split layout refuses here.
     findListedX402Agent(
       catalogScope,
       agentId,

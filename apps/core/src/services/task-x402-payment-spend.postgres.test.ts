@@ -1047,14 +1047,7 @@ async function pay(
   return { status: response.status, body: parsed };
 }
 
-/**
- * Where the route stops on the split layout, as on `origin/main`: its first
- * read of the payment row is on the default client, which has no Network
- * table there (allowlist line of `task-x402-payment.service.ts`), so every
- * request answers 500 before its transaction opens, with nothing charged.
- * Each such request logs this once.
- */
-// This was the historical split stop. The refusal below is the fixture node's.
+// The fixture node refuses after the charge, exercising the automatic refund.
 const refused = err({
   kind: "refused",
   status: 400,

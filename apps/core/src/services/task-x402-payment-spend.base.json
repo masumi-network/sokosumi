@@ -10532,9 +10532,11 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, statement_timestamp(), statement_timestamp(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
             "values": [
               "<id 1>",
+              "<time>",
+              "<time>",
               "<key fresh>",
               "<paying person's Task>",
               "<Agent>",
@@ -11178,9 +11180,11 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, statement_timestamp(), statement_timestamp(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
             "values": [
               "<id 1>",
+              "<time>",
+              "<time>",
               "<key organization>",
               "<Organization Task>",
               "<Agent>",
@@ -11559,9 +11563,11 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, statement_timestamp(), statement_timestamp(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
             "values": [
               "<id 5>",
+              "<time>",
+              "<time>",
               "<key pending>",
               "<pending person's Task>",
               "<Agent>",
@@ -12066,8 +12072,8 @@
             "values": ["<pending person's Task>", "<key pending>"]
           },
           {
-            "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = \"signAttemptCount\" + 1, \"processingAt\" = $1, \"signRiskExpiresAt\" = $2, \"updatedAt\" = statement_timestamp() WHERE id = $3",
-            "values": ["<time>", "<time>", "<id 1>"]
+            "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = \"signAttemptCount\" + 1, \"processingAt\" = $1, \"signRiskExpiresAt\" = $2, \"updatedAt\" = $3 WHERE id = $4",
+            "values": ["<time>", "<time>", "<time>", "<id 1>"]
           },
           {
             "sql": "COMMIT",
@@ -12392,9 +12398,11 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, statement_timestamp(), statement_timestamp(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
             "values": [
               "<id 5>",
+              "<time>",
+              "<time>",
               "<key refused>",
               "<refused person's Task>",
               "<Agent>",
@@ -13288,9 +13296,11 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, statement_timestamp(), statement_timestamp(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+            "sql": "INSERT INTO \"mainnet\".\"task_x402_payment\" (id, \"createdAt\", \"updatedAt\", \"idempotencyKey\", \"taskId\", \"agentId\", \"caip2Network\", asset, amount, \"payTo\", \"demandFingerprint\", \"taskEventId\", \"transactionId\", \"signAttemptCount\", \"processingAt\", \"signRiskExpiresAt\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
             "values": [
               "<id 1>",
+              "<time>",
+              "<time>",
               "<key rolled back>",
               "<rolled back person's Task>",
               "<Agent>",

@@ -12,11 +12,6 @@
  * - A statement that fails after the link leaves no event, debit, link or
  *   payment row.
  *
- * The following describes the historical control before Network-scoped payments.
- * On the split layout the route stops before its charge, as on `origin/main`
- * (its first read of the payment row has no table there), so it writes no
- * link either: one case holds that.
- *
  * Before the first case the database holds charged events of the shape
  * releases before the link wrote (`seedChargesWithoutLinks`): no tag and no
  * link, tagged `mainnet` and no link, and on the split layout a debit under
@@ -184,6 +179,7 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import * as transactions from "@/lib/db/transaction";
 import { PARKED_IDENTIFIER_PREFIX } from "@/services/agent-sync.consolidation";
 import {
   assertCurrentChargeLinks,
@@ -567,6 +563,61 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
           replay.log.filter(({ text }) => chargeLinkNetwork(text)),
         ).toEqual([]);
         await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.runIf(onSplitLayout)(
+      "stores the creation and lease timestamps in a non-UTC session",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        const table =
+          createNetworkScope("mainnet").networkTable("task_x402_payment");
+        const observed: {
+          sameCreationTime: boolean;
+          updatedDuringLease: boolean;
+        }[] = [];
+        const serializable = transactions.serializableTransaction;
+        const spy = vi
+          .spyOn(transactions, "serializableTransaction")
+          .mockImplementation((work, message, timing) =>
+            serializable(
+              async (tx) => {
+                await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Tokyo'`;
+                const result = await work(tx);
+                observed.push(
+                  ...(await tx.$queryRaw<typeof observed>`
+                    SELECT "createdAt" = "updatedAt" AS "sameCreationTime",
+                           "updatedAt" BETWEEN "processingAt" AND "signRiskExpiresAt" AS "updatedDuringLease"
+                    FROM ${table} WHERE "taskId" = ${taskId}`),
+                );
+                return result;
+              },
+              message,
+              timing,
+            ),
+          );
+        try {
+          outside.payX402.mockResolvedValue(lost);
+          expect(await pay(taskId, body)).toBe(502);
+          expect(observed).toEqual([
+            { sameCreationTime: true, updatedDuringLease: true },
+          ]);
+          await networkDb("mainnet").taskX402Payment.updateMany({
+            where: { taskId },
+            data: { processingAt: new Date(Date.now() - 60 * 60_000) },
+          });
+          outside.payX402.mockImplementation(signed);
+          expect(await pay(taskId, body)).toBe(200);
+          expect(observed.map((row) => row.updatedDuringLease)).toEqual([
+            true,
+            true,
+          ]);
+        } finally {
+          spy.mockRestore();
+        }
       },
       CASE_TIMEOUT,
     );
