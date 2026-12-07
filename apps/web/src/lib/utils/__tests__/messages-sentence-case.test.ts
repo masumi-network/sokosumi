@@ -19,7 +19,6 @@ const PROPER_PHRASES = [
   "Soko Bot",
   "Soko Bots",
   "Content Studio",
-  "TikTok Studio",
   "Image Studio",
   "Video Studio",
   "Content Calendar",
