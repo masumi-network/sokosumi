@@ -39,6 +39,24 @@ describe("image studio agent", () => {
     );
   });
 
+  it("briefs short-copy product ads, exact text, safe margins and no-text scenes", () => {
+    const instructions = readFileSync(
+      new URL("./instructions.md", import.meta.url),
+      "utf8",
+    ).replace(/\s+/g, " ");
+    for (const rule of [
+      "One or two lines of copy belong in the same Gemini image prompt",
+      "typography-first graphic posters",
+      "capitalization, punctuation and exact line breaks",
+      "Forbid invented wordmarks",
+      "exact subject count and state",
+      "middle 60%",
+      "Omit aspectRatio and resolution on edits",
+    ]) {
+      expect(instructions).toContain(rule);
+    }
+  });
+
   it("selects its model through the AI Gateway", () => {
     vi.stubEnv("STUDIO_AGENT_ROUTER_TRIAL", undefined);
     const baseline = {

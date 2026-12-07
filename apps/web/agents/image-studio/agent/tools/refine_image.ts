@@ -2,10 +2,28 @@ import { ImageStudioRoute } from "@sokosumi/core-client";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
-import { startGeneration } from "../lib/core";
+import { listVersions, startGeneration } from "../lib/core";
 import { idempotencyKeyFor, identityFrom } from "../lib/identity";
-import { CURATED_EDIT_MODEL_IDS } from "../lib/models";
+import {
+  CURATED_EDIT_MODEL_IDS,
+  STUDIO_RASTER_MODEL_GUIDANCE,
+} from "../lib/models";
 import { studioRouterForSession } from "../lib/router-trial";
+
+const editGeometry = z.object({
+  aspectRatio: z.enum([
+    "1:1",
+    "4:3",
+    "3:4",
+    "16:9",
+    "9:16",
+    "3:2",
+    "2:3",
+    "4:5",
+    "5:4",
+  ]),
+  resolution: z.enum(["0.5K", "1K", "2K"]),
+});
 
 export default defineTool({
   description:
@@ -47,9 +65,7 @@ export default defineTool({
     modelId: z
       .enum(CURATED_EDIT_MODEL_IDS)
       .default("gemini-pro")
-      .describe(
-        "Use gemini-pro for images and ads; ideogram-v3 for text-heavy images.",
-      ),
+      .describe(STUDIO_RASTER_MODEL_GUIDANCE),
     placementId: z
       .string()
       .nullable()
@@ -59,14 +75,37 @@ export default defineTool({
       ),
     outputFormat: z.enum(["png", "jpeg", "webp"]).default("png"),
     seed: z.number().int().min(0).max(2147483647).nullable().default(null),
-    aspectRatio: z
-      .enum(["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "4:5", "5:4"])
-      .default("1:1"),
-    resolution: z.enum(["0.5K", "1K", "2K"]).default("1K"),
+    aspectRatio: editGeometry.shape.aspectRatio
+      .optional()
+      .describe(
+        "Omit to inherit the parent aspect ratio. Set only for a requested change.",
+      ),
+    resolution: editGeometry.shape.resolution
+      .optional()
+      .describe(
+        "Omit to inherit the parent resolution tier. Set only for a requested change.",
+      ),
   }),
   label: { start: ({ prompt }) => `Refine: ${prompt.slice(0, 60)}` },
   async execute(input, ctx) {
     const identity = identityFrom(ctx);
+    let geometry = editGeometry.safeParse(input);
+    if (!geometry.success) {
+      const { versions } = await listVersions(identity);
+      const parent = versions.find(
+        (version) => version.id === input.sourceVersionId,
+      );
+      const settings = parent?.settings;
+      geometry = editGeometry.safeParse({
+        ...(typeof settings === "object" ? settings : {}),
+        ...(input.aspectRatio && { aspectRatio: input.aspectRatio }),
+        ...(input.resolution && { resolution: input.resolution }),
+      });
+      if (!geometry.success)
+        throw new Error(
+          "Cannot inherit canvas settings for this version. Ask for the missing aspect ratio or resolution before generating.",
+        );
+    }
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
       route: input.route,
@@ -80,8 +119,7 @@ export default defineTool({
       ...(input.catalogProductId
         ? { catalogProductId: input.catalogProductId }
         : {}),
-      aspectRatio: input.aspectRatio,
-      resolution: input.resolution,
+      ...geometry.data,
       modelId: input.modelId,
       placementId: input.placementId,
       outputFormat: input.outputFormat,

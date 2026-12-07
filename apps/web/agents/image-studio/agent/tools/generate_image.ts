@@ -4,12 +4,15 @@ import { z } from "zod";
 
 import { startGeneration } from "../lib/core";
 import { idempotencyKeyFor, identityFrom } from "../lib/identity";
-import { CURATED_IMAGE_MODEL_IDS } from "../lib/models";
+import {
+  CURATED_IMAGE_MODEL_IDS,
+  STUDIO_RASTER_MODEL_GUIDANCE,
+} from "../lib/models";
 import { studioRouterForSession } from "../lib/router-trial";
 
 export default defineTool({
   description:
-    "Generate a new image from a description. Use this for a genuinely new idea. For a finished illustration or photo that requires exact layout, shapes or text, choose route make_realistic. Core generates a Recraft vector and automatically edits its rendered PNG with Gemini Pro in the same request. To change an image that already exists, use refine_image instead so the original is preserved and the lineage stays intact.",
+    "Generate a new image from a description. Use this for a genuinely new idea. For a brief that specifically requires a vector layout scaffold, choose route make_realistic. Core generates a Recraft vector and automatically edits its rendered PNG with Gemini Pro in the same request. To change an image that already exists, use refine_image instead so the original is preserved and the lineage stays intact.",
   inputSchema: z.object({
     route: z.enum(ImageStudioRoute).optional(),
     brandAssetIds: z
@@ -31,7 +34,7 @@ export default defineTool({
       .min(1)
       .max(4000)
       .describe(
-        "What to make: subject, composition, lighting, mood, and what to leave out.",
+        "Describe the exact subject count and state, composition and lighting. For required copy, quote each line exactly and reserve a mobile-legible headline zone inside the placement margins. State which other marks or text to exclude.",
       ),
     variant: z
       .number()
@@ -46,7 +49,8 @@ export default defineTool({
       .enum(CURATED_IMAGE_MODEL_IDS)
       .default("gemini-pro")
       .describe(
-        "Use gemini-pro for images and ads; ideogram-v3 for text-heavy images. Use recraft-v4-1-text-to-vector only for logos, icons and flat diagrams, with PNG output and no seed.",
+        STUDIO_RASTER_MODEL_GUIDANCE +
+          " Use recraft-v4-1-text-to-vector only for logos, icons and flat diagrams, with PNG output and no seed.",
       ),
     placementId: z
       .string()
