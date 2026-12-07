@@ -25,7 +25,11 @@ import {
   imageModel,
 } from "@/lib/image-studio/catalog";
 import { creditsPerImage } from "@/lib/image-studio/image-model";
-import { CMO_BRAND_LOGO_FOLDER } from "@/services/cmo-brand-media.service";
+import {
+  CMO_BRAND_LOGO_FILES,
+  CMO_BRAND_LOGO_FOLDER,
+  readCmoBrandLogo,
+} from "@/services/cmo-brand-media.service";
 import { advanceCmoMedia } from "@/services/cmo-media-maker.service";
 import { saveCusoProjectFile } from "@/services/cuso-project-files.service";
 import { readAssetBytes } from "@/services/image-studio-assets.service";
@@ -124,7 +128,7 @@ async function seed(
       drive,
       {
         folder: name === logo ? CMO_BRAND_LOGO_FOLDER : "Visual fixtures",
-        filename: name,
+        filename: name === logo ? CMO_BRAND_LOGO_FILES.src + ".png" : name,
       },
       await readFile(join(fixtures, name)),
       "image/png",
@@ -157,6 +161,9 @@ async function seed(
     },
   });
   if (studio) return { drive, ids, cmo: null };
+  const activeLogo = await readCmoBrandLogo(project.id);
+  if (activeLogo.fileId !== ids.get(logo) || !activeLogo.logo?.length)
+    throw Error("Cuso could not read the owned brand logo");
   const bot = await prisma.sokoBot.create({
     data: {
       workspaceId: workspace.id,
