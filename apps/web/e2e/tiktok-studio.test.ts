@@ -33,20 +33,20 @@ const SIZES = [
 ];
 
 async function openTikTokStudio(page: Page) {
+  // Phones reach it from the You page; wider screens from the rail's
+  // Marketing section of the sidebar.
   const you = page.getByRole("link", { name: "You", exact: true });
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  const sidebarRow = page.getByRole("link", {
-    name: "TikTok Studio",
-    exact: true,
-  });
-  await you.or(showSidebar).or(sidebarRow).first().waitFor();
+  const marketing = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("button", { name: "Marketing" });
+  await you.or(marketing).first().waitFor();
   if (await you.isVisible()) {
     await you.click();
     await page.getByTestId("you-tiktok-studio").click();
-  } else {
-    if (await showSidebar.isVisible()) await showSidebar.click();
-    await sidebarRow.click();
+    return;
   }
+  await marketing.click();
+  await page.getByRole("link", { name: "TikTok Studio", exact: true }).click();
 }
 
 let browser: Browser;
@@ -86,7 +86,8 @@ for (const { name: size, ...viewport } of SIZES) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      // Setup lands on Home, `/chat`.
+      await page.waitForURL(`${BASE_URL}/chat`);
 
       await openTikTokStudio(page);
       const prompt = page.getByRole("region", { name: "Choose a project" });
@@ -96,11 +97,10 @@ for (const { name: size, ...viewport } of SIZES) {
       await wizard.getByRole("button", { name: "Continue" }).click();
       await wizard.getByRole("button", { name: "Continue" }).click();
       await wizard.getByRole("button", { name: "Create project" }).click();
-      // Closing the finished wizard keeps the studio, now on the new project.
-      await wizard.getByRole("button", { name: "Close" }).click();
+      // Creating the project closes the wizard on the studio, now scoped to it.
       await page.waitForURL(/\/tiktok-studio\?projectId=/);
 
-      const form = page.getByRole("form", { name: "New talking video" });
+      const form = page.getByRole("form", { name: "New video" });
       const voice = form.getByRole("combobox", { name: "Voice" });
       await form.getByRole("radio", { name: "Maya" }).waitFor();
       assert.equal(await voice.textContent(), "Sarah");
@@ -140,7 +140,7 @@ for (const { name: size, ...viewport } of SIZES) {
       await context.setOffline(false);
 
       const chooser = page.waitForEvent("filechooser");
-      await form.getByRole("button", { name: "You" }).click();
+      await form.getByRole("button", { name: "You", exact: true }).click();
       await (await chooser).setFiles({
         name: "me.png",
         mimeType: "image/png",
@@ -151,7 +151,7 @@ for (const { name: size, ...viewport } of SIZES) {
       });
       await consent.waitFor();
       assert.equal(
-        await form.getByRole("radio", { name: "You" }).isChecked(),
+        await form.getByRole("radio", { name: "You", exact: true }).isChecked(),
         true,
       );
       await form.getByText("Confirm that you may use this photo.").waitFor();
