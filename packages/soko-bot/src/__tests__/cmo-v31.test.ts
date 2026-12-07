@@ -18,9 +18,9 @@ describe("cmo-v31", () => {
   const cmoV30 = getSokoBotVersion("cmo-v30");
   const cmoV31 = getSokoBotVersion("cmo-v31");
 
-  it("ships cmo-v31 opt-in while keeping CMO_SOKO_BOT_VERSION_ID on cmo-v30", () => {
+  it("promotes cmo-v31 as the live CMO hire default alongside DEFAULT_SOKO_BOT_VERSION_ID on v42", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v30");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v31");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v31");
     expect(cmoV31.id).toBe("cmo-v31");
     expect(cmoV31.profile).toBe("cmo");
