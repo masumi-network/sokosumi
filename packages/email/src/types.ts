@@ -3,7 +3,7 @@ export interface RenderedEmail {
   subject: string;
 }
 
-export interface LocalizedEmailProps {
+interface LocalizedEmailProps {
   locale?: string;
 }
 
@@ -74,7 +74,7 @@ export interface JobFailureNotificationEmailProps extends LocalizedEmailProps {
 }
 
 /** Same destination the in-app notification opens. Name optional. */
-export interface NotificationEmailProps extends LocalizedEmailProps {
+interface NotificationEmailProps extends LocalizedEmailProps {
   actionUrl: string;
   recipientName?: null | string;
   /** Notification settings page, linked from the footer note. */
