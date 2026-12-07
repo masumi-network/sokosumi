@@ -17,7 +17,6 @@ import { err } from "neverthrow";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { onSplitLayout } from "@/test/split-layout";
 import {
   ANSWER,
   accepted,
@@ -67,8 +66,7 @@ vi.mock("@sokosumi/net", async (importOriginal) => ({
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
+  process.env.DATABASE_URL?.startsWith("postgres");
 
 afterAll(async () => {
   vi.unstubAllEnvs();

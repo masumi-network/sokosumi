@@ -1,8 +1,5 @@
 import { fixtureChargeIds } from "@/test/charge-link";
-import {
-  expectPendingMissingTableUsed,
-  inspectParityStatements,
-} from "@/test/network-statement-invariants";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   comparingRecordedSql,
   recordingBaseline,
@@ -50,7 +47,6 @@ import {
   chargeLinkNetwork,
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
-import { expectCoreLog } from "@/test/core-log";
 import {
   baseFile,
   plain,
@@ -1051,22 +1047,7 @@ async function pay(
   return { status: response.status, body: parsed };
 }
 
-/**
- * Where the route stops on the split layout, as on `origin/main`: its first
- * read of the payment row is on the default client, which has no Network
- * table there (allowlist line of `task-x402-payment.service.ts`), so every
- * request answers 500 before its transaction opens, with nothing charged.
- * Each such request logs this once.
- */
-function stopsOnTheSplitLayout(requests: number) {
-  if (onSplitLayout)
-    expectCoreLog(
-      "error",
-      "Kept a database schema mismatch out of Sentry",
-      requests,
-    );
-}
-
+// The fixture node refuses after the charge, exercising the automatic refund.
 const refused = err({
   kind: "refused",
   status: 400,
@@ -1133,7 +1114,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           });
           const badDemand = ready.pay("bad demand", { payTo: OTHER_PAY_TO });
           const before = await world.rows();
-          stopsOnTheSplitLayout(9);
           outside.payX402.mockClear();
           for (const header of [undefined, "mainnet", "preprod"] as const) {
             for (const [reason, body, status] of [
@@ -1304,7 +1284,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       "charges a fresh payment to the Owner's personal credits, signs it, and replays it (Network header %s)",
       (header) =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(2);
           const payer = await world.person("paying person");
           const taskId = await world.task(payer, "paying person's Task");
           const agent = await world.x402Agent("Agent", "Mainnet");
@@ -1332,7 +1311,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       "charges an Owner in an Organization, the Project's credits first",
       () =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(1);
           const payer = await world.organization("Owner's Organization");
           const taskId = await world.task(payer, "Organization Task");
           const agent = await world.x402Agent("Agent", "Mainnet");
@@ -1351,10 +1329,71 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
     );
 
     it(
+      "keeps terminal Mainnet outcomes available while Preprod is off",
+      () =>
+        withWorld(async (world) => {
+          const payer = await world.person("Network selection");
+          const taskId = await world.task(payer, "Network selection");
+          const agent = await world.x402Agent("Network selection", "Mainnet");
+          const body = agent.pay("verified");
+          outside.payX402.mockImplementation((request) =>
+            agent.signed(request),
+          );
+          outside.payX402.mockClear();
+          const fresh = await pay(loaded, world, taskId, body, "preprod");
+          expect(fresh.status).toBe(422);
+          expect(fresh.body?.error).toBe("UnprocessableEntity");
+          expect(fresh.body?.message).toBe("Preprod is switched off");
+          expect(fresh.body?.kind).toBeUndefined();
+          expect(outside.payX402).not.toHaveBeenCalled();
+          const db = loaded.createNetworkScope("mainnet").networkDb;
+          expect(await db.taskX402Payment.count({ where: { taskId } })).toBe(0);
+          const verified = await pay(loaded, world, taskId, body, "mainnet");
+          expect(verified.status).toBe(200);
+          const failure = agent.pay("refused");
+          outside.payX402.mockResolvedValue(refused);
+          expect((await pay(loaded, world, taskId, failure)).status).toBe(422);
+          for (const header of [undefined, "mainnet", "preprod"] as const) {
+            expect(
+              (await pay(loaded, world, taskId, body, header)).status,
+            ).toBe(200);
+            expect(
+              (await pay(loaded, world, taskId, failure, header)).status,
+            ).toBe(409);
+          }
+          const { id } = await db.taskX402Payment.findFirstOrThrow({
+            where: { taskId, status: "VERIFIED" },
+            select: { id: true },
+          });
+          const { refundVerifiedTaskX402Payment } = await import(
+            "./task-x402-payment.refund"
+          );
+          expect(
+            (
+              await refundVerifiedTaskX402Payment(
+                loaded.createNetworkScope("mainnet"),
+                {
+                  paymentId: id,
+                  operatorId: payer.ownerId!,
+                  reason: "support_adjustment",
+                },
+              )
+            ).status,
+          ).toBe("refunded");
+          for (const header of [undefined, "mainnet", "preprod"] as const) {
+            const result = await pay(loaded, world, taskId, body, header);
+            expect(result.status).toBe(409);
+            expect(result.body?.kind).toBe("x402_payment_key_consumed");
+          }
+          expect(await db.taskX402Payment.count({ where: { taskId } })).toBe(2);
+        }),
+      CASE_TIMEOUT,
+    );
+
+    it(
       "holds a payment whose sign answer is lost, refuses its key while leased, and signs it on replay",
       () =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(3);
           const payer = await world.person("pending person");
           const taskId = await world.task(payer, "pending person's Task");
           const agent = await world.x402Agent("Agent", "Mainnet");
@@ -1388,7 +1427,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       "refunds a payment the node refuses, and answers its key as consumed",
       () =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(2);
           const payer = await world.person("refused person");
           const taskId = await world.task(payer, "refused person's Task");
           const agent = await world.x402Agent("Agent", "Mainnet");
@@ -1419,7 +1457,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       "rolls the debit back with the payment when its transaction fails after the charge",
       () =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(2);
           const payer = await world.person("rolled back person");
           const taskId = await world.task(payer, "rolled back person's Task");
           const agent = await world.x402Agent("Agent", "Mainnet");
@@ -1451,7 +1488,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       "refuses a demand that does not verify before any charge",
       () =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(3);
           const payer = await world.person("mismatched person");
           const taskId = await world.task(payer, "mismatched person's Task");
           const agent = await world.x402Agent("Agent", "Mainnet");
@@ -1494,7 +1530,6 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       "pauses a running Task whose credits fall short, and refuses a finished one",
       () =>
         withWorld(async (world) => {
-          stopsOnTheSplitLayout(2);
           const payer = await world.person("short person", 0n);
           const running = await world.task(payer, "short person's Task");
           const finished = await world.task(
@@ -1522,8 +1557,9 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       CASE_TIMEOUT,
     );
 
+    // Before Network-scoped payments this case had the following restriction.
     // Not on the split layout: there no request reaches the charge.
-    it.skipIf(onSplitLayout).each(["first", "second"] as const)(
+    it.each(["first", "second"] as const)(
       "lets one of two payments spend the same credits when the %s commits first",
       (winner) =>
         withWorld(async (world) => {
@@ -1584,48 +1620,55 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
             second: agent.pay(`second racing, ${winner} first`),
           };
 
-          base.expectAsOnBase(
-            key(`two payments, the ${winner} commits first`),
-            await observe(
-              loaded,
-              world,
-              async () => {
-                const keyLock = await lockCoworkerKeyUse(world);
-                const answers = {
-                  first: pay(loaded, world, tasks.first, bodies.first),
-                  second: pay(loaded, world, tasks.second, bodies.second),
-                };
-                try {
-                  // Both have chosen the same buckets and written their debit,
-                  // or one ended before it: then the comparison shows that.
-                  await Promise.all(
-                    (["first", "second"] as const).map((name) =>
-                      Promise.race([gates[name].atGate, answers[name]]),
-                    ),
-                  );
-                  gates[winner].release();
-                  const won = await answers[winner];
-                  gates[loser].release();
-                  return { [winner]: won, [loser]: await answers[loser] };
-                } finally {
-                  // Nothing stays held or running past the case's cleanup.
-                  gates.first.release();
-                  gates.second.release();
-                  outside.held.clear();
-                  await keyLock.end();
-                  await Promise.allSettled([answers.first, answers.second]);
-                }
-              },
-              { interleaved: true },
-            ),
+          const observed = await observe(
+            loaded,
+            world,
+            async () => {
+              const keyLock = await lockCoworkerKeyUse(world);
+              const answers = {
+                first: pay(loaded, world, tasks.first, bodies.first),
+                second: pay(loaded, world, tasks.second, bodies.second),
+              };
+              try {
+                // Both have chosen the same buckets and written their debit,
+                // or one ended before it: then the comparison shows that.
+                await Promise.all(
+                  (["first", "second"] as const).map((name) =>
+                    Promise.race([gates[name].atGate, answers[name]]),
+                  ),
+                );
+                gates[winner].release();
+                const won = await answers[winner];
+                gates[loser].release();
+                const lost = await answers[loser];
+                expect([won.status, lost.status]).toEqual([200, 422]);
+                return { [winner]: won, [loser]: lost };
+              } finally {
+                // Nothing stays held or running past the case's cleanup.
+                gates.first.release();
+                gates.second.release();
+                outside.held.clear();
+                await keyLock.end();
+                await Promise.allSettled([answers.first, answers.second]);
+              }
+            },
+            { interleaved: true },
           );
+          if (onSplitLayout) {
+            const rows = await world.rows();
+            expect(rows.payments).toHaveLength(1);
+            expect(rows.payments[0]?.taskId).toBe(tasks[winner]);
+            expect(
+              rows.transactions.filter((debit) => debit.amount < 0n),
+            ).toHaveLength(1);
+          } else {
+            base.expectAsOnBase(
+              key(`two payments, the ${winner} commits first`),
+              observed,
+            );
+          }
         }),
       CASE_TIMEOUT,
     );
   },
-);
-
-it.runIf(enabled && onSplitLayout)(
-  "still needs its missing Task x402 table exception",
-  expectPendingMissingTableUsed,
 );
