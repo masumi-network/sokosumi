@@ -1224,13 +1224,34 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       ).toEqual([]);
     });
 
+    async function withUnfinishedCallback(
+      use: Parameters<typeof withPlacement>[1],
+    ) {
+      // pg warns once per loaded copy. Only these cases deliberately queue queries.
+      const emitWarning = process.emitWarning;
+      process.emitWarning = (warning, ...args: unknown[]) => {
+        if (
+          warning ===
+            "Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead." &&
+          args[0] === "DeprecationWarning"
+        )
+          return;
+        Reflect.apply(emitWarning, process, [warning, ...args]);
+      };
+      try {
+        return await withPlacement(target(), use);
+      } finally {
+        process.emitWarning = emitWarning;
+      }
+    }
+
     it.each([false, true])(
       "rejects a queued BEGIN at callback return (queued write: %s)",
       async (write) => {
         const observer = await connect(migrated);
         await observer.query("CREATE TABLE public.callback_work (id int)");
         await expect(
-          withPlacement(target(), async ({ db }) => {
+          withUnfinishedCallback(async ({ db }) => {
             void db.query("BEGIN");
             if (write)
               void db.query("INSERT INTO public.callback_work VALUES (1)");
@@ -1248,7 +1269,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       await observer.query("CREATE TABLE public.callback_work (id int)");
       let commitSent = false;
       await expect(
-        withPlacement(target(), async ({ db }) => {
+        withUnfinishedCallback(async ({ db }) => {
           await db.query("BEGIN");
           db.query("INSERT INTO public.callback_work VALUES (1)", (error) => {
             if (error) return;
