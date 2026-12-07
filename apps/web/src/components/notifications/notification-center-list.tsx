@@ -7,7 +7,7 @@ import {
 } from "@sokosumi/utils";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useWorkspaceSwitcher } from "@/app/components/user-avatar/workspace-switcher";
 import { NotificationsSkeletonRows } from "@/app/notifications/components/notifications-loading-view";
@@ -24,7 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAccountNotice } from "@/contexts/account-notice-provider";
 import { useNotifications } from "@/contexts/notification-provider";
-import { useNotificationRowDeparture } from "@/hooks/effects/use-notification-row-departure";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
@@ -318,6 +318,9 @@ export function NotificationCenterList({
   );
 }
 
+/** How long the collapse takes, matched to the transition in `LeavingRow`. */
+const LEAVE_DURATION_MS = 200;
+
 interface LeavingRowProps {
   notificationId: string;
   /** Whether the row no longer belongs to the view it is drawn in. */
@@ -350,11 +353,16 @@ function LeavingRow({
   const reduceMotion = usePrefersReducedMotion();
   const isCollapsed = isLeaving && !isPointerInside && !isFocusInside;
 
-  useNotificationRowDeparture(
-    isCollapsed,
-    notificationId,
-    onDeparted,
-    reduceMotion,
+  const departureKey = useMemo(
+    () => ({ notificationId, onDeparted }),
+    [notificationId, onDeparted],
+  );
+  // The hide waits for the fold to finish. A row put back to unread mid
+  // fold is no longer collapsed, and the cleanup drops the pending hide.
+  useTimeout(
+    () => onDeparted(notificationId),
+    isCollapsed ? (reduceMotion ? "immediate" : LEAVE_DURATION_MS) : null,
+    departureKey,
   );
 
   return (

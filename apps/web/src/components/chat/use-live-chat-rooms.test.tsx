@@ -1,6 +1,6 @@
 import type { ChatRoom } from "@sokosumi/core-client";
 import { act, render, renderHook } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { Activity, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchMock, sessionState } = vi.hoisted(() => ({
@@ -149,6 +149,28 @@ describe("useLiveChatRooms", () => {
   it("reads at once on a phone", async () => {
     vi.stubGlobal("innerWidth", 390);
     const view = render(<TabUnread />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchMock).toHaveBeenCalledWith("active");
+    view.unmount();
+  });
+
+  it("resamples the viewport on Activity reveal without reading while hidden", async () => {
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <TabUnread />
+      </Activity>
+    );
+    const view = render(tree("visible"));
+    view.rerender(tree("hidden"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubGlobal("innerWidth", 390);
+    view.rerender(tree("visible"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });

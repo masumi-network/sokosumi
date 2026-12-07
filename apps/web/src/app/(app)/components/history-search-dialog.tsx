@@ -43,7 +43,7 @@ import {
   CommandInput,
   CommandItem,
 } from "@/components/ui/command";
-import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
+import { copyTextWithToast } from "@/hooks/use-clipboard";
 import {
   matchesMediaQuery,
   subscribeMediaQuery,

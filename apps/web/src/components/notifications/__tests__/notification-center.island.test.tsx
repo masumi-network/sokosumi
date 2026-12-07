@@ -1173,6 +1173,46 @@ describe("Notification Center view filter", () => {
     },
   );
 
+  it.each([false, true])(
+    "departs at the end of the fold or during setup when reduced motion is %s",
+    async (reduceMotion) => {
+      if (reduceMotion) {
+        vi.stubGlobal("matchMedia", (query: string) => ({
+          matches: query === "(prefers-reduced-motion: reduce)",
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }));
+      }
+      const unread = row("mine", { isRead: false, readAt: null });
+      getNotificationsMock.mockResolvedValue(page([unread]));
+      getNotificationsCountsMock.mockResolvedValue({
+        data: { unread: 1, needsAction: 0, mentions: 0 },
+      });
+      patchNotificationsReadAllMock.mockResolvedValue({ data: { count: 1 } });
+      await renderPage();
+      await userEvent
+        .setup()
+        .click(screen.getByRole("tab", { name: /^filterUnread/ }));
+      await settle();
+
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByRole("button", { name: "markAllRead" }));
+      await settle();
+      if (reduceMotion) {
+        expect(screen.queryByText("mine")).toBeNull();
+      } else {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(199);
+        });
+        expect(screen.getByText("mine")).toBeVisible();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(screen.queryByText("mine")).toBeNull();
+      }
+    },
+  );
+
   it.each(FRAMES)(
     "does not load the next unread page after mark all read in the %s",
     async (_, mount) => {

@@ -8,7 +8,7 @@ import type {
 } from "@sokosumi/core-client";
 import { Download, Loader2 } from "lucide-react";
 import { useCallback, useState } from "react";
-import { useSeoPageRefresh } from "../../hooks/effects/use-seo-page-refresh";
+import { useInterval } from "../../hooks/effects/use-interval";
 import { AGENT_NAME } from "../../lib/agent";
 import { seoLead } from "../../lib/page-lead";
 import {
@@ -720,6 +720,9 @@ function ConnectStep({
   );
 }
 
+/** While the tab is open it reads again this often, so Cuso's new ideas show up. */
+const REFRESH_MS = 20_000;
+
 export function SeoPage({
   actions,
   timeZone,
@@ -740,7 +743,7 @@ export function SeoPage({
       setFailed(true);
     }
   }, [actions]);
-  useSeoPageRefresh(refresh);
+  useInterval(refresh, REFRESH_MS, { onStart: refresh, resetKey: refresh });
 
   if (!seo)
     return (

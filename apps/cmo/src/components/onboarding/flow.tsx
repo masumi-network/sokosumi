@@ -7,7 +7,8 @@ import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAnalytics } from "../../hooks/effects/use-analytics";
 import { useAutoRequestStrategy } from "../../hooks/effects/use-auto-request-strategy";
-import { useOnboardingPoll } from "../../hooks/effects/use-onboarding-poll";
+import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { useInterval } from "../../hooks/effects/use-interval";
 import { useOnboardingReturnNotice } from "../../hooks/effects/use-onboarding-return-notice";
 import { useOnboardingStepScroll } from "../../hooks/effects/use-onboarding-step-scroll";
 import { commonEvents, withEvents } from "../../lib/analytics";
@@ -104,10 +105,22 @@ export function OnboardingFlow({
     setMessages(state.messages);
   }, [actions, confirming]);
 
-  useOnboardingPoll(refresh, {
-    pollMs: POLL_MS,
-    hiddenPollMs: HIDDEN_POLL_MS,
+  const lastPollAt = useRef(0);
+  /** Poll onboarding progress at a slower cadence while hidden and catch up on return. */
+  function poll() {
+    const now = Date.now();
+    const visible = document.visibilityState === "visible";
+    if (!visible && now - lastPollAt.current < HIDDEN_POLL_MS) return;
+    lastPollAt.current = now;
+    void refresh();
+  }
+  useInterval(poll, POLL_MS, {
+    onStart: () => {
+      lastPollAt.current = Date.now();
+    },
+    resetKey: refresh,
   });
+  useEventListener("document", "visibilitychange", poll);
 
   const position = onboardingStep(overview, skipped, {
     returnedFromCheckout: confirming,

@@ -6,13 +6,15 @@ import { useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useEvalRunLiveRefresh } from "@/hooks/effects/use-eval-run-live-refresh";
+import { useInterval } from "@/hooks/effects/use-interval";
 import { cancelAdminEvalRunAction } from "@/lib/actions/admin-evals/action";
+
+const REFRESH_MS = 15_000;
 
 /** While a run is queued or running, the page reads it again every 15 seconds. */
 export function EvalRunRefresh() {
   const router = useRouter();
-  useEvalRunLiveRefresh(router);
+  useInterval(() => router.refresh(), REFRESH_MS, { resetKey: router });
   return null;
 }
 

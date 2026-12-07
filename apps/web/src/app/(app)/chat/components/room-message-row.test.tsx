@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { Activity, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { copyMock } = vi.hoisted(() => ({
@@ -156,7 +156,7 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/hooks/effects/use-clipboard", () => ({
+vi.mock("@/hooks/use-clipboard", () => ({
   copyTextWithToast: copyMock,
   useClipboard: () => ({
     copied: false,
@@ -3861,6 +3861,46 @@ describe("ChatMessageRow outbound delivery", () => {
         screen.getByTestId("outbound-delivery-pending-spinner"),
       ).toBeTruthy();
       expect(screen.getByLabelText("Outbound.sending")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles an aged pending spinner on Activity reveal and clears it on confirmation", () => {
+    vi.useFakeTimers();
+    try {
+      const message = userMessage({
+        id: "pending:turn-1",
+        content: "on the train",
+        createdAt: new Date(),
+        metadata: {
+          client_message_id: "turn-1",
+          outbound_delivery_status: "pending",
+        },
+      });
+      const tree = (mode: "visible" | "hidden", row = message) => (
+        <Activity mode={mode}>
+          <ChatMessageRow
+            message={row}
+            currentUserId="user-1"
+            coworkersById={new Map()}
+            coworkersBySlug={new Map()}
+          />
+        </Activity>
+      );
+      const { rerender, unmount } = render(tree("visible"));
+      rerender(tree("hidden"));
+      act(() => {
+        vi.advanceTimersByTime(OUTBOUND_PENDING_SPINNER_DELAY_MS);
+      });
+      expect(screen.queryByTestId("outbound-delivery-pending")).toBeNull();
+      rerender(tree("visible"));
+      expect(screen.getByTestId("outbound-delivery-pending")).toBeVisible();
+      rerender(
+        tree("visible", { ...message, id: "confirmed", metadata: null }),
+      );
+      expect(screen.queryByTestId("outbound-delivery-pending")).toBeNull();
+      unmount();
     } finally {
       vi.useRealTimers();
     }
