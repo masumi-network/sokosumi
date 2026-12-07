@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { NEWSLETTER_EMBED_PATH } from "@/config/document-security-headers";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
@@ -10,6 +10,7 @@ import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
   applyConsentMode,
+  CONSENT_CHANGE_EVENT,
   type ConsentChoice,
   readConsent,
   writeConsent,
@@ -44,6 +45,15 @@ function getSidebarGap(): HTMLElement | null {
   return document.querySelector<HTMLElement>("[data-slot=sidebar-gap]");
 }
 
+function subscribeConsent(onStoreChange: () => void): () => void {
+  window.addEventListener(CONSENT_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(CONSENT_CHANGE_EVENT, onStoreChange);
+}
+
+function getBrowserHasConsent(): boolean {
+  return readConsent() !== null;
+}
+
 /**
  * Self-built cookie banner (no third-party CMP). Records the visitor's choice
  * in the shared `.sokosumi.com` cookie and flips Google Consent Mode v2
@@ -60,7 +70,13 @@ export function CookieBanner({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [chromeLeftPx, setChromeLeftPx] = useState(0);
-  const [visible, setVisible] = useState(initialVisible);
+  const hasBrowserConsent = useSyncExternalStore(
+    subscribeConsent,
+    getBrowserHasConsent,
+    () => !initialVisible,
+  );
+  const [visibleOverride, setVisibleOverride] = useState<boolean | null>(null);
+  const visible = visibleOverride ?? (initialVisible || !hasBrowserConsent);
   const [expanded, setExpanded] = useState(false);
   const [analytics, setAnalytics] = useState(false);
   const [marketing, setMarketing] = useState(false);
@@ -81,7 +97,7 @@ export function CookieBanner({
     setAnalytics(current?.analytics ?? false);
     setMarketing(current?.marketing ?? false);
     setExpanded(true);
-    setVisible(true);
+    setVisibleOverride(true);
   });
 
   // A sign-in page opened from another product names that product.
@@ -93,7 +109,7 @@ export function CookieBanner({
   const decide = (choice: Omit<ConsentChoice, "necessary">) => {
     const stored = writeConsent(choice);
     applyConsentMode(stored);
-    setVisible(false);
+    setVisibleOverride(false);
     setExpanded(false);
   };
 

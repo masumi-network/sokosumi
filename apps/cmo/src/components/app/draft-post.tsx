@@ -134,14 +134,16 @@ function TikTokConfirm({
   const [confirmed, setConfirmed] = useState(false);
   const readCreator = actions.tikTokCreator;
   const loadCreator = useCallback(
-    () => readCreator(draft.id),
+    () =>
+      readCreator(draft.id).catch(() => ({
+        creator: null,
+        error: "TikTok could not be read. Try again.",
+      })),
     [draft.id, readCreator],
   );
-  const { value: creatorRead, failed: creatorFailed } = useLoaded(loadCreator);
+  const { value: creatorRead } = useLoaded(loadCreator);
   const creator = creatorRead?.creator ?? null;
-  const error = creatorFailed
-    ? "TikTok could not be read. Try again."
-    : (creatorRead?.error ?? null);
+  const error = creatorRead?.error ?? null;
 
   if (error) {
     return (

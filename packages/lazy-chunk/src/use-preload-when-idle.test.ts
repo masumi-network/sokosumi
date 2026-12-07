@@ -68,23 +68,4 @@ describe("usePreloadWhenIdle", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(load).toHaveBeenCalledTimes(1);
   });
-
-  it("skips scheduling when load is null and cancels pending idle preload when disabled", async () => {
-    const { idle, cancelIdleCallback } = stubIdle();
-    const load = vi.fn();
-
-    const { rerender } = renderHook(
-      ({ active }: { active: boolean }) =>
-        usePreloadWhenIdle(active ? load : null),
-      { initialProps: { active: false } },
-    );
-    expect(idle).toHaveLength(0);
-
-    rerender({ active: true });
-    expect(idle).toHaveLength(1);
-
-    rerender({ active: false });
-    expect(cancelIdleCallback).toHaveBeenCalledWith(1);
-    expect(load).not.toHaveBeenCalled();
-  });
 });

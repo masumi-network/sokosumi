@@ -11,7 +11,11 @@ import {
   CookieBanner,
   openConsentPreferences,
 } from "@/components/analytics/cookie-banner";
-import { CONSENT_COOKIE, readConsent } from "@/lib/analytics/consent";
+import {
+  CONSENT_COOKIE,
+  readConsent,
+  writeConsent,
+} from "@/lib/analytics/consent";
 
 const pathname = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
@@ -49,7 +53,7 @@ describe("CookieBanner mobile", () => {
     "keeps signup embeds free of the global cookie banner: %s",
     (path) => {
       pathname.mockReturnValue(path);
-      render(<CookieBanner initialVisible />);
+      render(<CookieBanner />);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(document.cookie).not.toContain(CONSENT_COOKIE);
     },
@@ -59,7 +63,7 @@ describe("CookieBanner mobile", () => {
     "preserves the cookie banner on other newsletter routes: %s",
     async (path) => {
       pathname.mockReturnValue(path);
-      render(<CookieBanner initialVisible />);
+      render(<CookieBanner />);
       expect(
         await screen.findByRole("dialog", { name: "title" }),
       ).toBeVisible();
@@ -67,7 +71,7 @@ describe("CookieBanner mobile", () => {
   );
 
   it("names the product the person is signing in to", async () => {
-    const first = render(<CookieBanner initialVisible />);
+    const first = render(<CookieBanner />);
     expect(await screen.findByText(/body:Sokosumi/)).toBeVisible();
     first.unmount();
 
@@ -78,12 +82,12 @@ describe("CookieBanner mobile", () => {
         "https://app.cmo.xyz/api/auth/callback/sokosumi",
       )}&exp=1&sig=abc`,
     );
-    render(<CookieBanner initialVisible />);
+    render(<CookieBanner />);
     expect(await screen.findByText(/body:CMO\.XYZ/)).toBeVisible();
   });
 
   it("opens full-bleed at the bottom with left 0", async () => {
-    render(<CookieBanner initialVisible />);
+    render(<CookieBanner />);
 
     const dialog = await screen.findByRole("dialog", { name: "title" });
     await waitFor(() => {
@@ -107,8 +111,11 @@ describe("CookieBanner mobile", () => {
     expect(screen.getByText(/body:Sokosumi/)).not.toHaveClass("hidden");
   });
 
-  it("expands preferences, saves choices, reopens with stored preferences, and cleans up on unmount", () => {
-    const { unmount } = render(<CookieBanner initialVisible />);
+  it("opens when no consent cookie is stored, stays closed when consent exists, saves choices, and reopens on event", () => {
+    const { unmount } = render(<CookieBanner />);
+
+    expect(screen.getByRole("dialog", { name: "title" })).toBeVisible();
+    expect(screen.getByText(/body:Sokosumi/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "manage" }));
     expect(screen.getByText("analyticsTitle")).toBeVisible();
@@ -133,6 +140,11 @@ describe("CookieBanner mobile", () => {
     act(() => {
       openConsentPreferences();
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // A returning visitor with a valid stored consent cookie does not see the banner.
+    writeConsent({ analytics: false, marketing: false });
+    render(<CookieBanner />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

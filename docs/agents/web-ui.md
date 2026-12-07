@@ -121,7 +121,7 @@ Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `a
 - `use-quiet-hover-while-scrolling` (`useQuietHoverWhileScrolling`, `CHAT_SCROLLING_ATTRIBUTE`) — marks a chat transcript scroller with `data-chat-scrolling` while scrolling and clears after settle
 - `use-chat-refresh-scheduler` (`useChatRefreshScheduler`) — React wrapper around `createChatRefreshScheduler` for scheduled chat recovery reads, foreground/online catch-up, and shared 429 throttle deferral
 
-Lazy chunks: `lazyChunk`, `preloadChunk`, `ChunkBoundary` and `usePreloadWhenIdle` live in `@sokosumi/lazy-chunk` (`packages/lazy-chunk`), shared with CMO. `usePreloadWhenIdle` runs a stable `load` (a lazy chunk's `import()`, or `null`/`undefined` when disabled) once the browser is idle on mount, 2s timeout fallback, cancelled on unmount. Web's `ChunkBoundary` in `apps/web/src/components/lazy-chunk.tsx` adds the default error card and Sentry report.
+Lazy chunks: `lazyChunk`, `preloadChunk`, `ChunkBoundary` and `usePreloadWhenIdle` live in `@sokosumi/lazy-chunk` (`packages/lazy-chunk`), shared with CMO. `usePreloadWhenIdle` runs a stable `load` (a lazy chunk's `import()`) once the browser is idle on mount, 2s timeout fallback, cancelled on unmount. Web's `ChunkBoundary` in `apps/web/src/components/lazy-chunk.tsx` adds the default error card and Sentry report.
 
 ### React Query in migrations
 
