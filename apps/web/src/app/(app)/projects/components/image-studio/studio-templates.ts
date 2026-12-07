@@ -52,3 +52,12 @@ export type StudioTemplateId = StudioTemplate["id"];
 export function unfilledTemplateSlots(prompt: string): string[] {
   return [...new Set(prompt.match(/\[[a-z][a-z ,]*\]/g))];
 }
+
+/**
+ * Names the product the brief already features in each slot that asks for
+ * one, such as "[product]" or "[product or offer]", so a person who picked a
+ * product is not asked to type its name again before generating.
+ */
+export function fillProductSlots(prompt: string, product: string): string {
+  return prompt.replace(/\[product[a-z ,]*\]/g, () => product);
+}

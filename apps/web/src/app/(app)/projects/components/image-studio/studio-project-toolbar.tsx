@@ -65,6 +65,10 @@ export function StudioProjectToolbar({
     <div
       className={cn(
         "flex flex-wrap justify-end gap-2 pt-2",
+        // The row floats over the sample-ad wall: a half-transparent
+        // disabled button let the image behind show through its label, so
+        // disabled stays opaque and reads as disabled by its muted text.
+        "[&_button:disabled]:text-muted-foreground [&_button:disabled]:opacity-100",
         STUDIO_COMPOSER_GUTTER_CLASS,
       )}
     >

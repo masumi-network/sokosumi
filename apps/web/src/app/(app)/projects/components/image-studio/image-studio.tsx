@@ -106,7 +106,11 @@ import { StudioLogoPositionSelect } from "./studio-logo-position-select";
 import { StudioModelScoreboard } from "./studio-model-scoreboard";
 import { StudioProjectToolbar } from "./studio-project-toolbar";
 import { StudioTemplateCanvas } from "./studio-template-canvas";
-import { type StudioBrief, unfilledTemplateSlots } from "./studio-templates";
+import {
+  fillProductSlots,
+  type StudioBrief,
+  unfilledTemplateSlots,
+} from "./studio-templates";
 import {
   StudioModeSwitch,
   StudioVideoComposer,
@@ -1044,8 +1048,8 @@ export function ImageStudio({
     );
     const details = productDetailsRef.current;
     setPrompt(
-      details && prompt.endsWith(details)
-        ? `${template.prompt}\n\n${details}`
+      details && draftProduct && prompt.endsWith(details)
+        ? `${fillProductSlots(template.prompt, draftProduct.name)}\n\n${details}`
         : template.prompt,
     );
     setTarget((current) => ({
@@ -1089,7 +1093,9 @@ export function ImageStudio({
         previousDetails && current.endsWith(previousDetails)
           ? current.slice(0, -previousDetails.length).trim()
           : current.trim();
-      return [rest, details].filter(Boolean).join("\n\n");
+      return [fillProductSlots(rest, product.name), details]
+        .filter(Boolean)
+        .join("\n\n");
     });
     requestAnimationFrame(() => promptRef.current?.focus());
   }
@@ -1163,12 +1169,13 @@ export function ImageStudio({
    * header's project selector. Closing it leaves the brief untouched.
    */
   function handleGenerate(requests: GenerationRequest[]) {
-    setTemplateUndo(null);
     if (referenceProjectIds.size > 1) {
       setActionError(t("referencesAcrossProjects"));
       return;
     }
+    // A refused brief is still the template's, so its undo stays offered.
     if (refuseUnfilledSlots(requests.map((request) => request.prompt))) return;
+    setTemplateUndo(null);
     if (generationProjectId) {
       const headlines = requests.flatMap(({ exportHeadline }) =>
         exportHeadline ? [exportHeadline] : [],

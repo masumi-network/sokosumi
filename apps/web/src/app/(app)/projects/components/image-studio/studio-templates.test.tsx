@@ -10,7 +10,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageStudio } from "./image-studio";
 import { TEST_CATALOG, TEST_LABELS } from "./studio-fixtures";
-import { STUDIO_TEMPLATES, unfilledTemplateSlots } from "./studio-templates";
+import {
+  fillProductSlots,
+  STUDIO_TEMPLATES,
+  unfilledTemplateSlots,
+} from "./studio-templates";
 import { requestStudioWebsiteDraftOnOpen } from "./studio-website-intent";
 import type { StudioAsset } from "./types";
 
@@ -456,7 +460,9 @@ describe("starting from a template", () => {
       screen.getByRole("button", { name: "reviewImportedProducts" }),
     ).toBeInTheDocument();
     // The review buttons already say it; the ready line is for screen readers.
-    expect(screen.getByText("ready")).toHaveClass("sr-only");
+    expect(screen.getByText("ready").closest("[role=status]")).toHaveClass(
+      "sr-only",
+    );
     expect(mocks.saveBrandCopy).not.toHaveBeenCalled();
     expect(mocks.saveProducts).not.toHaveBeenCalled();
     studio.unmount();
@@ -471,7 +477,11 @@ describe("starting from a template", () => {
     });
     mount("https://ceramics.example");
     fireEvent.click(screen.getByRole("button", { name: "prepare" }));
-    expect(await screen.findByText("partial")).not.toHaveClass("sr-only");
+    const partial = await screen.findByText("partial");
+    expect(partial.closest("[role=status]")).not.toHaveClass("sr-only");
+    // The toolbar floats over the sample-ad wall, so the message has its own
+    // surface rather than bare text over the images.
+    expect(partial).toHaveClass("bg-background");
   });
 
   it("prepares website copy and products together for independent review", async () => {
@@ -866,10 +876,73 @@ describe("starting from a template", () => {
       screen.queryByRole("button", { name: "undoTemplate" }),
     ).not.toBeInTheDocument();
     pickTemplate("social-post");
+    fireEvent.change(prompt, { target: { value: "Iced oat latte, feed" } });
+    pickTemplate("ad");
+    fireEvent.change(prompt, { target: { value: "Iced oat latte, square" } });
     fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
     expect(
       screen.queryByRole("button", { name: "undoTemplate" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps template undo when generate refuses unfilled slots", () => {
+    mocks.enqueue.mockClear();
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    fireEvent.change(prompt, { target: { value: "My own brief" } });
+    pickTemplate("ad");
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(screen.getByText("templateSlotsUnfilled")).toBeInTheDocument();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "undoTemplate" }));
+    expect(prompt).toHaveValue("My own brief");
+  });
+
+  it("fills the product slot with the product used in the brief, either order", async () => {
+    mocks.loadProducts.mockResolvedValue({
+      revision: 1,
+      products: [
+        {
+          id: "can",
+          name: "Cold Brew Can",
+          description: "",
+          price: "",
+          url: null,
+          imageUrl: null,
+        },
+      ],
+    });
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    pickTemplate("ad");
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const use = await screen.findByRole("button", { name: "use" });
+    await waitFor(() => expect(use).toBeEnabled());
+    fireEvent.click(use);
+    await waitFor(() =>
+      expect(prompt).toHaveProperty(
+        "value",
+        expect.stringContaining("spotlight ad for Cold Brew Can."),
+      ),
+    );
+    pickTemplate("social-post");
+    expect(prompt).toHaveProperty(
+      "value",
+      expect.stringContaining("feed ad for Cold Brew Can aimed at"),
+    );
+    mocks.loadProducts.mockReset();
+  });
+
+  it("names the product picked for the brief in the template's product slot", () => {
+    expect(
+      fillProductSlots(
+        "Ad for [product] or [product, offer or event] aimed at [audience].",
+        "Cold Brew Can",
+      ),
+    ).toBe("Ad for Cold Brew Can or Cold Brew Can aimed at [audience].");
+    expect(fillProductSlots("Ad for [audience]", "Cold Brew Can")).toBe(
+      "Ad for [audience]",
+    );
   });
 
   it("refuses to generate while the brief still has template slots", () => {
