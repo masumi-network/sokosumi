@@ -25,6 +25,8 @@ import {
  * Failures answer 200 on purpose once the signature checks out. fal retries a
  * non-2xx up to 31 times, and retrying will not fix a payload we have already
  * looked at and decided about.
+ * Temporary overload is retryable: a busy video settler refuses the delivery
+ * before claiming the job or downloading its media.
  */
 export function mountFalImageJobsWebhook(app: Hono): void {
   app.post("/fal/image-jobs", async (c) => {

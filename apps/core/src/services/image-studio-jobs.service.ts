@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   Prisma,
+  type ProjectImageJob,
   ProjectImageJobKind,
   ProjectImageJobStatus,
   ProjectImageMediaType,
@@ -30,6 +31,7 @@ import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   badRequest,
   notFound,
+  serviceUnavailable,
   tooManyRequests,
   unprocessableEntity,
 } from "@/helpers/error";
@@ -3752,6 +3754,8 @@ function isSvgContentType(contentType: string | null | undefined): boolean {
   return contentType?.split(";")[0]?.trim().toLowerCase() === "image/svg+xml";
 }
 
+let activeTalkingVideoJobId: string | null = null;
+
 /**
  * Store the generated image and publish the version.
  *
@@ -3778,7 +3782,6 @@ async function storeMedia(
     include: { asset: { select: { id: true } } },
   });
   if (!job || job.asset) return;
-  const video = isVideoKind(job.kind);
   // An uncertain job is still settleable. The callback that arrives after an
   // outage is exactly the case this has to accept, and it is the one the
   // webhook takes.
@@ -3786,6 +3789,42 @@ async function storeMedia(
     return;
   }
 
+  const settle = () =>
+    storeLiveMedia(scope, job, sourceUrl, mediaInfo, sourceRequestId);
+  if (job.kind !== ProjectImageJobKind.TALKING_VIDEO) {
+    await settle();
+    return;
+  }
+
+  // Talking-video settlement buffers media and can run a memory-heavy FFmpeg
+  // edit. Keep one in flight per instance and let fal retry before we take a
+  // lease, so a burst never waits in this invocation holding media or a lease.
+  if (activeTalkingVideoJobId === job.id) return;
+  if (activeTalkingVideoJobId !== null) {
+    throw serviceUnavailable(
+      "Talking video settlement is busy. Please retry.",
+      {
+        retryAfterSeconds: 10,
+        reportToSentry: false,
+      },
+    );
+  }
+  activeTalkingVideoJobId = job.id;
+  try {
+    await settle();
+  } finally {
+    activeTalkingVideoJobId = null;
+  }
+}
+
+async function storeLiveMedia(
+  scope: MainnetScope,
+  job: ProjectImageJob,
+  sourceUrl: string,
+  mediaInfo?: StudioMediaInfo,
+  sourceRequestId?: string,
+): Promise<void> {
+  const video = isVideoKind(job.kind);
   // One settler does the paid work. A webhook, a page load and the cron can
   // all arrive together, and the unique index on `jobId` deduplicates the
   // *row* — but only after each of them has already downloaded the image and
