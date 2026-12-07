@@ -4,7 +4,7 @@
  * a default must be a value the column would accept in a cell.
  */
 import { randomUUID } from "node:crypto";
-import { tableMutationSchema } from "@sokosumi/utils";
+import { tableMutationWithDefaultsSchema } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
@@ -101,7 +101,7 @@ describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
     const renamed = await mutateDataTable(
       actor,
       table.id,
-      tableMutationSchema.parse({
+      tableMutationWithDefaultsSchema.parse({
         key: randomUUID(),
         version: table.version,
         columns: [
@@ -123,7 +123,7 @@ describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
     const cleared = await mutateDataTable(
       actor,
       table.id,
-      tableMutationSchema.parse({
+      tableMutationWithDefaultsSchema.parse({
         key: randomUUID(),
         version: renamed.version,
         columns: [
@@ -170,7 +170,7 @@ describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
       mutateDataTable(
         actor,
         table.id,
-        tableMutationSchema.parse({
+        tableMutationWithDefaultsSchema.parse({
           key: randomUUID(),
           version: table.version,
           columns: [
@@ -227,5 +227,48 @@ describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
     expect(
       (read.result as { columns: { defaultValue: unknown }[] }).columns[0],
     ).toMatchObject({ defaultValue: null });
+  });
+
+  it("never lets a Soko Bot write set or clear a column default", async () => {
+    const bot: TableActor = {
+      workspaceId,
+      userId,
+      actorId: randomUUID(),
+      actorKind: "sokoBot",
+      ownerChat: true,
+    };
+    const statusId = randomUUID();
+    const status = {
+      id: statusId,
+      name: "Status",
+      type: "single_select" as const,
+      description: "",
+      options: ["New", "Won"],
+    };
+    const table = await createDataTable(actor, {
+      key: randomUUID(),
+      title: "Bot writes",
+      description: "",
+      columns: [{ ...status, defaultValue: "New" }],
+      rows: [],
+    });
+    // The bot sends the field anyway: it is dropped, so the default stays.
+    const renamed = await mutateDataTable(bot, table.id, {
+      key: randomUUID(),
+      version: table.version,
+      columns: [{ ...status, name: "Stage", defaultValue: null }],
+    });
+    expect(renamed.columns[0]).toMatchObject({
+      name: "Stage",
+      defaultValue: "New",
+    });
+    const created = await createDataTable(bot, {
+      key: randomUUID(),
+      title: "Bot table",
+      description: "",
+      columns: [{ ...status, id: randomUUID(), defaultValue: "Won" }],
+      rows: [],
+    });
+    expect(created.columns[0]).toMatchObject({ defaultValue: null });
   });
 });

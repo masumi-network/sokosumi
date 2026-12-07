@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { tableColumnInputSchema } from "./data-table";
+import {
+  tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
+} from "./data-table";
 import { withColumnDefaults } from "./table-value-validation";
 
 const status = { id: "s", defaultValue: "New" };
@@ -25,10 +28,16 @@ describe("withColumnDefaults", () => {
 describe("column default in the column schema", () => {
   const column = { name: "Status", type: "text" as const };
   it("is optional, so a writer that leaves it out keeps the stored one", () =>
-    expect(tableColumnInputSchema.parse(column).defaultValue).toBeUndefined());
+    expect(
+      tableColumnWithDefaultInputSchema.parse(column).defaultValue,
+    ).toBeUndefined());
   it("accepts null to clear it", () =>
     expect(
-      tableColumnInputSchema.parse({ ...column, defaultValue: null })
+      tableColumnWithDefaultInputSchema.parse({ ...column, defaultValue: null })
         .defaultValue,
     ).toBeNull());
+  it("is dropped by the schema Soko Bot writes use", () =>
+    expect(
+      tableColumnInputSchema.parse({ ...column, defaultValue: "New" }),
+    ).not.toHaveProperty("defaultValue"));
 });

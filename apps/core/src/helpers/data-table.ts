@@ -4,11 +4,13 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   createDataTableSchema,
+  createDataTableWithDefaultsSchema,
   tableBatchSchema,
-  tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
+  tableMutationWithDefaultsSchema,
   tableQuerySchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
@@ -342,7 +344,7 @@ function columnData({
   wrap,
   defaultValue,
   ...column
-}: z.output<typeof tableColumnInputSchema>) {
+}: z.output<typeof tableColumnWithDefaultInputSchema>) {
   return {
     ...column,
     id: id ?? randomUUID(),
@@ -355,7 +357,7 @@ function columnData({
 }
 /** A default must be a value its column would accept in a cell. */
 function assertDefaultFits(
-  column: z.output<typeof tableColumnInputSchema> & { id: string },
+  column: z.output<typeof tableColumnWithDefaultInputSchema> & { id: string },
   defaultValue: unknown,
 ) {
   if (defaultValue == null) return;
@@ -406,20 +408,25 @@ const MAX_CREATED_TABLE_ROWS = 1_000;
 
 export async function createDataTable(
   actor: TableActor,
-  input: z.infer<typeof createDataTableSchema>,
+  input: z.infer<typeof createDataTableWithDefaultsSchema>,
   complete?: TableOperationCompletion,
   /** Core-built tables (an export) may carry up to MAX_CREATED_TABLE_ROWS. */
   options: { manyRows?: boolean } = {},
 ) {
-  const body = (
+  // A Soko Bot's writes never set or clear a column default: its schema drops it.
+  const schema =
+    actor.actorKind === "sokoBot"
+      ? createDataTableSchema
+      : createDataTableWithDefaultsSchema;
+  const body: z.output<typeof createDataTableWithDefaultsSchema> = (
     options.manyRows
-      ? createDataTableSchema.extend({
+      ? schema.extend({
           rows: z
             .array(tableInsertRowSchema)
             .max(MAX_CREATED_TABLE_ROWS)
             .default([]),
         })
-      : createDataTableSchema
+      : schema
   ).parse(input);
   if (actor.actorKind !== "user" && !actor.ownerChat && !actor.taskId)
     throw forbidden("Creating a table requires an assigned task context");
@@ -522,13 +529,17 @@ export async function listDataTables(
 export async function mutateDataTable(
   actor: TableActor,
   id: string,
-  input: z.infer<typeof tableMutationSchema> & {
+  input: z.infer<typeof tableMutationWithDefaultsSchema> & {
     /** Columns to delete, with their values; named, so a column left out of `columns` by mistake is never lost. */
     removeColumnIds?: string[];
   },
   complete?: TableOperationCompletion,
 ) {
-  const body = tableMutationSchema.parse(input);
+  const body: z.output<typeof tableMutationWithDefaultsSchema> = (
+    actor.actorKind === "sokoBot"
+      ? tableMutationSchema
+      : tableMutationWithDefaultsSchema
+  ).parse(input);
   const removed = new Set(input.removeColumnIds ?? []);
   if (await scopeForTask(actor, id, prisma))
     throw forbidden("Selected-row tasks cannot change table metadata");

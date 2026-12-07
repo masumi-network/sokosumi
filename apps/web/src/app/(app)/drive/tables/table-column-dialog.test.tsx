@@ -64,20 +64,29 @@ describe("TableColumnDialog default value", () => {
     expect(sentColumns()[0]).toMatchObject({ defaultValue: "New" });
   });
 
-  it("clears the default when the type changes, then parses a number", async () => {
+  it("clears the default when the type changes", async () => {
     f.update.mockResolvedValue({});
     open({ ...status, defaultValue: "New" });
     expect(screen.getByLabelText("defaultValue")).toHaveValue("New");
     fireEvent.change(screen.getByLabelText("type"), {
       target: { value: "number" },
     });
-    expect(screen.getByLabelText("defaultValue")).toHaveValue(null);
+    // Saved at once: the reset itself must send the cleared default.
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() => expect(f.update).toHaveBeenCalled());
+    expect(sentColumns()[0]).toHaveProperty("type", "number");
+    expect(sentColumns()[0]).toHaveProperty("defaultValue", null);
+  });
+
+  it("parses a number default", async () => {
+    f.update.mockResolvedValue({});
+    open({ ...status, type: "number", options: [] });
     fireEvent.change(screen.getByLabelText("defaultValue"), {
       target: { value: "1" },
     });
     fireEvent.click(screen.getByRole("button", { name: "save" }));
     await waitFor(() => expect(f.update).toHaveBeenCalled());
-    expect(sentColumns()[0]).toMatchObject({ type: "number", defaultValue: 1 });
+    expect(sentColumns()[0]).toHaveProperty("defaultValue", 1);
   });
 
   it("leaves an untouched default out, so a retry after a conflict keeps the newer one", async () => {

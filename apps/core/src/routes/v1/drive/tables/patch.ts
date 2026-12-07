@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { tableMutationSchema } from "@sokosumi/utils";
+import { tableMutationWithDefaultsSchema } from "@sokosumi/utils";
 import { mutateDataTable } from "@/helpers/data-table";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -24,7 +24,9 @@ const route = withCoworkerContextHeaderParameters(
       }),
       params: z.object({ id: z.uuid() }),
       body: {
-        content: { "application/json": { schema: tableMutationSchema } },
+        content: {
+          "application/json": { schema: tableMutationWithDefaultsSchema },
+        },
       },
     },
     responses: {

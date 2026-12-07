@@ -1,13 +1,13 @@
 import { z } from "@hono/zod-openapi";
 import {
-  tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
   tableValueSchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
 } from "@sokosumi/utils";
 import { dateTimeSchema } from "@/helpers/datetime";
-export const tableColumnSchema = tableColumnInputSchema
+export const tableColumnSchema = tableColumnWithDefaultInputSchema
   .extend({
     id: z.uuid(),
     tableId: z.uuid(),

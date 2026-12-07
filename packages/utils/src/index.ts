@@ -271,12 +271,15 @@ export {
 } from "./credit-topup-pricing.js";
 export {
   createDataTableSchema,
+  createDataTableWithDefaultsSchema,
   TABLE_COLUMN_WIDTH,
   tableBatchSchema,
   tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
+  tableMutationWithDefaultsSchema,
   tableQuerySchema,
   tableValueSchema,
   tableValuesSchema,

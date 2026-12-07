@@ -30,7 +30,6 @@ import {
   TALKING_VIDEO_PLANNED_SCRIPT,
   TALKING_VIDEO_PRICE,
   tableBatchSchema,
-  tableColumnInputSchema,
   tableMutationSchema,
   tableQuerySchema,
   X_PREMIUM_TEXT_LIMIT,
@@ -1703,11 +1702,6 @@ export const cmoReadCalendarInputSchema = z.object({
   status: z.string().trim().min(1).max(40).optional(),
 });
 
-/** People set a column's default value; a Soko Bot's column writes leave it out, so the stored one stays. */
-const botTableColumnSchema = tableColumnInputSchema.omit({
-  defaultValue: true,
-});
-
 export const SOKO_BOT_TOOL_INPUT_SCHEMAS = {
   ...SOKO_BOT_SEO_INPUT_SCHEMAS,
   newsletter_draft_issue: newsletterDraftInputSchema.extend({
@@ -2020,12 +2014,10 @@ export const SOKO_BOT_TOOL_INPUT_SCHEMAS = {
     taskId: z.string().optional(),
   }),
   create_table: createDataTableSchema.extend({
-    columns: z.array(botTableColumnSchema).min(1).max(100),
     taskId: z.string().max(200).optional(),
   }),
   write_table_rows: tableBatchSchema.safeExtend({ tableId: z.uuid() }),
   update_table_columns: tableMutationSchema.extend({
-    columns: z.array(botTableColumnSchema).min(1).max(100).optional(),
     tableId: z.uuid(),
     taskId: z.string().max(200).optional(),
     removeColumnIds: z.array(z.uuid()).min(1).max(100).optional(),
