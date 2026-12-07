@@ -152,7 +152,6 @@ describe("GitHub OIDC remote cache wiring", () => {
     const files = [
       "scripts/network-deploy/child.postgres.test.ts",
       "scripts/network-deploy/legacy.postgres.test.ts",
-      "scripts/network-deploy/baseline-generator.postgres.test.ts",
     ];
     assert.ok(
       steps.includes(
@@ -160,8 +159,6 @@ describe("GitHub OIDC remote cache wiring", () => {
           "name: Test Network deploy child against PostgreSQL",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
-          "          PSQL: docker exec -i postgres psql",
-          "          PG_DUMP: docker exec postgres pg_dump",
           "        run: |",
           ...files.map((file) => `          test -f packages/database/${file}`),
           `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
