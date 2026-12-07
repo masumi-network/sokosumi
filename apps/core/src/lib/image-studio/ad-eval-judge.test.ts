@@ -138,6 +138,15 @@ describe("ad image vision judge", () => {
     });
   });
 
+  it("can request shorter reasons for replaying an invalid visual verdict", async () => {
+    const model = mockModel();
+    const result = await judgeAdImage({ ...INPUT, conciseReasons: true });
+    expect(result.judge).toEqual(VERDICT);
+    expect(model.doGenerateCalls[0]?.prompt[0]).toMatchObject({
+      role: "system",
+      content: expect.stringContaining("Use integer criterion scores"),
+    });
+  });
   it.each(["{bad json", JSON.stringify({ ...VERDICT, overall: 6 })])(
     "rejects malformed or out-of-rubric output without another call",
     async (text) => {

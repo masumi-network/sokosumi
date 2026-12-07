@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
 import { cmoCalendarEntrySchema } from "@sokosumi/soko-bot";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
+import { NoObjectGeneratedError } from "ai";
 import { Client as StudioClient } from "eve/client";
 import { Hono } from "hono";
 import sharp from "sharp";
@@ -271,6 +272,7 @@ export async function judgeSavedImage(
   r: Evidence,
   dir: string,
   caseBrand: NonNullable<Case["brand"]>,
+  conciseReasons = false,
 ) {
   const c = r.case;
 
@@ -319,6 +321,7 @@ export async function judgeSavedImage(
     : undefined;
   const result = await judgeAdImage({
     image: await jpeg(final.file),
+    conciseReasons,
     referenceImage: refImage,
     referencePanels: r.references.length
       ? r.references.map((x) => x.role)
@@ -704,7 +707,19 @@ export async function liveWorld(
           }
           r.timings.generationAndSettlementMs = Date.now() - settlementStart;
           if (!delivered) throw Error("Timed out before delivery");
-          if (judge) await judgeSavedImage(r, dir, caseBrand);
+          if (judge) {
+            try {
+              await judgeSavedImage(r, dir, caseBrand);
+            } catch (error) {
+              if (!NoObjectGeneratedError.isInstance(error)) throw error;
+              r.events.push({
+                type: "judge.retry",
+                reason:
+                  "First response did not satisfy the visual rubric schema",
+              });
+              await judgeSavedImage(r, dir, caseBrand, true);
+            }
+          }
         } finally {
           for (const a of r.artifacts) {
             const bytes = await readFile(join(dir, a.file));
