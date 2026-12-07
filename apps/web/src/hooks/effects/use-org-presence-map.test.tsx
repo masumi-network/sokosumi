@@ -137,26 +137,30 @@ describe("useOrgPresenceMap", () => {
     });
   });
 
-  it("cleans up failed subscriptions and retries on reconnect", async () => {
+  it("keeps presence listeners and hydrates after an attach failure", async () => {
     expectConsole("error", "Ably presence.subscribe failed:");
     authorizeMock.mockResolvedValue(tokenWithOrgs("active_org"));
     const channel = channelFor("presence:org_active_org");
-    channel.presence.subscribe.mockRejectedValueOnce(
-      new Error("attach failed"),
-    );
+    channel.presence.subscribe.mockRejectedValue(new Error("attach failed"));
+    channel.presence.get.mockResolvedValue([
+      {
+        clientId: "user_self:instanceA1",
+        data: { lastActiveAt: Date.now(), visible: true },
+      },
+    ]);
 
-    renderHook(() => useOrgPresenceMap("active_org"));
+    const { result } = renderHook(() => useOrgPresenceMap("active_org"));
 
     await waitFor(() => {
-      expect(channel.presence.unsubscribe).toHaveBeenCalledTimes(5);
+      expect(result.current.get("user_self")).toBe("online");
     });
-    expect(channel.presence.get).not.toHaveBeenCalled();
+    expect(channel.presence.unsubscribe).not.toHaveBeenCalled();
 
     connectedHandler()?.();
     await waitFor(() => {
-      expect(channel.presence.subscribe).toHaveBeenCalledTimes(10);
-      expect(channel.presence.get).toHaveBeenCalledOnce();
+      expect(channel.presence.get).toHaveBeenCalledTimes(2);
     });
+    expect(channel.presence.subscribe).toHaveBeenCalledTimes(5);
   });
 
   it("includes self from presence.get without an echoed enter", async () => {

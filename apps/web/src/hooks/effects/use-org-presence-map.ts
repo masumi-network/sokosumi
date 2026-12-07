@@ -241,11 +241,10 @@ export function useOrgPresenceMapSync(
             channel.presence.subscribe("absent", removeMember),
           ]);
         } catch (error) {
+          // Ably registers listeners before attaching and can reattach on its own.
           if (!cancelled) {
             console.error("Ably presence.subscribe failed:", error);
-            tearDownSubscription();
           }
-          return;
         }
         if (cancelled) return;
 
