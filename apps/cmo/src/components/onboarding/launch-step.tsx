@@ -335,16 +335,15 @@ export function LaunchStep({
   // Undefined until the founder acts: then the return notice no longer shows.
   const [error, setError] = useState<string | null | undefined>(undefined);
   const shownError = error === undefined ? notice : error;
-  // The reason shows below the networks, often off screen from the row the
-  // founder pressed: bring it into view when a connection fails.
-  const alertRef = useRef<HTMLParagraphElement>(null);
-  useScrollIntoViewWhen(alertRef, Boolean(error), {
-    block: "nearest",
-    resetKey: error,
-  });
   const [celebrating, setCelebrating] = useState(false);
   const [openingToday, setOpeningToday] = useState(false);
   const [openTodayError, setOpenTodayError] = useState<string | null>(null);
+  // Bring any connection error (inline or returning from OAuth) into view.
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useScrollIntoViewWhen(alertRef, Boolean(shownError || openTodayError), {
+    block: "nearest",
+    resetKey: shownError ?? openTodayError,
+  });
   const [, startTransition] = useTransition();
   const updateCelebrating = (next: boolean) => {
     if (next && (pending !== null || openingToday)) return;
@@ -620,6 +619,16 @@ export function LaunchStep({
         </div>
       ) : null}
 
+      {shownError || openTodayError ? (
+        <p ref={alertRef} className="alert" role="alert">
+          {shownError
+            ? /configured|unavailable|set up/i.test(shownError)
+              ? "Connecting accounts isn't available here yet."
+              : shownError
+            : openTodayError}
+        </p>
+      ) : null}
+
       {talkingVideos ? (
         <PresenterCard
           initiallySet={overview.presenterSet}
@@ -681,16 +690,6 @@ export function LaunchStep({
             ))}
           </div>
         </div>
-      ) : null}
-
-      {shownError || openTodayError ? (
-        <p ref={alertRef} className="alert" role="alert">
-          {shownError
-            ? /configured|unavailable|set up/i.test(shownError)
-              ? "Connecting accounts isn't available here yet."
-              : shownError
-            : openTodayError}
-        </p>
       ) : null}
 
       <button

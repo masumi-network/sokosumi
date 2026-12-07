@@ -888,15 +888,16 @@ function socialIdentity(
       break;
     }
     case "youtube": {
+      const ytPayload = record(payload.response_data) ?? payload;
       // Never select an arbitrary channel when OAuth exposes several channels.
       if (
-        !Array.isArray(payload.items) ||
-        payload.items.length !== 1 ||
-        payload.nextPageToken
+        !Array.isArray(ytPayload.items) ||
+        ytPayload.items.length !== 1 ||
+        ytPayload.nextPageToken
       ) {
         return null;
       }
-      identity = record(payload.items[0]) ?? {};
+      identity = record(ytPayload.items[0]) ?? {};
       id = identityString(identity.id);
       const snippet = record(identity.snippet);
       handle =
@@ -1141,15 +1142,43 @@ export async function getConnectedSocialIdentity(input: {
           CORE_API_ERROR_KINDS.SOCIAL_FACEBOOK_PAGE_REQUIRED,
         );
       }
-      if (
-        input.provider === "youtube" &&
-        Array.isArray(payload?.items) &&
-        payload.items.length !== 1
-      ) {
-        throw new ComposioIdentityError(
-          "This Google sign-in has no YouTube channel of its own. Sign in again and pick the channel's account on Google's screen.",
-          CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
-        );
+      if (input.provider === "youtube") {
+        const ytPayload = payload
+          ? (record(payload.response_data) ?? payload)
+          : null;
+        const items = Array.isArray(ytPayload?.items) ? ytPayload.items : null;
+        const pageTotal = record(ytPayload?.pageInfo)?.totalResults;
+        const hasNextPage = Boolean(ytPayload?.nextPageToken);
+        const isEmptyChannelList =
+          (items !== null && items.length === 0) ||
+          (items === null &&
+            (ytPayload?.kind === "youtube#channelListResponse" ||
+              pageTotal === 0));
+        const hasMultipleChannels =
+          (items !== null && items.length > 1) ||
+          (items !== null && items.length === 1 && hasNextPage);
+        tryUseLiveLogger()?.set({
+          socialIdentity: {
+            provider: "youtube",
+            hasPayload: Boolean(ytPayload),
+            hasItems: items !== null,
+            itemCount: items?.length ?? null,
+            hasNextPageToken: hasNextPage,
+            payloadKeys: ytPayload ? Object.keys(ytPayload).slice(0, 12) : [],
+          },
+        });
+        if (isEmptyChannelList) {
+          throw new ComposioIdentityError(
+            "This Google sign-in has no YouTube channel of its own. Sign in again and pick the channel's Brand Account on Google's screen.",
+            CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
+          );
+        }
+        if (hasMultipleChannels) {
+          throw new ComposioIdentityError(
+            "This Google sign-in exposes multiple YouTube channels. Sign in again and pick the single Brand Account on Google's screen.",
+            CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
+          );
+        }
       }
       throw new ComposioApiError(
         response.status,
