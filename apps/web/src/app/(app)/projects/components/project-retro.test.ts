@@ -8,32 +8,36 @@ import {
 } from "./project-retro";
 
 describe("retroFileName", () => {
-  it("names a retro by its day and its Project", () => {
-    expect(retroFileName("2026-12-07", "Launch site", 1)).toBe(
-      "Retro 2026-12-07 - Launch site.md",
+  const ID = "3f9a1c2b-0000-4000-8000-000000000001";
+
+  it("names a retro by its day, its Project and the start of its id", () => {
+    expect(retroFileName("2026-12-07", "Launch site", ID, 1)).toBe(
+      "Retro 2026-12-07 - Launch site 3f9a1c2b.md",
     );
   });
 
-  it("gives two Projects different names on the same day", () => {
-    expect(retroFileName("2026-12-07", "Launch site", 1)).not.toBe(
-      retroFileName("2026-12-07", "Spring sale", 1),
+  it("keeps two Projects apart even when their names read alike", () => {
+    expect(retroFileName("2026-12-07", "A/B", "aaaaaaaa-1", 1)).not.toBe(
+      retroFileName("2026-12-07", "A-B", "bbbbbbbb-2", 1),
     );
   });
 
   it("numbers a second retro of the same Project on the same day", () => {
-    expect(retroFileName("2026-12-07", "Launch site", 2)).toBe(
-      "Retro 2026-12-07 - Launch site (2).md",
+    expect(retroFileName("2026-12-07", "Launch site", ID, 2)).toBe(
+      "Retro 2026-12-07 - Launch site 3f9a1c2b (2).md",
     );
   });
 
   it("keeps slashes and line breaks out of the name", () => {
-    expect(retroFileName("2026-12-07", " Q1/Q2\n  plan ", 1)).toBe(
-      "Retro 2026-12-07 - Q1-Q2- plan.md",
+    expect(retroFileName("2026-12-07", " Q1/Q2\n  plan ", ID, 1)).toBe(
+      "Retro 2026-12-07 - Q1-Q2- plan 3f9a1c2b.md",
     );
   });
 
-  it("falls back to the day alone for a blank Project name", () => {
-    expect(retroFileName("2026-12-07", "  ", 1)).toBe("Retro 2026-12-07.md");
+  it("keeps the id for a blank Project name", () => {
+    expect(retroFileName("2026-12-07", "  ", ID, 1)).toBe(
+      "Retro 2026-12-07 - 3f9a1c2b.md",
+    );
   });
 });
 

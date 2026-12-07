@@ -3878,7 +3878,8 @@
           "documentTitle": "Retro: {project}",
           "cancel": "Cancel",
           "save": "Save retro",
-          "saveError": "Couldn't save the retro. Try again."
+          "saveError": "Couldn't save the retro. Try again.",
+          "landedNote": "Uploaded, but not filed under this Project yet. Save again to finish. Your answers are locked so the Document matches them."
         }
       },
       "Newsletter": {

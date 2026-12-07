@@ -3878,7 +3878,8 @@
           "documentTitle": "Retro: {project}",
           "cancel": "Cancelar",
           "save": "Guardar retro",
-          "saveError": "No se pudo guardar la retro. Inténtalo de nuevo."
+          "saveError": "No se pudo guardar la retro. Inténtalo de nuevo.",
+          "landedNote": "Subida, pero aún no archivada en este proyecto. Guarda de nuevo para terminar. Tus respuestas están bloqueadas para que el documento coincida con ellas."
         }
       },
       "Newsletter": {

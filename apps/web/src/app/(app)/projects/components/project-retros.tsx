@@ -6,7 +6,7 @@ import { FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -54,8 +54,10 @@ const RETROS_SHOWN = 5;
 const REMINDER_TASKS = 10;
 /** Same-day names tried before giving up: `Retro <day> - <Project> (2).md` and on. */
 const MAX_NAME_ATTEMPTS = 10;
-/** Search pages read for retros: other files that mention "Retro" share them. */
-const MAX_SEARCH_PAGES = 5;
+/** Core's largest search page. */
+const SEARCH_PAGE_SIZE = 20;
+/** Hard stop so a bad cursor cannot loop forever, as `listDriveItems` does. */
+const MAX_SEARCH_PAGES = 50;
 
 interface ProjectRetrosProps {
   projectId: string;
@@ -93,14 +95,16 @@ export function ProjectRetros({
     tryNext: "",
   });
   // A retro whose bytes landed but whose finalize failed: the next Save
-  // finalizes that same file instead of uploading a numbered copy.
-  const landedPathname = useRef<string | null>(null);
+  // finalizes that same file instead of uploading a numbered copy, and the
+  // answers stay locked so the Document it opens says what they say.
+  const [landedPathname, setLandedPathname] = useState<string | null>(null);
 
   const retros = useScopedQuery({
     ...splitDriveQueryKey(driveQueryKeys.projectRetros(store, projectId)),
     queryFn: async ({ signal }) => {
       const found: { id: string; dateKey: string }[] = [];
       let cursor: string | undefined;
+      let complete = false;
       for (let page = 0; page < MAX_SEARCH_PAGES; page += 1) {
         const response = await getDriveSearch({
           client: getBrowserCoreClient(),
@@ -111,7 +115,7 @@ export function ProjectRetros({
             // A name sort is never reranked, so no model is called.
             sortBy: "name",
             sortOrder: "desc",
-            limit: 50,
+            limit: SEARCH_PAGE_SIZE,
             ...(cursor ? { cursor } : {}),
           },
           signal,
@@ -123,9 +127,12 @@ export function ProjectRetros({
           if (dateKey) found.push({ id: item.id, dateKey });
         }
         cursor = search.nextCursor ?? undefined;
-        if (found.length >= RETROS_SHOWN || !cursor) break;
+        // Other files that mention a retro share the pages, so read on until
+        // there are enough retros or nothing is left.
+        complete = !cursor || found.length >= RETROS_SHOWN;
+        if (complete) break;
       }
-      return found.slice(0, RETROS_SHOWN);
+      return { items: found.slice(0, RETROS_SHOWN), complete };
     },
     staleTime: 0,
   });
@@ -155,18 +162,20 @@ export function ProjectRetros({
 
   const hasAnswer = Object.values(answers).some((value) => value.trim());
 
-  /** The new retro's id, or undefined when its bytes landed unfinalized. */
   async function uploadRetro(markdown: string, dateKey: string) {
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
       try {
         const result = await uploadDriveFile(
-          new File([markdown], retroFileName(dateKey, projectName, attempt), {
-            type: "text/markdown",
-          }),
+          new File(
+            [markdown],
+            retroFileName(dateKey, projectName, projectId, attempt),
+            {
+              type: "text/markdown",
+            },
+          ),
           { ...store, projectId },
         );
-        if (!result.resourceId) landedPathname.current = result.pathname;
-        return result.resourceId;
+        return result;
       } catch (error) {
         if (!isDriveFileUploadDuplicate(error)) throw error;
       }
@@ -191,14 +200,19 @@ export function ProjectRetros({
       failedLabel: t("failed"),
     });
     try {
-      const resourceId = landedPathname.current
-        ? await finalizeDriveUpload(landedPathname.current, {
-            ...store,
-            projectId,
-          })
-        : await uploadRetro(markdown, dateKey);
+      let resourceId: string | undefined;
+      if (landedPathname) {
+        resourceId = await finalizeDriveUpload(landedPathname, {
+          ...store,
+          projectId,
+        });
+      } else {
+        const result = await uploadRetro(markdown, dateKey);
+        resourceId = result.resourceId;
+        if (!resourceId) setLandedPathname(result.pathname);
+      }
       if (!resourceId) throw new Error("Retro not finalized");
-      landedPathname.current = null;
+      setLandedPathname(null);
       void invalidateDrive(queryClient, store);
       // Closed before the Document opens, so it cannot be sent twice.
       setOpen(false);
@@ -225,9 +239,9 @@ export function ProjectRetros({
       <h2 className="text-muted-foreground text-xs font-medium">
         {t("title")}
       </h2>
-      {retros.data && retros.data.length > 0 ? (
+      {retros.data && retros.data.items.length > 0 ? (
         <ul className="space-y-1">
-          {retros.data.map((retro) => (
+          {retros.data.items.map((retro) => (
             <li key={retro.id}>
               <Link
                 href={`/documents/${retro.id}`}
@@ -247,7 +261,7 @@ export function ProjectRetros({
             </li>
           ))}
         </ul>
-      ) : retros.isSuccess ? (
+      ) : retros.data?.complete ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : null}
       <Dialog
@@ -304,6 +318,7 @@ export function ProjectRetros({
                   value={answers[field.key]}
                   placeholder={field.placeholder}
                   disabled={saving}
+                  readOnly={landedPathname !== null}
                   onChange={(event) =>
                     setAnswers((current) => ({
                       ...current,
@@ -314,6 +329,11 @@ export function ProjectRetros({
               </div>
             ))}
           </form>
+          {landedPathname ? (
+            <p role="status" className="text-muted-foreground text-sm">
+              {t("landedNote")}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"

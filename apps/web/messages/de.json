@@ -3878,7 +3878,8 @@
           "documentTitle": "Retro: {project}",
           "cancel": "Abbrechen",
           "save": "Retro speichern",
-          "saveError": "Die Retro konnte nicht gespeichert werden. Versuch es noch einmal."
+          "saveError": "Die Retro konnte nicht gespeichert werden. Versuch es noch einmal.",
+          "landedNote": "Hochgeladen, aber noch nicht diesem Projekt zugeordnet. Speichere noch einmal, um abzuschließen. Deine Antworten sind gesperrt, damit das Dokument zu ihnen passt."
         }
       },
       "Newsletter": {

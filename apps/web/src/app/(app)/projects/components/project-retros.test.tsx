@@ -152,10 +152,51 @@ describe("ProjectRetros", () => {
     );
     expect(mocks.search).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        query: expect.objectContaining({ cursor: "next" }),
+        query: expect.objectContaining({ cursor: "next", limit: 20 }),
       }),
     );
     expect(screen.queryByText(/No retro yet/)).not.toBeInTheDocument();
+  });
+
+  it("asks Core for pages no larger than its limit of 20", async () => {
+    mount();
+    await screen.findByText(/No retro yet/);
+    expect(mocks.search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: expect.objectContaining({ limit: 20 }),
+      }),
+    );
+  });
+
+  it("reads every page until it finds a retro, not just the first few", async () => {
+    for (let index = 0; index < 7; index += 1) {
+      mocks.search.mockResolvedValueOnce(
+        page([file(`x${index}`, "Sprint retro notes.pdf")], `c${index}`),
+      );
+    }
+    mocks.search.mockResolvedValueOnce(
+      page([file("a", "Retro 2026-11-02 - Launch site project-.md")]),
+    );
+    mount();
+
+    expect(await screen.findByRole("link")).toHaveAttribute(
+      "href",
+      "/documents/a",
+    );
+    expect(mocks.search).toHaveBeenCalledTimes(8);
+  });
+
+  it("does not claim there is no retro when the pages never end", async () => {
+    mocks.search.mockResolvedValue(
+      page([file("x", "Sprint retro notes.pdf")], "again"),
+    );
+    mount();
+
+    await waitFor(() => expect(mocks.search).toHaveBeenCalledTimes(50));
+    expect(screen.queryByText(/No retro yet/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Write a retro" }),
+    ).toBeInTheDocument();
   });
 
   it("says when there is no retro yet", async () => {
@@ -181,7 +222,9 @@ describe("ProjectRetros", () => {
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-1"),
     );
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
-    expect(sent.name).toMatch(/^Retro \d{4}-\d{2}-\d{2} - Launch site\.md$/);
+    expect(sent.name).toMatch(
+      /^Retro \d{4}-\d{2}-\d{2} - Launch site project-\.md$/,
+    );
     expect(options).toEqual({ ...STORE, projectId: "project-1" });
     const markdown = await sent.text();
     expect(markdown).toContain("# Retro: Launch site");
@@ -201,7 +244,7 @@ describe("ProjectRetros", () => {
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalled());
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
-    expect(sent.name).toMatch(/ - Spring sale\.md$/);
+    expect(sent.name).toMatch(/ - Spring sale project-\.md$/);
     expect(options).toEqual({ ...STORE, projectId: "project-2" });
   });
 
@@ -216,7 +259,7 @@ describe("ProjectRetros", () => {
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-2"),
     );
     const second = mocks.upload.mock.calls[1]?.[0] as File;
-    expect(second.name).toMatch(/ - Launch site \(2\)\.md$/);
+    expect(second.name).toMatch(/ - Launch site project- \(2\)\.md$/);
   });
 
   it("finalizes the landed file on retry instead of uploading a copy", async () => {
@@ -231,6 +274,14 @@ describe("ProjectRetros", () => {
         "Couldn't save the retro. Try again.",
       ),
     );
+    // The uploaded text is what the retry files, so the answers lock.
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "not filed under this Project yet",
+    );
+    const answer = screen.getByLabelText("Went well");
+    expect(answer).toHaveAttribute("readonly");
+    await user.type(answer, " edited");
+    expect(answer).toHaveValue("x");
     await user.click(screen.getByRole("button", { name: "Save retro" }));
 
     await waitFor(() =>
