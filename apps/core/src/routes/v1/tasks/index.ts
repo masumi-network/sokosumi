@@ -57,6 +57,7 @@ import mountPutTaskView from "./view/put.js";
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
   requireOrganizationProductSeat: true,
+  coworkerRouteGroup: "tasks",
 });
 
 mountGetTasks(app);

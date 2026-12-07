@@ -9,6 +9,7 @@ import { v7 as uuidv7 } from "uuid";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import { requireDirectCoworkerBillingAllowed } from "@/helpers/coworker-credit-safety";
 import { assertCoworkerUserContextBinding } from "@/helpers/coworker-user-context-binding";
 import { badRequest, conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -147,6 +148,7 @@ async function findUsage(
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const authContext = requireCoworkerAuthContext(c.var.authContext);
+    requireDirectCoworkerBillingAllowed(authContext);
     // The Network the call names, before any read: its replay is looked up
     // there. Preprod while it is off is refused here.
     const named = namedPaymentScope(c);

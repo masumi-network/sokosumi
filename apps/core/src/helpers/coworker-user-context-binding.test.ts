@@ -142,11 +142,37 @@ describe("assertCoworkerUserContextBinding", () => {
           ownerId: "user_1",
           workspaceId: "ws_1",
           archivedAt: null,
-          status: { not: TaskStatus.DRAFT },
+          status: {
+            in: expect.arrayContaining([
+              TaskStatus.READY,
+              TaskStatus.RUNNING,
+              TaskStatus.AWAITING_EXTERNAL,
+              TaskStatus.INPUT_REQUIRED,
+              TaskStatus.APPROVAL_REQUIRED,
+              TaskStatus.AUTHENTICATION_REQUIRED,
+              TaskStatus.OUT_OF_CREDITS,
+              TaskStatus.CREDITS_TOPPED_UP,
+            ]),
+          },
         }),
         select: { id: true },
       }),
     );
+
+    const where = taskFindFirstMock.mock.calls[0]?.[0]?.where as {
+      status?: { in?: TaskStatus[] };
+    };
+    const allowedStatuses = where.status?.in ?? [];
+    for (const excluded of [
+      TaskStatus.DRAFT,
+      TaskStatus.QUEUED,
+      TaskStatus.GRANT_PENDING,
+      TaskStatus.COMPLETED,
+      TaskStatus.FAILED,
+      TaskStatus.CANCELED,
+    ]) {
+      expect(allowedStatuses).not.toContain(excluded);
+    }
   });
 
   it("rejects DENIED grant even when coworker is assigned to a task", async () => {

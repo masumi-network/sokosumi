@@ -1,4 +1,5 @@
-import { type Prisma, TaskStatus, VendorGrantStatus } from "@sokosumi/database";
+import { type Prisma, VendorGrantStatus } from "@sokosumi/database";
+import { BASELINE_BINDING_TASK_STATUSES } from "@/helpers/coworker-credit-safety";
 import { resolveCoworkerContextWorkspace } from "@/helpers/personal-workspace-error";
 
 import { listUserWorkspaces } from "@/helpers/user-workspaces";
@@ -21,8 +22,9 @@ import {
 import { buildCoworkerSiblingTaskListFilter } from "./vendor-siblings";
 
 /**
- * Baseline access: a non-DRAFT task the user owns in the workspace, assigned
- * to this coworker or a same-vendor sibling.
+ * Baseline access: an active non-parked task the user owns in the workspace,
+ * assigned to this coworker or a same-vendor sibling. Excludes DRAFT, QUEUED,
+ * GRANT_PENDING, and terminal statuses (COMPLETED, FAILED, CANCELED).
  */
 function baselineTaskWhere(
   authContext: CoworkerAuthenticationContext,
@@ -30,14 +32,14 @@ function baselineTaskWhere(
   workspaceId: string | { in: string[] },
 ): Prisma.TaskWhereInput {
   return {
-    ownerId: userId,
-    workspaceId,
-    archivedAt: null,
-    status: { not: TaskStatus.DRAFT },
     ...buildCoworkerSiblingTaskListFilter({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
     }),
+    ownerId: userId,
+    workspaceId,
+    archivedAt: null,
+    status: { in: [...BASELINE_BINDING_TASK_STATUSES] },
   };
 }
 

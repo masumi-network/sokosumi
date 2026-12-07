@@ -1,4 +1,4 @@
-import { TaskStatus } from "@sokosumi/database";
+import { TaskStatus, VendorTrustTier } from "@sokosumi/database";
 import {
   normalizeX402PaymentRequiredWithSources,
   X402_MAX_ENCODED_PAYLOAD_LENGTH,
@@ -194,6 +194,8 @@ const COWORKER_AGENT_CONTEXT: AuthenticationContext = {
   actor: "coworker",
   coworkerId: COWORKER_ID,
   vendorId: "vendor_1",
+  trustTier: VendorTrustTier.FIRST_PARTY,
+  legacyUnrestricted: true,
 } as AuthenticationContext;
 
 const SOKO_BOT_CONTEXT: AuthenticationContext = {
@@ -3928,7 +3930,7 @@ describe("POST /{id}/x402-payments", () => {
       ).toEqual(expected);
     });
 
-    it("clears the Run at when a queued task runs out of credits", async () => {
+    it("rejects fresh charges on a queued task with 422 task_status_not_chargeable", async () => {
       requireTaskCollaborationMock.mockResolvedValue(
         createTask({ status: TaskStatus.QUEUED }),
       );
@@ -3937,10 +3939,8 @@ describe("POST /{id}/x402-payments", () => {
       const response = await postPayment(app, validBody());
 
       expect(response.status).toBe(422);
-      expect(tx.task.updateMany).toHaveBeenCalledWith({
-        where: { id: TASK_ID, status: TaskStatus.QUEUED },
-        data: { status: TaskStatus.OUT_OF_CREDITS, runAt: null },
-      });
+      expect(tx.task.updateMany).not.toHaveBeenCalled();
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
     });
 
     it("keeps a terminal task's status and answers a plain 422", async () => {

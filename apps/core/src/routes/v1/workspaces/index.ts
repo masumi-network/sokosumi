@@ -18,7 +18,10 @@ import mountPostWorkspaceDesignMdAdHoc from "./design-md/adhoc/post.js";
 import mountGetWorkspaceDesignMd from "./design-md/get.js";
 import mountListWorkspaceSocialPosts from "./social-posts/get.js";
 
-const app = new OpenAPIHonoWithAuth({ includeWorkspaceContext: true });
+const app = new OpenAPIHonoWithAuth({
+  includeWorkspaceContext: true,
+  coworkerRouteGroup: "workspaces",
+});
 
 mountGetWorkspaceAdDataConsent(app);
 mountPutWorkspaceAdDataConsent(app);

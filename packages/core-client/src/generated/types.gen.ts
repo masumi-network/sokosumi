@@ -3215,6 +3215,14 @@ export type VendorLogos = {
     dark: string | null;
 };
 
+export const VendorTrustTier = {
+    FIRST_PARTY: 'FIRST_PARTY',
+    VERIFIED: 'VERIFIED',
+    THIRD_PARTY: 'THIRD_PARTY'
+} as const;
+
+export type VendorTrustTier = typeof VendorTrustTier[keyof typeof VendorTrustTier];
+
 export type Vendor = {
     id: string;
     createdAt: Date;
@@ -3222,12 +3230,14 @@ export type Vendor = {
     name: string;
     slug: string;
     logos: VendorLogos;
+    trustTier?: VendorTrustTier;
 };
 
 export type CreateVendorRequest = {
     name: string;
     slug: string;
     logos?: VendorLogosInput;
+    trustTier?: VendorTrustTier & unknown;
 };
 
 export type VendorLogosInput = {
@@ -3243,6 +3253,7 @@ export type PatchVendorRequest = {
      * Whether this vendor appears in GET /v1/vendors. Platform admin only.
      */
     listed?: boolean;
+    trustTier?: VendorTrustTier & unknown;
 };
 
 export type AgentListItem = CardanoAgentListItem | X402Agent;
@@ -19173,6 +19184,10 @@ export type Coworker = {
     updatedAt: Date;
     archivedAt: Date | null;
     isWhitelisted: boolean;
+    /**
+     * One-way revocable Mainnet grandfathering flag for pre-existing whitelisted coworkers.
+     */
+    legacyUnrestricted?: boolean;
     /**
      * Sort priority for coworker lists. Higher numbers appear first.
      */
@@ -100442,6 +100457,21 @@ export type ListCmoPlansErrors = {
         };
     };
     /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Polar is not configured
      */
     503: {
@@ -116697,6 +116727,10 @@ export type PatchCoworkersByIdData = {
          * Enabled coworker capabilities. Empty array means the coworker has no enabled capabilities.
          */
         capabilities?: Array<'chat' | 'tasks'>;
+        /**
+         * Admin only. One-way revocable: only `false` is accepted to revoke legacy grandfathering.
+         */
+        legacyUnrestricted?: boolean;
     };
     path: {
         id: string;

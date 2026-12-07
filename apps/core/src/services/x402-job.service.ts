@@ -109,6 +109,11 @@ export interface HireX402JobInput {
     db: SharedDb,
   ) => Promise<NetworkScope>;
   /**
+   * Optional check run only for fresh hires (after idempotent replay lookup),
+   * before contacting the external resource or charging credits.
+   */
+  preflightFreshHire?: () => Promise<void> | void;
+  /**
    * Repeats the caller's access check inside each serializable transaction
    * and returns the payer it reads now. A payer other than `owner` is a 409.
    */
@@ -231,6 +236,7 @@ async function hireAdmitted(
   billed: BilledParty,
 ): Promise<HireX402JobResult> {
   const { catalogScope, agentId, request, owner } = input;
+  await input.preflightFreshHire?.();
 
   // 2. The agent, its listing gates and the requested resource.
   const resource = normalizeResourceUrl(request.resource);

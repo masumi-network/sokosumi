@@ -1,3 +1,4 @@
+import { VendorTrustTier } from "@sokosumi/database";
 import { waitUntil } from "@vercel/functions";
 
 import {
@@ -101,6 +102,12 @@ export async function resolveAgentApiKeyAuthContext(
         select: {
           archivedAt: true,
           vendorId: true,
+          legacyUnrestricted: true,
+          vendor: {
+            select: {
+              trustTier: true,
+            },
+          },
         },
       },
       sokoBot: {
@@ -139,6 +146,9 @@ export async function resolveAgentApiKeyAuthContext(
       actor: "coworker",
       coworkerId: apiKey.coworkerId,
       vendorId: apiKey.coworker.vendorId,
+      trustTier:
+        apiKey.coworker.vendor?.trustTier ?? VendorTrustTier.THIRD_PARTY,
+      legacyUnrestricted: apiKey.coworker.legacyUnrestricted ?? false,
     };
   }
 

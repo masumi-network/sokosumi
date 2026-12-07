@@ -2466,6 +2466,13 @@ enum VendorPermission {
 }
 
 
+enum VendorTrustTier {
+  FIRST_PARTY
+  VERIFIED
+  THIRD_PARTY
+}
+
+
 enum VendorGrantStatus {
   PENDING
   GRANTED
@@ -2499,6 +2506,10 @@ model Vendor {
   /// Platform-created vendors are listed; self-service vendors stay unlisted
   /// until a platform admin lists them.
   listed Boolean @default(true)
+
+  /// Platform-managed trust classification gating direct coworker billing and
+  /// third-party credit safety rules. Self-service vendors default to THIRD_PARTY.
+  trustTier VendorTrustTier @default(THIRD_PARTY)
 
   coworkers     Coworker[]
   vendorGrants  VendorGrant[]
@@ -3988,6 +3999,9 @@ model Coworker {
   archivedAt DateTime?
 
   isWhitelisted Boolean  @default(false)
+  /// One-way revocable Mainnet grandfathering flag for pre-existing whitelisted
+  /// coworkers. Always false for newly created coworkers and on Preprod.
+  legacyUnrestricted Boolean @default(false)
   priority      Int      @default(0)
   capabilities  String[] @default([])
 

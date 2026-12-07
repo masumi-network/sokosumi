@@ -9,6 +9,10 @@ import { masumiClients } from "@/clients/masumi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import {
+  requireTaskStatusChargeable,
+  requireThirdPartyMainnetSpendAllowed,
+} from "@/helpers/coworker-credit-safety";
+import {
   badGateway,
   badRequest,
   conflict,
@@ -265,6 +269,9 @@ async function runX402ChargePhase(
   // serializable transaction below repeats the row read and remains the
   // authority for every state transition and lease.
   const needsPricing = preflightPayment === null;
+  if (needsPricing) {
+    requireTaskStatusChargeable(task.status);
+  }
   const [readySources, creditCosts] = await Promise.all([
     x402ReadySources(catalogScope),
     needsPricing ? requireRates(catalogScope) : Promise.resolve(undefined),
@@ -319,6 +326,7 @@ async function runX402ChargePhase(
         );
       }
 
+      requireTaskStatusChargeable(task.status);
       await requireSeparateAuditPurchaseAllowed(tx, taskId);
 
       if (!readySources || !creditCosts) {
@@ -374,6 +382,7 @@ async function runX402ChargePhase(
         { userId: task.ownerId, organizationId: task.organizationId },
         tx,
       );
+      requireThirdPartyMainnetSpendAllowed(authContext, scope);
 
       // Dynamic registry entries intentionally carry no price. The resource
       // server's 402 is therefore the quote, and a caller-controlled ceiling

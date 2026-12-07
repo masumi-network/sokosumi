@@ -217,9 +217,10 @@ model Agent {
 
   exampleOutput ExampleOutput[] @relation("ExampleOutputAgent")
 
-  userAgentRating UserAgentRating[]
-  jobs            Job[]
-  x402Payments    TaskX402Payment[]
+  userAgentRating   UserAgentRating[]
+  jobs              Job[]
+  x402Payments      TaskX402Payment[]
+  taskPaymentClaims TaskPaymentClaim[]
 
   tags       Tag[]      @relation("AgentTag")
   categories Category[] @relation("AgentCategory")
@@ -966,6 +967,10 @@ model TaskPaymentClaim {
   taskEventId String?    @unique
 
 
+  /// Catalog Agent resolved during pre-debit Masumi verification.
+  agentId String?
+  agent   Agent?  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
   transactionId String      @unique
   transaction   Transaction @relation("TransactionTaskPaymentClaim", fields: [transactionId], references: [id], onDelete: Restrict)
 
@@ -973,6 +978,7 @@ model TaskPaymentClaim {
   refundTransaction   Transaction? @relation("RefundedTransactionTaskPaymentClaim", fields: [refundTransactionId], references: [id], onDelete: Restrict)
 
   @@unique([network, blockchainIdentifier])
+  @@index([agentId])
   @@index([network, status, nextAttemptAt])
   @@index([network, reviewRequiredAt, nextAttemptAt])
   @@map("task_payment_claim")

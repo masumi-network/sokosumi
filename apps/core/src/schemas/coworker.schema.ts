@@ -169,6 +169,11 @@ export const coworkerSchema = z
     updatedAt: dateTimeSchema,
     archivedAt: dateTimeSchema.nullable(),
     isWhitelisted: z.boolean().openapi({ example: true }),
+    legacyUnrestricted: z.boolean().default(false).openapi({
+      example: false,
+      description:
+        "One-way revocable Mainnet grandfathering flag for pre-existing whitelisted coworkers.",
+    }),
     priority: z.number().int().openapi({
       example: 10,
       description:

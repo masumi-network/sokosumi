@@ -1,4 +1,4 @@
-import { type Vendor } from "@sokosumi/database";
+import { type Vendor, VendorTrustTier } from "@sokosumi/database";
 
 import {
   adminVendorSchema,
@@ -17,6 +17,7 @@ export function mapVendor(vendor: Vendor) {
       light: vendor.logoLight,
       dark: vendor.logoDark,
     },
+    trustTier: vendor.trustTier ?? VendorTrustTier.THIRD_PARTY,
   });
 }
 

@@ -234,6 +234,12 @@ enum VendorPermission {
   workspace @map("workspace")
 }
 
+enum VendorTrustTier {
+  FIRST_PARTY
+  VERIFIED
+  THIRD_PARTY
+}
+
 enum VendorGrantStatus {
   PENDING
   GRANTED
@@ -265,6 +271,10 @@ model Vendor {
   /// Platform-created vendors are listed; self-service vendors stay unlisted
   /// until a platform admin lists them.
   listed Boolean @default(true)
+
+  /// Platform-managed trust classification gating direct coworker billing and
+  /// third-party credit safety rules. Self-service vendors default to THIRD_PARTY.
+  trustTier VendorTrustTier @default(THIRD_PARTY)
 
   coworkers     Coworker[]
   vendorGrants  VendorGrant[]
@@ -1507,9 +1517,10 @@ model Agent {
 
   exampleOutput ExampleOutput[] @relation("ExampleOutputAgent")
 
-  userAgentRating UserAgentRating[]
-  jobs            Job[]
-  x402Payments    TaskX402Payment[]
+  userAgentRating   UserAgentRating[]
+  jobs              Job[]
+  x402Payments      TaskX402Payment[]
+  taskPaymentClaims TaskPaymentClaim[]
 
   tags       Tag[]      @relation("AgentTag")
   categories Category[] @relation("AgentCategory")
@@ -2374,6 +2385,9 @@ model Coworker {
   archivedAt DateTime?
 
   isWhitelisted Boolean  @default(false)
+  /// One-way revocable Mainnet grandfathering flag for pre-existing whitelisted
+  /// coworkers. Always false for newly created coworkers and on Preprod.
+  legacyUnrestricted Boolean @default(false)
   priority      Int      @default(0)
   capabilities  String[] @default([])
 
@@ -4269,6 +4283,10 @@ model TaskPaymentClaim {
   taskEventId String?    @unique
   taskEvent   TaskEvent? @relation(fields: [taskEventId], references: [id], onDelete: SetNull)
 
+  /// Catalog Agent resolved during pre-debit Masumi verification.
+  agentId String?
+  agent   Agent?  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
   transactionId String      @unique
   transaction   Transaction @relation("TransactionTaskPaymentClaim", fields: [transactionId], references: [id], onDelete: Restrict)
 
@@ -4276,6 +4294,7 @@ model TaskPaymentClaim {
   refundTransaction   Transaction? @relation("RefundedTransactionTaskPaymentClaim", fields: [refundTransactionId], references: [id], onDelete: Restrict)
 
   @@unique([network, blockchainIdentifier])
+  @@index([agentId])
   @@index([network, status, nextAttemptAt])
   @@index([network, reviewRequiredAt, nextAttemptAt])
   @@map("task_payment_claim")

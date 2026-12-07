@@ -2,6 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireUserAuthContext } from "@/middleware/auth";
 import { cmoSubscriptionPlanSchema } from "@/schemas/cmo.schema";
 import { getCmoCatalog } from "@/services/cmo-catalog.service";
 
@@ -18,12 +19,14 @@ const route = createRoute({
       "The CMO plans",
     ),
     401: jsonErrorResponse("Unauthorized"),
+    403: jsonErrorResponse("Forbidden"),
     503: jsonErrorResponse("Polar is not configured"),
   },
 });
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
+    requireUserAuthContext(c.var.authContext);
     const { plans } = await getCmoCatalog();
     return ok(c, z.array(cmoSubscriptionPlanSchema).parse(plans));
   });

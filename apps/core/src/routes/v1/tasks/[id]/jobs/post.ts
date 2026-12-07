@@ -1,5 +1,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
+import {
+  requireTaskStatusChargeable,
+  requireThirdPartyMainnetSpendAllowed,
+} from "@/helpers/coworker-credit-safety";
 import { forbidden } from "@/helpers/error";
 import { createAgentJobForUser } from "@/helpers/job";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -63,6 +67,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // creation uses POST /agents/{id}/jobs.
     // See SOK-554: per-coworker delegation authz before broadening this.
     const task = await requireTaskCollaboration(authContext, taskId);
+    requireTaskStatusChargeable(task.status);
+    requireThirdPartyMainnetSpendAllowed(authContext, c.var.networkScope);
 
     const { agentId, inputData, inputSchema, maxCredits, name } =
       c.req.valid("json");
@@ -87,6 +93,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       taskContext: {
         taskId,
       },
+      masumiDisputeWindowAuthContext: authContext,
     });
 
     return created(

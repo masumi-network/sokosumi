@@ -10,6 +10,11 @@ import {
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import {
+  requireDirectCoworkerBillingAllowed,
+  requireTaskStatusChargeable,
+  requireThirdPartyMainnetSpendAllowed,
+} from "@/helpers/coworker-credit-safety";
+import {
   conflict,
   internalServerError,
   unprocessableEntity,
@@ -40,7 +45,9 @@ import {
   requireTaskWorkerContext,
 } from "@/helpers/task-worker-context";
 import { publishTaskEventData } from "@/lib/ably/publish";
+import { verifyMasumiTaskPaymentCatalog } from "@/lib/agent-catalog/masumi-task-payment";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   createCoreLogger,
@@ -243,12 +250,17 @@ function mountTaskEventRoute(
       let preprodGeneration: number | undefined;
 
       if (requestsCharge && !crawlStepCharged) {
+        if (credits != null && credits > 0) {
+          requireDirectCoworkerBillingAllowed(authContext);
+        }
+        requireTaskStatusChargeable(task.status);
         const namedNetwork = masumiPayment?.PaymentSource?.network;
         const scope = await paymentScope(c, {
           payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
+        requireThirdPartyMainnetSpendAllowed(authContext, scope);
         // SEO audits are Mainnet's: their billing reads Mainnet's ledger
         // only. `prepareAuditSettlement`'s read above tells (a settlement
         // without an analysis never gets here), so this reads nothing; never
@@ -362,6 +374,7 @@ function mountTaskEventRoute(
           },
           taskEventId: createdEvent.id,
           transactionId,
+          agentId: verifiedMasumiAgentId,
           tx,
         });
       }
@@ -441,6 +454,28 @@ function mountTaskEventRoute(
         crawlStepCharged,
       };
     };
+    let verifiedMasumiAgentId: string | null = null;
+    if (isAgentAuthContext(authContext) && body.masumiPayment !== undefined) {
+      const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
+      requireTaskStatusChargeable(preflightTask.status);
+      const namedNetwork = body.masumiPayment.PaymentSource?.network;
+      const preflightScope = await paymentScope(c, {
+        payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+        billed: {
+          userId: preflightTask.ownerId,
+          organizationId: preflightTask.organizationId,
+        },
+        db: prisma,
+      });
+      requireThirdPartyMainnetSpendAllowed(authContext, preflightScope);
+      const verified = await verifyMasumiTaskPaymentCatalog({
+        scope: preflightScope,
+        authContext,
+        masumiPayment: body.masumiPayment,
+      });
+      verifiedMasumiAgentId = verified.agentId;
+    }
+
     const commitEvent = (checkedStart?: string) =>
       serializableTransaction(
         (tx) => writeEvent(tx, checkedStart),

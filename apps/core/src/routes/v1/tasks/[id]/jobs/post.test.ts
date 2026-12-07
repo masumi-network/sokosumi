@@ -1,4 +1,4 @@
-import { TaskStatus } from "@sokosumi/database";
+import { TaskStatus, VendorTrustTier } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthVariables } from "@/middleware/auth";
@@ -43,7 +43,16 @@ describe("POST /tasks/{id}/jobs", () => {
 
     app.use("*", async (c, next) => {
       c.set("isAuthenticated", true);
-      c.set("authContext", authContext);
+      c.set(
+        "authContext",
+        authContext.actor === "coworker" && authContext.trustTier === undefined
+          ? {
+              ...authContext,
+              trustTier: VendorTrustTier.FIRST_PARTY,
+              legacyUnrestricted: true,
+            }
+          : authContext,
+      );
       c.set("networkScope", REQUEST_SCOPE);
 
       return await next();
@@ -172,6 +181,7 @@ describe("POST /tasks/{id}/jobs", () => {
       creatorUserId: null,
       organizationId: "org_123",
       workspaceId: "11111111-1111-7111-8111-111111111111",
+      status: TaskStatus.READY,
     });
     const app = createApp({
       actor: "coworker",

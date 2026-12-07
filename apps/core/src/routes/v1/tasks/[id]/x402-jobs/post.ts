@@ -1,6 +1,10 @@
 import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskCollaboration } from "@/helpers/access-control";
+import {
+  requireTaskStatusChargeable,
+  requireThirdPartyMainnetSpendAllowed,
+} from "@/helpers/coworker-credit-safety";
 import { forbidden } from "@/helpers/error";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -81,10 +85,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         : { kind: "coworker", coworkerId: authContext.coworkerId },
       taskId,
       keyScope: `task:${taskId}`,
-      paymentScope: (payloadNetwork, billed, db) =>
-        paymentScope(c, { payloadNetwork, billed, db }),
+      paymentScope: async (payloadNetwork, billed, db) => {
+        const scope = await paymentScope(c, { payloadNetwork, billed, db });
+        requireThirdPartyMainnetSpendAllowed(authContext, scope);
+        return scope;
+      },
+      preflightFreshHire: () => {
+        requireTaskStatusChargeable(task.status);
+      },
       authorize: async (tx) => {
         const now = await requireTaskCollaboration(authContext, taskId, tx);
+        requireTaskStatusChargeable(now.status);
         return {
           ownerId: now.ownerId,
           organizationId: now.organizationId,

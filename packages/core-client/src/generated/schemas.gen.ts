@@ -12625,6 +12625,16 @@ export const VendorLogosSchema = {
     ]
 } as const;
 
+export const VendorTrustTierSchema = {
+    type: 'string',
+    enum: [
+        'FIRST_PARTY',
+        'VERIFIED',
+        'THIRD_PARTY'
+    ],
+    default: 'THIRD_PARTY'
+} as const;
+
 export const VendorSchema = {
     type: 'object',
     properties: {
@@ -12650,6 +12660,9 @@ export const VendorSchema = {
         },
         logos: {
             $ref: '#/components/schemas/VendorLogos'
+        },
+        trustTier: {
+            $ref: '#/components/schemas/VendorTrustTier'
         }
     },
     required: [
@@ -12680,6 +12693,16 @@ export const CreateVendorRequestSchema = {
         },
         logos: {
             $ref: '#/components/schemas/VendorLogosInput'
+        },
+        trustTier: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/VendorTrustTier'
+                },
+                {
+                    description: 'Platform-managed vendor trust tier. Defaults to THIRD_PARTY.'
+                }
+            ]
         }
     },
     required: [
@@ -12730,6 +12753,16 @@ export const PatchVendorRequestSchema = {
         listed: {
             type: 'boolean',
             description: 'Whether this vendor appears in GET /v1/vendors. Platform admin only.'
+        },
+        trustTier: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/VendorTrustTier'
+                },
+                {
+                    description: 'Platform-managed vendor trust tier. Platform admin only.'
+                }
+            ]
         }
     }
 } as const;
@@ -80610,6 +80643,12 @@ export const CoworkerSchema = {
         isWhitelisted: {
             type: 'boolean',
             example: true
+        },
+        legacyUnrestricted: {
+            type: 'boolean',
+            default: false,
+            example: false,
+            description: 'One-way revocable Mainnet grandfathering flag for pre-existing whitelisted coworkers.'
         },
         priority: {
             type: 'integer',
