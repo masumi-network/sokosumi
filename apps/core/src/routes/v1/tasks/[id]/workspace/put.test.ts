@@ -295,6 +295,8 @@ function mockTransaction(tx: TransactionMock) {
   prismaTransactionMock.mockImplementation(async (callback) => {
     return await callback({
       ...tx,
+      coworker: { findFirst: async () => null },
+      taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
       projectSeoAnalysis: { findUnique: async () => null },
     });
   });
@@ -456,6 +458,8 @@ describe("PUT /tasks/{id}/workspace", () => {
       data: {
         workspaceId: "11111111-1111-4111-8111-111111111111",
         projectId: null,
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
       },
     });
     expect(jobUpdateManyMock).toHaveBeenCalledWith({
@@ -996,6 +1000,8 @@ describe("PUT /tasks/{id}/workspace", () => {
       data: {
         workspaceId: "11111111-1111-4111-8111-111111111111",
         projectId: null,
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
       },
     });
   });

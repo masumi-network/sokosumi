@@ -1,5 +1,9 @@
 import * as Sentry from "@sentry/node";
-import { PricingType, TaskX402PaymentStatus } from "@sokosumi/database";
+import {
+  PricingType,
+  TaskSpendApprovalRail,
+  TaskX402PaymentStatus,
+} from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { isX402PaymentIdentifierAdvertised } from "@sokosumi/masumi/schemas";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
@@ -9,8 +13,8 @@ import { masumiClients } from "@/clients/masumi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import {
+  isRestrictedThirdPartyCoworker,
   requireTaskStatusChargeable,
-  requireThirdPartyMainnetSpendAllowed,
 } from "@/helpers/coworker-credit-safety";
 import {
   badGateway,
@@ -106,6 +110,8 @@ export interface PayTaskX402Input {
   paymentRequired: unknown;
   /** Caller's pre-charge ceiling in credits — see the request schema. */
   maxCredits?: number;
+  /** Optional single-use TaskSpendApproval voucher id. */
+  approvalId?: string | null;
   /**
    * The scope whose credits the payment spends (`paymentScope`), asked once
    * the 402's chain is known, before the charge.
@@ -382,7 +388,6 @@ async function runX402ChargePhase(
         { userId: task.ownerId, organizationId: task.organizationId },
         tx,
       );
-      requireThirdPartyMainnetSpendAllowed(authContext, scope);
 
       // Dynamic registry entries intentionally carry no price. The resource
       // server's 402 is therefore the quote, and a caller-controlled ceiling
@@ -464,6 +469,28 @@ async function runX402ChargePhase(
         currentStatus: task.status,
         scope,
         tx,
+        ...(authContext.actor === "coworker"
+          ? {
+              attribution: {
+                coworkerId: authContext.coworkerId,
+                workspaceId: task.workspaceId,
+                taskId,
+              },
+            }
+          : {}),
+        ...(isRestrictedThirdPartyCoworker(authContext, scope.network)
+          ? {
+              coworkerSpendGuard: {
+                authContext,
+                workspaceId: task.workspaceId,
+                taskId,
+                rail: TaskSpendApprovalRail.X402_PAYMENT,
+                agentId: input.agentId,
+                approvalId: input.approvalId ?? null,
+                idempotencyKey: input.idempotencyKey,
+              },
+            }
+          : {}),
       });
 
       if (charge.eventStatus != null) {

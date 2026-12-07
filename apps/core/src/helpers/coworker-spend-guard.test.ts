@@ -1,0 +1,378 @@
+import {
+  CoworkerGrantStatus,
+  CoworkerSpendPolicy,
+  TaskSpendApprovalRail,
+  TaskSpendApprovalReason,
+  TaskSpendApprovalStatus,
+  TaskStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CoworkerAuthenticationContext } from "@/middleware/auth";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
+
+const {
+  prismaTransactionMock,
+  prismaApprovalUpdateManyMock,
+  prismaApprovalFindFirstMock,
+  createNotificationMock,
+} = vi.hoisted(() => ({
+  prismaTransactionMock: vi.fn(),
+  prismaApprovalUpdateManyMock: vi.fn().mockResolvedValue({ count: 0 }),
+  prismaApprovalFindFirstMock: vi.fn().mockResolvedValue(null),
+  createNotificationMock: vi.fn().mockResolvedValue({ created: true }),
+}));
+
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    $transaction: prismaTransactionMock,
+    taskSpendApproval: {
+      updateMany: prismaApprovalUpdateManyMock,
+      findFirst: prismaApprovalFindFirstMock,
+    },
+  },
+}));
+
+vi.mock("@/helpers/notifications", () => ({
+  createNotification: createNotificationMock,
+}));
+
+vi.mock("@/helpers/task-notifications", () => ({
+  dispatchTaskNotification: vi.fn().mockResolvedValue(undefined),
+}));
+
+import { enforceCoworkerSpendGuard } from "./coworker-spend-guard";
+
+const CENTS = 10_000_000_000n;
+const scope = testNetworkScope();
+
+const thirdPartyAuth: CoworkerAuthenticationContext = {
+  actor: "coworker",
+  coworkerId: "cow_tp",
+  vendorId: "vendor_tp",
+  trustTier: VendorTrustTier.THIRD_PARTY,
+  legacyUnrestricted: false,
+};
+
+function makeMainTx(overrides: Record<string, unknown> = {}) {
+  return {
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockResolvedValue([{ spent24h: 0n, spent30d: 0n }]),
+    coworkerGrant: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    task: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: "tsk_1",
+        maxCents: null,
+        autoApproveSpendWithinCap: false,
+      }),
+    },
+    taskSpendApproval: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    ...overrides,
+  } as unknown as Parameters<typeof enforceCoworkerSpendGuard>[0]["tx"];
+}
+
+describe("enforceCoworkerSpendGuard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("bypasses non-restricted coworkers (FIRST_PARTY or legacyUnrestricted)", async () => {
+    const tx = makeMainTx();
+    const res = await enforceCoworkerSpendGuard({
+      guard: {
+        authContext: {
+          ...thirdPartyAuth,
+          trustTier: VendorTrustTier.FIRST_PARTY,
+        },
+        workspaceId: "ws_1",
+        taskId: "tsk_1",
+        rail: TaskSpendApprovalRail.JOB,
+        agentId: "agent_1",
+      },
+      scope,
+      quotedCents: 5n * CENTS,
+      tx,
+    });
+    expect(res.consumeApprovalId).toBeNull();
+    expect(tx.coworkerGrant.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("rejects paused and NONE spend policy grants immediately", async () => {
+    const tx = makeMainTx();
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_1",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: new Date(),
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+    } as never);
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED },
+    });
+
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_1",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.NONE,
+    } as never);
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
+    });
+  });
+
+  it("parks a TaskSpendApproval in a committed side-tx under APPROVE_EACH and rejects duplicates", async () => {
+    const sideTx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      taskSpendApproval: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findFirst: vi.fn().mockResolvedValueOnce(null),
+        create: vi.fn().mockResolvedValueOnce({
+          id: "apr_1",
+          quotedCents: 35_000_000_000n,
+          reason: TaskSpendApprovalReason.APPROVE_EACH,
+        }),
+      },
+      task: {
+        update: vi.fn().mockResolvedValueOnce({ id: "tsk_1" }),
+      },
+      taskEvent: {
+        create: vi.fn().mockResolvedValueOnce({ id: "evt_1" }),
+      },
+    };
+    prismaTransactionMock.mockImplementation(
+      async (cb: (t: unknown) => unknown) => cb(sideTx),
+    );
+
+    const tx = makeMainTx();
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 35_000_000_000n,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: {
+        kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_REQUIRED,
+        extensions: { approvalId: "apr_1" },
+      },
+    });
+    expect(sideTx.task.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "tsk_1" },
+        data: { status: TaskStatus.APPROVAL_REQUIRED },
+      }),
+    );
+
+    // Duplicate while pending throws spend_approval_pending
+    prismaApprovalFindFirstMock.mockResolvedValueOnce({
+      id: "apr_1",
+      idempotencyKey: "other_key",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+          agentId: "agent_1",
+          idempotencyKey: "new_key",
+        },
+        scope,
+        quotedCents: 35_000_000_000n,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: {
+        kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_PENDING,
+        extensions: { approvalId: "apr_1" },
+      },
+    });
+  });
+
+  it("allows opt-in Task autoApproveSpendWithinCap within task.maxCents even under APPROVE_EACH", async () => {
+    const queryRawMock = vi
+      .fn()
+      // 2 FOR UPDATE locks
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      // getCoworkerRollingSpendCents
+      .mockResolvedValueOnce([{ spent24h: 0n, spent30d: 0n }])
+      // getTaskCoworkerSpentCents
+      .mockResolvedValueOnce([{ spent: 2n * CENTS }]);
+
+    const tx = makeMainTx({
+      $queryRaw: queryRawMock,
+      task: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "tsk_1",
+          maxCents: 10n * CENTS,
+          autoApproveSpendWithinCap: true,
+        }),
+      },
+    });
+
+    const result = await enforceCoworkerSpendGuard({
+      guard: {
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        taskId: "tsk_1",
+        rail: TaskSpendApprovalRail.JOB,
+        agentId: "agent_1",
+      },
+      scope,
+      quotedCents: 5n * CENTS,
+      tx,
+    });
+
+    expect(result.consumeApprovalId).toBeNull();
+  });
+
+  it("validates APPROVED voucher and rejects tampered agentId or higher quote", async () => {
+    const future = new Date(Date.now() + 3_600_000);
+    const tx = makeMainTx({
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "apr_ok" }]),
+    });
+    vi.mocked(tx.taskSpendApproval.findUnique).mockResolvedValueOnce({
+      id: "apr_ok",
+      taskId: "tsk_1",
+      coworkerId: "cow_tp",
+      workspaceId: "ws_1",
+      network: "mainnet",
+      rail: TaskSpendApprovalRail.JOB,
+      agentId: "agent_1",
+      quotedCents: 5n * CENTS,
+      status: TaskSpendApprovalStatus.APPROVED,
+      expiresAt: future,
+    } as never);
+
+    const ok = await enforceCoworkerSpendGuard({
+      guard: {
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        taskId: "tsk_1",
+        rail: TaskSpendApprovalRail.JOB,
+        agentId: "agent_1",
+        approvalId: "apr_ok",
+      },
+      scope,
+      quotedCents: 5n * CENTS,
+      tx,
+    });
+    expect(ok.consumeApprovalId).toBe("apr_ok");
+
+    // Tampered agentId fails with spend_approval_invalid
+    vi.mocked(tx.taskSpendApproval.findUnique).mockResolvedValueOnce({
+      id: "apr_bad",
+      taskId: "tsk_1",
+      coworkerId: "cow_tp",
+      workspaceId: "ws_1",
+      network: "mainnet",
+      rail: TaskSpendApprovalRail.JOB,
+      agentId: "agent_1",
+      quotedCents: 5n * CENTS,
+      status: TaskSpendApprovalStatus.APPROVED,
+      expiresAt: future,
+    } as never);
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_evil",
+          approvalId: "apr_bad",
+        },
+        scope,
+        quotedCents: 5n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_INVALID },
+    });
+
+    // Higher quoted price than approved fails with spend_approval_invalid
+    vi.mocked(tx.taskSpendApproval.findUnique).mockResolvedValueOnce({
+      id: "apr_price",
+      taskId: "tsk_1",
+      coworkerId: "cow_tp",
+      workspaceId: "ws_1",
+      network: "mainnet",
+      rail: TaskSpendApprovalRail.JOB,
+      agentId: "agent_1",
+      quotedCents: 5n * CENTS,
+      status: TaskSpendApprovalStatus.APPROVED,
+      expiresAt: future,
+    } as never);
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+          approvalId: "apr_price",
+        },
+        scope,
+        quotedCents: 6n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_INVALID },
+    });
+  });
+});

@@ -82,7 +82,7 @@ export function isLegacyUnrestrictedCoworker(
 export function isRestrictedThirdPartyCoworker(
   authContext: AuthenticationContext,
   network?: Network,
-): boolean {
+): authContext is CoworkerAuthenticationContext {
   if (!isCoworkerAuthContext(authContext)) {
     return false;
   }

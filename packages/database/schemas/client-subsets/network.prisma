@@ -343,6 +343,19 @@ model Transaction {
   organizationId String?
 
 
+  /// Coworker billing attribution (stamped on coworker-initiated spends and copied onto refunds).
+  /// SQL-only partial covering indexes (INCLUDE cannot be expressed in Prisma):
+  /// - Transaction_coworker_workspace_createdAt_idx ("coworkerId", "workspaceId", "createdAt" DESC) INCLUDE ("amount") WHERE "coworkerId" IS NOT NULL
+  /// - Transaction_task_createdAt_idx ("taskId", "createdAt" DESC) INCLUDE ("amount", "coworkerId") WHERE "taskId" IS NOT NULL
+  coworkerId String?
+
+
+  workspaceId String?    @db.Uuid
+
+
+  taskId String?
+
+
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
 
@@ -875,6 +888,7 @@ model SokoBotScheduleRunChange {
 enum TaskPaymentClaimStatus {
   PENDING
   PURCHASED
+  DISPUTE_REQUESTED
   REFUNDED
 }
 
@@ -970,6 +984,12 @@ model TaskPaymentClaim {
   /// Catalog Agent resolved during pre-debit Masumi verification.
   agentId String?
   agent   Agent?  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  /// User-initiated Masumi 7-day dispute metadata (FK-free like TaskPaymentClaimAction).
+  disputeRequestedAt    DateTime?
+  disputeRequestedById  String?
+  disputeReason         String?
+  disputeReminderSentAt DateTime?
 
   transactionId String      @unique
   transaction   Transaction @relation("TransactionTaskPaymentClaim", fields: [transactionId], references: [id], onDelete: Restrict)

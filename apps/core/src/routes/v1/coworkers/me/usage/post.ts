@@ -95,8 +95,12 @@ async function spendUsage(input: {
   userId: string;
   organizationId: string | null;
   cents: bigint;
+  attribution: {
+    coworkerId: string;
+    workspaceId: string | null;
+  };
 }): Promise<string> {
-  const { scope, tx, userId, organizationId, cents } = input;
+  const { scope, tx, userId, organizationId, cents, attribution } = input;
   let charge: SpendResult<"in_full_or_zero">;
   try {
     charge = await spend({
@@ -106,6 +110,7 @@ async function spendUsage(input: {
       payer: { userId, organizationId, projectId: null },
       quotedCents: cents,
       mode: "in_full_or_zero",
+      attribution,
     });
   } catch (error) {
     // `@sokosumi/database` throws no HTTPException: only the scope's refusal is one.
@@ -233,6 +238,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         billed: { userId, organizationId },
         db: tx,
       });
+      const workspace = await tx.workspace.findFirst({
+        where: organizationId ? { organizationId } : { userId },
+        select: { id: true },
+      });
       const cents = convertCreditsToCents(credits);
       const transactionId = await spendUsage({
         scope,
@@ -240,6 +249,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         userId,
         organizationId,
         cents,
+        attribution: {
+          coworkerId,
+          workspaceId: workspace?.id ?? null,
+        },
       });
 
       // On the debit's Network, in its transaction. The id and times as

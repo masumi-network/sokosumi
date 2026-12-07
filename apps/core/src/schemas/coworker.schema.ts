@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { CoworkerGrantStatus, CoworkerSpendPolicy } from "@sokosumi/database";
 
 import {
   COWORKER_CAPABILITIES,
@@ -162,6 +163,18 @@ export const coworkerSummarySchema = z
   })
   .openapi("CoworkerSummary");
 
+export const coworkerWorkspaceGrantSummarySchema = z
+  .object({
+    status: z.enum(CoworkerGrantStatus),
+    pausedAt: dateTimeSchema.nullable(),
+    spendPolicy: z.enum(CoworkerSpendPolicy),
+    defaultTaskMaxCredits: z.number().nullable(),
+    maxDailyCredits: z.number().nullable(),
+    maxMonthlyCredits: z.number().nullable(),
+    spent24hCredits: z.number(),
+  })
+  .openapi("CoworkerWorkspaceGrantSummary");
+
 export const coworkerSchema = z
   .object({
     id: z.string().openapi({ example: "cow_123" }),
@@ -211,5 +224,7 @@ export const coworkerSchema = z
       }
       return val;
     }, coworkerMetadataSchema.nullable()),
+    workspaceGrant: coworkerWorkspaceGrantSummarySchema.nullable().optional(),
+    suggestedTaskMaxCredits: z.number().optional(),
   })
   .openapi("Coworker");

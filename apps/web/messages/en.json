@@ -1219,6 +1219,89 @@
     },
     "TimeAgo": {
       "justNow": "just now"
+    },
+    "CoworkerGrants": {
+      "title": "Third-party Coworker safety & spend limits",
+      "description": "Control which third-party Coworkers can join Tasks, spend credits, or access workspace data.",
+      "loadError": "Could not load Coworker safety settings.",
+      "retry": "Retry",
+      "taskAddPolicyTitle": "When someone adds a third-party Coworker to a Task",
+      "taskAddPolicyDescription": "Controls whether third-party Coworkers can be assigned to Tasks in this workspace.",
+      "taskAddPolicy": {
+        "APPROVE_EACH_TASK": "Approve each Task",
+        "GRANTED_COWORKERS": "Granted Coworkers only",
+        "BLOCK_THIRD_PARTY": "Block third-party"
+      },
+      "taskAddPolicyHint": {
+        "APPROVE_EACH_TASK": "Members can assign third-party Coworkers; each charge follows their grant policy.",
+        "GRANTED_COWORKERS": "Only third-party Coworkers with an active workspace grant can be assigned.",
+        "BLOCK_THIRD_PARTY": "Prevent assigning any third-party Coworker in this workspace."
+      },
+      "policySaveSuccess": "Third-party Coworker policy updated.",
+      "policySaveError": "Could not update third-party Coworker policy.",
+      "grantsListTitle": "Coworker grants",
+      "grantsEmpty": "No third-party Coworker grants in this workspace yet. Grants appear here once a Coworker is added to a Task.",
+      "statusPaused": "Paused",
+      "statusRevoked": "Revoked",
+      "meterWithCap": "{spent} / {cap} credits spent in last 24h ({percent}%)",
+      "meterNoCap": "{spent} credits spent in last 24h",
+      "pause": "Pause",
+      "resume": "Resume",
+      "edit": "Edit",
+      "closeEditor": "Close",
+      "spendPolicyHeading": "Credit spend policy",
+      "spendPolicy": {
+        "NONE": "No spending",
+        "APPROVE_EACH": "Approve each spend",
+        "CAPPED": "Capped spend",
+        "UNLIMITED": "Unlimited spend"
+      },
+      "spendPolicyHint": {
+        "NONE": "Block all credit spending by this Coworker.",
+        "APPROVE_EACH": "Pause every charge for Task owner or admin approval.",
+        "CAPPED": "Auto-approve within the credit caps below; ask above them.",
+        "UNLIMITED": "Allow agent spending without workspace caps."
+      },
+      "capsHeading": "Credit caps (optional)",
+      "applySuggested": "Apply suggested ({credits} cr)",
+      "capPerCharge": "Per charge",
+      "capDaily": "Rolling 24h",
+      "capMonthly": "Rolling 30d",
+      "capDefaultTask": "Default per Task",
+      "capNonePlaceholder": "No limit",
+      "scopesHeading": "Workspace scopes",
+      "usageBlockedForThirdParty": "Disabled for third-party Coworkers.",
+      "scope": {
+        "tasks_collaborate": "Collaborate on assigned Tasks",
+        "credits_spend_agents": "Spend credits on verified agents",
+        "credits_charge_usage": "Charge direct Coworker usage",
+        "tasks_create_and_schedule": "Create and schedule Tasks",
+        "workspace_data_read": "Read workspace Projects & Drive",
+        "workspace_data_write": "Write workspace Projects & Drive"
+      },
+      "scopeHint": {
+        "tasks_collaborate": "Read and post updates on Tasks assigned to this Coworker.",
+        "credits_spend_agents": "Hire verified agents or pay Masumi/x402 charges under the spend policy.",
+        "credits_charge_usage": "Bill direct usage fees (first-party & verified Coworkers only).",
+        "tasks_create_and_schedule": "Create new Tasks and schedules in this workspace.",
+        "workspace_data_read": "List and read Projects and Drive files in this workspace.",
+        "workspace_data_write": "Create or modify Projects and Drive files in this workspace."
+      },
+      "revoke": "Revoke grant",
+      "discard": "Discard",
+      "saveChanges": "Save changes",
+      "cancel": "Cancel",
+      "revokeDialogTitle": "Revoke {name}?",
+      "revokeDialogDescription": "This immediately cancels pending spend approvals, pauses schedules, and blocks this Coworker from spending in this workspace.",
+      "revokeConfirm": "Revoke grant",
+      "saveSuccess": "Saved safety settings for {name}.",
+      "saveError": "Could not save Coworker grant.",
+      "pauseSuccess": "Paused {name}.",
+      "pauseError": "Could not pause Coworker.",
+      "resumeSuccess": "Resumed {name}.",
+      "resumeError": "Could not resume Coworker.",
+      "revokeSuccess": "Revoked grant for {name}.",
+      "revokeError": "Could not revoke Coworker grant."
     }
   },
   "Join": {
@@ -1592,7 +1675,8 @@
         "chip": "{label}: {value}",
         "removeFilter": "Remove filter {filter}",
         "clearAll": "Clear all",
-        "searchLabel": "Search"
+        "searchLabel": "Search",
+        "coworkerLabel": "Coworker"
       },
       "Empty": {
         "title": "No transactions yet",
@@ -1626,7 +1710,11 @@
           "contacts": "Find people"
         },
         "sokoBotTurns": "{count, plural, one {# interaction} other {# interactions}}",
-        "sokoBotTurnsList": "{name}'s interactions"
+        "sokoBotTurnsList": "{name}'s interactions",
+        "viaCoworker": "via {name}",
+        "disputeWindowOpen": "Dispute window open",
+        "disputeRequested": "Dispute requested",
+        "disputeRefunded": "Refunded"
       },
       "Export": {
         "button": "Export CSV",
@@ -2341,7 +2429,51 @@
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
         },
-        "attachingSeoReport": "Finalizing your SEO report and attaching files…"
+        "attachingSeoReport": "Finalizing your SEO report and attaching files…",
+        "SpendApproval": {
+          "regionLabel": "Coworker spend approval",
+          "unknownCoworker": "This Coworker",
+          "unknownAgent": "this agent",
+          "factLineMasumi": "{coworkerName} wants to spend {credits} credits on {agentName} · Masumi 7-day escrow",
+          "factLineStandard": "{coworkerName} wants to spend {credits} credits on {agentName}",
+          "overageHint": "{credits} credits above the current cap",
+          "readOnlyHint": "Only the Task owner or a workspace admin can approve spend.",
+          "approveCredits": "Approve {credits} credits",
+          "moreOptions": "More approval options",
+          "approveAndAutoSpend": "Approve and auto-spend up to {credits} cr on this Task",
+          "raiseDailyCap": "Raise daily cap…",
+          "deny": "Deny",
+          "approveSuccess": "Approved {credits} credits for this Task.",
+          "approveAutoSuccess": "Approved and enabled auto-spend up to {credits} credits on this Task.",
+          "raiseCapSuccess": "Raised daily cap and approved this spend.",
+          "approveError": "Could not approve this spend request.",
+          "denySuccess": "Spend request denied.",
+          "denyError": "Could not deny this spend request.",
+          "raiseCapDialogTitle": "Raise daily cap for {coworkerName}",
+          "raiseCapDialogDescription": "Set a higher 24-hour credit cap so this {credits}-credit charge can proceed.",
+          "dailyCapLabel": "Daily cap (credits)",
+          "invalidDailyCap": "Enter a positive credit amount.",
+          "cancel": "Cancel",
+          "raiseCapConfirm": "Raise cap and approve"
+        },
+        "DisputeWindow": {
+          "sectionLabel": "Masumi payment dispute window",
+          "unknownAgent": "agent",
+          "openLineWithDate": "{credits} credits paid to {agentName} · Masumi dispute window closes {date}",
+          "openLine": "{credits} credits paid to {agentName} · Masumi dispute window open",
+          "disputedLine": "{credits} credits paid to {agentName} · Dispute requested (refund pending settlement)",
+          "refundedLine": "{credits} credits paid to {agentName} · Refunded via Masumi dispute",
+          "requestDispute": "Request dispute",
+          "dialogTitle": "Request a Masumi dispute",
+          "dialogDescription": "Dispute this {credits}-credit escrow payment before the 7-day unlock window closes.",
+          "reasonLabel": "Reason (optional)",
+          "reasonPlaceholder": "Describe what went wrong with the delivered output…",
+          "alsoPauseCoworker": "Also pause {coworkerName} from spending in this workspace",
+          "cancel": "Cancel",
+          "confirmDispute": "Submit dispute",
+          "success": "Dispute requested. Credits will be refunded once settled on-chain.",
+          "error": "Could not submit dispute request."
+        }
       },
       "NewTask": {
         "ContextAttachments": {
@@ -2433,7 +2565,21 @@
         "discardTitle": "Discard this task?",
         "discardDescription": "The title and description you typed will be lost.",
         "keepEditing": "Keep editing",
-        "discard": "Discard"
+        "discard": "Discard",
+        "CoworkerSafety": {
+          "regionLabel": "Third-party Coworker safety",
+          "thirdPartyHeading": "Third-party Coworker · {vendorName}",
+          "policyPaused": "Paused",
+          "policyNone": "No spending",
+          "policyApproveEach": "Approve each spend",
+          "policyCapped": "Capped spend",
+          "policyUnlimited": "Unlimited spend",
+          "canSummary": "Can work on this Task and request agent spend",
+          "cantSummary": "Cannot read other workspace Tasks or charge direct usage fees",
+          "taskCapLabel": "Task credit cap",
+          "suggestedCapHint": "Suggested (+25%): {credits} cr",
+          "autoApproveWithinCap": "Auto-approve charges within this Task cap"
+        }
       },
       "EditTask": {
         "title": "Edit task",
@@ -17942,7 +18088,12 @@
         "paymentFailed": "A subscription payment failed",
         "creditsAdded": "{credits} credits were added to your balance",
         "subscriptionEnding": "Your subscription ends when the current period does",
-        "followUp": "Your billing still needs your attention"
+        "followUp": "Your billing still needs your attention",
+        "thirdPartyCoworkerSpend": "{coworkerName} spent {credits} credits on {agentName} for {taskName}",
+        "coworkerCapWarning": "{coworkerName} reached {percent}% of its {window} credit cap ({spentCredits} / {limitCredits} credits)",
+        "coworkerCapReached": "{coworkerName} hit 100% of its {window} credit cap ({spentCredits} / {limitCredits} credits)",
+        "masumiDisputeWindowExpiring": "Less than 24 hours left to dispute {credits} credits paid by {coworkerName} on {taskName}",
+        "masumiDisputeRefunded": "{credits} credits were refunded from your Masumi dispute"
       },
       "Project": {
         "closed": "{projectName} is now closed",

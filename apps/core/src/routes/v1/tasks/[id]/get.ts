@@ -1,5 +1,8 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { TaskSpendApprovalStatus } from "@sokosumi/database";
+import { convertCentsToCredits } from "@sokosumi/utils";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
+import { computeSuggestedTaskCapCents } from "@/helpers/coworker-grants";
 import { badRequest, notFound } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -23,6 +26,8 @@ import { requireWorkspaceContext } from "@/middleware/workspace";
 import { taskSchema } from "@/schemas/task.schema";
 import { loadTaskSeoAuditLink } from "@/services/seo-task-audit-link";
 import { buildTaskIncludeForViewer } from "@/types/task";
+import { loadTaskPaymentClaimSummaries } from "./payments/dispute-routes";
+import { mapTaskSpendApprovalToSummary } from "./spend-approvals/routes";
 
 const paramsSchema = z.object({
   id: z.string().openapi({
@@ -135,18 +140,50 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     // A coworker reads only what it is assigned; parent names would leak.
-    const [ancestors, seoAudit] = await Promise.all([
-      isCoworkerAuthContext(authContext)
-        ? []
-        : loadTaskAncestors(task.parentTaskId, prisma),
-      loadTaskSeoAuditLink(c.var, task.id),
-    ]);
+    const [ancestors, seoAudit, pendingApproval, paymentClaims] =
+      await Promise.all([
+        isCoworkerAuthContext(authContext)
+          ? []
+          : loadTaskAncestors(task.parentTaskId, prisma),
+        loadTaskSeoAuditLink(c.var, task.id),
+        "taskSpendApproval" in prisma && prisma.taskSpendApproval
+          ? prisma.taskSpendApproval.findFirst({
+              where: {
+                taskId: task.id,
+                status: TaskSpendApprovalStatus.PENDING,
+                expiresAt: { gt: new Date() },
+              },
+              include: { coworker: { select: { name: true } } },
+            })
+          : Promise.resolve(null),
+        isCoworkerAuthContext(authContext)
+          ? []
+          : loadTaskPaymentClaimSummaries(task.id, c.var.networkScope).catch(
+              () => [],
+            ),
+      ]);
+    let pendingSpendApproval = null;
+    if (pendingApproval) {
+      const suggestedCents = await computeSuggestedTaskCapCents({
+        coworkerId: pendingApproval.coworkerId,
+        workspaceId: pendingApproval.workspaceId,
+        networkScope: c.var.networkScope,
+      }).catch(() => null);
+      pendingSpendApproval = {
+        ...mapTaskSpendApprovalToSummary(pendingApproval),
+        ...(suggestedCents !== null
+          ? { suggestedTaskMaxCredits: convertCentsToCredits(suggestedCents) }
+          : {}),
+      };
+    }
     return ok(
       c,
       taskSchema.parse({
         ...mapTask(await withTaskResponseJobs(task, jobScope), authContext),
         ancestors,
         seoAudit,
+        pendingSpendApproval,
+        paymentClaims,
       }),
     );
   });

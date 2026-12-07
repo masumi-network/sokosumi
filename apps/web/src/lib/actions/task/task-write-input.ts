@@ -67,6 +67,8 @@ export async function createTaskFromDescription(
     priority?: TaskPriority;
     /** `YYYY-MM-DD`. */
     dueOn?: string;
+    maxCredits?: number | null;
+    autoApproveSpendWithinCap?: boolean;
   },
 ): Promise<Task> {
   const trimmedDescription = input.description.trim();
@@ -114,5 +116,9 @@ export async function createTaskFromDescription(
     ...(trimmedName ? { name: trimmedName } : {}),
     ...(input.priority ? { priority: input.priority } : {}),
     ...(input.dueOn ? { dueOn: input.dueOn } : {}),
+    ...(input.maxCredits !== undefined ? { maxCredits: input.maxCredits } : {}),
+    ...(input.autoApproveSpendWithinCap !== undefined
+      ? { autoApproveSpendWithinCap: input.autoApproveSpendWithinCap }
+      : {}),
   });
 }

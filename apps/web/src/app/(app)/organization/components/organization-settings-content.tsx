@@ -17,6 +17,7 @@ import { OrganizationVendorGrants } from "@/app/organizations/[organizationSlug]
 import { AdDataConsentSettings } from "@/components/ad-data-consent/ad-data-consent-settings";
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
 import { BillingPortalErrorToast } from "@/components/billing/billing-portal-error-toast";
+import { WorkspaceCoworkerGrantsCard } from "@/components/coworker-grants/workspace-coworker-grants-card";
 import { OrganizationLogo } from "@/components/organizations/organization-logo";
 import { OrganizationRoleBadge } from "@/components/organizations/role-badge";
 import { TeamStandupSettings } from "@/components/team-standup/team-standup-settings";
@@ -157,6 +158,12 @@ export async function OrganizationSettingsContent({
         ) : null}
         {isOwnerOrAdmin ? (
           <OrganizationCreditSpendCard organizationId={organization.id} />
+        ) : null}
+        {isOwnerOrAdmin ? (
+          <WorkspaceCoworkerGrantsCard
+            organizationId={organization.id}
+            organizationSlug={organization.slug}
+          />
         ) : null}
         {isOwnerOrAdmin ? (
           <OrganizationVendorGrants organizationId={organization.id} />

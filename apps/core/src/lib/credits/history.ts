@@ -37,6 +37,10 @@ export interface TransactionHistoryRow {
   taskEventComment: string | null;
   coworkerId: string | null;
   coworkerName: string | null;
+  coworkerImage?: string | null;
+  claimStatus?: string | null;
+  claimPurchasePayload?: unknown;
+  claimDisputeRequestedAt?: Date | null;
   sokoBotId: string | null;
   sokoBotName: string | null;
   sokoBotTurnSource: string | null;
@@ -75,6 +79,8 @@ export interface BuildTransactionHistoryParams {
   scope: "owned" | "workspace";
   /** Only rows for this Task: its charges, its Jobs' charges and their refunds. */
   taskId?: string;
+  /** Only rows attributed to this Coworker. */
+  coworkerId?: string;
   userContext: UserContext;
   workspaceContext: WorkspaceContext;
 }
@@ -164,6 +170,10 @@ function buildFilterSql(
     filters.push(PrismaRaw.sql`ledger."taskRef" = ${params.taskId}`);
   }
 
+  if (params.coworkerId) {
+    filters.push(PrismaRaw.sql`ledger."coworkerId" = ${params.coworkerId}`);
+  }
+
   return filters;
 }
 
@@ -240,8 +250,12 @@ function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
       tk."archivedAt" IS NOT NULL AS "taskArchived",
       te."id" AS "taskEventId",
       te."comment" AS "taskEventComment",
-      cu."coworkerId" AS "coworkerId",
+      COALESCE(t."coworkerId", cu."coworkerId") AS "coworkerId",
       cw."name" AS "coworkerName",
+      cw."image" AS "coworkerImage",
+      tpc."status"::TEXT AS "claimStatus",
+      tpc."purchasePayload" AS "claimPurchasePayload",
+      tpc."disputeRequestedAt" AS "claimDisputeRequestedAt",
       sbu."sokoBotId"::TEXT AS "sokoBotId",
       sb."name" AS "sokoBotName",
       sbt."source"::TEXT AS "sokoBotTurnSource",
@@ -302,7 +316,8 @@ function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
     ) AS te ON TRUE
     LEFT JOIN ${sharedTable("task")} AS tk ON tk."id" = te."taskId"
     LEFT JOIN ${params.billingScope.networkTable("coworker_usage")} AS cu ON cu."transactionId" = t."id"
-    LEFT JOIN ${sharedTable("coworker")} AS cw ON cw."id" = cu."coworkerId"
+    LEFT JOIN ${sharedTable("coworker")} AS cw ON cw."id" = COALESCE(t."coworkerId", cu."coworkerId")
+    LEFT JOIN ${params.billingScope.networkTable("task_payment_claim")} AS tpc ON tpc."transactionId" = t."id"
     LEFT JOIN ${sharedTable("seo_audit_chat_turn")} AS sch ON ${shared.seoChat}
     LEFT JOIN ${params.billingScope.networkTable("soko_bot_usage")} AS sbu ON sbu."transactionId" = t."id"
     LEFT JOIN ${sharedTable("soko_bot")} AS sb ON sb."id" = sbu."sokoBotId"
@@ -402,6 +417,10 @@ export async function findTransactionHistoryPage(
       ledger."taskEventComment",
       ledger."coworkerId",
       ledger."coworkerName",
+      ledger."coworkerImage",
+      ledger."claimStatus",
+      ledger."claimPurchasePayload",
+      ledger."claimDisputeRequestedAt",
       ledger."sokoBotId",
       ledger."sokoBotName",
       ledger."sokoBotTurnSource",

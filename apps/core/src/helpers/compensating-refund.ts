@@ -16,6 +16,10 @@ export interface CompensatingRefundInput {
     amount: bigint;
     bucket: { projectId: string | null };
   }[];
+  /** Optional coworker billing attribution copied from the original spend Transaction. */
+  coworkerId?: string | null;
+  workspaceId?: string | null;
+  taskId?: string | null;
 }
 
 /** Selects, on the spend transaction, what the refund needs to keep its scopes. */
@@ -100,6 +104,13 @@ export async function createCompensatingRefund(
         amount,
         organizationId: input.organizationId,
         userId,
+        ...(input.coworkerId !== undefined && {
+          coworkerId: input.coworkerId,
+        }),
+        ...(input.workspaceId !== undefined && {
+          workspaceId: input.workspaceId,
+        }),
+        ...(input.taskId !== undefined && { taskId: input.taskId }),
         sourceCreditBucket: {
           create: {
             ...(mintsIds && { id: uuidv7() }),

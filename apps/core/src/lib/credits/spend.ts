@@ -3,6 +3,12 @@ import {
   InsufficientBalanceError,
 } from "@sokosumi/database/repositories";
 
+import {
+  type CoworkerSpendGuardContext,
+  consumeTaskSpendApproval,
+  emitCoworkerCapAlertsIfNeeded,
+  enforceCoworkerSpendGuard,
+} from "@/helpers/coworker-spend-guard";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 
 import {
@@ -64,6 +70,14 @@ export interface SpendInput<
   /** The price, in cents. */
   quotedCents: bigint;
   mode: Mode;
+  /** Optional coworker billing attribution stamped on the debit Transaction row. */
+  attribution?: {
+    coworkerId?: string | null;
+    workspaceId?: string | null;
+    taskId?: string | null;
+  };
+  /** Optional atomic Spend Guard context for third-party coworker debits. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 }
 
 /** The price was paid in full: one debit of the price. */
@@ -207,7 +221,16 @@ export async function spend<Kind extends SpendKind>(
   input: SpendInput<"up_to_balance", Kind>,
 ): Promise<SpendResult<"up_to_balance", Kind>>;
 export async function spend(input: SpendInput): Promise<SpendResult> {
-  const { scope, tx, kind, payer, quotedCents, mode } = input;
+  const {
+    scope,
+    tx,
+    kind,
+    payer,
+    quotedCents,
+    mode,
+    attribution,
+    coworkerSpendGuard,
+  } = input;
   const { userId, organizationId, projectId } = payer;
   // A scope that refuses its Network throws here: a failed preparation.
   const network = await inStage("preparation", () => scope.network);
@@ -215,15 +238,50 @@ export async function spend(input: SpendInput): Promise<SpendResult> {
   if (!charges) {
     await inStage("preparation", () => requireRecordedSpendKind(kind, network));
   }
+  const guardResult = coworkerSpendGuard
+    ? await enforceCoworkerSpendGuard({
+        guard: coworkerSpendGuard,
+        scope,
+        quotedCents,
+        tx,
+      })
+    : { consumeApprovalId: null, capAlertCheck: null };
+
   const record = async (cents: bigint, consumptions: Consumptions) => {
     const createdAt = new Date();
     const transactionId = await inStage("write", () =>
       creditBucketRepository.recordSpend(
         network,
-        { userId, organizationId, cents, consumptions, createdAt },
+        {
+          userId,
+          organizationId,
+          cents,
+          consumptions,
+          createdAt,
+          ...(attribution
+            ? {
+                coworkerId: attribution.coworkerId ?? null,
+                workspaceId: attribution.workspaceId ?? null,
+                taskId: attribution.taskId ?? null,
+              }
+            : {}),
+        },
         tx,
       ),
     );
+    if (guardResult.consumeApprovalId) {
+      await inStage("write", () =>
+        consumeTaskSpendApproval(
+          tx,
+          guardResult.consumeApprovalId as string,
+          transactionId,
+          createdAt,
+        ),
+      );
+    }
+    if (guardResult.capAlertCheck) {
+      void emitCoworkerCapAlertsIfNeeded(guardResult.capAlertCheck);
+    }
     return { transactionId, createdAt };
   };
 

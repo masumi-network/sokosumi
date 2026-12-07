@@ -12,6 +12,7 @@ import { v7 as uuidv7 } from "uuid";
 import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import {
   badGateway,
   badRequest,
@@ -113,6 +114,8 @@ export interface HireX402JobInput {
    * before contacting the external resource or charging credits.
    */
   preflightFreshHire?: () => Promise<void> | void;
+  /** Optional Phase 2 Spend Guard context for third-party coworker x402 hires. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
   /**
    * Repeats the caller's access check inside each serializable transaction
    * and returns the payer it reads now. A payer other than `owner` is a 409.
@@ -501,6 +504,14 @@ async function hireAdmitted(
     name,
     projectId,
     taskId: input.taskId,
+    ...(input.coworkerSpendGuard
+      ? {
+          coworkerSpendGuard: {
+            ...input.coworkerSpendGuard,
+            agentName: name,
+          },
+        }
+      : {}),
   };
   const start = {
     kind: "x402" as const,

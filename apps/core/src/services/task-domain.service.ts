@@ -16,6 +16,7 @@ import {
   type TaskAssigner,
 } from "@/helpers/access-control";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import {
   badRequest,
   conflict,
@@ -102,6 +103,10 @@ export interface CreateTaskDomainInput {
   runAt?: Date | null;
   /** The day the Task should be done by, at 00:00 UTC. */
   dueOn?: Date | null;
+  /** Optional per-Task credit budget in cents. */
+  maxCents?: bigint | null;
+  /** Opt-in: allow third-party coworker charges within caps on this Task. */
+  autoApproveSpendWithinCap?: boolean;
   channel?: Channel;
   /** Server-reserved effect identity, committed with this operation. */
   effectEventId?: string;
@@ -180,6 +185,14 @@ export async function requireTaskReferences(
       input.workspaceId,
       tx,
       input.assigneeAuthorization ?? taskAssigner(input.actor),
+    );
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: input.workspaceId,
+        coworkerId: input.assigneeId,
+        actorKind: input.actor.kind,
+      },
+      tx,
     );
   }
   if (
@@ -356,6 +369,8 @@ export async function createTaskForActor(
       pendingVendorGrantId: pendingGrant?.pendingVendorGrantId ?? null,
       runAt: input.runAt ?? null,
       dueOn: input.dueOn ?? null,
+      maxCents: input.maxCents ?? null,
+      autoApproveSpendWithinCap: input.autoApproveSpendWithinCap ?? false,
       events: {
         create: taskCreationEvents({
           status,

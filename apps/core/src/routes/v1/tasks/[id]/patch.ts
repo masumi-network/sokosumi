@@ -18,6 +18,10 @@ import {
 } from "@/helpers/access-control";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
+import {
+  assertWorkspaceThirdPartyTaskAddAllowed,
+  optionalCreditsToCents,
+} from "@/helpers/coworker-grants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
   conflict,
@@ -145,6 +149,16 @@ export const patchTaskRequestSchema = z
         "The day the Task should be done by (YYYY-MM-DD); null clears it. A request that changes only dueOn also works outside draft, queued and ready, except on a Task parked in GRANT_PENDING.",
       example: "2026-11-20",
     }),
+    maxCredits: z.number().finite().min(0).nullable().optional().openapi({
+      description:
+        "Optional per-Task credit cap. Null clears the per-Task cap.",
+      example: 10,
+    }),
+    autoApproveSpendWithinCap: z.boolean().optional().openapi({
+      description:
+        "Opt-in: allow assigned third-party Coworker charges within active caps on this Task without per-charge approval.",
+      example: false,
+    }),
   })
   .superRefine((data, ctx) => {
     refineAssigneeXorConflict(data, ctx);
@@ -171,6 +185,8 @@ export const patchTaskRequestSchema = z
       data.priority === undefined &&
       data.runAt === undefined &&
       data.dueOn === undefined &&
+      data.maxCredits === undefined &&
+      data.autoApproveSpendWithinCap === undefined &&
       data.workspaceTagIds === undefined &&
       data.dismissedWorkspaceTagIds === undefined &&
       data.dismissedTopicIds === undefined
@@ -238,6 +254,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       priority,
       runAt,
       dueOn,
+      maxCredits,
+      autoApproveSpendWithinCap,
       workspaceTagIds,
       expectedWorkspaceTagIds,
       dismissedWorkspaceTagIds,
@@ -246,10 +264,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const editsWorkspaceTags =
       workspaceTagIds !== undefined || dismissedWorkspaceTagIds !== undefined;
     const editsTags = editsWorkspaceTags || dismissedTopicIds !== undefined;
-    // A due date belongs to the work, not the brief, so it may change while
-    // the Task runs or after it ends. The same applies to workspace tags.
+    const editsBudget =
+      maxCredits !== undefined || autoApproveSpendWithinCap !== undefined;
+    // A due date, tags, or credit budget cap may change while the Task runs.
     const onlyDueOnOrTags =
-      (dueOn !== undefined || editsTags) &&
+      (dueOn !== undefined || editsTags || editsBudget) &&
       name === undefined &&
       requestedDescription === undefined &&
       projectId === undefined &&
@@ -369,6 +388,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             kind: "user",
             userId: userContext.userId,
           },
+        );
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: task.workspaceId,
+            coworkerId: assigneeWrite.assigneeId,
+            actorKind: "user",
+          },
+          tx,
         );
       }
       if (assigneeWrite?.assigneeSokoBotId) {
@@ -523,6 +550,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ...(assigneeWrite ?? {}),
             ...(runAtWrite !== undefined && { runAt: runAtWrite }),
             ...(dueOnWrite !== undefined && { dueOn: dueOnWrite }),
+            ...(assigneeWrite &&
+            nextAssigneeId !== task.assigneeId &&
+            maxCredits === undefined
+              ? { maxCents: null }
+              : maxCredits !== undefined
+                ? { maxCents: optionalCreditsToCents(maxCredits) ?? null }
+                : {}),
+            ...(assigneeWrite &&
+            nextAssigneeId !== task.assigneeId &&
+            autoApproveSpendWithinCap === undefined
+              ? { autoApproveSpendWithinCap: false }
+              : autoApproveSpendWithinCap !== undefined
+                ? { autoApproveSpendWithinCap }
+                : {}),
             ...(nextStatus !== task.status ? { status: nextStatus } : {}),
           },
           include: taskJobProjectionInclude(

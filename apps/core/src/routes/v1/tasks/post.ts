@@ -5,6 +5,7 @@ import { calendarDateSchema } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
+import { optionalCreditsToCents } from "@/helpers/coworker-grants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { badRequest, errorResponseSchema, forbidden } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
@@ -138,6 +139,16 @@ export const createTaskRequestSchema = z
       description:
         "The day the Task should be done by (YYYY-MM-DD). Omitted or null leaves it without one.",
       example: "2026-11-20",
+    }),
+    maxCredits: z.number().finite().min(0).nullable().optional().openapi({
+      description:
+        "Optional per-Task credit cap. Null or omitted leaves the Task without a per-Task cap.",
+      example: 10,
+    }),
+    autoApproveSpendWithinCap: z.boolean().optional().openapi({
+      description:
+        "Opt-in: allow assigned third-party Coworker charges within active caps on this Task without per-charge approval.",
+      example: false,
     }),
     channel: taskEventChannelField.optional(),
     origin: taskEventDeprecatedOriginField.optional(),
@@ -358,6 +369,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           status: runAt ? TaskStatus.QUEUED : body.status,
           runAt,
           dueOn: body.dueOn ? new Date(`${body.dueOn}T00:00:00.000Z`) : null,
+          maxCents: optionalCreditsToCents(body.maxCredits) ?? null,
+          autoApproveSpendWithinCap: body.autoApproveSpendWithinCap ?? false,
           channel: body.channel,
           visibility: body.visibility,
           priority: body.priority,

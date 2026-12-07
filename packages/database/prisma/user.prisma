@@ -114,6 +114,10 @@ model User {
   vendorGrantsResolved  VendorGrant[] @relation("VendorGrantResolvedBy")
   vendorGrantsRequested VendorGrant[] @relation("VendorGrantRequestedBy")
 
+  coworkerGrantsResolved     CoworkerGrant[]     @relation("CoworkerGrantResolvedBy")
+  coworkerGrantsRequested    CoworkerGrant[]     @relation("CoworkerGrantRequestedBy")
+  taskSpendApprovalsApproved TaskSpendApproval[] @relation("TaskSpendApprovalApprovedBy")
+
   coworkerWorkspaceAccessResolved  CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessResolvedBy")
   coworkerWorkspaceAccessRequested CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessRequestedBy")
 

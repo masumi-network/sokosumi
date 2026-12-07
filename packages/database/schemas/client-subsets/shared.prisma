@@ -2416,6 +2416,10 @@ model Workspace {
   organizationId String?       @unique
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  /// Controls how third-party Coworkers join Tasks in this Workspace.
+  thirdPartyCoworkerTaskPolicy ThirdPartyCoworkerTaskPolicy @default(APPROVE_EACH_TASK)
+
+
 
   taskViewPreferences      TaskViewPreference[]
   tasks                    Task[]
@@ -2429,6 +2433,8 @@ model Workspace {
   scheduleCreateOperations TaskScheduleCreateOperation[]
   notifications            Notification[]
   vendorGrants             VendorGrant[]
+  coworkerGrants           CoworkerGrant[]
+  taskSpendApprovals       TaskSpendApproval[]
   coworkerWorkspaceAccess  CoworkerWorkspaceAccess[]
   sokoBotTurns             SokoBotTurn[]
   sokoBotPendingDecisions  SokoBotPendingDecision[]
@@ -2656,6 +2662,135 @@ model CoworkerWorkspaceAccess {
   @@index([workspaceId, status])
   @@index([coworkerId, status])
   @@map("coworker_workspace_access")
+}
+
+
+enum ThirdPartyCoworkerTaskPolicy {
+  APPROVE_EACH_TASK
+  GRANTED_COWORKERS
+  BLOCK_THIRD_PARTY
+}
+
+
+enum CoworkerGrantStatus {
+  PENDING
+  GRANTED
+  DENIED
+  REVOKED
+}
+
+
+enum CoworkerSpendPolicy {
+  NONE
+  APPROVE_EACH
+  CAPPED
+  UNLIMITED
+}
+
+
+/// Per-Coworker × Workspace permissions, spend policy, limits, and pause/revoke state.
+model CoworkerGrant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  coworkerId String
+  coworker   Coworker @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  status      CoworkerGrantStatus @default(PENDING)
+  pausedAt    DateTime?
+  scopes      String[]            @default([])
+  spendPolicy CoworkerSpendPolicy @default(APPROVE_EACH)
+
+  maxPerChargeCents   BigInt?
+  maxDailyCents       BigInt?
+  maxMonthlyCents     BigInt?
+  defaultTaskMaxCents BigInt?
+  expiresAt           DateTime?
+
+  requestedByUserId String?
+  requestedBy       User?   @relation("CoworkerGrantRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolvedBy   User?     @relation("CoworkerGrantResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([coworkerId, workspaceId])
+  @@index([workspaceId, status])
+  @@index([coworkerId, status])
+  @@map("coworker_grant")
+}
+
+
+enum TaskSpendApprovalStatus {
+  PENDING
+  APPROVED
+  CONSUMED
+  DENIED
+  EXPIRED
+  CANCELED
+}
+
+
+enum TaskSpendApprovalRail {
+  JOB
+  X402_JOB
+  X402_PAYMENT
+  MASUMI_PAYMENT
+}
+
+
+enum TaskSpendApprovalReason {
+  APPROVE_EACH
+  CAP_EXCEEDED
+}
+
+
+/// Single-use step-up spend approval voucher for third-party Coworker charges on a Task.
+/// At most one PENDING approval per Task (partial unique index).
+model TaskSpendApproval {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  coworkerId String
+  coworker   Coworker @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  network        String                  @default("mainnet")
+  rail           TaskSpendApprovalRail
+  /// Plain Network Agent ID (no cross-schema FK).
+  agentId        String?
+  agentName      String?
+  quotedCents    BigInt
+  reason         TaskSpendApprovalReason
+  overageCents   BigInt?
+  idempotencyKey String?
+  status         TaskSpendApprovalStatus @default(PENDING)
+
+  expiresAt DateTime
+
+  approvedAt   DateTime?
+  approvedById String?
+  approvedBy   User?     @relation("TaskSpendApprovalApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  consumedAt            DateTime?
+  /// Plain Network Transaction ID (no cross-schema FK).
+  consumedTransactionId String?
+
+  @@unique([taskId], map: "task_spend_approval_taskId_pending_key", where: { status: "PENDING" })
+  @@index([taskId, status])
+  @@index([workspaceId, coworkerId, status])
+  @@index([taskId, idempotencyKey])
+  @@map("task_spend_approval")
 }
 
 
@@ -4023,9 +4158,12 @@ model Coworker {
   sokoBotId String?  @unique @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
-  coworkerApiKeys CoworkerApiKey[]
-  assignments     CoworkerAssignment[]
-  workspaceAccess CoworkerWorkspaceAccess[]
+  coworkerApiKeys    CoworkerApiKey[]
+  assignments        CoworkerAssignment[]
+  workspaceAccess    CoworkerWorkspaceAccess[]
+  coworkerGrants     CoworkerGrant[]
+  taskSpendApprovals TaskSpendApproval[]
+
 
   assignedTasks           Task[]                   @relation("TaskAssignee")
   createdTasks            Task[]                   @relation("TaskCreatorCoworker")
@@ -8555,9 +8693,18 @@ model Task {
   /// Target status after vendor workspace grant approval. Only set while status is GRANT_PENDING.
   grantResumeStatus GrantResumeStatus?
 
+  /// Optional per-Task credit budget in cents (null = no per-Task cap).
+  maxCents                  BigInt?
+  /// Opt-in: allow third-party Coworker charges within caps without per-charge approval on this Task.
+  autoApproveSpendWithinCap Boolean   @default(false)
+  /// Last time the Task Owner viewed this Task (used to suppress redundant 24h pre-expiry Masumi dispute reminders).
+  ownerLastViewedAt         DateTime?
+
   share PublicShare?
 
   events             TaskEvent[]
+  spendApprovals     TaskSpendApproval[]
+
   sokoBotWatches     SokoBotTaskWatch[]
 
   files              TaskFile[]
@@ -9005,6 +9152,10 @@ model User {
 
   vendorGrantsResolved  VendorGrant[] @relation("VendorGrantResolvedBy")
   vendorGrantsRequested VendorGrant[] @relation("VendorGrantRequestedBy")
+
+  coworkerGrantsResolved     CoworkerGrant[]     @relation("CoworkerGrantResolvedBy")
+  coworkerGrantsRequested    CoworkerGrant[]     @relation("CoworkerGrantRequestedBy")
+  taskSpendApprovalsApproved TaskSpendApproval[] @relation("TaskSpendApprovalApprovedBy")
 
   coworkerWorkspaceAccessResolved  CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessResolvedBy")
   coworkerWorkspaceAccessRequested CoworkerWorkspaceAccess[] @relation("CoworkerWorkspaceAccessRequestedBy")

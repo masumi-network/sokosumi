@@ -16,9 +16,11 @@ import { withBoardPreview } from "@/hooks/effects/use-pending-created-tasks";
 import { updateTask } from "@/lib/actions/task/action";
 import { toTaskContextSelectionInput } from "./task-context-attachments";
 
+import type { TaskBudgetState } from "./use-task-budget-state";
 import type { useTaskFormModel } from "./use-task-form-model";
 export function useTaskFormSubmission(
   model: ReturnType<typeof useTaskFormModel>,
+  taskBudget?: TaskBudgetState,
 ) {
   const {
     mode,
@@ -146,6 +148,7 @@ export function useTaskFormSubmission(
           ...(runAt ? { runAt } : {}),
           ...(priority !== TaskPriority.NONE ? { priority } : {}),
           ...(dueOn ? { dueOn } : {}),
+          ...(taskBudget ? taskBudget.resolveSubmitFields() : {}),
         });
         if (!result.ok) {
           toast.error(createFailedMessage);
@@ -251,6 +254,7 @@ export function useTaskFormSubmission(
     name,
     priority,
     dueOn,
+    taskBudget,
     createMore,
     onCreateMore,
     labels.taskCreated,

@@ -1,9 +1,14 @@
+import { CoworkerGrantStatus } from "@sokosumi/database";
+import { workspaceRepository } from "@sokosumi/database/repositories";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { createMiddleware } from "hono/factory";
 
 import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import { getCoworkerGrant, grantHasScope } from "@/helpers/coworker-grants";
 import { forbidden } from "@/helpers/error";
+import prisma from "@/lib/db/prisma";
 import type { AuthEnv } from "@/middleware/auth";
+import type { CoworkerGrantScope } from "@/schemas/coworker-grant.schema";
 
 export type ThirdPartyCoworkerRouteGroup =
   | "tasks"
@@ -12,7 +17,9 @@ export type ThirdPartyCoworkerRouteGroup =
   | "coworkers"
   | "chats"
   | "users"
-  | "workspaces";
+  | "workspaces"
+  | "projects"
+  | "drive";
 
 interface AllowedRoutePattern {
   readonly methods: readonly string[];
@@ -133,6 +140,51 @@ const ALLOWED_SUBPATHS_BY_GROUP: Readonly<
       pattern: /^\/(?!calendar(?:\/|$)|design-md(?:\/|$))[^/]+$/,
     },
   ],
+  // Projects and Drive are denied by default and opened strictly per granted CoworkerGrant scope.
+  projects: [],
+  drive: [],
+};
+
+interface ScopedRoutePattern extends AllowedRoutePattern {
+  readonly scope: CoworkerGrantScope;
+}
+
+const SCOPED_SUBPATHS_BY_GROUP: Readonly<
+  Partial<Record<ThirdPartyCoworkerRouteGroup, readonly ScopedRoutePattern[]>>
+> = {
+  tasks: [
+    {
+      methods: ["GET", "POST", "PATCH", "DELETE"],
+      pattern: /^\/schedules(?:\/.*)?$/,
+      scope: "tasks.create_and_schedule",
+    },
+  ],
+  projects: [
+    {
+      methods: ["GET"],
+      pattern: /^\/(?:[^/]+(?:\/(?:context-md|design-md|brand-brain))?)?$/,
+      scope: "workspace.data.read",
+    },
+    {
+      methods: ["PUT", "POST"],
+      pattern:
+        /^\/[^/]+\/(?:brand-brain(?:\/answers)?|social-posts|newsletter)$/,
+      scope: "workspace.data.write",
+    },
+  ],
+  drive: [
+    {
+      methods: ["GET"],
+      pattern:
+        /^\/(?:files|folders|resources|search|recents|collections|tables|tasks)(?:\/.*)?$/,
+      scope: "workspace.data.read",
+    },
+    {
+      methods: ["POST", "PATCH", "PUT", "DELETE"],
+      pattern: /^\/(?:files|folders|tables)(?:\/.*)?$/,
+      scope: "workspace.data.write",
+    },
+  ],
 };
 
 function normalizeSubpathForGroup(
@@ -173,6 +225,27 @@ export function isThirdPartyCoworkerRouteAllowed(
   );
 }
 
+export function getRequiredThirdPartyCoworkerScope(
+  group: ThirdPartyCoworkerRouteGroup | undefined,
+  method: string,
+  requestPath: string,
+): CoworkerGrantScope | null {
+  if (!group) {
+    return null;
+  }
+  const rules = SCOPED_SUBPATHS_BY_GROUP[group];
+  if (!rules) {
+    return null;
+  }
+  const normalizedMethod = method.toUpperCase();
+  const subpath = normalizeSubpathForGroup(requestPath, group);
+  const match = rules.find(
+    (rule) =>
+      rule.methods.includes(normalizedMethod) && rule.pattern.test(subpath),
+  );
+  return match?.scope ?? null;
+}
+
 /**
  * Centralized fail-closed route guard for non-grandfathered THIRD_PARTY coworkers.
  * Runs right after authMiddleware inside OpenAPIHonoWithAuth.
@@ -186,11 +259,68 @@ export function thirdPartyCoworkerRoutePolicyMiddleware(
       return await next();
     }
 
-    if (!isThirdPartyCoworkerRouteAllowed(group, c.req.method, c.req.path)) {
+    const baseAllowed = isThirdPartyCoworkerRouteAllowed(
+      group,
+      c.req.method,
+      c.req.path,
+    );
+    const requiredScope = baseAllowed
+      ? null
+      : getRequiredThirdPartyCoworkerScope(group, c.req.method, c.req.path);
+
+    if (!baseAllowed && !requiredScope) {
       throw forbidden(
         "Third-party coworkers are not permitted to access this route",
         { kind: CORE_API_ERROR_KINDS.THIRD_PARTY_ROUTE_FORBIDDEN },
       );
+    }
+
+    // Resolve CoworkerGrant when context headers are present to enforce
+    // pause/revoke kill switches (including chat replies) and optional scopes.
+    if (requiredScope || group === "chats") {
+      if (!authContext.context) {
+        if (requiredScope) {
+          throw forbidden(
+            "Third-party coworkers require a granted workspace scope for this route",
+            { kind: CORE_API_ERROR_KINDS.THIRD_PARTY_ROUTE_FORBIDDEN },
+          );
+        }
+      } else {
+        const workspace = await workspaceRepository
+          .resolveWorkspaceForContext(
+            authContext.context.userId,
+            authContext.context.organizationId,
+            prisma,
+          )
+          .catch(() => null);
+        const grant = workspace
+          ? await getCoworkerGrant({
+              coworkerId: authContext.coworkerId,
+              workspaceId: workspace.id,
+            })
+          : null;
+
+        if (grant?.pausedAt) {
+          throw forbidden("This Coworker is paused in this workspace", {
+            kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED,
+          });
+        }
+        if (
+          grant &&
+          (grant.status === CoworkerGrantStatus.REVOKED ||
+            grant.status === CoworkerGrantStatus.DENIED)
+        ) {
+          throw forbidden("This Coworker grant was revoked or denied", {
+            kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
+          });
+        }
+        if (requiredScope && !grantHasScope(grant, requiredScope)) {
+          throw forbidden(
+            `Third-party coworker is missing required scope "${requiredScope}"`,
+            { kind: CORE_API_ERROR_KINDS.THIRD_PARTY_ROUTE_FORBIDDEN },
+          );
+        }
+      }
     }
 
     return await next();

@@ -63,15 +63,18 @@ function coworkerProjectReaderVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderVisibility {
+  const allowVendorSiblings = authContext.legacyUnrestricted === true;
   return {
     taskWhere: buildCoworkerTaskListAccessFilter({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
       hasWorkspaceGrant,
+      allowVendorSiblings,
     }),
     jobWhere: buildCoworkerJobParentTaskWhere({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
+      allowVendorSiblings,
     }),
   };
 }
@@ -80,21 +83,28 @@ function coworkerProjectReaderSqlVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderSqlVisibility {
+  const allowVendorSiblings = authContext.legacyUnrestricted === true;
   return {
-    task: buildCoworkerTaskAccessSql({ ...authContext, hasWorkspaceGrant }),
+    task: buildCoworkerTaskAccessSql({
+      ...authContext,
+      hasWorkspaceGrant,
+      allowVendorSiblings,
+    }),
     scopedJob: buildCoworkerJobParentTaskSql(
       authContext.coworkerId,
-      authContext.vendorId,
+      allowVendorSiblings ? authContext.vendorId : undefined,
     ),
     // Same parent-task rule as buildCoworkerJobParentTaskWhere. A workspace
     // grant does not broaden the Job reader set.
-    job: PrismaRaw.sql`AND (
-      t."assigneeId" = ${authContext.coworkerId}
-      OR (t.visibility = 'PRIVATE' AND EXISTS (
-        SELECT 1 FROM ${sharedTable("coworker")} c
-        WHERE c.id = t."assigneeId" AND c."vendorId" = ${authContext.vendorId}::uuid
-      ))
-    )`,
+    job: allowVendorSiblings
+      ? PrismaRaw.sql`AND (
+          t."assigneeId" = ${authContext.coworkerId}
+          OR (t.visibility = 'PRIVATE' AND EXISTS (
+            SELECT 1 FROM ${sharedTable("coworker")} c
+            WHERE c.id = t."assigneeId" AND c."vendorId" = ${authContext.vendorId}::uuid
+          ))
+        )`
+      : PrismaRaw.sql`AND t."assigneeId" = ${authContext.coworkerId}`,
   };
 }
 

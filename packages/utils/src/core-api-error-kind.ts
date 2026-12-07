@@ -43,8 +43,16 @@ export const CORE_API_ERROR_KINDS = {
   COWORKER_BILLING_NOT_ALLOWED: "coworker_billing_not_allowed",
   /** Non-grandfathered third-party coworkers cannot spend Mainnet credits until Phase 2 Spend Guard ships. */
   COWORKER_MAINNET_SPEND_DISABLED: "coworker_mainnet_spend_disabled",
+  /** The Coworker grant for this workspace is paused. */
+  COWORKER_GRANT_PAUSED: "coworker_grant_paused",
+  /** The Coworker grant for this workspace was denied, revoked, or expired. */
+  COWORKER_GRANT_REVOKED: "coworker_grant_revoked",
+  /** The Coworker grant spend policy is NONE (spending disabled). */
+  COWORKER_SPEND_DISABLED: "coworker_spend_disabled",
   /** Masumi payment unlockTime is less than 7 days after submitResultTime for a third-party coworker. */
   DISPUTE_WINDOW_TOO_SHORT: "dispute_window_too_short",
+  /** Masumi payment dispute window has already closed (now >= unlockTime). */
+  DISPUTE_WINDOW_CLOSED: "dispute_window_closed",
   /** A file or folder in a data room gets no share link; invite people to the room instead. */
   DRIVE_SHARE_IN_DATA_ROOM: "drive_share_in_data_room",
   INTEGRATION_NOT_CONFIGURED: "integration_not_configured",
@@ -121,6 +129,14 @@ export const CORE_API_ERROR_KINDS = {
   SOCIAL_YOUTUBE_CHANNEL_REQUIRED: "social_youtube_channel_required",
   TASK_WORKSPACE_TAGS_CHANGED: "task_workspace_tags_changed",
   TASK_SCHEDULE_MOVED: "task_schedule_moved",
+  /** A third-party coworker spend requires human approval; `approvalId` names the parked request. */
+  SPEND_APPROVAL_REQUIRED: "spend_approval_required",
+  /** Another spend approval is already pending on this Task. */
+  SPEND_APPROVAL_PENDING: "spend_approval_pending",
+  /** The supplied spend approval voucher is missing, expired, already consumed, or mismatched. */
+  SPEND_APPROVAL_INVALID: "spend_approval_invalid",
+  /** The workspace policy blocks third-party coworkers from being added to Tasks. */
+  THIRD_PARTY_COWORKER_BLOCKED: "third_party_coworker_blocked",
   /** Task status does not allow credit charges; only active execution statuses are chargeable. */
   TASK_STATUS_NOT_CHARGEABLE: "task_status_not_chargeable",
   /** Non-grandfathered third-party coworker attempted to call a blocked non-task route. */

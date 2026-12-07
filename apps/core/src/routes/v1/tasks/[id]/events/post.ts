@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/node";
-import { Prisma, TaskStatus } from "@sokosumi/database";
+import { Prisma, TaskSpendApprovalRail, TaskStatus } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -10,10 +10,11 @@ import {
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import {
+  isRestrictedThirdPartyCoworker,
   requireDirectCoworkerBillingAllowed,
   requireTaskStatusChargeable,
-  requireThirdPartyMainnetSpendAllowed,
 } from "@/helpers/coworker-credit-safety";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   conflict,
   internalServerError,
@@ -66,8 +67,13 @@ import {
   prepareAuditSettlement,
 } from "@/lib/seo/audit-settlement";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
-import { isAgentAuthContext, requireUserContext } from "@/middleware/auth";
+import {
+  isAgentAuthContext,
+  isCoworkerAuthContext,
+  requireUserContext,
+} from "@/middleware/auth";
 import { paymentScope } from "@/middleware/network-scope";
+import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 import { projectMemoryService } from "@/services/project-memory.service";
@@ -260,7 +266,6 @@ function mountTaskEventRoute(
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
-        requireThirdPartyMainnetSpendAllowed(authContext, scope);
         // SEO audits are Mainnet's: their billing reads Mainnet's ledger
         // only. `prepareAuditSettlement`'s read above tells (a settlement
         // without an analysis never gets here), so this reads nothing; never
@@ -281,6 +286,29 @@ function mountTaskEventRoute(
           masumiPayment,
           scope,
           tx,
+          ...(isCoworkerAuthContext(authContext)
+            ? {
+                attribution: {
+                  coworkerId: authContext.coworkerId,
+                  workspaceId: task.workspaceId,
+                  taskId,
+                },
+              }
+            : {}),
+          ...(isRestrictedThirdPartyCoworker(authContext, scope.network) &&
+          masumiPayment
+            ? {
+                coworkerSpendGuard: {
+                  authContext,
+                  workspaceId: task.workspaceId,
+                  taskId,
+                  rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+                  agentId: verifiedMasumiAgentId,
+                  approvalId: body.approvalId ?? null,
+                  idempotencyKey: masumiPayment.blockchainIdentifier,
+                },
+              }
+            : {}),
         });
         cents = settled.cents;
         transactionId = settled.transactionId;
@@ -467,7 +495,6 @@ function mountTaskEventRoute(
         },
         db: prisma,
       });
-      requireThirdPartyMainnetSpendAllowed(authContext, preflightScope);
       const verified = await verifyMasumiTaskPaymentCatalog({
         scope: preflightScope,
         authContext,
@@ -720,6 +747,28 @@ function mountTaskEventRoute(
       });
 
       waitUntil(masumiPurchasePromise);
+
+      if (
+        isRestrictedThirdPartyCoworker(authContext, chargedScope.network) &&
+        event.transactionId &&
+        event.credits
+      ) {
+        waitUntil(
+          emitThirdPartySpendNotice({
+            recipientUserId: userId,
+            workspaceId,
+            taskId,
+            taskName: "Task",
+            coworkerName: event.coworker?.name ?? "Coworker",
+            agentName: null,
+            credits: event.credits,
+            remainingBudgetCredits: null,
+            unlockTime: extractMasumiUnlockTime(masumiPayment),
+            rail: "masumi",
+            transactionId: event.transactionId,
+          }),
+        );
+      }
     }
 
     // Live updates go to the Owner; work without one has nobody to tell.

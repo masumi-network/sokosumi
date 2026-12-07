@@ -33,6 +33,7 @@ import {
   assertMasumiPaymentTimestamps,
   isRestrictedThirdPartyCoworker,
 } from "@/helpers/coworker-credit-safety";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { registerJobPurchase } from "@/helpers/job-purchase-registration";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
 import { type WorkCreator } from "@/helpers/work-creator";
@@ -108,6 +109,8 @@ interface CreateAgentJobInput {
    * timestamps before any credits are debited.
    */
   masumiDisputeWindowAuthContext?: AuthenticationContext;
+  /** Optional Phase 2 Spend Guard context for third-party coworker job hires. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
   /**
    * The Project whose credits pay for the Job, ahead of the pool (ADR 0067).
    * A Soko Bot's hire passes its bot's Project, even for a Job with none.
@@ -607,7 +610,18 @@ export async function createAgentJobForUser(
       createdJob = await writeJobOnNetwork(
         scope,
         tx,
-        { ...jobInput, name: jobName },
+        {
+          ...jobInput,
+          name: jobName,
+          ...(input.coworkerSpendGuard
+            ? {
+                coworkerSpendGuard: {
+                  ...input.coworkerSpendGuard,
+                  agentName: agent.metadataOverride?.name ?? agent.name,
+                },
+              }
+            : {}),
+        },
         agent.pricing.pricingType === PricingType.FREE
           ? { kind: "free", response: freeJobResult }
           : {
@@ -641,7 +655,18 @@ export async function createAgentJobForUser(
 
       createdJob = await createPaidJob(
         scope,
-        { ...jobInput, name: jobName },
+        {
+          ...jobInput,
+          name: jobName,
+          ...(input.coworkerSpendGuard
+            ? {
+                coworkerSpendGuard: {
+                  ...input.coworkerSpendGuard,
+                  agentName: agent.metadataOverride?.name ?? agent.name,
+                },
+              }
+            : {}),
+        },
         cost,
         paidJobResult,
         identifierFromPurchaser,

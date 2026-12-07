@@ -365,15 +365,22 @@ export const creditBucketRepository = {
       consumptions: readonly Consumption[];
       /** The time of every row; this process's clock when absent. */
       createdAt?: Date;
+      /** Optional coworker billing attribution (stamped for Spend Guard & /history). */
+      coworkerId?: string | null;
+      workspaceId?: string | null;
+      taskId?: string | null;
     },
     tx: SharedDb,
   ): Promise<string> {
     const id = randomUUIDv7();
     const now = spend.createdAt ?? new Date();
+    const coworkerId = spend.coworkerId ?? null;
+    const workspaceId = spend.workspaceId ?? null;
+    const taskId = spend.taskId ?? null;
     await tx.$executeRaw`
       INSERT INTO ${netTable(network, "Transaction")}
-        (id, "createdAt", "updatedAt", amount, "userId", "organizationId")
-      VALUES (${id}, ${now}, ${now}, ${-spend.cents}, ${spend.userId}, ${spend.organizationId})
+        (id, "createdAt", "updatedAt", amount, "userId", "organizationId", "coworkerId", "workspaceId", "taskId")
+      VALUES (${id}, ${now}, ${now}, ${-spend.cents}, ${spend.userId}, ${spend.organizationId}, ${coworkerId}, ${workspaceId}::uuid, ${taskId})
     `;
     // UUIDv7s of one millisecond are random among themselves: sorted, they
     // follow the allocation, and the history reader, which names a spend's

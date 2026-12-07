@@ -1,5 +1,8 @@
 import { type Prisma, VendorGrantStatus } from "@sokosumi/database";
-import { BASELINE_BINDING_TASK_STATUSES } from "@/helpers/coworker-credit-safety";
+import {
+  BASELINE_BINDING_TASK_STATUSES,
+  isLegacyUnrestrictedCoworker,
+} from "@/helpers/coworker-credit-safety";
 import { resolveCoworkerContextWorkspace } from "@/helpers/personal-workspace-error";
 
 import { listUserWorkspaces } from "@/helpers/user-workspaces";
@@ -35,6 +38,7 @@ function baselineTaskWhere(
     ...buildCoworkerSiblingTaskListFilter({
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
+      allowVendorSiblings: isLegacyUnrestrictedCoworker(authContext),
     }),
     ownerId: userId,
     workspaceId,

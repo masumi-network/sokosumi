@@ -65,16 +65,18 @@ function buildVisiblePeerTaskWhere(
           ...buildCoworkerSiblingTaskListFilter({
             coworkerId: authContext.coworkerId,
             vendorId: authContext.vendorId,
+            allowVendorSiblings: authContext.legacyUnrestricted === true,
           }),
         };
       }
 
-      // Match bare coworker task read: assignee or same-vendor sibling, non-DRAFT.
+      // Match bare coworker task read: assignee (plus same-vendor sibling for legacy), non-DRAFT.
       return {
         archivedAt: null,
         ...buildCoworkerSiblingTaskListFilter({
           coworkerId: authContext.coworkerId,
           vendorId: authContext.vendorId,
+          allowVendorSiblings: authContext.legacyUnrestricted === true,
         }),
       };
     }

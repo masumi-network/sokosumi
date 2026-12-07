@@ -37,6 +37,7 @@ import {
   TemplatePill,
 } from "./task-composer-pills";
 import { TaskContextAttachmentsField } from "./task-context-attachments";
+import { TaskCoworkerSafetyPreview } from "./task-coworker-safety-preview";
 import { TaskCreateProgress } from "./task-create-progress";
 import { TaskDraftTags } from "./task-draft-tags";
 import { TaskFormModalHeaderStart } from "./task-form-modal";
@@ -44,6 +45,7 @@ import { TaskProjectSelect } from "./task-project-select";
 import { TaskRunAtModal } from "./task-run-at-modal";
 import { TaskStatusPicker } from "./task-status-picker";
 import { TaskWorkspaceTagPicker } from "./task-workspace-tag-picker";
+import type { TaskBudgetState } from "./use-task-budget-state";
 import type { useTaskFormModel } from "./use-task-form-model";
 
 type TaskFormModel = ReturnType<typeof useTaskFormModel>;
@@ -55,10 +57,12 @@ type TaskFormModel = ReturnType<typeof useTaskFormModel>;
  */
 export function TaskComposer({
   model,
+  taskBudget,
   session,
   onSave,
 }: {
   model: TaskFormModel;
+  taskBudget?: TaskBudgetState;
   session: ReturnType<typeof useSession>["data"];
   onSave: () => void;
 }) {
@@ -371,6 +375,12 @@ export function TaskComposer({
           <p className="text-muted-foreground mt-2 text-xs">
             {labels.privateOtherPeopleHint}
           </p>
+        ) : null}
+        {selectedOption && taskBudget && !isCopy ? (
+          <TaskCoworkerSafetyPreview
+            option={selectedOption}
+            budget={taskBudget}
+          />
         ) : null}
         {shouldShowProjectSelect &&
         isProjectMissing &&

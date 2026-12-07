@@ -78,9 +78,18 @@ model Task {
   /// Target status after vendor workspace grant approval. Only set while status is GRANT_PENDING.
   grantResumeStatus GrantResumeStatus?
 
+  /// Optional per-Task credit budget in cents (null = no per-Task cap).
+  maxCents                  BigInt?
+  /// Opt-in: allow third-party Coworker charges within caps without per-charge approval on this Task.
+  autoApproveSpendWithinCap Boolean   @default(false)
+  /// Last time the Task Owner viewed this Task (used to suppress redundant 24h pre-expiry Masumi dispute reminders).
+  ownerLastViewedAt         DateTime?
+
   share PublicShare?
 
   events             TaskEvent[]
+  spendApprovals     TaskSpendApproval[]
+  transactions       Transaction[]
   sokoBotWatches     SokoBotTaskWatch[]
   jobs               Job[]
   files              TaskFile[]

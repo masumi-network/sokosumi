@@ -187,6 +187,7 @@ const bareCoworkerVisiblePeerTaskWhere = {
   ...buildCoworkerSiblingTaskListFilter({
     coworkerId: defaultCoworkerId,
     vendorId: defaultVendorId,
+    allowVendorSiblings: false,
   }),
 };
 
@@ -196,6 +197,7 @@ const delegatedCoworkerVisiblePeerTaskWhere = {
   ...buildCoworkerSiblingTaskListFilter({
     coworkerId: defaultCoworkerId,
     vendorId: defaultVendorId,
+    allowVendorSiblings: false,
   }),
 };
 
@@ -474,6 +476,7 @@ describe("GET /tasks/{id}", () => {
         taskId: "tsk_a",
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
+        allowVendorSiblings: false,
       }),
       include: expect.objectContaining({
         share: true,
@@ -533,6 +536,7 @@ describe("GET /tasks/{id}", () => {
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
         workspaceId: testWorkspaceId,
+        allowVendorSiblings: false,
       }),
       include: expect.objectContaining({
         share: true,
@@ -635,6 +639,7 @@ describe("GET /tasks/{id}", () => {
         taskId: "tsk_a",
         coworkerId: "cow_123",
         vendorId: defaultVendorId,
+        allowVendorSiblings: false,
       }),
       include: expect.objectContaining({
         share: true,

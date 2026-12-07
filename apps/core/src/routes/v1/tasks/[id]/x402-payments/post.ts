@@ -128,6 +128,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       agentId: body.agentId,
       paymentRequired: body.paymentRequired,
       maxCredits: body.maxCredits,
+      approvalId: body.approvalId,
       paymentScope: (payloadNetwork, billed, db) =>
         paymentScope(c, { payloadNetwork, billed, db }),
     });

@@ -1,10 +1,8 @@
 import { createRoute } from "@hono/zod-openapi";
+import { TaskSpendApprovalRail } from "@sokosumi/database";
 
 import { requireTaskCollaboration } from "@/helpers/access-control";
-import {
-  requireTaskStatusChargeable,
-  requireThirdPartyMainnetSpendAllowed,
-} from "@/helpers/coworker-credit-safety";
+import { requireTaskStatusChargeable } from "@/helpers/coworker-credit-safety";
 import { forbidden } from "@/helpers/error";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -69,7 +67,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
     const { id: taskId } = c.req.valid("param");
     const task = await requireTaskCollaboration(authContext, taskId);
-    const { agentId, ...request } = c.req.valid("json");
+    const { agentId, approvalId, ...request } = c.req.valid("json");
 
     const result = await hireX402Job({
       catalogScope: createNetworkScope("mainnet"),
@@ -85,14 +83,24 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         : { kind: "coworker", coworkerId: authContext.coworkerId },
       taskId,
       keyScope: `task:${taskId}`,
-      paymentScope: async (payloadNetwork, billed, db) => {
-        const scope = await paymentScope(c, { payloadNetwork, billed, db });
-        requireThirdPartyMainnetSpendAllowed(authContext, scope);
-        return scope;
-      },
+      paymentScope: async (payloadNetwork, billed, db) =>
+        await paymentScope(c, { payloadNetwork, billed, db }),
       preflightFreshHire: () => {
         requireTaskStatusChargeable(task.status);
       },
+      ...(isCoworkerAuthContext(authContext)
+        ? {
+            coworkerSpendGuard: {
+              authContext,
+              workspaceId: task.workspaceId,
+              taskId,
+              rail: TaskSpendApprovalRail.X402_JOB,
+              agentId,
+              approvalId: approvalId ?? null,
+              idempotencyKey: request.idempotencyKey,
+            },
+          }
+        : {}),
       authorize: async (tx) => {
         const now = await requireTaskCollaboration(authContext, taskId, tx);
         requireTaskStatusChargeable(now.status);

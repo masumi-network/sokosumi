@@ -3,9 +3,11 @@ import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mountGetWorkspaceAdDataConsent from "./[id]/ad-data-consent/get.js";
 import mountPutWorkspaceAdDataConsent from "./[id]/ad-data-consent/put.js";
 import mountPostCalendarIdentityLabels from "./[id]/calendar/identity-labels/post.js";
+import mountWorkspaceCoworkerGrantRoutes from "./[id]/coworker-grants/routes.js";
 import mountGetWorkspaceById from "./[id]/get.js";
 import mountExportWorkspaceSocialAccountStatistics from "./[id]/social-connections/statistics/export/get.js";
 import mountListWorkspaceSocialAccountStatistics from "./[id]/social-connections/statistics/get.js";
+import mountWorkspaceThirdPartyCoworkerPolicyRoutes from "./[id]/third-party-coworker-policy/routes.js";
 import mountHideCalendarConnectionEvent from "./calendar/connections/[id]/hide/post.js";
 import mountPatchCalendarConnection from "./calendar/connections/[id]/patch.js";
 import mountGetCalendarConnections from "./calendar/connections/get.js";
@@ -25,6 +27,8 @@ const app = new OpenAPIHonoWithAuth({
 
 mountGetWorkspaceAdDataConsent(app);
 mountPutWorkspaceAdDataConsent(app);
+mountWorkspaceCoworkerGrantRoutes(app);
+mountWorkspaceThirdPartyCoworkerPolicyRoutes(app);
 mountPostWorkspaceDesignMdAdHoc(app);
 mountGetWorkspaceDesignMd(app);
 mountGetActiveWorkspaceCalendar(app);

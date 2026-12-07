@@ -73,6 +73,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
     const { cursor, take } = parseCursorPagination(queryParams);
     const params = {
+      coworkerId: queryParams.coworkerId,
       kinds: queryParams.types,
       projectId:
         queryParams.projectId === "null" ? null : queryParams.projectId,

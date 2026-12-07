@@ -1,0 +1,303 @@
+import { NotificationKind, TaskPaymentClaimStatus } from "@sokosumi/database";
+import { convertCentsToCredits } from "@sokosumi/utils";
+
+import { sendEmail } from "@/clients/email.client";
+import { masumiClients } from "@/clients/masumi";
+import { getWebAppBaseUrl } from "@/config/env";
+import { createNotification, resolveDelivery } from "@/helpers/notifications";
+import {
+  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
+  refund,
+} from "@/lib/credits/refund";
+import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
+
+const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1_000;
+const DISPUTE_SWEEP_BATCH = 50;
+
+export interface ThirdPartySpendNoticeInput {
+  recipientUserId: string | null;
+  workspaceId: string;
+  taskId: string;
+  taskName: string;
+  coworkerName: string;
+  agentName: string | null;
+  credits: number;
+  remainingBudgetCredits: number | null;
+  unlockTime: Date | null;
+  rail: "masumi" | "x402";
+  transactionId: string;
+}
+
+/**
+ * Emits an in-app BILLING notification (main feed, not Needs you) and an email
+ * gated by the user's BILLING_ATTENTION email preference whenever a
+ * third-party Coworker commits a spend.
+ */
+export async function emitThirdPartySpendNotice(
+  input: ThirdPartySpendNoticeInput,
+): Promise<void> {
+  if (!input.recipientUserId) return;
+  try {
+    const unlockIso = input.unlockTime ? input.unlockTime.toISOString() : null;
+    const messageParams = {
+      coworkerName: input.coworkerName,
+      agentName: input.agentName ?? "Agent",
+      taskName: input.taskName,
+      credits: input.credits,
+      remainingBudgetCredits: input.remainingBudgetCredits,
+      unlockTime: unlockIso,
+      rail: input.rail,
+    };
+
+    const { created } = await createNotification({
+      userId: input.recipientUserId,
+      kind: NotificationKind.BILLING,
+      referenceId: input.taskId,
+      eventId: `coworker-spend:${input.transactionId}`,
+      messageKey: "Notifications.Billing.thirdPartyCoworkerSpend",
+      messageParams,
+      metadata: {
+        taskId: input.taskId,
+        workspaceId: input.workspaceId,
+      },
+    });
+    if (!created) return;
+
+    const delivery = await resolveDelivery({
+      userId: input.recipientUserId,
+      kind: NotificationKind.BILLING,
+      referenceId: input.taskId,
+      eventId: `coworker-spend:${input.transactionId}`,
+      messageKey: "Notifications.Billing.thirdPartyCoworkerSpend",
+      messageParams,
+    });
+    if (!delivery.email) return;
+
+    const user = await prisma.user.findUnique({
+      where: { id: input.recipientUserId },
+      select: { email: true, name: true },
+    });
+    if (!user?.email) return;
+
+    const taskUrl = `${getWebAppBaseUrl()}/tasks/${input.taskId}`;
+    const disputeLine =
+      input.rail === "masumi" && unlockIso
+        ? `Masumi 7-day escrow protection is active. Dispute deadline: ${unlockIso}.`
+        : "This charge settled instantly over x402.";
+    const budgetLine =
+      input.remainingBudgetCredits !== null
+        ? `Remaining budget: ${input.remainingBudgetCredits} credits.`
+        : "";
+
+    await sendEmail({
+      to: user.email,
+      tag: "third-party-coworker-spend",
+      subject: `${input.coworkerName} spent ${input.credits} credits on "${input.taskName}"`,
+      html: `<p>Hi ${user.name},</p>
+<p><strong>${input.coworkerName}</strong> spent <strong>${input.credits} credits</strong> with <strong>${input.agentName ?? "an agent"}</strong> on task <strong>${input.taskName}</strong>.</p>
+<p>${disputeLine} ${budgetLine}</p>
+<p><a href="${taskUrl}">Review task and receipts</a></p>`,
+    });
+  } catch {
+    // Best-effort notice: never fail a committed spend.
+  }
+}
+
+/**
+ * Reconciles DISPUTE_REQUESTED Masumi claims (auto-refunding once settled
+ * on-chain) and sends a single 24h pre-expiry Masumi dispute reminder ONLY
+ * when the Task Owner has not viewed the Task since the payment landed.
+ */
+export async function sweepMasumiDisputesAndReminders(
+  scope: NetworkScope,
+  now: Date = new Date(),
+): Promise<{ settledRefunds: number; remindersSent: number }> {
+  const db = scope.networkDb;
+  let settledRefunds = 0;
+  let remindersSent = 0;
+
+  // 1. Reconcile DISPUTE_REQUESTED claims against Masumi payment service.
+  const disputedClaims = await db.taskPaymentClaim.findMany({
+    where: {
+      status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+      refundTransactionId: null,
+    },
+    include: {
+      transaction: {
+        select: {
+          id: true,
+          amount: true,
+          userId: true,
+          organizationId: true,
+          coworkerId: true,
+          workspaceId: true,
+          taskId: true,
+          ...COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
+        },
+      },
+    },
+    take: DISPUTE_SWEEP_BATCH,
+  });
+
+  for (const claim of disputedClaims) {
+    try {
+      const lookup = await masumiClients(
+        scope.network,
+      ).payment.getPurchaseByBlockchainIdentifier(claim.blockchainIdentifier);
+      if (lookup.isErr() || !lookup.value) continue;
+
+      const onChain = String(lookup.value.onChainState ?? "");
+      if (onChain !== "RefundWithdrawn" && onChain !== "DisputedWithdrawn") {
+        continue;
+      }
+
+      await prisma.$transaction(async (tx) => {
+        const refundTransactionId = await refund({
+          scope,
+          tx,
+          charge: claim.transaction,
+          referenceId: `task-payment-claim-dispute:${claim.id}`,
+          record: `Task payment claim ${claim.id}`,
+        });
+
+        await db.taskPaymentClaim.update({
+          where: { id: claim.id },
+          data: {
+            status: TaskPaymentClaimStatus.REFUNDED,
+            ...(refundTransactionId ? { refundTransactionId } : {}),
+          },
+        });
+      });
+      settledRefunds += 1;
+
+      if (claim.transaction.userId && claim.transaction.taskId) {
+        const refundedCredits = convertCentsToCredits(
+          claim.transaction.amount < 0n
+            ? -claim.transaction.amount
+            : claim.transaction.amount,
+        );
+        await createNotification({
+          userId: claim.transaction.userId,
+          kind: NotificationKind.BILLING,
+          referenceId: claim.transaction.taskId,
+          eventId: `masumi-dispute-refunded:${claim.id}`,
+          messageKey: "Notifications.Billing.masumiDisputeRefunded",
+          messageParams: {
+            credits: refundedCredits,
+          },
+          metadata: {
+            taskId: claim.transaction.taskId,
+            workspaceId: claim.transaction.workspaceId,
+          },
+        }).catch(() => undefined);
+      }
+    } catch {
+      // Keep claim in DISPUTE_REQUESTED for next cron tick.
+    }
+  }
+
+  // 2. Smart 24h pre-expiry Masumi dispute reminder (UX #2: ONLY if Task not viewed since payment).
+  const openClaims = await db.taskPaymentClaim.findMany({
+    where: {
+      status: TaskPaymentClaimStatus.PURCHASED,
+      disputeReminderSentAt: null,
+      taskEventId: { not: null },
+    },
+    include: {
+      agent: { select: { name: true } },
+      transaction: { select: { amount: true } },
+    },
+    take: DISPUTE_SWEEP_BATCH,
+  });
+
+  const windowCutoffMs = now.getTime() + REMINDER_WINDOW_MS;
+  for (const claim of openClaims) {
+    const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
+    if (!unlockTime) continue;
+    const unlockMs = unlockTime.getTime();
+    if (unlockMs <= now.getTime() || unlockMs > windowCutoffMs) continue;
+    if (!claim.taskEventId) continue;
+
+    const event = await prisma.taskEvent.findUnique({
+      where: { id: claim.taskEventId },
+      select: {
+        task: {
+          select: {
+            id: true,
+            name: true,
+            ownerId: true,
+            workspaceId: true,
+            ownerLastViewedAt: true,
+            assignee: { select: { name: true } },
+          },
+        },
+      },
+    });
+    const task = event?.task;
+    if (!task?.ownerId) continue;
+
+    // Suppress reminder if the Task Owner already viewed the Task after this payment landed.
+    if (task.ownerLastViewedAt && task.ownerLastViewedAt >= claim.createdAt) {
+      await db.taskPaymentClaim.update({
+        where: { id: claim.id },
+        data: { disputeReminderSentAt: now },
+      });
+      continue;
+    }
+
+    const credits = convertCentsToCredits(
+      claim.transaction.amount < 0n
+        ? -claim.transaction.amount
+        : claim.transaction.amount,
+    );
+    const coworkerName = task.assignee?.name ?? "Coworker";
+    const messageParams = {
+      taskName: task.name,
+      coworkerName,
+      agentName: claim.agent?.name ?? "Agent",
+      credits,
+      unlockTime: unlockTime.toISOString(),
+    };
+
+    const { created } = await createNotification({
+      userId: task.ownerId,
+      kind: NotificationKind.BILLING,
+      referenceId: task.id,
+      eventId: `masumi-dispute-reminder:${claim.id}`,
+      messageKey: "Notifications.Billing.masumiDisputeWindowExpiring",
+      messageParams,
+      metadata: {
+        taskId: task.id,
+        workspaceId: task.workspaceId,
+      },
+    });
+
+    await db.taskPaymentClaim.update({
+      where: { id: claim.id },
+      data: { disputeReminderSentAt: now },
+    });
+
+    if (created) {
+      remindersSent += 1;
+      const user = await prisma.user.findUnique({
+        where: { id: task.ownerId },
+        select: { email: true, name: true },
+      });
+      if (user?.email) {
+        const taskUrl = `${getWebAppBaseUrl()}/tasks/${task.id}`;
+        await sendEmail({
+          to: user.email,
+          tag: "masumi-dispute-reminder",
+          subject: `24h left to review ${credits} credits spent on "${task.name}"`,
+          html: `<p>Hi ${user.name},</p>
+<p>You haven't reviewed task <strong>${task.name}</strong> since <strong>${coworkerName}</strong> spent <strong>${credits} credits</strong>. Your 7-day Masumi escrow dispute window closes at <strong>${unlockTime.toISOString()}</strong>.</p>
+<p><a href="${taskUrl}">Review task or request a dispute</a></p>`,
+        }).catch(() => undefined);
+      }
+    }
+  }
+
+  return { settledRefunds, remindersSent };
+}

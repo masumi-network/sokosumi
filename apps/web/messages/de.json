@@ -1219,6 +1219,89 @@
     },
     "TimeAgo": {
       "justNow": "gerade eben"
+    },
+    "CoworkerGrants": {
+      "title": "Sicherheit & Ausgabenlimits für Drittanbieter-Coworker",
+      "description": "Steuere, welche Drittanbieter-Coworker Tasks beitreten, Credits ausgeben oder auf Workspace-Daten zugreifen dürfen.",
+      "loadError": "Coworker-Sicherheitseinstellungen konnten nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "taskAddPolicyTitle": "Wenn jemand einen Drittanbieter-Coworker zu einem Task hinzufügt",
+      "taskAddPolicyDescription": "Legt fest, ob Drittanbieter-Coworker in diesem Workspace Tasks zugewiesen werden dürfen.",
+      "taskAddPolicy": {
+        "APPROVE_EACH_TASK": "Jeden Task freigeben",
+        "GRANTED_COWORKERS": "Nur freigegebene Coworker",
+        "BLOCK_THIRD_PARTY": "Drittanbieter blockieren"
+      },
+      "taskAddPolicyHint": {
+        "APPROVE_EACH_TASK": "Mitglieder können Drittanbieter-Coworker zuweisen; jede Zahlung folgt deren Freigaberichtlinie.",
+        "GRANTED_COWORKERS": "Nur Drittanbieter-Coworker mit aktiver Workspace-Freigabe können zugewiesen werden.",
+        "BLOCK_THIRD_PARTY": "Zuweisung von Drittanbieter-Coworkern in diesem Workspace verhindern."
+      },
+      "policySaveSuccess": "Richtlinie für Drittanbieter-Coworker aktualisiert.",
+      "policySaveError": "Richtlinie für Drittanbieter-Coworker konnte nicht aktualisiert werden.",
+      "grantsListTitle": "Coworker-Freigaben",
+      "grantsEmpty": "Noch keine Drittanbieter-Coworker-Freigaben in diesem Workspace. Freigaben erscheinen hier, sobald ein Coworker einem Task hinzugefügt wird.",
+      "statusPaused": "Pausiert",
+      "statusRevoked": "Widerrufen",
+      "meterWithCap": "{spent} / {cap} Credits in den letzten 24 Std. ausgegeben ({percent} %)",
+      "meterNoCap": "{spent} Credits in den letzten 24 Std. ausgegeben",
+      "pause": "Pausieren",
+      "resume": "Fortsetzen",
+      "edit": "Bearbeiten",
+      "closeEditor": "Schließen",
+      "spendPolicyHeading": "Ausgabenrichtlinie",
+      "spendPolicy": {
+        "NONE": "Keine Ausgaben",
+        "APPROVE_EACH": "Jede Ausgabe freigeben",
+        "CAPPED": "Begrenzte Ausgaben",
+        "UNLIMITED": "Unbegrenzte Ausgaben"
+      },
+      "spendPolicyHint": {
+        "NONE": "Alle Credit-Ausgaben dieses Coworkers blockieren.",
+        "APPROVE_EACH": "Jede Zahlung bis zur Freigabe durch Task-Besitzer oder Admin anhalten.",
+        "CAPPED": "Innerhalb der Limits unten automatisch freigeben; darüber nachfragen.",
+        "UNLIMITED": "Agent-Ausgaben ohne Workspace-Limits erlauben."
+      },
+      "capsHeading": "Credit-Limits (optional)",
+      "applySuggested": "Vorschlag übernehmen ({credits} Cr)",
+      "capPerCharge": "Pro Zahlung",
+      "capDaily": "Laufende 24 Std.",
+      "capMonthly": "Laufende 30 Tage",
+      "capDefaultTask": "Standard pro Task",
+      "capNonePlaceholder": "Kein Limit",
+      "scopesHeading": "Workspace-Berechtigungen",
+      "usageBlockedForThirdParty": "Für Drittanbieter-Coworker deaktiviert.",
+      "scope": {
+        "tasks_collaborate": "An zugewiesenen Tasks mitarbeiten",
+        "credits_spend_agents": "Credits für verifizierte Agents ausgeben",
+        "credits_charge_usage": "Direkte Coworker-Nutzung abrechnen",
+        "tasks_create_and_schedule": "Tasks erstellen und planen",
+        "workspace_data_read": "Projekte & Drive im Workspace lesen",
+        "workspace_data_write": "Projekte & Drive im Workspace schreiben"
+      },
+      "scopeHint": {
+        "tasks_collaborate": "Zugewiesene Tasks lesen und Updates posten.",
+        "credits_spend_agents": "Verifizierte Agents beauftragen oder Masumi/x402-Zahlungen gemäß Richtlinie ausführen.",
+        "credits_charge_usage": "Direkte Nutzungsgebühren abrechnen (nur First-Party- und verifizierte Coworker).",
+        "tasks_create_and_schedule": "Neue Tasks und Zeitpläne in diesem Workspace anlegen.",
+        "workspace_data_read": "Projekte und Drive-Dateien in diesem Workspace auflisten und lesen.",
+        "workspace_data_write": "Projekte und Drive-Dateien in diesem Workspace erstellen oder ändern."
+      },
+      "revoke": "Freigabe widerrufen",
+      "discard": "Verwerfen",
+      "saveChanges": "Änderungen speichern",
+      "cancel": "Abbrechen",
+      "revokeDialogTitle": "{name} widerrufen?",
+      "revokeDialogDescription": "Offene Ausgabenanfragen werden sofort storniert, Zeitpläne pausiert und weitere Ausgaben dieses Coworkers blockiert.",
+      "revokeConfirm": "Freigabe widerrufen",
+      "saveSuccess": "Sicherheitseinstellungen für {name} gespeichert.",
+      "saveError": "Coworker-Freigabe konnte nicht gespeichert werden.",
+      "pauseSuccess": "{name} pausiert.",
+      "pauseError": "Coworker konnte nicht pausiert werden.",
+      "resumeSuccess": "{name} fortgesetzt.",
+      "resumeError": "Coworker konnte nicht fortgesetzt werden.",
+      "revokeSuccess": "Freigabe für {name} widerrufen.",
+      "revokeError": "Coworker-Freigabe konnte nicht widerrufen werden."
     }
   },
   "Join": {
@@ -1592,7 +1675,8 @@
         "chip": "{label}: {value}",
         "removeFilter": "Filter {filter} entfernen",
         "clearAll": "Alle entfernen",
-        "searchLabel": "Suche"
+        "searchLabel": "Suche",
+        "coworkerLabel": "Coworker"
       },
       "Empty": {
         "title": "Noch keine Transaktionen",
@@ -1626,7 +1710,11 @@
           "contacts": "Personen finden"
         },
         "sokoBotTurns": "{count, plural, one {# Interaktion} other {# Interaktionen}}",
-        "sokoBotTurnsList": "Interaktionen von {name}"
+        "sokoBotTurnsList": "Interaktionen von {name}",
+        "viaCoworker": "über {name}",
+        "disputeWindowOpen": "Einspruchsfrist offen",
+        "disputeRequested": "Einspruch beantragt",
+        "disputeRefunded": "Erstattet"
       },
       "Export": {
         "button": "CSV exportieren",
@@ -2341,7 +2429,51 @@
           "failed": "Die Tabelle konnte nicht gespeichert werden. Versuch es noch einmal.",
           "tooLarge": "Diese Tabelle ist zu groß zum Speichern. Eine Tabelle fasst bis zu 100 Spalten, Spaltennamen mit bis zu 100 Zeichen, Zellen mit bis zu 20.000 Zeichen und Zeilen mit bis zu 1 MB Text. Kürze die längsten Zellen oder Zeilen und versuch es noch einmal."
         },
-        "attachingSeoReport": "Dein SEO-Bericht wird fertiggestellt und Dateien werden angehängt…"
+        "attachingSeoReport": "Dein SEO-Bericht wird fertiggestellt und Dateien werden angehängt…",
+        "SpendApproval": {
+          "regionLabel": "Ausgabenfreigabe für Coworker",
+          "unknownCoworker": "Dieser Coworker",
+          "unknownAgent": "diesen Agent",
+          "factLineMasumi": "{coworkerName} möchte {credits} Credits für {agentName} ausgeben · Masumi 7-Tage-Treuhand",
+          "factLineStandard": "{coworkerName} möchte {credits} Credits für {agentName} ausgeben",
+          "overageHint": "{credits} Credits über dem aktuellen Limit",
+          "readOnlyHint": "Nur der Task-Besitzer oder ein Workspace-Admin kann Ausgaben freigeben.",
+          "approveCredits": "{credits} Credits freigeben",
+          "moreOptions": "Weitere Freigabeoptionen",
+          "approveAndAutoSpend": "Freigeben und bis {credits} Cr für diesen Task automatisch erlauben",
+          "raiseDailyCap": "Tageslimit erhöhen…",
+          "deny": "Ablehnen",
+          "approveSuccess": "{credits} Credits für diesen Task freigegeben.",
+          "approveAutoSuccess": "Freigegeben und automatische Ausgaben bis {credits} Credits für diesen Task aktiviert.",
+          "raiseCapSuccess": "Tageslimit erhöht und Ausgabe freigegeben.",
+          "approveError": "Ausgabenanfrage konnte nicht freigegeben werden.",
+          "denySuccess": "Ausgabenanfrage abgelehnt.",
+          "denyError": "Ausgabenanfrage konnte nicht abgelehnt werden.",
+          "raiseCapDialogTitle": "Tageslimit für {coworkerName} erhöhen",
+          "raiseCapDialogDescription": "Lege ein höheres 24-Stunden-Limit fest, damit diese Zahlung über {credits} Credits ausgeführt werden kann.",
+          "dailyCapLabel": "Tageslimit (Credits)",
+          "invalidDailyCap": "Bitte gib einen positiven Credit-Betrag ein.",
+          "cancel": "Abbrechen",
+          "raiseCapConfirm": "Limit erhöhen und freigeben"
+        },
+        "DisputeWindow": {
+          "sectionLabel": "Masumi-Einspruchsfrist",
+          "unknownAgent": "Agent",
+          "openLineWithDate": "{credits} Credits an {agentName} bezahlt · Masumi-Einspruchsfrist endet am {date}",
+          "openLine": "{credits} Credits an {agentName} bezahlt · Masumi-Einspruchsfrist offen",
+          "disputedLine": "{credits} Credits an {agentName} bezahlt · Einspruch beantragt (Erstattung ausstehend)",
+          "refundedLine": "{credits} Credits an {agentName} bezahlt · Über Masumi-Einspruch erstattet",
+          "requestDispute": "Einspruch einlegen",
+          "dialogTitle": "Masumi-Einspruch einlegen",
+          "dialogDescription": "Lege gegen diese Treuhandzahlung über {credits} Credits Einspruch ein, bevor die 7-Tage-Frist abläuft.",
+          "reasonLabel": "Grund (optional)",
+          "reasonPlaceholder": "Beschreibe, was am Ergebnis nicht gestimmt hat…",
+          "alsoPauseCoworker": "{coworkerName} außerdem für Ausgaben in diesem Workspace pausieren",
+          "cancel": "Abbrechen",
+          "confirmDispute": "Einspruch absenden",
+          "success": "Einspruch beantragt. Credits werden nach On-Chain-Abwicklung erstattet.",
+          "error": "Einspruch konnte nicht übermittelt werden."
+        }
       },
       "NewTask": {
         "ContextAttachments": {
@@ -2433,7 +2565,21 @@
         "discardTitle": "Aufgabe verwerfen?",
         "discardDescription": "Der eingegebene Titel und die Beschreibung gehen verloren.",
         "keepEditing": "Weiter bearbeiten",
-        "discard": "Verwerfen"
+        "discard": "Verwerfen",
+        "CoworkerSafety": {
+          "regionLabel": "Sicherheit für Drittanbieter-Coworker",
+          "thirdPartyHeading": "Drittanbieter-Coworker · {vendorName}",
+          "policyPaused": "Pausiert",
+          "policyNone": "Keine Ausgaben",
+          "policyApproveEach": "Jede Ausgabe freigeben",
+          "policyCapped": "Begrenzte Ausgaben",
+          "policyUnlimited": "Unbegrenzte Ausgaben",
+          "canSummary": "Kann an diesem Task arbeiten und Agent-Ausgaben anfragen",
+          "cantSummary": "Kann keine anderen Workspace-Tasks lesen und keine eigenen Nutzungsgebühren berechnen",
+          "taskCapLabel": "Task-Credit-Limit",
+          "suggestedCapHint": "Vorschlag (+25 %): {credits} Cr",
+          "autoApproveWithinCap": "Zahlungen innerhalb dieses Task-Limits automatisch freigeben"
+        }
       },
       "EditTask": {
         "title": "Task bearbeiten",
@@ -17942,7 +18088,12 @@
         "paymentFailed": "Eine Abo-Zahlung ist fehlgeschlagen",
         "creditsAdded": "{credits} Credits wurden deinem Guthaben hinzugefügt",
         "subscriptionEnding": "Dein Abo endet mit der aktuellen Laufzeit",
-        "followUp": "Deine Abrechnung braucht weiterhin deine Aufmerksamkeit"
+        "followUp": "Deine Abrechnung braucht weiterhin deine Aufmerksamkeit",
+        "thirdPartyCoworkerSpend": "{coworkerName} hat {credits} Credits für {agentName} bei {taskName} ausgegeben",
+        "coworkerCapWarning": "{coworkerName} hat {percent} % seines {window}-Credit-Limits erreicht ({spentCredits} / {limitCredits} Credits)",
+        "coworkerCapReached": "{coworkerName} hat 100 % seines {window}-Credit-Limits erreicht ({spentCredits} / {limitCredits} Credits)",
+        "masumiDisputeWindowExpiring": "Weniger als 24 Stunden verbleiben für einen Einspruch zu {credits} Credits von {coworkerName} bei {taskName}",
+        "masumiDisputeRefunded": "{credits} Credits wurden aus deinem Masumi-Einspruch erstattet"
       },
       "Project": {
         "closed": "{projectName} ist jetzt geschlossen",

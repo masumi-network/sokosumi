@@ -17,6 +17,9 @@ export interface RefundedCharge {
   userId: string | null;
   organizationId: string | null;
   creditConsumptions: CompensatingRefundInput["consumptions"];
+  coworkerId?: string | null;
+  workspaceId?: string | null;
+  taskId?: string | null;
 }
 
 export interface RefundInput {
@@ -80,5 +83,8 @@ export async function refund(input: RefundInput): Promise<string | null> {
     organizationId: charge.organizationId,
     referenceId,
     consumptions: charge.creditConsumptions,
+    coworkerId: charge.coworkerId,
+    workspaceId: charge.workspaceId,
+    taskId: charge.taskId,
   });
 }

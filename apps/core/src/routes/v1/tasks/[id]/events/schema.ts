@@ -229,6 +229,11 @@ export function createTaskEventRequestSchema(
         description:
           "On-chain Masumi credit charge for a credit-bearing task event. Coworker-only; allowed on any credit-bearing event; omit credits when set.",
       }),
+      approvalId: z.string().uuid().optional().openapi({
+        example: "0198b2f4-1111-7000-8000-000000000001",
+        description:
+          "Optional single-use TaskSpendApproval voucher id issued after human approval.",
+      }),
     })
     .superRefine((data, ctx) => {
       refineChannelOriginConflict(data, ctx);

@@ -1219,6 +1219,89 @@
     },
     "TimeAgo": {
       "justNow": "ahora mismo"
+    },
+    "CoworkerGrants": {
+      "title": "Seguridad y límites de gasto para Coworkers de terceros",
+      "description": "Controla qué Coworkers de terceros pueden unirse a tareas, gastar créditos o acceder a datos del espacio.",
+      "loadError": "No se pudieron cargar los ajustes de seguridad de Coworkers.",
+      "retry": "Reintentar",
+      "taskAddPolicyTitle": "Cuando alguien añade un Coworker de terceros a una tarea",
+      "taskAddPolicyDescription": "Controla si se pueden asignar Coworkers de terceros a tareas en este espacio.",
+      "taskAddPolicy": {
+        "APPROVE_EACH_TASK": "Aprobar cada tarea",
+        "GRANTED_COWORKERS": "Solo Coworkers autorizados",
+        "BLOCK_THIRD_PARTY": "Bloquear terceros"
+      },
+      "taskAddPolicyHint": {
+        "APPROVE_EACH_TASK": "Los miembros pueden asignar Coworkers de terceros; cada cargo sigue su política de gasto.",
+        "GRANTED_COWORKERS": "Solo se pueden asignar Coworkers de terceros con un permiso activo en el espacio.",
+        "BLOCK_THIRD_PARTY": "Impedir asignar Coworkers de terceros en este espacio."
+      },
+      "policySaveSuccess": "Política de Coworkers de terceros actualizada.",
+      "policySaveError": "No se pudo actualizar la política de Coworkers de terceros.",
+      "grantsListTitle": "Permisos de Coworkers",
+      "grantsEmpty": "Todavía no hay permisos de Coworkers de terceros en este espacio. Aparecerán aquí cuando se añada un Coworker a una tarea.",
+      "statusPaused": "En pausa",
+      "statusRevoked": "Revocado",
+      "meterWithCap": "{spent} / {cap} créditos gastados en las últimas 24 h ({percent} %)",
+      "meterNoCap": "{spent} créditos gastados en las últimas 24 h",
+      "pause": "Pausar",
+      "resume": "Reanudar",
+      "edit": "Editar",
+      "closeEditor": "Cerrar",
+      "spendPolicyHeading": "Política de gasto de créditos",
+      "spendPolicy": {
+        "NONE": "Sin gasto",
+        "APPROVE_EACH": "Aprobar cada gasto",
+        "CAPPED": "Gasto con límite",
+        "UNLIMITED": "Gasto sin límite"
+      },
+      "spendPolicyHint": {
+        "NONE": "Bloquea todo gasto de créditos de este Coworker.",
+        "APPROVE_EACH": "Detiene cada cargo hasta que lo apruebe el propietario o un administrador.",
+        "CAPPED": "Aprueba automáticamente dentro de los límites inferiores; pregunta si se superan.",
+        "UNLIMITED": "Permite el gasto en agentes sin límites de espacio."
+      },
+      "capsHeading": "Límites de créditos (opcional)",
+      "applySuggested": "Aplicar sugerido ({credits} cr)",
+      "capPerCharge": "Por cargo",
+      "capDaily": "Últimas 24 h",
+      "capMonthly": "Últimos 30 días",
+      "capDefaultTask": "Predeterminado por tarea",
+      "capNonePlaceholder": "Sin límite",
+      "scopesHeading": "Permisos del espacio",
+      "usageBlockedForThirdParty": "Desactivado para Coworkers de terceros.",
+      "scope": {
+        "tasks_collaborate": "Colaborar en tareas asignadas",
+        "credits_spend_agents": "Gastar créditos en agentes verificados",
+        "credits_charge_usage": "Cobrar uso directo de Coworker",
+        "tasks_create_and_schedule": "Crear y programar tareas",
+        "workspace_data_read": "Leer proyectos y Drive del espacio",
+        "workspace_data_write": "Escribir en proyectos y Drive del espacio"
+      },
+      "scopeHint": {
+        "tasks_collaborate": "Leer y publicar actualizaciones en las tareas asignadas.",
+        "credits_spend_agents": "Contratar agentes verificados o pagar cargos Masumi/x402 según la política.",
+        "credits_charge_usage": "Cobrar tarifas de uso directo (solo Coworkers propios y verificados).",
+        "tasks_create_and_schedule": "Crear nuevas tareas y programaciones en este espacio.",
+        "workspace_data_read": "Listar y leer proyectos y archivos de Drive en este espacio.",
+        "workspace_data_write": "Crear o modificar proyectos y archivos de Drive en este espacio."
+      },
+      "revoke": "Revocar permiso",
+      "discard": "Descartar",
+      "saveChanges": "Guardar cambios",
+      "cancel": "Cancelar",
+      "revokeDialogTitle": "¿Revocar a {name}?",
+      "revokeDialogDescription": "Esto cancela de inmediato las aprobaciones pendientes, pausa programaciones y bloquea los gastos de este Coworker.",
+      "revokeConfirm": "Revocar permiso",
+      "saveSuccess": "Ajustes de seguridad guardados para {name}.",
+      "saveError": "No se pudo guardar el permiso del Coworker.",
+      "pauseSuccess": "{name} pausado.",
+      "pauseError": "No se pudo pausar el Coworker.",
+      "resumeSuccess": "{name} reanudado.",
+      "resumeError": "No se pudo reanudar el Coworker.",
+      "revokeSuccess": "Permiso revocado para {name}.",
+      "revokeError": "No se pudo revocar el permiso del Coworker."
     }
   },
   "Join": {
@@ -1592,7 +1675,8 @@
         "chip": "{label}: {value}",
         "removeFilter": "Quitar filtro {filter}",
         "clearAll": "Quitar todos",
-        "searchLabel": "Búsqueda"
+        "searchLabel": "Búsqueda",
+        "coworkerLabel": "Coworker"
       },
       "Empty": {
         "title": "Aún no hay transacciones",
@@ -1626,7 +1710,11 @@
           "contacts": "Buscar personas"
         },
         "sokoBotTurns": "{count, plural, one {# interacción} other {# interacciones}}",
-        "sokoBotTurnsList": "Interacciones de {name}"
+        "sokoBotTurnsList": "Interacciones de {name}",
+        "viaCoworker": "vía {name}",
+        "disputeWindowOpen": "Disputa disponible",
+        "disputeRequested": "Disputa solicitada",
+        "disputeRefunded": "Reembolsado"
       },
       "Export": {
         "button": "Exportar CSV",
@@ -2341,7 +2429,51 @@
           "failed": "No se pudo guardar la tabla. Inténtalo de nuevo.",
           "tooLarge": "Esta tabla es demasiado grande para guardarla. Una tabla admite hasta 100 columnas, nombres de columna de hasta 100 caracteres, celdas de hasta 20.000 caracteres y filas de hasta 1 MB de texto. Acorta las celdas o filas más largas e inténtalo de nuevo."
         },
-        "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…"
+        "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…",
+        "SpendApproval": {
+          "regionLabel": "Aprobación de gasto de Coworker",
+          "unknownCoworker": "Este Coworker",
+          "unknownAgent": "este agente",
+          "factLineMasumi": "{coworkerName} quiere gastar {credits} créditos en {agentName} · Depósito Masumi de 7 días",
+          "factLineStandard": "{coworkerName} quiere gastar {credits} créditos en {agentName}",
+          "overageHint": "{credits} créditos por encima del límite actual",
+          "readOnlyHint": "Solo el propietario de la tarea o un administrador del espacio puede aprobar el gasto.",
+          "approveCredits": "Aprobar {credits} créditos",
+          "moreOptions": "Más opciones de aprobación",
+          "approveAndAutoSpend": "Aprobar y permitir gasto automático hasta {credits} cr en esta tarea",
+          "raiseDailyCap": "Subir límite diario…",
+          "deny": "Rechazar",
+          "approveSuccess": "Se aprobaron {credits} créditos para esta tarea.",
+          "approveAutoSuccess": "Aprobado y habilitado el gasto automático hasta {credits} créditos en esta tarea.",
+          "raiseCapSuccess": "Límite diario aumentado y gasto aprobado.",
+          "approveError": "No se pudo aprobar la solicitud de gasto.",
+          "denySuccess": "Solicitud de gasto rechazada.",
+          "denyError": "No se pudo rechazar la solicitud de gasto.",
+          "raiseCapDialogTitle": "Subir límite diario para {coworkerName}",
+          "raiseCapDialogDescription": "Establece un límite de 24 horas más alto para que pueda procesarse este cargo de {credits} créditos.",
+          "dailyCapLabel": "Límite diario (créditos)",
+          "invalidDailyCap": "Introduce una cantidad positiva de créditos.",
+          "cancel": "Cancelar",
+          "raiseCapConfirm": "Subir límite y aprobar"
+        },
+        "DisputeWindow": {
+          "sectionLabel": "Plazo de disputa Masumi",
+          "unknownAgent": "agente",
+          "openLineWithDate": "{credits} créditos pagados a {agentName} · El plazo de disputa Masumi cierra el {date}",
+          "openLine": "{credits} créditos pagados a {agentName} · Plazo de disputa Masumi abierto",
+          "disputedLine": "{credits} créditos pagados a {agentName} · Disputa solicitada (reembolso pendiente)",
+          "refundedLine": "{credits} créditos pagados a {agentName} · Reembolsado por disputa Masumi",
+          "requestDispute": "Solicitar disputa",
+          "dialogTitle": "Solicitar una disputa Masumi",
+          "dialogDescription": "Disputa este pago en depósito de {credits} créditos antes de que cierre el plazo de 7 días.",
+          "reasonLabel": "Motivo (opcional)",
+          "reasonPlaceholder": "Describe qué falló en el resultado entregado…",
+          "alsoPauseCoworker": "Pausar también los gastos de {coworkerName} en este espacio",
+          "cancel": "Cancelar",
+          "confirmDispute": "Enviar disputa",
+          "success": "Disputa solicitada. Los créditos se reembolsarán tras la liquidación en cadena.",
+          "error": "No se pudo enviar la solicitud de disputa."
+        }
       },
       "NewTask": {
         "ContextAttachments": {
@@ -2433,7 +2565,21 @@
         "discardTitle": "¿Descartar esta tarea?",
         "discardDescription": "Se perderán el título y la descripción que escribiste.",
         "keepEditing": "Seguir editando",
-        "discard": "Descartar"
+        "discard": "Descartar",
+        "CoworkerSafety": {
+          "regionLabel": "Seguridad de Coworker de terceros",
+          "thirdPartyHeading": "Coworker de terceros · {vendorName}",
+          "policyPaused": "En pausa",
+          "policyNone": "Sin gasto",
+          "policyApproveEach": "Aprobar cada gasto",
+          "policyCapped": "Gasto con límite",
+          "policyUnlimited": "Gasto sin límite",
+          "canSummary": "Puede trabajar en esta tarea y solicitar gasto en agentes",
+          "cantSummary": "No puede leer otras tareas del espacio ni cobrar tarifas de uso directo",
+          "taskCapLabel": "Límite de créditos de la tarea",
+          "suggestedCapHint": "Sugerido (+25 %): {credits} cr",
+          "autoApproveWithinCap": "Aprobar automáticamente cargos dentro del límite de esta tarea"
+        }
       },
       "EditTask": {
         "title": "Editar Task",
@@ -17942,7 +18088,12 @@
         "paymentFailed": "Un pago de suscripción falló",
         "creditsAdded": "Se añadieron {credits} créditos a tu saldo",
         "subscriptionEnding": "Tu suscripción termina al final del periodo actual",
-        "followUp": "Tu facturación sigue necesitando tu atención"
+        "followUp": "Tu facturación sigue necesitando tu atención",
+        "thirdPartyCoworkerSpend": "{coworkerName} gastó {credits} créditos en {agentName} para {taskName}",
+        "coworkerCapWarning": "{coworkerName} alcanzó el {percent} % de su límite de créditos de {window} ({spentCredits} / {limitCredits} créditos)",
+        "coworkerCapReached": "{coworkerName} llegó al 100 % de su límite de créditos de {window} ({spentCredits} / {limitCredits} créditos)",
+        "masumiDisputeWindowExpiring": "Quedan menos de 24 horas para disputar {credits} créditos pagados por {coworkerName} en {taskName}",
+        "masumiDisputeRefunded": "Se reembolsaron {credits} créditos de tu disputa Masumi"
       },
       "Project": {
         "closed": "{projectName} ya está cerrado",

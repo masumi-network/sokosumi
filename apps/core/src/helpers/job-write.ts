@@ -20,13 +20,13 @@ import type {
 } from "@sokosumi/masumi/schemas";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { loadJobSharedRelations } from "@/helpers/job";
 import { creatorFields, type WorkCreator } from "@/helpers/work-creator";
 import { getBalance } from "@/lib/credits/balance";
 import { chargesCredits } from "@/lib/credits/policy";
 import { spend } from "@/lib/credits/spend";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
-
 import type { AgentCost } from "./agent-cost";
 import {
   badRequest,
@@ -114,6 +114,7 @@ export async function createPaidJob(
     /** See `CreateAgentJobInput.creditProjectId`. */
     creditProjectId?: string | null;
     taskId?: string | null;
+    coworkerSpendGuard?: CoworkerSpendGuardContext;
   },
   cost: AgentCost,
   agentJobResponse: StartPaidJobResponseSchemaType,
@@ -129,6 +130,14 @@ export async function createPaidJob(
 ): Promise<JobWithListSummaryRelations> {
   const inputSchemaSnapshot = JSON.stringify(input.inputSchema);
   // The debit first, then the Job that links it, in the same transaction.
+  const jobAttribution =
+    input.creator.kind === "coworker"
+      ? {
+          coworkerId: input.creator.coworkerId,
+          workspaceId: input.workspaceId,
+          taskId: input.taskId ?? null,
+        }
+      : undefined;
   const spent = await spend({
     scope,
     tx,
@@ -143,6 +152,10 @@ export async function createPaidJob(
     },
     quotedCents: cost.cents,
     mode: "in_full",
+    ...(jobAttribution ? { attribution: jobAttribution } : {}),
+    ...(input.coworkerSpendGuard
+      ? { coworkerSpendGuard: input.coworkerSpendGuard }
+      : {}),
   });
   // The balance read just before covered the price, so only a bucket read
   // that counts otherwise falls short: it throws as that read always did.
@@ -304,6 +317,7 @@ export const resetDuringHire = () =>
 
 export type NewJob = Parameters<typeof createFreeJob>[0] & {
   creditProjectId?: string | null;
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
 };
 
 /**
@@ -381,6 +395,14 @@ export async function writeJobOnNetwork(
   let createdAt: Date;
   let transactionId: string | null = null;
   if (start.kind !== "free") {
+    const jobAttribution =
+      input.creator.kind === "coworker"
+        ? {
+            coworkerId: input.creator.coworkerId,
+            workspaceId: input.workspaceId,
+            taskId: input.taskId ?? null,
+          }
+        : undefined;
     const spent = await spend({
       scope,
       tx,
@@ -392,6 +414,10 @@ export async function writeJobOnNetwork(
       },
       quotedCents: start.cost.cents,
       mode: "in_full",
+      ...(jobAttribution ? { attribution: jobAttribution } : {}),
+      ...(input.coworkerSpendGuard
+        ? { coworkerSpendGuard: input.coworkerSpendGuard }
+        : {}),
     });
     if (spent.shortfall) {
       throw new InsufficientBalanceError(
@@ -513,6 +539,14 @@ export async function createX402Job(
   start: Extract<NewJobStart, { kind: "x402" }>,
   tx: Prisma.TransactionClient,
 ): Promise<JobWithListSummaryRelations> {
+  const jobAttribution =
+    input.creator.kind === "coworker"
+      ? {
+          coworkerId: input.creator.coworkerId,
+          workspaceId: input.workspaceId,
+          taskId: input.taskId ?? null,
+        }
+      : undefined;
   const spent = await spend({
     scope,
     tx,
@@ -524,6 +558,10 @@ export async function createX402Job(
     },
     quotedCents: start.cost.cents,
     mode: "in_full",
+    ...(jobAttribution ? { attribution: jobAttribution } : {}),
+    ...(input.coworkerSpendGuard
+      ? { coworkerSpendGuard: input.coworkerSpendGuard }
+      : {}),
   });
   if (spent.shortfall) {
     throw new InsufficientBalanceError(start.cost.cents, spent.availableCents);

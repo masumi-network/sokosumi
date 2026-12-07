@@ -2295,6 +2295,11 @@ describe("POST /{id}/x402-payments", () => {
         projectId: PROJECT_ID,
         cents: CENTS_FOR_DEMAND,
         scope: expect.objectContaining({ network: "mainnet" }),
+        attribution: {
+          coworkerId: COWORKER_ID,
+          workspaceId: undefined,
+          taskId: TASK_ID,
+        },
         tx,
       });
       // Credit-bearing task event, like the masumiPayment charge.
