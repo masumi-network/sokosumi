@@ -13,7 +13,7 @@ export interface OAuthDiscoveryResult {
   scope: string;
 }
 
-export const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
+const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
 
 export interface BrowserOAuthOptions {
   mcpUrl: string;

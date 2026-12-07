@@ -370,7 +370,6 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       projects: "/cusos",
       use: "/use",
       tools: "/tools",
-      register: "/register",
       context: "/context",
     };
 

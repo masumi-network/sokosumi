@@ -240,7 +240,7 @@ export interface OnboardingStatusPayload {
   nextAction: string;
 }
 
-export function hasActiveBilling(
+function hasActiveBilling(
   overview: Pick<OnboardingOverview, "subscriptionActive" | "billing">,
 ): boolean {
   return Boolean(
@@ -262,9 +262,7 @@ export function deriveWizardStep(input: {
   launchAcknowledged?: boolean;
 }): WizardStep {
   if (!input.authenticated) return "auth";
-  if (!input.overview) {
-    return input.cusos.length === 0 ? "hire" : "hire";
-  }
+  if (!input.overview) return "hire";
 
   const { overview } = input;
   const paid = hasActiveBilling(overview);

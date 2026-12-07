@@ -30,18 +30,18 @@ const CHANNEL_LABELS: Record<string, string> = {
   email: "Newsletter",
 };
 
-export function normalizeChannelKey(raw: string): string {
+function normalizeChannelKey(raw: string): string {
   const lower = raw.trim().toLowerCase();
   if (lower === "twitter") return "x";
   return lower;
 }
 
-export function channelDisplayName(raw: string): string {
+function channelDisplayName(raw: string): string {
   const key = normalizeChannelKey(raw);
   return CHANNEL_LABELS[key] ?? raw;
 }
 
-export function isSocialChannelKey(raw: string): boolean {
+function isSocialChannelKey(raw: string): boolean {
   return SOCIAL_CHANNEL_KEYS.has(normalizeChannelKey(raw));
 }
 

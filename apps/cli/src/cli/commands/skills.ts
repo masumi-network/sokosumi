@@ -217,7 +217,7 @@ function writeSkill(
 }
 
 /** Installs `skills` for `agents` under `base`. Running it again is safe. */
-export function installSkills({
+function installSkills({
   bundledDir,
   base,
   agents,
