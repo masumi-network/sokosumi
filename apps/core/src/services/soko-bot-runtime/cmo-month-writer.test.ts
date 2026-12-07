@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import {
+  type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
   marketingStrategyPlanSchema,
@@ -175,24 +177,45 @@ const input = {
   capability: "write_month_pieces",
   input: {},
 } as never;
-const authorized = {
-  turn: {
-    id: "turn-1",
-    sokoBotId: "bot-1",
-    workspaceId: "ws-1",
-    versionId: "cmo-v6",
-  },
-} as never;
+const authorizedTurn = {
+  id: "turn-1",
+  sokoBotId: "bot-1",
+  workspaceId: "ws-1",
+  versionId: "cmo-v6",
+};
+const authorized = { turn: authorizedTurn } as never;
+
+type RecordedToolCall = Omit<
+  Parameters<RuntimeOperations["executeTool"]>[0],
+  "capability" | "input"
+> &
+  (
+    | {
+        capability: "save_strategy";
+        input: { strategy: { calendar: CmoCalendarEntry[] } };
+      }
+    | {
+        capability: "update_social_post";
+        input: { postId: string; revision: number; text: string };
+      }
+  );
 
 function runtime(
-  refuse: (capability: string, body: any) => string | null = () => null,
+  refuse: (call: RecordedToolCall) => string | null = () => null,
 ) {
-  const executeTool = vi.fn(async (call: any) => {
-    const reason = refuse(call.capability, call.input);
+  const executeTool = vi.fn(async (call: RecordedToolCall) => {
+    const reason = refuse(call);
     if (reason) throw new Error(reason);
     return {};
   });
-  return { executeTool } as never as { executeTool: typeof executeTool };
+  return { executeTool };
+}
+
+function writerRuntime(
+  tools: ReturnType<typeof runtime>,
+): Pick<RuntimeOperations, "executeTool"> {
+  // The month writer only calls save_strategy and update_social_post.
+  return { executeTool: (call) => tools.executeTool(call as RecordedToolCall) };
 }
 
 beforeEach(() => {
@@ -315,11 +338,7 @@ describe("writeCmoMonthPieces", () => {
     const saved = visuals[0]!.input.strategy.calendar;
     // A style per piece, never one the month already uses.
     expect(
-      saved.map((entry: any) => [
-        entry.id,
-        entry.styleReferenceId,
-        entry.headline,
-      ]),
+      saved.map((entry) => [entry.id, entry.styleReferenceId, entry.headline]),
     ).toEqual([
       ["p2", "ref-a", "Mint in minutes"],
       ["p3", "ref-b", undefined],
@@ -424,9 +443,11 @@ describe("writeCmoMonthPieces", () => {
     expect(second).toMatchObject({ purpose: "data", exclude: ["ref-used"] });
     expect(second.kinds).toContain("infographic");
     expect(m.findStyleReferences).toHaveBeenCalledTimes(2);
-    const saved = tools.executeTool.mock.calls.find(
-      ([call]) => call.capability === "save_strategy",
-    )?.[0].input.strategy.calendar;
+    const saved = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy")?.input
+      .strategy.calendar;
+    assert(saved);
     expect(
       saved.map((entry: { id: string; styleReferenceId?: string }) => [
         entry.id,
@@ -492,7 +513,7 @@ describe("writeCmoMonthPieces", () => {
           ],
         },
       });
-    const tools = runtime((capability, body) =>
+    const tools = runtime(({ capability, input: body }) =>
       capability === "update_social_post" &&
       (body.text === "Words of p1" || body.postId === "p2")
         ? "Rewrite the post: it says nearly what another post says."
@@ -985,8 +1006,9 @@ describe("writeCmoMonthPieces", () => {
     });
     const tools = runtime();
     await writeCmoMonthPieces(tools as never, input, authorized);
-    const entry =
-      tools.executeTool.mock.calls[0]![0].input.strategy.calendar[0];
+    const [save] = tools.executeTool.mock.calls[0]!;
+    assert(save.capability === "save_strategy");
+    const entry = save.input.strategy.calendar[0];
     expect(entry.styleReferenceId).toBeUndefined();
     expect(entry.headline).toBeUndefined();
     expect(m.findStyleReferences).not.toHaveBeenCalled();
@@ -1049,12 +1071,6 @@ describe("writeCmoMonthPieces", () => {
         pieces: [written("post-new-row", { draft: "New patch draft." })],
       },
       usage: { inputTokens: 800, outputTokens: 200 },
-    });
-
-    const writerRuntime = (
-      tools: ReturnType<typeof runtime>,
-    ): Pick<RuntimeOperations, "executeTool"> => ({
-      executeTool: async (call) => tools.executeTool(call),
     });
 
     const rt = runtime();
@@ -1135,12 +1151,6 @@ describe("writeCmoMonthPieces", () => {
       usage: { inputTokens: 800, outputTokens: 200 },
     });
 
-    const writerRuntime = (
-      tools: ReturnType<typeof runtime>,
-    ): Pick<RuntimeOperations, "executeTool"> => ({
-      executeTool: async (call) => tools.executeTool(call),
-    });
-
     const rt = runtime();
     const withCusoWork = await writeCmoMonthPieces(
       writerRuntime(rt),
@@ -1183,12 +1193,6 @@ describe("writeCmoMonthPieces", () => {
   });
 
   it("ignores already-written social posts waiting on Core media/scheduling when checking remaining Cuso pieces and gates brief instructions on refused scoped runs", async () => {
-    const writerRuntime = (
-      tools: ReturnType<typeof runtime>,
-    ): Pick<RuntimeOperations, "executeTool"> => ({
-      executeTool: async (call) => tools.executeTool(call),
-    });
-
     const addedMediaPost = piece("post-media-row", {
       channel: "linkedin",
       format: "post",
@@ -1290,7 +1294,7 @@ describe("writeCmoMonthPieces", () => {
       },
       usage: { inputTokens: 800, outputTokens: 200 },
     });
-    const refusingTools = runtime((capability) =>
+    const refusingTools = runtime(({ capability }) =>
       capability === "update_social_post" ? "Use specific proof." : null,
     );
     const refusedResult = await writeCmoMonthPieces(
@@ -1308,7 +1312,7 @@ describe("writeCmoMonthPieces", () => {
 
 describe("writeCmoMonthPieces on cmo-v20", () => {
   const v17 = {
-    turn: { ...(authorized as any).turn, versionId: "cmo-v20" },
+    turn: { ...authorizedTurn, versionId: "cmo-v20" },
   } as never;
   const month = {
     ...strategy,
@@ -1368,12 +1372,9 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(result.next).toMatch(/again/);
     expect(m.generateText).toHaveBeenCalledTimes(1);
     const [save] = tools.executeTool.mock.calls.map(([call]) => call);
-    expect(save!.capability).toBe("save_strategy");
+    assert(save?.capability === "save_strategy");
     expect(
-      save!.input.strategy.calendar.map((entry: any) => [
-        entry.id,
-        entry.claim,
-      ]),
+      save.input.strategy.calendar.map((entry) => [entry.id, entry.claim]),
     ).toEqual([
       ["p1", "Studio mints at 3% a token"],
       ["p2", "Studio has no monthly fee"],
@@ -1525,10 +1526,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       });
 
     const rt = runtime();
-    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
-      executeTool: async (call) => rt.executeTool(call),
-    };
-    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
 
     const prompts = m.generateText.mock.calls.map(([call]) =>
       String(call.prompt ?? ""),
@@ -1595,10 +1593,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       });
 
     const rt = runtime();
-    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
-      executeTool: async (call) => rt.executeTool(call),
-    };
-    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
 
     expect(result.refused).toEqual([]);
     const prompts = m.generateText.mock.calls.map(([call]) =>
@@ -1707,10 +1702,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       });
 
     const rt = runtime();
-    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
-      executeTool: async (call) => rt.executeTool(call),
-    };
-    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
 
     expect(result.refused).toEqual([]);
     const prompts = m.generateText.mock.calls.map(([call]) =>
@@ -1803,22 +1795,16 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     const tools = runtime();
     // Batch save fails -> retries piece by piece; p1 succeeds (rev 4 -> 5), p2 conflicts.
     let saveAttempt = 0;
-    tools.executeTool.mockImplementation(
-      async (call: { capability: string; input: any }) => {
-        if (call.capability === "save_strategy") {
-          saveAttempt += 1;
-          if (saveAttempt === 1) throw new Error("chunk conflict");
-          if (
-            call.input.strategy.calendar.some(
-              (entry: { id: string }) => entry.id === "p2",
-            )
-          ) {
-            throw new Error("The approved strategy changed");
-          }
+    tools.executeTool.mockImplementation(async (call) => {
+      if (call.capability === "save_strategy") {
+        saveAttempt += 1;
+        if (saveAttempt === 1) throw new Error("chunk conflict");
+        if (call.input.strategy.calendar.some((entry) => entry.id === "p2")) {
+          throw new Error("The approved strategy changed");
         }
-        return {};
-      },
-    );
+      }
+      return {};
+    });
     // p1 was moved to a newer approved strategy before draft write; p2 drifted revision.
     m.getSocialPost.mockImplementation(
       async ({ postId }: { postId: string }) =>
@@ -2658,12 +2644,12 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 
     const result = await writeCmoMonthPieces(tools as never, input, authorized);
 
-    const p1Updates = tools.executeTool.mock.calls.filter(
-      ([call]) =>
-        call.capability === "update_social_post" && call.input.postId === "p1",
-    );
+    const p1Updates = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post")
+      .filter((call) => call.input.postId === "p1");
     expect(p1Updates).toHaveLength(1);
-    expect(p1Updates[0]![0].input.text).toBe("Healthy first post.");
+    expect(p1Updates[0]!.input.text).toBe("Healthy first post.");
     expect(result.refused.map((item) => item.id)).toContain("p2");
   });
 
@@ -2950,7 +2936,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
         now += 52_000;
         return { output: { pieces: [written("p2", { draft: stillBad })] } };
       });
-    const tools = runtime((capability, args) => {
+    const tools = runtime(({ capability, input: args }) => {
       if (capability === "update_social_post" && args.text === stillBad)
         now += 4_000;
       return null;
@@ -2963,7 +2949,11 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       );
       expect(m.generateText).toHaveBeenCalledTimes(2);
       expect(
-        tools.executeTool.mock.calls.some(([c]) => c.input.text === stillBad),
+        tools.executeTool.mock.calls.some(
+          ([call]) =>
+            call.capability === "update_social_post" &&
+            call.input.text === stillBad,
+        ),
       ).toBe(true);
       expect(m.draftProblems).toHaveBeenCalledTimes(1);
       expect(result.refused.map((item) => item.id)).toContain("p2");
@@ -3533,9 +3523,11 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(fallbackQuery.kinds).toContain("infographic");
     expect(fallbackQuery.kinds).not.toContain("label");
 
-    const saved = tools.executeTool.mock.calls.find(
-      ([call]) => call.capability === "save_strategy",
-    )?.[0].input.strategy.calendar;
+    const saved = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy")?.input
+      .strategy.calendar;
+    assert(saved);
     expect(
       saved.map((entry: { id: string; styleReferenceId?: string }) => [
         entry.id,
@@ -3628,7 +3620,7 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
         output: { pieces: [written("m1", { draft: "Fixed m1" })] },
       });
     expectCoreLog("warn", "A chunk of the month wrote nothing", 1);
-    const tools = runtime((capability, body) =>
+    const tools = runtime(({ capability, input: body }) =>
       capability === "update_social_post" && body.text === "Words of m1"
         ? "Rewrite m1."
         : null,

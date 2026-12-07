@@ -45,7 +45,8 @@ export function useApiKeysList(t: (key: "Messages.loadError") => string) {
   );
 
   useEffect(() => {
-    refresh(true);
+    // refresh handles load failures and always clears the initial loading flag.
+    void refresh(true);
   }, [refresh]);
 
   return {

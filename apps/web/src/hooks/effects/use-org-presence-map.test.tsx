@@ -137,6 +137,28 @@ describe("useOrgPresenceMap", () => {
     });
   });
 
+  it("cleans up failed subscriptions and retries on reconnect", async () => {
+    expectConsole("error", "Ably presence.subscribe failed:");
+    authorizeMock.mockResolvedValue(tokenWithOrgs("active_org"));
+    const channel = channelFor("presence:org_active_org");
+    channel.presence.subscribe.mockRejectedValueOnce(
+      new Error("attach failed"),
+    );
+
+    renderHook(() => useOrgPresenceMap("active_org"));
+
+    await waitFor(() => {
+      expect(channel.presence.unsubscribe).toHaveBeenCalledTimes(5);
+    });
+    expect(channel.presence.get).not.toHaveBeenCalled();
+
+    connectedHandler()?.();
+    await waitFor(() => {
+      expect(channel.presence.subscribe).toHaveBeenCalledTimes(10);
+      expect(channel.presence.get).toHaveBeenCalledOnce();
+    });
+  });
+
   it("includes self from presence.get without an echoed enter", async () => {
     authorizeMock.mockResolvedValue(tokenWithOrgs("active_org"));
     channelFor("presence:org_active_org").presence.get.mockResolvedValue([

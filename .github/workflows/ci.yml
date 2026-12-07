@@ -595,8 +595,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Install root check tools
-        run: pnpm install --filter sokosumi --frozen-lockfile
+      # Type-aware lint resolves imports through each workspace's node_modules.
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Run Biome checks
         run: pnpm check
