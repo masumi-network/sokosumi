@@ -104,6 +104,31 @@ function parseUploadedBlobUrl(responseText: string): string | null {
   return null;
 }
 
+/**
+ * Tells Core an uploaded file landed, so it gets its catalog id (and its
+ * Project link). Also the retry for an upload whose bytes landed but whose
+ * finalize failed: the file is already there, so uploading again would only
+ * meet its name.
+ */
+export async function finalizeDriveUpload(
+  pathname: string,
+  options: DriveWorkspaceStore & { projectId?: string },
+): Promise<string | undefined> {
+  const finalized = await postDriveFilesFinalize({
+    client: getBrowserCoreClient(),
+    body: {
+      scope: options.scope,
+      ...(options.scope === "org"
+        ? { organizationId: options.organizationId }
+        : {}),
+      pathname,
+      ...(options.projectId ? { projectId: options.projectId } : {}),
+    },
+    throwOnError: true,
+  });
+  return finalized.data?.data.resourceId;
+}
+
 export async function uploadDriveFile(
   file: File,
   options: DriveFileUploadOptions,
@@ -203,19 +228,7 @@ export async function uploadDriveFile(
         // next search adopts it.
         let resourceId: string | undefined;
         try {
-          const finalized = await postDriveFilesFinalize({
-            client: getBrowserCoreClient(),
-            body: {
-              scope,
-              ...(scope === "org"
-                ? { organizationId: options.organizationId }
-                : {}),
-              pathname: session.pathname,
-              ...(projectId ? { projectId } : {}),
-            },
-            throwOnError: true,
-          });
-          resourceId = finalized.data?.data.resourceId;
+          resourceId = await finalizeDriveUpload(session.pathname, options);
         } catch {
           // Intentionally quiet: indexing catches up on its own.
         }

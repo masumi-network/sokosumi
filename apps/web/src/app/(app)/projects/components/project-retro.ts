@@ -1,18 +1,43 @@
 /**
  * A Project retro is a Markdown Document in Files, filed under the Project.
  * Its name carries the day it was written, so the Overview can find and date
- * it without a column of its own. The name stays English, like `Untitled.md`:
- * teammates reading in other languages must find the same files.
+ * it without a column of its own, and the Project's name, because Core keys a
+ * file by its store and name alone: two Projects writing a retro the same day
+ * must not meet the same name. The words stay English, like `Untitled.md`, so
+ * teammates reading in other languages find the same files.
  */
-const RETRO_NAME = /^Retro (\d{4}-\d{2}-\d{2})(?: \d+)?\.md$/;
+const RETRO_NAME = /^Retro (\d{4}-\d{2}-\d{2})(?: - .*)?\.md$/;
+/** Room for the date and a number inside Drive's name limit. */
+const PROJECT_NAME_CHARS = 80;
 
-export function retroFileName(dateKey: string, attempt: number): string {
-  return attempt > 1 ? `Retro ${dateKey} ${attempt}.md` : `Retro ${dateKey}.md`;
+export function retroFileName(
+  dateKey: string,
+  projectName: string,
+  attempt: number,
+): string {
+  // A slash would file it in a folder; control characters have no place in a name.
+  const project = projectName
+    .replace(/[\\/\p{Cc}]+/gu, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, PROJECT_NAME_CHARS)
+    .trim();
+  const base = project ? `Retro ${dateKey} - ${project}` : `Retro ${dateKey}`;
+  return attempt > 1 ? `${base} (${attempt}).md` : `${base}.md`;
 }
 
 /** The `YYYY-MM-DD` a retro was written on, or null for any other file. */
 export function retroDateKey(fileName: string): string | null {
   return RETRO_NAME.exec(fileName)?.[1] ?? null;
+}
+
+/**
+ * The day a retro's name carries, as a Date to format in UTC. A calendar day
+ * has no zone: read at local midnight and shown in another zone, it would
+ * move a day.
+ */
+export function retroDate(dateKey: string): Date {
+  return new Date(`${dateKey}T00:00:00Z`);
 }
 
 export interface RetroHeadings {

@@ -1,12 +1,12 @@
 "use client";
 
 import { getDriveSearch, TaskStatus } from "@sokosumi/core-client";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,13 +29,21 @@ import {
 import { networkQueryKey } from "@/lib/network/network-query-key";
 import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
 import {
+  finalizeDriveUpload,
   isDriveFileUploadDuplicate,
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
 import { storeQuery } from "@/lib/utils/file-search.client";
+import {
+  driveQueryKeys,
+  invalidateDrive,
+  splitDriveQueryKey,
+} from "@/queries/drive";
+import { useScopedQuery } from "@/queries/scoped-queries";
 
 import {
   buildRetroMarkdown,
+  retroDate,
   retroDateKey,
   retroFileName,
 } from "./project-retro";
@@ -43,8 +52,10 @@ import {
 const RETROS_SHOWN = 5;
 /** Finished and failed Tasks the dialog offers as reminders. */
 const REMINDER_TASKS = 10;
-/** Same-day names tried before giving up: `Retro <day> 2.md` and on. */
+/** Same-day names tried before giving up: `Retro <day> - <Project> (2).md` and on. */
 const MAX_NAME_ATTEMPTS = 10;
+/** Search pages read for retros: other files that mention "Retro" share them. */
+const MAX_SEARCH_PAGES = 5;
 
 interface ProjectRetrosProps {
   projectId: string;
@@ -70,6 +81,7 @@ export function ProjectRetros({
   const t = useTranslations("App.Projects.Detail.retro");
   const format = useFormatter();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const network = useCoreNetwork();
   const formId = useId();
   const store = driveStoreForActiveWorkspace(organizationId);
@@ -80,30 +92,40 @@ export function ProjectRetros({
     didNotGoWell: "",
     tryNext: "",
   });
+  // A retro whose bytes landed but whose finalize failed: the next Save
+  // finalizes that same file instead of uploading a numbered copy.
+  const landedPathname = useRef<string | null>(null);
 
-  const retros = useQuery({
-    queryKey: ["project-retros", organizationId, projectId],
+  const retros = useScopedQuery({
+    ...splitDriveQueryKey(driveQueryKeys.projectRetros(store, projectId)),
     queryFn: async ({ signal }) => {
-      const response = await getDriveSearch({
-        client: getBrowserCoreClient(),
-        query: {
-          ...storeQuery(store),
-          q: "Retro",
-          projectIds: projectId,
-          // A name sort is never reranked, so no model is called.
-          sortBy: "name",
-          sortOrder: "desc",
-          limit: 20,
-        },
-        signal,
-        throwOnError: true,
-      });
-      return response.data.data.items
-        .flatMap((item) => {
+      const found: { id: string; dateKey: string }[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_SEARCH_PAGES; page += 1) {
+        const response = await getDriveSearch({
+          client: getBrowserCoreClient(),
+          query: {
+            ...storeQuery(store),
+            q: "Retro",
+            projectIds: projectId,
+            // A name sort is never reranked, so no model is called.
+            sortBy: "name",
+            sortOrder: "desc",
+            limit: 50,
+            ...(cursor ? { cursor } : {}),
+          },
+          signal,
+          throwOnError: true,
+        });
+        const { items, search } = response.data.data;
+        for (const item of items) {
           const dateKey = retroDateKey(item.displayName);
-          return dateKey ? [{ id: item.id, dateKey }] : [];
-        })
-        .slice(0, RETROS_SHOWN);
+          if (dateKey) found.push({ id: item.id, dateKey });
+        }
+        cursor = search.nextCursor ?? undefined;
+        if (found.length >= RETROS_SHOWN || !cursor) break;
+      }
+      return found.slice(0, RETROS_SHOWN);
     },
     staleTime: 0,
   });
@@ -133,6 +155,25 @@ export function ProjectRetros({
 
   const hasAnswer = Object.values(answers).some((value) => value.trim());
 
+  /** The new retro's id, or undefined when its bytes landed unfinalized. */
+  async function uploadRetro(markdown: string, dateKey: string) {
+    for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
+      try {
+        const result = await uploadDriveFile(
+          new File([markdown], retroFileName(dateKey, projectName, attempt), {
+            type: "text/markdown",
+          }),
+          { ...store, projectId },
+        );
+        if (!result.resourceId) landedPathname.current = result.pathname;
+        return result.resourceId;
+      } catch (error) {
+        if (!isDriveFileUploadDuplicate(error)) throw error;
+      }
+    }
+    throw new Error("No free retro name today");
+  }
+
   async function save() {
     if (!hasAnswer || saving) return;
     setSaving(true);
@@ -150,24 +191,18 @@ export function ProjectRetros({
       failedLabel: t("failed"),
     });
     try {
-      for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
-        try {
-          const result = await uploadDriveFile(
-            new File([markdown], retroFileName(dateKey, attempt), {
-              type: "text/markdown",
-            }),
-            { ...store, projectId },
-          );
-          if (!result.resourceId) throw new Error("Retro not finalized");
-          // Closed before the Document opens, so it cannot be sent twice.
-          setOpen(false);
-          router.push(`/documents/${result.resourceId}`);
-          return;
-        } catch (error) {
-          if (!isDriveFileUploadDuplicate(error)) throw error;
-        }
-      }
-      throw new Error("No free retro name today");
+      const resourceId = landedPathname.current
+        ? await finalizeDriveUpload(landedPathname.current, {
+            ...store,
+            projectId,
+          })
+        : await uploadRetro(markdown, dateKey);
+      if (!resourceId) throw new Error("Retro not finalized");
+      landedPathname.current = null;
+      void invalidateDrive(queryClient, store);
+      // Closed before the Document opens, so it cannot be sent twice.
+      setOpen(false);
+      router.push(`/documents/${resourceId}`);
     } catch {
       toast.error(t("saveError"));
     } finally {
@@ -203,8 +238,9 @@ export function ProjectRetros({
                   aria-hidden
                 />
                 {t("retroOn", {
-                  date: format.dateTime(new Date(`${retro.dateKey}T00:00:00`), {
+                  date: format.dateTime(retroDate(retro.dateKey), {
                     dateStyle: "medium",
+                    timeZone: "UTC",
                   }),
                 })}
               </Link>
@@ -214,16 +250,17 @@ export function ProjectRetros({
       ) : retros.isSuccess ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : null}
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        {t("write")}
-      </Button>
-
       <Dialog
         open={open}
         onOpenChange={(next) => {
           if (!saving) setOpen(next);
         }}
       >
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            {t("write")}
+          </Button>
+        </DialogTrigger>
         <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
           <DialogHeader>
             <DialogTitle>

@@ -68,6 +68,9 @@ export const driveQueryKeys = {
   googleSheet: (store: FileStore, resourceId: string) =>
     driveKey(store, "google-sheet", resourceId),
   labels: (store: FileStore) => driveKey(store, "labels"),
+  /** A Project's retros, the Documents listed on its Overview. */
+  projectRetros: (store: FileStore, projectId: string) =>
+    driveKey(store, "project-retros", projectId),
   picker: (store: FileStore, params: { folder?: string; q?: string } = {}) =>
     driveKey(store, "picker", {
       folder: params.folder ?? "",

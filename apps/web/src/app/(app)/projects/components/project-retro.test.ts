@@ -2,30 +2,64 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRetroMarkdown,
+  retroDate,
   retroDateKey,
   retroFileName,
 } from "./project-retro";
 
 describe("retroFileName", () => {
-  it("names the first retro of a day by its date", () => {
-    expect(retroFileName("2026-12-07", 1)).toBe("Retro 2026-12-07.md");
+  it("names a retro by its day and its Project", () => {
+    expect(retroFileName("2026-12-07", "Launch site", 1)).toBe(
+      "Retro 2026-12-07 - Launch site.md",
+    );
   });
 
-  it("numbers a second retro on the same day", () => {
-    expect(retroFileName("2026-12-07", 2)).toBe("Retro 2026-12-07 2.md");
+  it("gives two Projects different names on the same day", () => {
+    expect(retroFileName("2026-12-07", "Launch site", 1)).not.toBe(
+      retroFileName("2026-12-07", "Spring sale", 1),
+    );
+  });
+
+  it("numbers a second retro of the same Project on the same day", () => {
+    expect(retroFileName("2026-12-07", "Launch site", 2)).toBe(
+      "Retro 2026-12-07 - Launch site (2).md",
+    );
+  });
+
+  it("keeps slashes and line breaks out of the name", () => {
+    expect(retroFileName("2026-12-07", " Q1/Q2\n  plan ", 1)).toBe(
+      "Retro 2026-12-07 - Q1-Q2- plan.md",
+    );
+  });
+
+  it("falls back to the day alone for a blank Project name", () => {
+    expect(retroFileName("2026-12-07", "  ", 1)).toBe("Retro 2026-12-07.md");
   });
 });
 
 describe("retroDateKey", () => {
   it("reads the date back from a retro's name", () => {
+    expect(retroDateKey("Retro 2026-12-07 - Launch site.md")).toBe(
+      "2026-12-07",
+    );
+    expect(retroDateKey("Retro 2026-12-07 - Launch site (2).md")).toBe(
+      "2026-12-07",
+    );
     expect(retroDateKey("Retro 2026-12-07.md")).toBe("2026-12-07");
-    expect(retroDateKey("Retro 2026-12-07 2.md")).toBe("2026-12-07");
   });
 
   it("ignores files that are not retros", () => {
     expect(retroDateKey("Retro notes.md")).toBeNull();
     expect(retroDateKey("Untitled.md")).toBeNull();
-    expect(retroDateKey("Retro 2026-12-07.pdf")).toBeNull();
+    expect(retroDateKey("Retro 2026-12-07 - x.pdf")).toBeNull();
+  });
+});
+
+describe("retroDate", () => {
+  it("reads the day as UTC midnight, never as the browser's midnight", () => {
+    expect(retroDate("2026-12-07").toISOString()).toBe(
+      "2026-12-07T00:00:00.000Z",
+    );
   });
 });
 

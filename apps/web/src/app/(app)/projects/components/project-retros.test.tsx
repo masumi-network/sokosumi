@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import messages from "@/../messages/en.json";
+import { driveQueryKeys } from "@/queries/drive";
 
 import { ProjectRetros } from "./project-retros";
 
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   search: vi.fn(),
   getTasks: vi.fn(),
   upload: vi.fn(),
+  finalize: vi.fn(),
   push: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -26,6 +28,7 @@ vi.mock("@/lib/clients/core.browser.client", () => ({
 }));
 vi.mock("@/lib/utils/drive-file-upload.client", () => ({
   uploadDriveFile: mocks.upload,
+  finalizeDriveUpload: mocks.finalize,
   isDriveFileUploadDuplicate: (error: unknown) =>
     error instanceof Error && error.message === "duplicate",
 }));
@@ -34,52 +37,72 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 
+const STORE = { scope: "org", organizationId: "org-1" } as const;
+
 function file(id: string, displayName: string) {
   return { id, displayName };
 }
 
-function mount() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
+function page(
+  items: { id: string; displayName: string }[],
+  nextCursor = null as string | null,
+) {
+  return { data: { data: { items, search: { nextCursor } } } };
+}
+
+function mount({
+  projectId = "project-1",
+  projectName = "Launch site",
+  timeZone = "UTC",
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+} = {}) {
+  render(
     <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <NextIntlClientProvider
+        locale="en"
+        messages={messages}
+        timeZone={timeZone}
+      >
         <ProjectRetros
-          projectId="project-1"
-          projectName="Launch site"
+          projectId={projectId}
+          projectName={projectName}
           organizationId="org-1"
         />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
+  return client;
+}
+
+async function writeRetro(answer: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Write a retro" }));
+  await user.type(await screen.findByLabelText("Went well"), answer);
+  await user.click(screen.getByRole("button", { name: "Save retro" }));
+  return user;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.search.mockResolvedValue({ data: { data: { items: [] } } });
+  mocks.search.mockResolvedValue(page([]));
   mocks.getTasks.mockResolvedValue({
     data: [
       { id: "t1", name: "Write homepage", status: "COMPLETED" },
       { id: "t2", name: "Book ads", status: "FAILED" },
     ],
   });
-  mocks.upload.mockResolvedValue({ resourceId: "doc-1" });
+  mocks.upload.mockResolvedValue({ pathname: "p", resourceId: "doc-1" });
 });
 
 describe("ProjectRetros", () => {
   it("lists only the Project's retros, newest first, linking to each Document", async () => {
-    mocks.search.mockResolvedValue({
-      data: {
-        data: {
-          items: [
-            file("b", "Retro 2026-12-07.md"),
-            file("x", "Retro notes.md"),
-            file("a", "Retro 2026-11-02.md"),
-          ],
-        },
-      },
-    });
+    mocks.search.mockResolvedValue(
+      page([
+        file("b", "Retro 2026-12-07 - Launch site.md"),
+        file("x", "Retro notes.md"),
+        file("a", "Retro 2026-11-02 - Launch site.md"),
+      ]),
+    );
     mount();
 
     const links = await screen.findAllByRole("link");
@@ -100,14 +123,50 @@ describe("ProjectRetros", () => {
     );
   });
 
+  it.each(["America/Los_Angeles", "Asia/Tokyo"])(
+    "shows the day the name carries in %s",
+    async (timeZone) => {
+      mocks.search.mockResolvedValue(
+        page([file("b", "Retro 2026-12-07 - Launch site.md")]),
+      );
+      mount({ timeZone });
+      expect(await screen.findByRole("link")).toHaveTextContent(
+        "Retro, Dec 7, 2026",
+      );
+    },
+  );
+
+  it("reads past other files that mention a retro before saying there is none", async () => {
+    mocks.search
+      .mockResolvedValueOnce(
+        page([file("x", "Sprint retro notes.pdf")], "next"),
+      )
+      .mockResolvedValueOnce(
+        page([file("a", "Retro 2026-11-02 - Launch site.md")]),
+      );
+    mount();
+
+    expect(await screen.findByRole("link")).toHaveAttribute(
+      "href",
+      "/documents/a",
+    );
+    expect(mocks.search).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        query: expect.objectContaining({ cursor: "next" }),
+      }),
+    );
+    expect(screen.queryByText(/No retro yet/)).not.toBeInTheDocument();
+  });
+
   it("says when there is no retro yet", async () => {
     mount();
     expect(await screen.findByText(/No retro yet/)).toBeInTheDocument();
   });
 
-  it("saves the answers as a Document under the Project and opens it", async () => {
+  it("saves the answers as a Document under the Project, refreshes Files and opens it", async () => {
     const user = userEvent.setup();
-    mount();
+    const client = mount();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
 
     await user.click(screen.getByRole("button", { name: "Write a retro" }));
     expect(await screen.findByText("Write homepage")).toBeInTheDocument();
@@ -122,45 +181,72 @@ describe("ProjectRetros", () => {
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-1"),
     );
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
-    expect(sent.name).toMatch(/^Retro \d{4}-\d{2}-\d{2}\.md$/);
-    expect(options).toEqual({
-      scope: "org",
-      organizationId: "org-1",
-      projectId: "project-1",
-    });
+    expect(sent.name).toMatch(/^Retro \d{4}-\d{2}-\d{2} - Launch site\.md$/);
+    expect(options).toEqual({ ...STORE, projectId: "project-1" });
     const markdown = await sent.text();
     expect(markdown).toContain("# Retro: Launch site");
     expect(markdown).toContain("## Went well\n\n- Shipped on time");
     expect(markdown).toContain("## Try next\n\n- Start earlier");
     expect(markdown).toContain("- Book ads (failed)");
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: driveQueryKeys.prefix(STORE),
+      }),
+    );
   });
 
-  it("numbers a second retro written the same day", async () => {
-    const user = userEvent.setup();
+  it("names each Project's retro after it, so two Projects never share a name", async () => {
+    mount({ projectId: "project-2", projectName: "Spring sale" });
+    await writeRetro("x");
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalled());
+    const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
+    expect(sent.name).toMatch(/ - Spring sale\.md$/);
+    expect(options).toEqual({ ...STORE, projectId: "project-2" });
+  });
+
+  it("numbers a second retro of the same Project on the same day", async () => {
     mocks.upload
       .mockRejectedValueOnce(new Error("duplicate"))
-      .mockResolvedValueOnce({ resourceId: "doc-2" });
+      .mockResolvedValueOnce({ pathname: "p", resourceId: "doc-2" });
     mount();
-
-    await user.click(screen.getByRole("button", { name: "Write a retro" }));
-    await user.type(screen.getByLabelText("Went well"), "x");
-    await user.click(screen.getByRole("button", { name: "Save retro" }));
+    await writeRetro("x");
 
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-2"),
     );
     const second = mocks.upload.mock.calls[1]?.[0] as File;
-    expect(second.name).toMatch(/^Retro \d{4}-\d{2}-\d{2} 2\.md$/);
+    expect(second.name).toMatch(/ - Launch site \(2\)\.md$/);
+  });
+
+  it("finalizes the landed file on retry instead of uploading a copy", async () => {
+    // The bytes reached storage but Core never gave the file an id.
+    mocks.upload.mockResolvedValueOnce({ pathname: "org/landed.md" });
+    mocks.finalize.mockResolvedValueOnce("doc-3");
+    mount();
+    const user = await writeRetro("x");
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn't save the retro. Try again.",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Save retro" }));
+
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith("/documents/doc-3"),
+    );
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+    expect(mocks.finalize).toHaveBeenCalledWith("org/landed.md", {
+      ...STORE,
+      projectId: "project-1",
+    });
   });
 
   it("keeps the answers and says so when saving fails", async () => {
-    const user = userEvent.setup();
     mocks.upload.mockRejectedValue(new Error("network"));
     mount();
-
-    await user.click(screen.getByRole("button", { name: "Write a retro" }));
-    await user.type(screen.getByLabelText("Went well"), "kept");
-    await user.click(screen.getByRole("button", { name: "Save retro" }));
+    await writeRetro("kept");
 
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
@@ -170,4 +256,23 @@ describe("ProjectRetros", () => {
     expect(screen.getByLabelText("Went well")).toHaveValue("kept");
     expect(mocks.push).not.toHaveBeenCalled();
   });
+
+  it.each(["Cancel", "Escape"])(
+    "returns focus to Write a retro after %s",
+    async (how) => {
+      const user = userEvent.setup();
+      mount();
+      const trigger = screen.getByRole("button", { name: "Write a retro" });
+      await user.click(trigger);
+      await screen.findByRole("dialog");
+
+      if (how === "Escape") await user.keyboard("{Escape}");
+      else await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect(trigger).toHaveFocus();
+    },
+  );
 });
