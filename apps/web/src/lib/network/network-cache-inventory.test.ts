@@ -772,6 +772,9 @@ src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Ma
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|2
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|1
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|2
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorKeywordOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorPageOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#mergeSiteKeywords|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages.tsx#SeoFocusPages|map|Map|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
