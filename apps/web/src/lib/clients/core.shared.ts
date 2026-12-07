@@ -4573,11 +4573,14 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function uploadStudioProjectLogo(id: string, file: File) {
+  async function uploadStudioProjectLogo(
+    id: string,
+    source: { file: File } | { resourceId: string },
+  ) {
     return executeCoreOperation(
       getClient,
       (client) =>
-        coreUploadStudioProjectLogo({ client, path: { id }, body: { file } }),
+        coreUploadStudioProjectLogo({ client, path: { id }, body: source }),
       "Failed to upload the Studio project logo",
     );
   }

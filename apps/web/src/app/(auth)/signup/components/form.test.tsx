@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { toast } from "sonner";
 import {
   afterAll,
@@ -43,8 +43,11 @@ function SignUpStep({
     returnUrl: undefined,
     beforeLeaving: () => mockHandleUtmConversion(),
   });
-  useEffect(() => {
+  const sendInitialCode = useEffectEvent(() => {
     if (codeSent) void emailCode.sendCode(EMAIL);
+  });
+  useEffect(() => {
+    sendInitialCode();
   }, []);
   return (
     <SignUpForm

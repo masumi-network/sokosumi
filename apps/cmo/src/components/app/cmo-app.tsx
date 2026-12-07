@@ -22,6 +22,7 @@ import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
+import { type PolledOverview, withHeldMonth } from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
 import { pageLead } from "../../lib/page-lead";
 import {
@@ -98,9 +99,12 @@ import {
 export interface CmoAppActions
   extends AdActions,
     Omit<SeoActions, "connectSearchConsole"> {
-  /** The overview, messages and what Cuso made in the chat, in one call. */
-  loadApp: () => Promise<{
-    overview: CmoOverview | null;
+  /**
+   * The overview, messages and what Cuso made in the chat, in one call. The
+   * overview leaves out the month while it is the one `monthRevision` names.
+   */
+  loadApp: (monthRevision?: string) => Promise<{
+    overview: PolledOverview | null;
     messages: CusoMessage[];
     work: ChatWork[];
   }>;
@@ -205,6 +209,8 @@ export interface CmoAppActions
 
 interface CmoAppProps {
   overview: CmoOverview;
+  /** Names the month `overview` carries, so the first poll can leave it out. */
+  monthRevision?: string;
   messages: CusoMessage[];
   /** The pictures, videos and voice-overs Cuso started in the chat. */
   work?: ChatWork[];
@@ -264,10 +270,13 @@ export function renderInline(
   text: string,
   webOrigin: string,
 ): React.ReactNode[] {
-  const parts = withoutSokosumiLinks(text, webOrigin).split(INLINE);
-  return parts.map((part, index) => {
+  return inlineParts(withoutSokosumiLinks(text, webOrigin));
+}
+
+function inlineParts(text: string): React.ReactNode[] {
+  return text.split(INLINE).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
+      return <strong key={index}>{inlineParts(part.slice(2, -2))}</strong>;
     }
     const link = LINK.exec(part);
     if (link?.[1] && link[2]) {
@@ -313,6 +322,7 @@ function suggestions(overview: CmoOverview): string[] {
 
 export function CmoApp({
   overview: initialOverview,
+  monthRevision: initialMonthRevision,
   messages: initialMessages,
   work: initialWork = [],
   name,
@@ -415,14 +425,30 @@ export function CmoApp({
   // read, or a send behind both.
   const reading = useRef(false);
   const sendingNow = useRef(false);
+  // The overview whose month the last poll named. The poll names it only while
+  // that overview is still on screen, so a month an action handed back since is
+  // never swapped for an older one.
+  const named = useRef(
+    initialMonthRevision
+      ? { overview: initialOverview, revision: initialMonthRevision }
+      : null,
+  );
 
   const refresh = useCallback(async () => {
     if (reading.current || sendingNow.current) return;
     reading.current = true;
     try {
-      const state = await actions.loadApp().catch(() => null);
+      const known =
+        named.current?.overview === overview
+          ? named.current.revision
+          : undefined;
+      const state = await actions.loadApp(known).catch(() => null);
       if (!state?.overview) return;
-      const next = state.overview;
+      const next = withHeldMonth(state.overview, overview);
+      const { monthRevision } = state.overview;
+      named.current = monthRevision
+        ? { overview: next, revision: monthRevision }
+        : null;
       setOverview(next);
       setMessages(state.messages);
       setWork(state.work);
@@ -439,7 +465,7 @@ export function CmoApp({
     } finally {
       reading.current = false;
     }
-  }, [actions]);
+  }, [actions, overview]);
 
   useCmoAppPoll(refresh);
 
@@ -638,7 +664,7 @@ export function CmoApp({
             </button>
           ) : null}
         </header>
-        {month && view !== "today" ? (
+        {month && month.stage !== "paused" && view !== "today" ? (
           <MonthProgressStrip status={month} view={view} onOpen={go} />
         ) : null}
         {pause ? (
@@ -1092,114 +1118,119 @@ function ThreadEntry({
   loadText: (id: string) => Promise<string | null>;
   loadTable: (id: string) => Promise<ChatTable | null>;
 }) {
-  if (item.kind === "message") {
-    if (!item.message.fromCuso) {
-      return (
-        <div className="msg">
-          <span className="mav user" aria-hidden="true">
-            {initial(item.message.author || name)}
-          </span>
-          <div className="mbody">
-            <MessageMeta author={item.message.author || name} at={item.at} />
-            <p className="txt">{item.message.content}</p>
-            {item.message.sending ? (
-              <p className="note msg-sending" role="status">
-                Sending…
-              </p>
-            ) : null}
+  let card: React.ReactNode = null;
+  switch (item.kind) {
+    case "message": {
+      if (!item.message.fromCuso) {
+        return (
+          <div className="msg">
+            <span className="mav user" aria-hidden="true">
+              {initial(item.message.author || name)}
+            </span>
+            <div className="mbody">
+              <MessageMeta author={item.message.author || name} at={item.at} />
+              <p className="txt">{item.message.content}</p>
+              {item.message.sending ? (
+                <p className="note msg-sending" role="status">
+                  Sending…
+                </p>
+              ) : null}
+            </div>
           </div>
-        </div>
-      );
-    }
-    if (item.message.week) {
+        );
+      }
+      if (item.message.week) {
+        return (
+          <CusoSays at={item.at}>
+            <CompetitorWeekCard week={item.message.week} actions={actions} />
+          </CusoSays>
+        );
+      }
       return (
         <CusoSays at={item.at}>
-          <CompetitorWeekCard week={item.message.week} actions={actions} />
+          <MessageText
+            content={item.message.content}
+            inline={(text) => renderInline(text, webOriginOf(overview))}
+          />
+          {item.message.trace ? (
+            <HowIGotHere trace={item.message.trace} />
+          ) : null}
         </CusoSays>
       );
     }
-    return (
-      <CusoSays at={item.at}>
-        <MessageText
-          content={item.message.content}
-          inline={(text) => renderInline(text, webOriginOf(overview))}
+    case "work":
+      return (
+        <CusoSays at={item.at}>
+          <MadeInChat
+            work={item.work}
+            compose={actions.compose}
+            loadText={loadText}
+            loadTable={loadTable}
+            openSeo={openSeo}
+          />
+        </CusoSays>
+      );
+    case "welcome":
+      return (
+        <CusoSays at={item.at}>
+          <p className="txt">
+            Your strategy is ready. I'm making this month's posts now and
+            publish each one on its day; the Calendar shows every post. Ask me
+            anything here, or tell me what to change.
+          </p>
+        </CusoSays>
+      );
+    case "learning":
+      card = (
+        <LearningCard
+          brain={overview.brandBrain}
+          state={overview.learning}
+          actions={actions}
         />
-        {item.message.trace ? <HowIGotHere trace={item.message.trace} /> : null}
-      </CusoSays>
-    );
-  }
-  if (item.kind === "work") {
-    return (
-      <CusoSays at={item.at}>
-        <MadeInChat
-          work={item.work}
-          compose={actions.compose}
-          loadText={loadText}
-          loadTable={loadTable}
-          openSeo={openSeo}
+      );
+      break;
+    case "brandBrain":
+      card = overview.brandBrain ? (
+        <BrandBrainCard brandBrain={overview.brandBrain} actions={actions} />
+      ) : null;
+      break;
+    case "strategy":
+      card = <StrategyCard overview={overview} actions={actions} />;
+      break;
+    case "connect":
+      card = <ConnectCard actions={actions} />;
+      break;
+    case "production":
+      card = (
+        <ProductionCard
+          production={overview.production}
+          month={monthMade(overview)}
+          timeZone={overview.timeZone}
+          openCalendar={openCalendar}
         />
-      </CusoSays>
-    );
-  }
-  if (item.kind === "welcome") {
-    return (
-      <CusoSays at={item.at}>
-        <p className="txt">
-          Your strategy is ready. I'm making this month's posts now and publish
-          each one on its day; the Calendar shows every post. Ask me anything
-          here, or tell me what to change.
-        </p>
-      </CusoSays>
-    );
-  }
-  const card = (() => {
-    switch (item.kind) {
-      case "learning":
-        return (
-          <LearningCard
-            brain={overview.brandBrain}
-            state={overview.learning}
+      );
+      break;
+    case "update":
+      card = (
+        <div id={`update-${item.update.id}`}>
+          <UpdateCard
+            update={item.update}
             actions={actions}
+            approved={
+              overview.strategyVersion?.approvedAt != null &&
+              new Date(item.update.at) >=
+                new Date(overview.strategyVersion?.approvedAt)
+            }
+            superseded={
+              overview.strategyVersion?.approvedAt != null &&
+              new Date(item.update.at) <
+                new Date(overview.strategyVersion?.approvedAt)
+            }
           />
-        );
-      case "brandBrain":
-        return overview.brandBrain ? (
-          <BrandBrainCard brandBrain={overview.brandBrain} actions={actions} />
-        ) : null;
-      case "strategy":
-        return <StrategyCard overview={overview} actions={actions} />;
-      case "connect":
-        return <ConnectCard actions={actions} />;
-      case "production":
-        return (
-          <ProductionCard
-            production={overview.production}
-            month={monthMade(overview)}
-            timeZone={overview.timeZone}
-            openCalendar={openCalendar}
-          />
-        );
-      case "update":
-        return (
-          <div id={`update-${item.update.id}`}>
-            <UpdateCard
-              update={item.update}
-              actions={actions}
-              approved={
-                overview.strategyVersion?.approvedAt != null &&
-                new Date(item.update.at) >=
-                  new Date(overview.strategyVersion?.approvedAt)
-              }
-              superseded={
-                overview.strategyVersion?.approvedAt != null &&
-                new Date(item.update.at) <
-                  new Date(overview.strategyVersion?.approvedAt)
-              }
-            />
-          </div>
-        );
-    }
-  })();
+        </div>
+      );
+      break;
+  }
   return card ? <CusoSays at={item.at}>{card}</CusoSays> : null;
 }
 

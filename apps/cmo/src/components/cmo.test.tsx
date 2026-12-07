@@ -994,6 +994,20 @@ describe("renderInline", () => {
     );
   });
 
+  it("opens a link that sits inside bold words", () => {
+    const html = renderToStaticMarkup(
+      <p>
+        {renderInline(
+          "**Tue, Dec 8 at [TOG Open House](https://www.meetup.com/tog/), Dublin 12.** A drop-in.",
+          web,
+        )}
+      </p>,
+    );
+    expect(html).toBe(
+      '<p><strong>Tue, Dec 8 at <a href="https://www.meetup.com/tog/" target="_blank" rel="noreferrer">TOG Open House</a>, Dublin 12.</strong> A drop-in.</p>',
+    );
+  });
+
   it("drops links that are not web links", () => {
     const html = renderToStaticMarkup(
       <p>{renderInline("[click](javascript:alert(1))", web)}</p>,

@@ -272,6 +272,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Tasks.Schedules.Dialog",
   ],
   studio: [
+    "App.Drive.uploadButton",
     "App.Projects.Detail.brand",
     "App.Projects.Detail.brandCard",
     "App.Studio",

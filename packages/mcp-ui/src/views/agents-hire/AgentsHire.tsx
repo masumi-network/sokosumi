@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
 import {
   type InputData,
@@ -113,9 +113,10 @@ export function AgentsHire({
   };
 
   // The name for the title; the price is fetched again at review.
-  useEffect(() => {
+  const loadName = useEffectEvent(() => {
     if (canCall) void quote();
-  }, []);
+  });
+  useEffect(() => loadName(), []);
 
   const review = async (values: InputData) => {
     setAnswers(values);

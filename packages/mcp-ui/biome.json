@@ -4,6 +4,7 @@
   "plugins": ["./biome-plugins/no-raw-html.grit"],
   "linter": {
     "rules": {
+      "correctness": { "useExhaustiveDependencies": "error" },
       "security": {
         "noDangerouslySetInnerHtml": "error",
         "noDangerouslySetInnerHtmlWithChildren": "error"

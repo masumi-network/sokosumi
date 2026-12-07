@@ -21777,6 +21777,17 @@ export const DriveFileItemSchema = {
         {
             type: 'object',
             properties: {
+                mimeType: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    description: 'Catalog media type when requested and available.'
+                },
+                resourceId: {
+                    type: 'string',
+                    description: 'Catalog identity when requested and available.'
+                },
                 type: {
                     type: 'string',
                     enum: [

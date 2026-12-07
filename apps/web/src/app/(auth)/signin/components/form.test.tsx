@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { track } from "@vercel/analytics";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { toast } from "sonner";
 import {
   afterAll,
@@ -126,8 +126,11 @@ function renderForm(
  */
 function SignInCodeStep() {
   const emailCode = useEmailCode({ eventType: "signIn", returnUrl: "/chat" });
-  useEffect(() => {
+  const sendInitialCode = useEffectEvent(() => {
     void emailCode.sendCode(EMAIL);
+  });
+  useEffect(() => {
+    sendInitialCode();
   }, []);
   return (
     <>
