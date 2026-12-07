@@ -100,7 +100,7 @@ export function DriveChatgptImportDialog({
             <div className="flex flex-col items-start gap-3">
               <Button
                 type="button"
-                variant="outline"
+                variant="primary"
                 loading={reading}
                 onClick={() => inputRef.current?.click()}
               >
@@ -247,6 +247,7 @@ function ChatPicker({
         </Button>
         <Button
           type="button"
+          variant="primary"
           disabled={picked.length === 0 || tooMany}
           onClick={() => onImport(picked)}
         >
