@@ -1,21 +1,47 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NEWSLETTER_EMBED_PATH } from "@/config/document-security-headers";
-import { useCookieBannerChromeLeftPx } from "@/hooks/effects/use-cookie-banner-chrome-left";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
-  openCookieConsentPreferences,
-  useCookieConsentBanner,
-} from "@/hooks/effects/use-cookie-consent-banner";
+  applyConsentMode,
+  type ConsentChoice,
+  readConsent,
+  writeConsent,
+} from "@/lib/analytics/consent";
+import {
+  authProductName,
+  buildSignedOAuthQueryFromSearchParams,
+  oauthRequestBrand,
+} from "@/lib/auth/auth.utils";
 import { cn } from "@/lib/utils";
 
 const COOKIE_POLICY_URL = "https://www.sokosumi.com/legal/cookie-policy";
 
 /** Reopen the preferences panel from anywhere (e.g. a footer link). */
+const OPEN_CONSENT_EVENT = "sokosumi:open-consent";
+
+/** Reopen the preferences panel from anywhere (e.g. a footer link). */
 export function openConsentPreferences() {
-  openCookieConsentPreferences();
+  window.dispatchEvent(new Event(OPEN_CONSENT_EVENT));
+}
+
+/** Desktop app chrome reserves a left sidebar; align to that column, not the viewport. */
+export function mainChromeLeftPx(
+  viewportWidth: number,
+  sidebarGapWidth: number | null,
+): number {
+  if (viewportWidth < MOBILE_BREAKPOINT) return 0;
+  return sidebarGapWidth ?? 0;
+}
+
+function getSidebarGap(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("[data-slot=sidebar-gap]");
 }
 
 /**
@@ -32,18 +58,44 @@ export function CookieBanner({
 }) {
   const t = useTranslations("CookieConsent");
   const pathname = usePathname();
-  const chromeLeftPx = useCookieBannerChromeLeftPx();
-  const {
-    visible,
-    expanded,
-    setExpanded,
-    analytics,
-    setAnalytics,
-    marketing,
-    setMarketing,
-    product,
-    decide,
-  } = useCookieConsentBanner(initialVisible);
+  const searchParams = useSearchParams();
+  const [chromeLeftPx, setChromeLeftPx] = useState(0);
+  const [visible, setVisible] = useState(initialVisible);
+  const [expanded, setExpanded] = useState(false);
+  const [analytics, setAnalytics] = useState(false);
+  const [marketing, setMarketing] = useState(false);
+
+  const measureChromeLeft = () => {
+    setChromeLeftPx(
+      mainChromeLeftPx(
+        window.innerWidth,
+        getSidebarGap()?.getBoundingClientRect().width ?? null,
+      ),
+    );
+  };
+  useResizeObserver(getSidebarGap, measureChromeLeft, { immediate: true });
+  useEventListener("window", "resize", measureChromeLeft);
+
+  useEventListener("window", OPEN_CONSENT_EVENT, () => {
+    const current = readConsent();
+    setAnalytics(current?.analytics ?? false);
+    setMarketing(current?.marketing ?? false);
+    setExpanded(true);
+    setVisible(true);
+  });
+
+  // A sign-in page opened from another product names that product.
+  const oauthQuery = buildSignedOAuthQueryFromSearchParams(searchParams);
+  const product = authProductName(
+    oauthQuery ? oauthRequestBrand(oauthQuery) : undefined,
+  );
+
+  const decide = (choice: Omit<ConsentChoice, "necessary">) => {
+    const stored = writeConsent(choice);
+    applyConsentMode(stored);
+    setVisible(false);
+    setExpanded(false);
+  };
 
   if (!visible || NEWSLETTER_EMBED_PATH.test(pathname)) return null;
 

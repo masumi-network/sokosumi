@@ -9,6 +9,7 @@ import type {
   StudioProductIdentity,
   StudioProductPhoto,
 } from "@sokosumi/core-client";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { CORE_API_ERROR_KINDS, productBrief } from "@sokosumi/utils";
 import {
   AlertTriangle,
@@ -40,11 +41,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { useImageStudioSteadyDock } from "@/hooks/effects/use-image-studio-steady-dock";
 import { useImageStudioWorkspaceBrief } from "@/hooks/effects/use-image-studio-workspace-brief";
 import { useIntersectionObserver } from "@/hooks/effects/use-intersection-observer";
-import {
-  loadStudioChat,
-  preloadStudioChat,
-  usePrefetchStudioChat,
-} from "@/hooks/effects/use-prefetch-studio-chat";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import { useStudioChatDraft } from "@/hooks/effects/use-studio-chat-draft";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
@@ -204,6 +200,28 @@ function StudioChatLoading({
       </div>
     </div>
   );
+}
+
+let studioChatPromise: Promise<
+  typeof import("@/app/projects/components/image-studio/studio-chat")
+> | null = null;
+
+/**
+ * Loads `StudioChat` (and its `eve/react` dependency) on demand, clearing the
+ * cached promise on rejection so a subsequent open or retry can recover.
+ */
+function loadStudioChat() {
+  studioChatPromise ??= import(
+    "@/app/projects/components/image-studio/studio-chat"
+  ).catch((error) => {
+    studioChatPromise = null;
+    throw error;
+  });
+  return studioChatPromise;
+}
+
+function preloadStudioChat() {
+  void loadStudioChat().catch(() => {});
 }
 
 function createStudioChat() {
@@ -1400,7 +1418,7 @@ export function ImageStudio({
   );
 
   const dock = useImageStudioSteadyDock(promptRef, showsNothing);
-  usePrefetchStudioChat(Boolean(activeProjectId && !readOnly));
+  usePreloadWhenIdle(activeProjectId && !readOnly ? loadStudioChat : null);
   const assistantOpen = assistant?.open === true;
 
   function openAssistant(asset: StudioAsset | null) {

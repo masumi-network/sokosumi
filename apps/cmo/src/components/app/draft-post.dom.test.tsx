@@ -180,6 +180,25 @@ describe("DraftPost", () => {
     expect(host.textContent).not.toContain("Post to TikTok");
   });
 
+  it("falls back to error copy when reading TikTok creator rejects", async () => {
+    await act(async () =>
+      root.render(
+        <DraftPost
+          draft={draft({ provider: "tiktok" })}
+          actions={actions({
+            tikTokCreator: async () => {
+              throw new Error("network");
+            },
+          })}
+        />,
+      ),
+    );
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "TikTok could not be read. Try again.",
+    );
+    expect(host.textContent).not.toContain("Post to TikTok");
+  });
+
   it("says why an approval was refused and keeps the draft", async () => {
     await act(async () =>
       root.render(

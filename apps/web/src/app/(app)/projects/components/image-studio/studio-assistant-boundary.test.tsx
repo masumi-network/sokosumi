@@ -152,21 +152,48 @@ describe("ImageStudio assistant lazy boundary", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.doUnmock("./studio-chat");
   });
 
-  it("does not statically import StudioChat, skips prefetch in read-only mode, and warms without mounting on interactive entry", async () => {
+  function stubIdle() {
+    const callbacks: Array<() => void> = [];
+    const requestIdleCallback = vi.fn((callback: () => void) =>
+      callbacks.push(callback),
+    );
+    const cancelIdleCallback = vi.fn();
+    vi.stubGlobal("requestIdleCallback", requestIdleCallback);
+    vi.stubGlobal("cancelIdleCallback", cancelIdleCallback);
+    return {
+      requestIdleCallback,
+      cancelIdleCallback,
+      flushIdle() {
+        for (const callback of callbacks.splice(0)) callback();
+      },
+    };
+  }
+
+  it("does not statically import StudioChat, skips prefetch in read-only mode, and warms when idle without mounting on interactive entry", async () => {
+    const { requestIdleCallback, cancelIdleCallback, flushIdle } = stubIdle();
     expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
 
     const readOnlyView = renderStudio({ readOnly: true });
+    expect(requestIdleCallback).not.toHaveBeenCalled();
     expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
     readOnlyView.unmount();
+
+    const shortLived = renderStudio();
+    expect(requestIdleCallback).toHaveBeenCalledTimes(1);
+    shortLived.unmount();
+    expect(cancelIdleCallback).toHaveBeenCalledWith(1);
+    expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
 
     renderStudio();
 
     expect(
       screen.getByRole("button", { name: "Assistant.title" }),
     ).toBeVisible();
+    flushIdle();
     await waitFor(() =>
       expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
     );
@@ -177,6 +204,7 @@ describe("ImageStudio assistant lazy boundary", () => {
   });
 
   it("retries preloading on toolbar intent and lightbox open after a transient initial prefetch failure", async () => {
+    const { flushIdle } = stubIdle();
     let attempts = 0;
     let failure: Promise<never> | undefined;
     vi.doMock("./studio-chat", (importOriginal) => {
@@ -197,6 +225,7 @@ describe("ImageStudio assistant lazy boundary", () => {
       });
 
     renderStudio();
+    flushIdle();
     await waitFor(() =>
       expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
     );

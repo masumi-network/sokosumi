@@ -1,5 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -148,5 +155,76 @@ describe("EmailStep", () => {
 
     fireEvent.pointerDown(submitButton);
     expect(activateCaptchaMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts an in-flight submit request on email edit, Activity hide, and unmount", async () => {
+    const pendingFirst = Promise.withResolvers<void>();
+    const pendingSecond = Promise.withResolvers<void>();
+    const signals: AbortSignal[] = [];
+
+    emailStatusMock.mockResolvedValue({
+      data: { exists: true, hasPassword: false, captchaPass: CAPTCHA_PASS },
+      error: null,
+    });
+    const onContinue = vi
+      .fn()
+      .mockImplementationOnce((_email: string, signal: AbortSignal) => {
+        signals.push(signal);
+        return pendingFirst.promise;
+      })
+      .mockImplementationOnce((_email: string, signal: AbortSignal) => {
+        signals.push(signal);
+        return pendingSecond.promise;
+      });
+
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <EmailStep
+          defaultEmail=""
+          emailLocked={false}
+          autoFocus={false}
+          autoComplete="username webauthn"
+          captchaEntry="signin"
+          detour={{
+            title: "title",
+            description: "description",
+            label: "Create account",
+            href: "/signup",
+            follow: vi.fn(),
+          }}
+          onFormStart={vi.fn()}
+          onContinue={onContinue}
+        />
+      </Activity>
+    );
+
+    const { rerender, unmount } = render(tree("visible"));
+    await continueWith("ada@example.com");
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Editing the email field aborts the active submission.
+    fireEvent.change(screen.getByLabelText("label"), {
+      target: { value: "grace@example.com" },
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => {
+      pendingFirst.resolve();
+      await Promise.resolve();
+    });
+
+    // Hiding via Activity aborts an active submission.
+    fireEvent.click(screen.getByRole("button", { name: "continueWithEmail" }));
+    await waitFor(() => expect(signals).toHaveLength(2));
+    expect(signals[1]?.aborted).toBe(false);
+
+    rerender(tree("hidden"));
+    expect(signals[1]?.aborted).toBe(true);
+    await act(async () => {
+      pendingSecond.resolve();
+      await Promise.resolve();
+    });
+
+    unmount();
   });
 });

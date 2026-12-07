@@ -8,15 +8,15 @@ import {
 } from "react";
 import { describe, expect, it } from "vitest";
 
-import { useSeoConnectionAlive } from "./use-seo-connection-alive";
+import { useActiveRef } from "./use-active-ref";
 
-describe("useSeoConnectionAlive", () => {
-  it("keeps alive.current true during render and before passive effects, and flips it to false on unmount", () => {
+describe("useActiveRef", () => {
+  it("keeps activeRef.current true during render and before passive effects by default, and flips false on unmount", () => {
     const observed: boolean[] = [];
     const captured: { ref: RefObject<boolean> | null } = { ref: null };
 
     function Probe() {
-      const alive = useSeoConnectionAlive();
+      const alive = useActiveRef();
       captured.ref = alive;
       observed.push(alive.current);
       useEffect(() => {
@@ -38,13 +38,29 @@ describe("useSeoConnectionAlive", () => {
     expect(observed).toEqual([true, true, false]);
   });
 
-  it("restores alive.current before a sibling layout effect on Activity reveal and clears it before sibling layout cleanup on hide", () => {
+  it("supports initial=false during render and flips true in layout effect", () => {
+    const observed: boolean[] = [];
+
+    function Probe() {
+      const alive = useActiveRef(false);
+      observed.push(alive.current);
+      useLayoutEffect(() => {
+        observed.push(alive.current);
+      }, [alive]);
+      return null;
+    }
+
+    render(<Probe />);
+    expect(observed).toEqual([false, true]);
+  });
+
+  it("restores before sibling layout setup on Activity reveal and clears before sibling layout cleanup on hide", () => {
     const siblingLayoutSetup: boolean[] = [];
     const siblingLayoutCleanup: boolean[] = [];
     const captured: { ref: RefObject<boolean> | null } = { ref: null };
 
     function Probe() {
-      const alive = useSeoConnectionAlive();
+      const alive = useActiveRef();
       captured.ref = alive;
       useLayoutEffect(() => {
         siblingLayoutSetup.push(alive.current);
@@ -89,7 +105,7 @@ describe("useSeoConnectionAlive", () => {
     const captured: { ref: RefObject<boolean> | null } = { ref: null };
 
     function Probe() {
-      const alive = useSeoConnectionAlive();
+      const alive = useActiveRef();
       captured.ref = alive;
       useLayoutEffect(() => {
         siblingLayoutSetup.push(alive.current);

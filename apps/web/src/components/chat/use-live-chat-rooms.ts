@@ -46,8 +46,6 @@ function roomsScope(
   return userId ? `${organizationId ?? ""}:${userId}` : null;
 }
 
-/** Rows with the scope they were read in, so another scope's never show. */
-
 /** How long a desktop page waits for its sidebar to take over the reads. */
 const SIDEBAR_REGISTRATION_WAIT_MS = 2_000;
 
@@ -57,6 +55,7 @@ function sidebarRegistrationDelay(): number | "immediate" {
     : SIDEBAR_REGISTRATION_WAIT_MS;
 }
 
+/** Rows with the scope they were read in, so another scope's never show. */
 interface HeldRooms {
   scope: string | null;
   rooms: ChatRoom[] | null;

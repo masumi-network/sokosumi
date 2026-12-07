@@ -6,8 +6,8 @@ import type {
   TikTokPostSettings,
 } from "@sokosumi/core-client";
 import { Clock } from "lucide-react";
-import { useId, useState, useTransition } from "react";
-import { useTikTokCreator } from "../../hooks/effects/use-tiktok-creator";
+import { useCallback, useId, useState, useTransition } from "react";
+import { useLoaded } from "../../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
@@ -133,7 +133,15 @@ function TikTokConfirm({
   });
   const [confirmed, setConfirmed] = useState(false);
   const readCreator = actions.tikTokCreator;
-  const { creator, error } = useTikTokCreator(draft.id, readCreator);
+  const loadCreator = useCallback(
+    () => readCreator(draft.id),
+    [draft.id, readCreator],
+  );
+  const { value: creatorRead, failed: creatorFailed } = useLoaded(loadCreator);
+  const creator = creatorRead?.creator ?? null;
+  const error = creatorFailed
+    ? "TikTok could not be read. Try again."
+    : (creatorRead?.error ?? null);
 
   if (error) {
     return (
