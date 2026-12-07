@@ -50,6 +50,13 @@ function history(directory: string) {
       );
   }
   if (
+    JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"))
+      ?.name !== "@sokosumi/database"
+  )
+    throw new Error(
+      `a deploy config and everything it loads is pinned: ${packageRoot}`,
+    );
+  if (
     createRequire(config).resolve("prisma/config") !==
     createRequire(import.meta.url).resolve("prisma/config")
   )

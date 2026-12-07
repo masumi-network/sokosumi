@@ -43,6 +43,13 @@ vi.mock("node:child_process", async () => ({
 const realSpawn = (
   await vi.importActual<typeof processModule>("node:child_process")
 ).spawn;
+vi.mock("node:fs", async () => {
+  const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
+const realReadFileSync = (
+  await vi.importActual<typeof import("node:fs")>("node:fs")
+).readFileSync;
 
 function fixture() {
   const temp = mkdtempSync(join(packageRoot, ".network-deploy-"));
@@ -208,6 +215,24 @@ it("a deploy config and everything it loads is pinned", () => {
   writeFileSync(join(directory, "node_modules"), "");
   expect(() => buildArtifact(shared, network)).toThrow(
     `a deploy config and everything it loads is pinned: ${directory}`,
+  );
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it("pins the package the deploy config resolves in", () => {
+  const { shared, network } = fixture();
+  const manifest = join(packageRoot, "package.json");
+  vi.mocked(readFileSync).mockImplementation(((
+    ...args: Parameters<typeof readFileSync>
+  ) =>
+    args[0] === manifest
+      ? JSON.stringify({ name: "other" })
+      : realReadFileSync(...args)) as typeof readFileSync);
+  onTestFinished(() => {
+    vi.mocked(readFileSync).mockImplementation(realReadFileSync);
+  });
+  expect(() => buildArtifact(shared, network)).toThrow(
+    `a deploy config and everything it loads is pinned: ${packageRoot}`,
   );
   expect(processModule.spawn).not.toHaveBeenCalled();
 });
