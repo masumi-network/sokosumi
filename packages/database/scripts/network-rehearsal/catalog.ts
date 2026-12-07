@@ -369,8 +369,9 @@ export function publicCatalog(rows: CatalogObject[]) {
 export async function userSchemas(db: Client) {
   const { rows } = await db.query<{ name: string }>(`
     SELECT nspname AS name FROM pg_catalog.pg_namespace
-    WHERE nspname <> 'information_schema' AND nspname !~ '^pg_'
-    ORDER BY nspname COLLATE "C"
+    WHERE nspname OPERATOR(pg_catalog.<>) 'information_schema'
+      AND nspname OPERATOR(pg_catalog.!~) '^pg_'
+    ORDER BY nspname COLLATE pg_catalog."C"
   `);
   return rows.map(({ name }) => name);
 }
