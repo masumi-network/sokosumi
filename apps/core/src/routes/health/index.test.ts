@@ -97,3 +97,95 @@ describe("health readiness isolation", () => {
     });
   });
 });
+
+describe("readiness reads", () => {
+  it("counts a readiness read that does not answer within 2000 ms as not ready", async () => {
+    vi.useFakeTimers();
+    const held = Promise.withResolvers<null>();
+    const started = Promise.withResolvers<void>();
+    readShared.mockImplementation(() => {
+      started.resolve();
+      return held.promise;
+    });
+    readNetwork.mockResolvedValue(null);
+    const logs = expectCoreLog("warn", "Service is not ready");
+    const app = createCoreApp().route("/health", healthRouter);
+    let response: Response | undefined;
+    const pending = Promise.resolve(
+      app.request("http://localhost/health/ready"),
+    ).then((value) => {
+      response = value;
+      return value;
+    });
+    try {
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(response?.status).toBe(503);
+      expect(await response?.json()).toEqual({
+        error: "ServiceUnavailable",
+        kind: "service_not_ready",
+        message: "Service is not ready",
+        meta: {
+          timestamp: expect.any(String),
+          requestId: expect.any(String),
+          path: "/health/ready",
+          method: "GET",
+        },
+      });
+      expect(logs[0]?.event).toMatchObject({
+        probe: "shared",
+        code: "ETIMEDOUT",
+      });
+    } finally {
+      held.resolve(null);
+      await pending;
+      await vi.advanceTimersByTimeAsync(0);
+      vi.useRealTimers();
+    }
+    expect(readNetwork).not.toHaveBeenCalled();
+  });
+
+  it("runs at most 2 readiness checks at once per instance", async () => {
+    vi.useFakeTimers();
+    const held = Promise.withResolvers<null>();
+    const firstStarted = Promise.withResolvers<void>();
+    const secondStarted = Promise.withResolvers<void>();
+    readShared
+      .mockResolvedValue(null)
+      .mockImplementationOnce(() => {
+        firstStarted.resolve();
+        return held.promise;
+      })
+      .mockImplementationOnce(() => {
+        secondStarted.resolve();
+        return held.promise;
+      });
+    readNetwork.mockResolvedValue(null);
+    const logs = expectCoreLog("warn", "Service is not ready", 3);
+    const app = createCoreApp().route("/health", healthRouter);
+    const first = app.request("http://localhost/health/ready");
+    const second = app.request("http://localhost/health/ready");
+    try {
+      await Promise.all([firstStarted.promise, secondStarted.promise]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect((await first).status).toBe(503);
+      expect((await second).status).toBe(503);
+      const third = await app.request("http://localhost/health/ready");
+      expect(third.status).toBe(503);
+      expect(logs.at(-1)?.event).toMatchObject({
+        probe: "in_flight",
+      });
+    } finally {
+      held.resolve(null);
+      await Promise.all([first, second]);
+      await vi.advanceTimersByTimeAsync(0);
+      vi.useRealTimers();
+    }
+    const recovered = await app.request("http://localhost/health/ready");
+    expect(recovered.status).toBe(200);
+    expect((await recovered.json()).data).toEqual({
+      status: "ready",
+      checks: { shared: "ok", mainnet: "ok", preprod: "off" },
+    });
+  });
+});
