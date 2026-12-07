@@ -3499,6 +3499,13 @@ function nudgeCmoMonth(jobId: string): void {
 type StudioMediaInfo = Pick<FalMedia, "width" | "height"> &
   Partial<Pick<FalMedia, "contentType">>;
 
+interface StudioMediaRequests {
+  /** The provider request this media answers. */
+  requestId?: string | undefined;
+  /** A shape job's source request, whose cut-out its site shots read. */
+  sourceRequestId?: string;
+}
+
 /**
  * Store the generated image and publish the version.
  *
@@ -3515,7 +3522,7 @@ export async function settleWithMedia(
   requestId?: string,
 ): Promise<void> {
   if (await startTalkingVideoSecondStep(jobId, sourceUrl, requestId)) return;
-  await storeMedia(scope, jobId, sourceUrl, mediaInfo);
+  await storeMedia(scope, jobId, sourceUrl, mediaInfo, { requestId });
   nudgeCmoMonth(jobId);
 }
 
@@ -3546,14 +3553,43 @@ async function startTalkingVideoSecondStep(
   if (job?.kind !== ProjectImageJobKind.TALKING_VIDEO) return false;
   if (requestId && job.falRequestId !== requestId) return true;
   if (job.pendingMediaUrl) return false;
-  const next = talkingVideoSecondStep(
-    readTalkingVideoSettings(job.settings),
-    sourceUrl,
-  );
-  if (!next) return false;
+  const candidate = readTalkingVideoSettings(job.settings);
+  if (
+    candidate.secondStepAttempted ||
+    !talkingVideoSecondStep(candidate, sourceUrl)
+  )
+    return false;
 
-  const lease = await claimForSettlement(jobId, requestId);
+  const lease = await claimForSettlement(
+    jobId,
+    requestId ?? job.falRequestId ?? undefined,
+  );
   if (!lease) return true;
+  const claimed = await prisma.projectImageJob.findUnique({
+    where: { id: jobId, settleLeaseOwner: lease },
+    select: { pendingMediaUrl: true, settings: true },
+  });
+  if (!claimed) return true;
+  const settings = readTalkingVideoSettings(claimed.settings);
+  const next = talkingVideoSecondStep(settings, sourceUrl);
+  if (claimed.pendingMediaUrl || settings.secondStepAttempted || !next) {
+    await releaseSettlementLease(jobId, lease);
+    return claimed.pendingMediaUrl !== null;
+  }
+
+  // A retried settlement must not buy the step again, even if fal accepted it
+  // and this worker lost the response or died before it could record the result.
+  const marked = await prisma.projectImageJob.updateMany({
+    where: { id: jobId, settleLeaseOwner: lease },
+    data: {
+      settings: jsonInput({
+        ...readSettingsRecord(claimed.settings),
+        secondStepAttempted: true,
+      }),
+    },
+  });
+  if (marked.count !== 1) return true;
+
   const outcome = await submitToQueue({
     model: next.endpoint,
     input: next.input,
@@ -3624,6 +3660,27 @@ async function deliverUncaptionedTalkingVideo(
   await storeMedia(scope, job.id, job.pendingMediaUrl);
   nudgeCmoMonth(job.id);
   return true;
+}
+
+/**
+ * How long a talking video's edit is retried before the presenter clip ships
+ * without it: several passes of the five-minute `/sync/image-jobs` cron.
+ */
+const TALKING_VIDEO_EDIT_RETRY_MS = 30 * 60 * 1000;
+
+/**
+ * True once the edit first threw {@link TALKING_VIDEO_EDIT_RETRY_MS} ago. Its
+ * own clock, in the job's settings: no other failure moves it.
+ */
+function editRetriesSpent(
+  talking: TalkingVideoSettings,
+  now = new Date(),
+): boolean {
+  return (
+    talking.editFailedAt !== undefined &&
+    now.getTime() - Date.parse(talking.editFailedAt) >=
+      TALKING_VIDEO_EDIT_RETRY_MS
+  );
 }
 
 /** The site's page as this job's shape shows it: a desktop's for widescreen. */
@@ -3774,8 +3831,7 @@ async function storeMedia(
    * *did* report a size had it discarded, and every non-PNG stored 0x0.
    */
   mediaInfo?: StudioMediaInfo,
-  /** A shape job's source request, whose cut-out its site shots read. */
-  sourceRequestId?: string,
+  requests?: StudioMediaRequests,
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
@@ -3790,7 +3846,7 @@ async function storeMedia(
   }
 
   const settle = () =>
-    storeLiveMedia(scope, job, sourceUrl, mediaInfo, sourceRequestId);
+    storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
   if (job.kind !== ProjectImageJobKind.TALKING_VIDEO) {
     await settle();
     return;
@@ -3819,19 +3875,29 @@ async function storeMedia(
 
 async function storeLiveMedia(
   scope: MainnetScope,
-  job: ProjectImageJob,
+  candidate: ProjectImageJob,
   sourceUrl: string,
   mediaInfo?: StudioMediaInfo,
-  sourceRequestId?: string,
+  requests?: StudioMediaRequests,
 ): Promise<void> {
-  const video = isVideoKind(job.kind);
   // One settler does the paid work. A webhook, a page load and the cron can
   // all arrive together, and the unique index on `jobId` deduplicates the
   // *row* — but only after each of them has already downloaded the image and
   // written it to storage. The lease moves that deduplication in front of the
   // network, so the work happens once rather than being undone afterwards.
-  const lease = await claimForSettlement(job.id);
+  const talkingVideo = candidate.kind === ProjectImageJobKind.TALKING_VIDEO;
+  const lease = await claimForSettlement(
+    candidate.id,
+    talkingVideo ? requests?.requestId : undefined,
+  );
   if (!lease) return;
+  const job = talkingVideo
+    ? await prisma.projectImageJob.findUnique({
+        where: { id: candidate.id, settleLeaseOwner: lease },
+      })
+    : candidate;
+  if (!job) return;
+  const video = isVideoKind(job.kind);
 
   // Re-check the destination *and* the person who asked for this, at the
   // moment the image arrives.
@@ -4061,7 +4127,7 @@ async function storeLiveMedia(
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
           ? readTalkingVideoSite(
-              { falRequestId: sourceRequestId ?? job.falRequestId },
+              { falRequestId: requests?.sourceRequestId ?? job.falRequestId },
               talking,
             )
           : null,
@@ -4093,7 +4159,7 @@ async function storeLiveMedia(
         !talking.sourceJobId &&
         ((talking.broll && !broll) || (talking.music && !music))
       ) {
-        // An extra that did not come is taken off the charge before delivery.
+        // An extra that did not come is taken off the charge at delivery.
         chargedCents = convertCreditsToCents(
           creditsPerTalkingVideo(
             talkingVideoModelForEndpoint(job.model),
@@ -4105,11 +4171,6 @@ async function storeLiveMedia(
             },
           ),
         );
-        await prisma.projectImageJob.update({
-          where: { id: job.id },
-          data: { chargedCents },
-          select: { id: true },
-        });
       }
       const edited = await editTalkingVideo({
         shape: talking.shape,
@@ -4149,6 +4210,39 @@ async function storeLiveMedia(
         await markImageJobFailed(job.id, "unknown");
         return;
       }
+      // An edit that threw is often transient (memory pressure): leave the
+      // job live for the cron to settle again, and ship the clip only once
+      // the edit has kept failing past its deadline.
+      if (!editRetriesSpent(talking)) {
+        recordCoreWarning(
+          {
+            operation: "image_job_settle",
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Will retry a talking video's edit",
+            why: "Cutting and captioning the presenter clip threw",
+            fix: "The job stays live and the cron retries the edit; it ships the presenter clip, charged for the presenter and voice only, if the edit keeps failing.",
+          },
+        );
+        // Started once, under the lease, and released in the same write.
+        await prisma.projectImageJob.updateMany({
+          where: { id: job.id, settleLeaseOwner: lease },
+          data: {
+            ...(talking.editFailedAt === undefined && {
+              settings: jsonInput({
+                ...readSettingsRecord(job.settings),
+                editFailedAt: new Date().toISOString(),
+              }),
+            }),
+            polledAt: new Date(),
+            lastPollError: "Core's edit of the talking video threw",
+            settleLeaseAt: null,
+            settleLeaseOwner: null,
+          },
+        });
+        return;
+      }
       // ffmpeg's output can name a caption, which is the script's words.
       recordCoreWarning(
         {
@@ -4157,11 +4251,35 @@ async function storeLiveMedia(
         },
         {
           message: "Delivered a talking video without its edit",
-          why: "Cutting and captioning the presenter clip threw",
-          fix: "The video was kept as its presenter model made it. If this repeats, check that Core can fetch and run its ffmpeg build.",
+          why: "Cutting and captioning the presenter clip kept throwing",
+          fix: "The video was kept as its presenter model made it and charged for the presenter and voice only. If this repeats, check that Core can fetch and run its ffmpeg build.",
         },
       );
     }
+  }
+
+  // A video that ships as the presenter's own clip has none of what the rest
+  // of its quote paid for: captions, site, B-roll, music. It is charged for
+  // the presenter and the voice. A shape cut from another job is never charged.
+  if (
+    talking &&
+    !short &&
+    !talking.sourceJobId &&
+    editedSeconds === null &&
+    (edits || job.pendingMediaUrl === null || job.pendingMediaUrl === sourceUrl)
+  ) {
+    const clipCents = convertCreditsToCents(
+      creditsPerTalkingVideo(
+        talkingVideoModelForEndpoint(job.model),
+        job.prompt,
+        {
+          captions: false,
+        },
+      ),
+    );
+    // Local until the asset-and-debit transaction writes what was taken: the
+    // row keeps the full quote reserved while the clip may still not store.
+    if (clipCents < (chargedCents ?? 0n)) chargedCents = clipCents;
   }
 
   const backdrop =
@@ -4649,13 +4767,9 @@ async function settleVideoShapeJob(
     nudgeCmoMonth(job.id);
     return;
   }
-  await storeMedia(
-    scope,
-    job.id,
-    result.media[0]!.url,
-    undefined,
-    source.falRequestId,
-  );
+  await storeMedia(scope, job.id, result.media[0]!.url, undefined, {
+    sourceRequestId: source.falRequestId,
+  });
   nudgeCmoMonth(job.id);
 }
 
