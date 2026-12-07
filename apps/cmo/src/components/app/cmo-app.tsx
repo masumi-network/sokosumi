@@ -22,6 +22,7 @@ import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
+import { type PolledOverview, withHeldMonth } from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
 import { pageLead } from "../../lib/page-lead";
 import {
@@ -98,9 +99,12 @@ import {
 export interface CmoAppActions
   extends AdActions,
     Omit<SeoActions, "connectSearchConsole"> {
-  /** The overview, messages and what Cuso made in the chat, in one call. */
-  loadApp: () => Promise<{
-    overview: CmoOverview | null;
+  /**
+   * The overview, messages and what Cuso made in the chat, in one call. The
+   * overview leaves out the month while it is the one `monthRevision` names.
+   */
+  loadApp: (monthRevision?: string) => Promise<{
+    overview: PolledOverview | null;
     messages: CusoMessage[];
     work: ChatWork[];
   }>;
@@ -205,6 +209,8 @@ export interface CmoAppActions
 
 interface CmoAppProps {
   overview: CmoOverview;
+  /** Names the month `overview` carries, so the first poll can leave it out. */
+  monthRevision?: string;
   messages: CusoMessage[];
   /** The pictures, videos and voice-overs Cuso started in the chat. */
   work?: ChatWork[];
@@ -316,6 +322,7 @@ function suggestions(overview: CmoOverview): string[] {
 
 export function CmoApp({
   overview: initialOverview,
+  monthRevision: initialMonthRevision,
   messages: initialMessages,
   work: initialWork = [],
   name,
@@ -418,14 +425,30 @@ export function CmoApp({
   // read, or a send behind both.
   const reading = useRef(false);
   const sendingNow = useRef(false);
+  // The overview whose month the last poll named. The poll names it only while
+  // that overview is still on screen, so a month an action handed back since is
+  // never swapped for an older one.
+  const named = useRef(
+    initialMonthRevision
+      ? { overview: initialOverview, revision: initialMonthRevision }
+      : null,
+  );
 
   const refresh = useCallback(async () => {
     if (reading.current || sendingNow.current) return;
     reading.current = true;
     try {
-      const state = await actions.loadApp().catch(() => null);
+      const known =
+        named.current?.overview === overview
+          ? named.current.revision
+          : undefined;
+      const state = await actions.loadApp(known).catch(() => null);
       if (!state?.overview) return;
-      const next = state.overview;
+      const next = withHeldMonth(state.overview, overview);
+      const { monthRevision } = state.overview;
+      named.current = monthRevision
+        ? { overview: next, revision: monthRevision }
+        : null;
       setOverview(next);
       setMessages(state.messages);
       setWork(state.work);
@@ -442,7 +465,7 @@ export function CmoApp({
     } finally {
       reading.current = false;
     }
-  }, [actions]);
+  }, [actions, overview]);
 
   useCmoAppPoll(refresh);
 

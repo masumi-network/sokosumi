@@ -144,6 +144,7 @@ import {
 import { coreForCurrentUser } from "../lib/core";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
+import { type PolledOverview, withoutHeldMonth } from "../lib/month";
 import {
   readSkippedSteps,
   SKIPPED_STEPS_MAX_AGE,
@@ -762,9 +763,14 @@ export async function loadState(projectId: string): Promise<{
  * Overview, messages and chat work in one action, for the app's polling. The
  * app's server actions run one at a time, so one call a poll (its reads in
  * parallel here) keeps the queue short enough that a send never waits long.
+ * The month (plans, calendars, media) is left out while it is the one the
+ * page holds, `monthRevision`.
  */
-export async function loadApp(projectId: string): Promise<{
-  overview: CmoOverview | null;
+export async function loadApp(
+  projectId: string,
+  monthRevision?: string,
+): Promise<{
+  overview: PolledOverview | null;
   messages: CusoMessage[];
   work: ChatWork[];
 }> {
@@ -774,7 +780,11 @@ export async function loadApp(projectId: string): Promise<{
     loadChatWork(projectId).catch(() => []),
   ]);
   if (!overview) return { overview: null, messages: [], work };
-  return { overview, messages: await messagesFor(core, overview), work };
+  const [polled, messages] = await Promise.all([
+    withoutHeldMonth(overview, monthRevision),
+    messagesFor(core, overview),
+  ]);
+  return { overview: polled, messages, work };
 }
 
 /**

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cmoChatMessage, cmoOverview } from "../test-fixtures/cmo";
+import { cmoChatMessage, cmoOverview, cmoStrategy } from "../test-fixtures/cmo";
 
 const startCmoOnboarding = vi.fn();
 const listCmoCusos = vi.fn();
@@ -696,6 +696,55 @@ describe("start over", () => {
       "Only an organization owner or admin can archive",
     );
     expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("the app's poll", () => {
+  const month = cmoOverview({ approvedStrategy: cmoStrategy });
+
+  beforeEach(() => {
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: month },
+      response: { status: 200 },
+    });
+    standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
+      data: { data: [] },
+    });
+  });
+
+  it("transfers no calendar while the month the page holds is unchanged", async () => {
+    const first = await loadApp("project-1");
+    const revision = first.overview?.monthRevision;
+    expect(revision).toEqual(expect.any(String));
+    expect(first.overview?.approvedStrategy).toEqual(cmoStrategy);
+
+    const again = await loadApp("project-1", revision);
+
+    expect(again.overview?.monthRevision).toBe(revision);
+    expect(again.overview?.businessName).toBe("Acme");
+    expect(JSON.stringify(again)).not.toContain('"calendar"');
+  });
+
+  it("sends the month again once it changed", async () => {
+    const first = await loadApp("project-1");
+    const rewritten = {
+      ...cmoStrategy,
+      calendar: cmoStrategy.calendar.map((entry) => ({
+        ...entry,
+        status: "scheduled" as const,
+      })),
+    };
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: { ...month, approvedStrategy: rewritten } },
+      response: { status: 200 },
+    });
+
+    const next = await loadApp("project-1", first.overview?.monthRevision);
+
+    expect(next.overview?.approvedStrategy).toEqual(rewritten);
+    expect(next.overview?.monthRevision).not.toBe(
+      first.overview?.monthRevision,
+    );
   });
 });
 
