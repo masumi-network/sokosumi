@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageStudio } from "./image-studio";
@@ -74,6 +75,31 @@ vi.mock("@/lib/actions/image-studio/brand-kit", () => ({
   saveStudioWebsiteLogo: mocks.saveWebsiteLogo,
   updateStudioBrandAssets: mocks.updateBrandAssets,
   uploadStudioProjectLogo: mocks.uploadLogo,
+}));
+
+vi.mock("@/components/drive/drive-file-picker", () => ({
+  DriveFilePicker: ({
+    onSelect,
+    onOpenChange,
+  }: {
+    onSelect: (file: unknown) => void;
+    onOpenChange: (open: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onSelect({
+          name: "mascot.png",
+          pathname: "drive/users/u/mascot.png",
+          resourceId: "stored-mascot",
+          size: 9,
+        });
+        onOpenChange(false);
+      }}
+    >
+      mascot.png
+    </button>
+  ),
 }));
 
 vi.mock("@/lib/auth/auth.client", async (importOriginal) => ({
@@ -750,6 +776,58 @@ describe("starting from a template", () => {
     });
     expect(screen.getByText(other.name)).toBeInTheDocument();
   });
+
+  it.each(["addAsset", "uploadLogo"])(
+    "chooses an existing file for %s",
+    async (control) => {
+      mocks.loadBrandKit.mockResolvedValueOnce({
+        logo: null,
+        assets: [],
+        colors: [],
+        fonts: [],
+        summary: "",
+        tone: "",
+        audience: [],
+        approvedLines: [],
+        version: null,
+      });
+      const asset = { id: "stored-mascot", name: "mascot.png" };
+      if (control === "addAsset")
+        mocks.updateBrandAssets.mockResolvedValueOnce([asset]);
+      else
+        mocks.uploadLogo.mockResolvedValueOnce({
+          logo: "https://blob.example/project-logo.png",
+        });
+      mount();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "brandKit" }));
+      await user.click(
+        await screen.findByRole("button", { name: `BrandKit.${control}` }),
+      );
+      expect(
+        screen.getByRole("menuitem", { name: "uploadFromComputer" }),
+      ).toBeInTheDocument();
+      await user.click(
+        screen.getByRole("menuitem", { name: "chooseFromFiles" }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "mascot.png" }),
+      );
+      if (control === "addAsset") {
+        expect(mocks.updateBrandAssets).toHaveBeenCalledWith({
+          projectId: "p",
+          change: { add: asset },
+        });
+        expect(await screen.findByText(asset.name)).toBeInTheDocument();
+      } else {
+        await screen.findByText("BrandKit.logoSaved");
+        expect(mocks.uploadLogo).toHaveBeenCalledWith({
+          projectId: "p",
+          resourceId: asset.id,
+        });
+      }
+    },
+  );
 
   it("uploads an approved logo while preserving an unsaved brand copy edit", async () => {
     mocks.loadBrandKit.mockResolvedValueOnce({

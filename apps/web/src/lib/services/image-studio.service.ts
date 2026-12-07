@@ -158,8 +158,11 @@ export const imageStudioService = {
     return (await coreClient.saveStudioBrandLook(projectId, input)).data;
   },
 
-  async uploadProjectLogo(projectId: string, file: File) {
-    return (await coreClient.uploadStudioProjectLogo(projectId, file)).data;
+  async uploadProjectLogo(
+    projectId: string,
+    source: { file: File } | { resourceId: string },
+  ) {
+    return (await coreClient.uploadStudioProjectLogo(projectId, source)).data;
   },
 
   async findWebsiteLogo(projectId: string) {
