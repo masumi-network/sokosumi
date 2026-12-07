@@ -5,6 +5,7 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { instagramHandle } from "@/lib/competitors/instagram";
+import { discoverCompetitorFromHomepage } from "@/lib/competitors/page-read";
 import prisma from "@/lib/db/prisma";
 import { trySyncCompetitorTrendSources } from "@/services/trend-watchlist.service";
 
@@ -205,9 +206,79 @@ export async function addTrackedCompetitor(
       competitorId = created.id;
     }
   });
+  if (competitorId && fields.websiteUrl) {
+    await fillEmptyCompetitorFieldsFromHomepage(
+      competitorId,
+      fields.websiteUrl,
+    );
+  }
   if (competitorId) {
     await trySyncCompetitorTrendSources(projectId, competitorId);
   }
+}
+
+/**
+ * Populates pricing page and social accounts from a newly added competitor's
+ * homepage into any columns left blank, without overwriting member-typed values.
+ */
+async function fillEmptyCompetitorFieldsFromHomepage(
+  competitorId: string,
+  websiteUrl: string,
+): Promise<void> {
+  const current = await prisma.trackedCompetitor.findUnique({
+    where: { id: competitorId },
+    select: {
+      removedAt: true,
+      pricingUrl: true,
+      instagramHandle: true,
+      facebookHandle: true,
+      tiktokHandle: true,
+      xHandle: true,
+      linkedinHandle: true,
+      youtubeHandle: true,
+    },
+  });
+  if (!current || current.removedAt !== null) return;
+  if (
+    current.pricingUrl &&
+    current.instagramHandle &&
+    current.facebookHandle &&
+    current.tiktokHandle &&
+    current.xHandle &&
+    current.linkedinHandle &&
+    current.youtubeHandle
+  ) {
+    return;
+  }
+  const discovered = await discoverCompetitorFromHomepage(websiteUrl);
+  const data = {
+    ...(!current.pricingUrl && discovered.pricingUrl
+      ? { pricingUrl: discovered.pricingUrl }
+      : {}),
+    ...(!current.instagramHandle && discovered.instagramHandle
+      ? { instagramHandle: discovered.instagramHandle }
+      : {}),
+    ...(!current.facebookHandle && discovered.facebookHandle
+      ? { facebookHandle: discovered.facebookHandle }
+      : {}),
+    ...(!current.tiktokHandle && discovered.tiktokHandle
+      ? { tiktokHandle: discovered.tiktokHandle }
+      : {}),
+    ...(!current.xHandle && discovered.xHandle
+      ? { xHandle: discovered.xHandle }
+      : {}),
+    ...(!current.linkedinHandle && discovered.linkedinHandle
+      ? { linkedinHandle: discovered.linkedinHandle }
+      : {}),
+    ...(!current.youtubeHandle && discovered.youtubeHandle
+      ? { youtubeHandle: discovered.youtubeHandle }
+      : {}),
+  };
+  if (Object.keys(data).length === 0) return;
+  await prisma.trackedCompetitor.updateMany({
+    where: { id: competitorId, removedAt: null },
+    data,
+  });
 }
 
 async function requireTracked(
