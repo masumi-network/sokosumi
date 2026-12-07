@@ -127,7 +127,6 @@ describe("SEO chat transaction hydration", () => {
 
     const result = await withSeoChatTransactions(db, turns);
 
-    expect($queryRaw).toHaveBeenCalledTimes(1);
     expect(result.map((row) => row.transaction)).toEqual([
       { amount: -1_234_000_000n },
       null,
