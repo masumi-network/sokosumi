@@ -19,6 +19,6 @@ export function useSeoAgentLeadFocusRecovery(
     if (leadFocused.current && document.activeElement === document.body)
       verdict.current?.focus();
     leadFocused.current = false;
-  }, [leadKey]);
+  }, [leadKey, verdict]);
   return leadFocused;
 }

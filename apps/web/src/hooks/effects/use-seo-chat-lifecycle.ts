@@ -20,5 +20,5 @@ export function useSeoChatLifecycle(
       pendingAttempt.current = null;
       onRetire?.current?.();
     };
-  }, []);
+  }, [alive, controller, onRetire, pendingAttempt]);
 }
