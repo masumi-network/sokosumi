@@ -4851,8 +4851,6 @@
         "replaceLogo": "Replace logo",
         "logoSaved": "Project logo saved.",
         "logoUploadError": "Could not save the project logo.",
-        "uploadFromComputer": "Upload from computer",
-        "chooseFromFiles": "Choose from Sokosumi files",
         "assetRejected": "This image could not be added. Choose a PNG, JPEG, or WebP up to 12 MB. A brand kit holds up to 20 images.",
         "brandFileTypes": "Choose a PNG, JPEG, or WebP image up to 12 MB.",
         "noImages": "No PNG, JPEG, or WebP images in this folder.",

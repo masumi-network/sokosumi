@@ -805,11 +805,9 @@ describe("starting from a template", () => {
         await screen.findByRole("button", { name: `BrandKit.${control}` }),
       );
       expect(
-        screen.getByRole("menuitem", { name: "uploadFromComputer" }),
+        screen.getByRole("menuitem", { name: "uploadButton" }),
       ).toBeInTheDocument();
-      await user.click(
-        screen.getByRole("menuitem", { name: "chooseFromFiles" }),
-      );
+      await user.click(screen.getByRole("menuitem", { name: "fromDrive" }));
       await user.click(
         await screen.findByRole("button", { name: "mascot.png" }),
       );

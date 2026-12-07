@@ -4851,8 +4851,6 @@
         "replaceLogo": "Reemplazar logotipo",
         "logoSaved": "Se guardó el logotipo del proyecto.",
         "logoUploadError": "No se pudo guardar el logotipo del proyecto.",
-        "uploadFromComputer": "Subir desde el ordenador",
-        "chooseFromFiles": "Elegir de los archivos de Sokosumi",
         "assetRejected": "No se pudo añadir la imagen. Elige un PNG, JPEG o WebP de hasta 12 MB. El kit admite hasta 20 imágenes.",
         "brandFileTypes": "Elige una imagen PNG, JPEG o WebP de hasta 12 MB.",
         "noImages": "Esta carpeta no contiene imágenes PNG, JPEG o WebP.",

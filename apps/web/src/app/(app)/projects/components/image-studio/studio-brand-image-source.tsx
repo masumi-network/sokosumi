@@ -1,5 +1,5 @@
 import type { DriveFileItem } from "@sokosumi/core-client";
-import { ImagePlus } from "lucide-react";
+import { HardDrive, ImagePlus, Upload } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 
@@ -28,6 +28,7 @@ export function StudioBrandImageSource({
   disabledReason: (file: DriveFileItem) => string | undefined;
 }) {
   const t = useTranslations("App.Studio.BrandKit");
+  const tDrive = useTranslations("App.Drive");
   const [pickerOpen, setPickerOpen] = useState(false);
   const openingPicker = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -58,7 +59,8 @@ export function StudioBrandImageSource({
           }}
         >
           <DropdownMenuItem onSelect={onUpload}>
-            {t("uploadFromComputer")}
+            <Upload aria-hidden className="size-4" />
+            {tDrive("uploadButton")}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
@@ -66,7 +68,8 @@ export function StudioBrandImageSource({
               setPickerOpen(true);
             }}
           >
-            {t("chooseFromFiles")}
+            <HardDrive aria-hidden className="size-4" />
+            {tDrive("fromDrive")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
