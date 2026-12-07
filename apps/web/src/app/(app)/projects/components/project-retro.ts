@@ -2,17 +2,19 @@
  * A Project retro is a Markdown Document in Files, filed under the Project.
  * Its name carries the day it was written, so the Overview can find and date
  * it without a column of its own. Core keys a file by its store and name
- * alone, so the name also carries the start of the Project's id: two Projects
+ * alone, so the name also carries the Project's whole id: two Projects
  * writing a retro the same day must not meet the same name, even when their
  * names read alike. The Project's name is there for people browsing Files.
  * The words stay English, like `Untitled.md`, so teammates reading in other
  * languages find the same files.
  */
 const RETRO_NAME = /^Retro (\d{4}-\d{2}-\d{2})(?: - .*)?\.md$/;
-/** Room for the date, the id and a number inside Drive's name limit. */
+/**
+ * Room for the date, the id and a number inside Drive's 255-character name
+ * limit. The whole id stays: a UUIDv7's first blocks are its timestamp, the
+ * same for Projects made weeks apart.
+ */
 const PROJECT_NAME_CHARS = 80;
-/** A UUID's first block: unique enough among one workspace's Projects. */
-const PROJECT_ID_CHARS = 8;
 
 export function retroFileName(
   dateKey: string,
@@ -27,10 +29,9 @@ export function retroFileName(
     .trim()
     .slice(0, PROJECT_NAME_CHARS)
     .trim();
-  const id = projectId.slice(0, PROJECT_ID_CHARS);
   const base = project
-    ? `Retro ${dateKey} - ${project} ${id}`
-    : `Retro ${dateKey} - ${id}`;
+    ? `Retro ${dateKey} - ${project} ${projectId}`
+    : `Retro ${dateKey} - ${projectId}`;
   return attempt > 1 ? `${base} (${attempt}).md` : `${base}.md`;
 }
 

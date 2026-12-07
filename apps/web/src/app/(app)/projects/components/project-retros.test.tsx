@@ -46,8 +46,21 @@ function file(id: string, displayName: string) {
 function page(
   items: { id: string; displayName: string }[],
   nextCursor = null as string | null,
+  meta: { truncated?: boolean; catalogIncomplete?: boolean } = {},
 ) {
-  return { data: { data: { items, search: { nextCursor } } } };
+  return {
+    data: {
+      data: {
+        items,
+        search: {
+          nextCursor,
+          truncated: false,
+          catalogIncomplete: false,
+          ...meta,
+        },
+      },
+    },
+  };
 }
 
 function mount({
@@ -175,7 +188,7 @@ describe("ProjectRetros", () => {
       );
     }
     mocks.search.mockResolvedValueOnce(
-      page([file("a", "Retro 2026-11-02 - Launch site project-.md")]),
+      page([file("a", "Retro 2026-11-02 - Launch site project-1.md")]),
     );
     mount();
 
@@ -184,6 +197,20 @@ describe("ProjectRetros", () => {
       "/documents/a",
     );
     expect(mocks.search).toHaveBeenCalledTimes(8);
+  });
+
+  it.each([
+    ["Core cut the search window short", { truncated: true }],
+    ["the catalog is still filling", { catalogIncomplete: true }],
+  ])("does not claim there is no retro when %s", async (_why, meta) => {
+    mocks.search.mockResolvedValue(page([], null, meta));
+    mount();
+
+    await waitFor(() => expect(mocks.search).toHaveBeenCalled());
+    await screen.findByRole("button", { name: "Write a retro" });
+    // Settle the query before checking that nothing claims "none".
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/No retro yet/)).not.toBeInTheDocument();
   });
 
   it("does not claim there is no retro when the pages never end", async () => {
@@ -223,7 +250,7 @@ describe("ProjectRetros", () => {
     );
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
     expect(sent.name).toMatch(
-      /^Retro \d{4}-\d{2}-\d{2} - Launch site project-\.md$/,
+      /^Retro \d{4}-\d{2}-\d{2} - Launch site project-1\.md$/,
     );
     expect(options).toEqual({ ...STORE, projectId: "project-1" });
     const markdown = await sent.text();
@@ -244,7 +271,7 @@ describe("ProjectRetros", () => {
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalled());
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
-    expect(sent.name).toMatch(/ - Spring sale project-\.md$/);
+    expect(sent.name).toMatch(/ - Spring sale project-2\.md$/);
     expect(options).toEqual({ ...STORE, projectId: "project-2" });
   });
 
@@ -259,7 +286,7 @@ describe("ProjectRetros", () => {
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-2"),
     );
     const second = mocks.upload.mock.calls[1]?.[0] as File;
-    expect(second.name).toMatch(/ - Launch site project- \(2\)\.md$/);
+    expect(second.name).toMatch(/ - Launch site project-1 \(2\)\.md$/);
   });
 
   it("finalizes the landed file on retry instead of uploading a copy", async () => {

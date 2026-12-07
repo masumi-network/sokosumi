@@ -128,9 +128,16 @@ export function ProjectRetros({
         }
         cursor = search.nextCursor ?? undefined;
         // Other files that mention a retro share the pages, so read on until
-        // there are enough retros or nothing is left.
-        complete = !cursor || found.length >= RETROS_SHOWN;
-        if (complete) break;
+        // there are enough retros or nothing is left. A window Core cut short
+        // or a catalog still filling may hold a retro the pages never reach.
+        if (found.length >= RETROS_SHOWN) {
+          complete = true;
+          break;
+        }
+        if (!cursor) {
+          complete = !search.truncated && !search.catalogIncomplete;
+          break;
+        }
       }
       return { items: found.slice(0, RETROS_SHOWN), complete };
     },
