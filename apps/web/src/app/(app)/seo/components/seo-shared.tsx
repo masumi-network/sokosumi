@@ -299,9 +299,12 @@ export function seoSiteUrl(workspace: ProjectSeoWorkspace) {
 export function seoPagePath(url: string, site: string) {
   try {
     const page = new URL(url);
-    return page.host === new URL(site).host
-      ? `${page.pathname}${page.search}`
-      : null;
+    const base = new URL(site);
+    const sameHost =
+      page.port === base.port &&
+      page.hostname.replace(/^www\./, "") ===
+        base.hostname.replace(/^www\./, "");
+    return sameHost ? `${page.pathname}${page.search}` : null;
   } catch {
     return null;
   }

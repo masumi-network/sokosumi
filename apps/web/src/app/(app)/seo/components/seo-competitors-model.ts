@@ -105,7 +105,9 @@ export function competitorSites(rows: Competitor[]) {
   const ordered = all.toSorted(
     (left, right) =>
       Number(chosen(right.lead)) - Number(chosen(left.lead)) ||
-      (left.best ?? UNRANKED) - (right.best ?? UNRANKED),
+      (left.best ?? UNRANKED) - (right.best ?? UNRANKED) ||
+      right.pages.length - left.pages.length ||
+      (right.lead.referringDomains ?? -1) - (left.lead.referringDomains ?? -1),
   );
   return {
     sites: ordered.filter((site) => !site.platform),

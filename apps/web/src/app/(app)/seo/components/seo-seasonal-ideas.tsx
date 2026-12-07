@@ -1,8 +1,11 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { SEO_RESULT_LOCALE, seoResultFormat } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoActionTaskButton } from "./seo-action-finding";
 import {
   seasonalIdeaTiming,
@@ -52,7 +55,7 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
     });
   return (
     <SeoSection title={display("title")} strong>
-      <ul className="divide-y">
+      <ul className="space-y-3">
         {ideas.map((idea) => {
           const comparison = idea.comparison;
           const counts = [
@@ -67,6 +70,14 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
           const hasComparison =
             status === "above_baseline" || status === "no_observed_rise";
           const timing = seasonalIdeaTiming(idea, now);
+          const isPrepareNow = timing.upcoming.includes(timing.currentMonth);
+          const timingStatus = timing.passed
+            ? "passed"
+            : isPrepareNow
+              ? "now"
+              : timing.upcoming.length > 0
+                ? "upcoming"
+                : null;
           const action = model.data.actions.find(
             (row) => row.id === idea.actionId,
           );
@@ -104,20 +115,56 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                 idea.audience,
                 idea.event?.date,
               ])}
-              className="space-y-2 px-3 py-4 wrap-anywhere"
+              className={cn(
+                HOLDER_ITEM_CLASS,
+                "space-y-2.5 p-4 text-sm wrap-anywhere",
+              )}
             >
-              <h3 className="text-sm font-medium">
-                <bdi lang={idea.language}>{idea.keyword}</bdi>
-              </h3>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold">
+                      <bdi lang={idea.language}>{idea.keyword}</bdi>
+                    </h3>
+                    {timingStatus ? (
+                      <Badge
+                        variant={
+                          timingStatus === "now" ? "secondary" : "outline"
+                        }
+                        className="text-xs"
+                      >
+                        {display(`badge.${timingStatus}`)}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {/* Market and audit date sit under the search they qualify. */}
+                  <p lang="en" className="text-muted-foreground text-xs">
+                    {t("audit", {
+                      market: seoMarketName(
+                        SEO_RESULT_LOCALE,
+                        idea.country,
+                        idea.language,
+                      ),
+                      date: day(idea.asOf),
+                    })}
+                  </p>
+                </div>
+                {action && (action.taskId || !timing.passed) ? (
+                  <div className="shrink-0">
+                    <SeoActionTaskButton action={action} model={model} />
+                  </div>
+                ) : null}
+              </div>
+
               {!timing.passed && (
-                <div lang="en" className="space-y-1">
+                <div lang="en" className="space-y-1.5">
                   <SeoPageText url={idea.url} workspace={model.data} />
                   {plan ? (
                     <>
                       <p className="font-medium">
                         {t(plan.disposition, { task: plan.readerTask })}
                       </p>
-                      <p>{plan.nextStep}</p>
+                      <p className="text-muted-foreground">{plan.nextStep}</p>
                     </>
                   ) : (
                     <p>
@@ -131,7 +178,7 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                     </p>
                   )}
                   {queryIdeas.length > 0 && (
-                    <p>
+                    <p className="text-muted-foreground text-xs">
                       {t("keywordTest", {
                         queries: seoResultFormat.list(queryIdeas),
                       })}
@@ -139,100 +186,82 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                   )}
                 </div>
               )}
-              {/* Market and audit date sit under the search they qualify. */}
-              <p lang="en" className="text-muted-foreground text-xs">
-                {t("audit", {
-                  market: seoMarketName(
-                    SEO_RESULT_LOCALE,
-                    idea.country,
-                    idea.language,
-                  ),
-                  date: day(idea.asOf),
-                })}
-              </p>
-              {idea.marketBasis && (
-                <p lang="en" className="text-sm">
-                  {t("marketScenario")}
-                </p>
-              )}
-              {idea.event && (
-                <>
-                  <p lang="en" className="text-sm font-medium">
-                    {t("datedEvent", {
-                      event: idea.event.name,
-                      date: day(idea.event.date),
-                    })}
-                  </p>
-                  <p lang="en" className="text-muted-foreground text-xs">
-                    {idea.event.scope}
-                  </p>
-                </>
-              )}
-              {timing.upcoming.length > 0 && (
-                <p lang="en" className="text-sm font-medium">
-                  {t(
-                    timing.upcoming.includes(timing.currentMonth)
-                      ? "prepareNow"
-                      : "prepareFor",
-                    {
+
+              <div lang="en" className="space-y-1">
+                {idea.marketBasis && (
+                  <p className="text-sm">{t("marketScenario")}</p>
+                )}
+                {idea.event && (
+                  <>
+                    <p className="text-sm font-medium">
+                      {t("datedEvent", {
+                        event: idea.event.name,
+                        date: day(idea.event.date),
+                      })}
+                    </p>
+                    <p className="text-muted-foreground text-xs">
+                      {idea.event.scope}
+                    </p>
+                  </>
+                )}
+                {timing.upcoming.length > 0 && (
+                  <p className="text-sm font-medium">
+                    {t(isPrepareNow ? "prepareNow" : "prepareFor", {
                       start: month(timing.prepareFrom),
                       months: seoResultFormat.list(timing.upcoming.map(month)),
-                    },
-                  )}
-                </p>
-              )}
-              {timing.passed && (
-                <p lang="en" className="text-sm font-medium">
-                  {t("passed", {
-                    timing: idea.event
-                      ? day(idea.event.date)
-                      : seoResultFormat.list(timing.passedMonths.map(month)),
-                  })}
-                </p>
-              )}
-              {action?.status === "unavailable" && (
-                <p className="text-muted-foreground text-sm">
-                  {tActions("unavailable")}
-                </p>
-              )}
-              {action && (action.taskId || !timing.passed) && (
-                <SeoActionTaskButton action={action} model={model} />
-              )}
-              {signal && (
-                <p lang="en" className="text-muted-foreground text-sm">
-                  {t(signal.key, {
-                    month: seoResultFormat.list(signal.months.map(month)),
-                    count: signal.count,
-                    rise: signal.rise ?? 0,
-                  })}
-                </p>
-              )}
-              {signal?.trends.map((row) => (
-                <p
-                  lang="en"
-                  key={row.historicalPeriod}
-                  className="text-muted-foreground text-sm"
-                >
-                  {t(row.peak ? "trendsAgree" : "trendsDiffer", {
-                    month: month(row.historicalPeriod),
-                  })}
-                </p>
-              ))}
-              {(hasComparison || noWindowRise) && (
-                <p lang="en" className="text-muted-foreground text-sm">
-                  {t(hasComparison ? status : "noWindowRise")}
-                </p>
-              )}
-              {!timing.passed && !hasComparison && !idea.windows.length && (
-                <p lang="en" className="text-muted-foreground text-sm">
-                  {t("verifyDemand")}
-                </p>
-              )}
-              <details className="text-sm">
-                <SeoFoldSummary className="text-muted-foreground min-h-10 w-fit font-medium">
+                    })}
+                  </p>
+                )}
+                {timing.passed && (
+                  <p className="text-sm font-medium">
+                    {t("passed", {
+                      timing: idea.event
+                        ? day(idea.event.date)
+                        : seoResultFormat.list(timing.passedMonths.map(month)),
+                    })}
+                  </p>
+                )}
+                {action?.status === "unavailable" && (
+                  <p className="text-muted-foreground text-sm">
+                    {tActions("unavailable")}
+                  </p>
+                )}
+                {signal && (
+                  <p className="text-muted-foreground text-xs">
+                    {t(signal.key, {
+                      month: seoResultFormat.list(signal.months.map(month)),
+                      count: signal.count,
+                      rise: signal.rise ?? 0,
+                    })}
+                  </p>
+                )}
+                {signal?.trends.map((row) => (
+                  <p
+                    key={row.historicalPeriod}
+                    className="text-muted-foreground text-xs"
+                  >
+                    {t(row.peak ? "trendsAgree" : "trendsDiffer", {
+                      month: month(row.historicalPeriod),
+                    })}
+                  </p>
+                ))}
+                {(hasComparison || noWindowRise) && (
+                  <p className="text-muted-foreground text-xs">
+                    {t(hasComparison ? status : "noWindowRise")}
+                  </p>
+                )}
+                {!timing.passed && !hasComparison && !idea.windows.length && (
+                  <p className="text-muted-foreground text-xs">
+                    {t("verifyDemand")}
+                  </p>
+                )}
+              </div>
+
+              <details className="border-t pt-2 text-sm">
+                <SeoFoldSummary className="text-muted-foreground min-h-8 w-fit text-xs font-medium">
                   {display(plan?.experiment ? "whyTest" : "evidence")}
                 </SeoFoldSummary>
-                <div lang="en" className="space-y-2 pb-2">
+                <div lang="en" className="space-y-2 pt-1.5 pb-1 text-xs">
                   {plan?.experiment && (
                     <>
                       <p>
@@ -250,7 +279,7 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                   {!timing.passed && checks.length > 0 && (
                     <ul
                       lang="en"
-                      className="text-muted-foreground list-disc space-y-0.5 ps-5 text-sm"
+                      className="text-muted-foreground list-disc space-y-0.5 ps-5"
                     >
                       {checks.map((check) => (
                         <li key={check}>{t(check)}</li>

@@ -14956,13 +14956,14 @@
           },
           "high": "Alta",
           "medium": "Media",
-          "low": "Baja"
+          "low": "Baja",
+          "short": "Conversión",
+          "featureLabel": "Función"
         },
         "recommendation": {
           "editorial": "Proposed by {models}. DataForSEO measured demand and difficulty in this market.",
           "page": "Página auditada",
-          "action": "Objetivo de la página: {action}",
-          "studio": "Redactar en Content Studio (próximamente)"
+          "action": "Objetivo de la página: {action}"
         },
         "planning": {
           "gap": "La competencia aparece para «{keyword}». Comprueba si tu explicación de {feature} responde a esa búsqueda.",
@@ -14970,7 +14971,13 @@
           "basis": "La demanda estimada en {market} es de {volume, number} búsquedas mensuales. Añade la respuesta que falte si encaja con la página.",
           "related": "Revisa estas búsquedas relacionadas en la misma edición: {queries}.",
           "rising": "El interés relativo por «{keyword}» aumentó durante el período. Revisa la respuesta actual y confirma la demanda antes de fijar una fecha.",
-          "falling": "El interés relativo por «{keyword}» bajó durante el período. Compara la demanda y las impresiones antes de atribuir una caída al contenido."
+          "falling": "El interés relativo por «{keyword}» bajó durante el período. Compara la demanda y las impresiones antes de atribuir una caída al contenido.",
+          "heading": "Siguiente acción de contenido",
+          "badge": {
+            "gap": "Brecha competitiva",
+            "idea": "Búsqueda relacionada"
+          },
+          "morePlans": "{count, plural, one {Mostrar # acción de contenido más} other {Mostrar # acciones de contenido más}}"
         },
         "seasonal": {
           "draft": "Prepara una respuesta a «{keyword}» y a la siguiente decisión del lector. Contrasta el borrador con consultas relacionadas antes de ampliar la página.",
@@ -15010,7 +15017,12 @@
           "existing_page_may_cover": "Comprueba qué preguntas ya responde la página.",
           "passed": "Este periodo ya pasó ({timing}). Inicia una nueva auditoría para planificar la próxima temporada.",
           "noWindowRise": "El año pasado, las búsquedas locales no subieron claramente en este mes ni en los tres siguientes.",
-          "observed": "Búsquedas locales estimadas para esta búsqueda exacta: {counts}."
+          "observed": "Búsquedas locales estimadas para esta búsqueda exacta: {counts}.",
+          "badge": {
+            "now": "Preparar ahora",
+            "upcoming": "Próximo",
+            "passed": "Pasado"
+          }
         },
         "ideas": {
           "title": "{count, plural, one {# idea de palabra clave} other {# ideas de palabras clave}}",
@@ -15026,8 +15038,10 @@
             "all": "Todas",
             "recommended": "Recomendadas",
             "needsAssessment": "Falta evaluar",
-            "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?"
-          }
+            "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?",
+            "other": "Otras"
+          },
+          "searchPlaceholder": "Filtrar ideas de palabras clave"
         },
         "addButton": "Añadir una palabra clave",
         "keywordAndPage": "Palabra clave y su página",
@@ -15164,6 +15178,15 @@
             "recommended": "Por qué se recomienda esta idea",
             "notRecommended": "Por qué no se recomienda esta idea"
           }
+        },
+        "detailsShow": "Detalles",
+        "notInTop": "Fuera del top {depth}",
+        "statusFilter": {
+          "label": "Filtrar palabras clave rastreadas",
+          "all": "Todas",
+          "ranked": "Posicionadas",
+          "notFound": "No encontradas",
+          "firstPage": "Página 1"
         }
       },
       "competitors": {
@@ -15198,7 +15221,14 @@
         "searchPlaceholder": "Filtrar sitios",
         "rankHint": "Mejor posición: el lugar más alto que ocupa una página de este sitio para una de tus palabras clave.",
         "domainsShort": "Sitios que enlazan",
-        "about": "Acerca de estas cifras"
+        "about": "Acerca de estas cifras",
+        "yourSiteSummary": "{count, plural, one {# sitio que enlaza a {page}} other {# sitios que enlazan a {page}}}",
+        "pageCount": "{count, plural, one {# página} other {# páginas}}",
+        "filter": {
+          "label": "Filtrar sitios competidores",
+          "all": "Todos los sitios",
+          "confirmed": "Confirmados"
+        }
       },
       "actions": {
         "title": "Acciones",
@@ -17244,7 +17274,9 @@
         "products": "Competitors with visits",
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
-        "regionalVersion": "Declared version: {tag}"
+        "regionalVersion": "Declared version: {tag}",
+        "summaryCandidates": "{count, plural, one {# mercado candidato} other {# mercados candidatos}}",
+        "summaryCountries": "{count, plural, one {# país fuera del mercado principal} other {# países fuera del mercado principal}}"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# búsqueda} other {# búsquedas}} al mes",

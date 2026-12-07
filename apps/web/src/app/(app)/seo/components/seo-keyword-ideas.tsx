@@ -46,8 +46,12 @@ import {
 import { type SeoKeywordGroup } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
+  filterIdeasByBucket,
   type IdeaAssessment,
+  ideaFilterCounts,
   MIN_GAIN_AT_3,
+  offeredIdeaFilters,
+  type SeoIdeaFilter,
   type ShortlistCause,
   shortlistCause,
 } from "./seo-keyword-shortlist";
@@ -65,14 +69,6 @@ import {
 import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** The table's views: every idea, the recommended ones, or those with no conversion estimate yet. */
-const IDEA_FILTERS = ["all", "recommended", "needsAssessment"] as const;
-type IdeaFilter = (typeof IDEA_FILTERS)[number];
-const FILTER_REASON = {
-  recommended: "priority",
-  needsAssessment: "needsAssessment",
-} as const satisfies Record<Exclude<IdeaFilter, "all">, string>;
-
 /**
  * The column sort lives in the URL, so a shared link opens the same order. A sort also names the Ideas section:
  * an ideas-only audit opens on Ideas without a link, but a tracked idea makes Keywords the default.
@@ -84,36 +80,27 @@ const IDEA_SORT_QUERY = {
   rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
 };
 
-// A table of fixed columns keeps every width while rows swap on a sort. From md the fixed columns take 33rem, so
-// the minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column. From
-// 640 to 767 px the box is about 36rem wide, less a classic scrollbar: 12 px of cell padding and narrower columns
-// (28rem) fit a 35rem table without a sideways scroll; headings wrap to more lines there.
+// Give the keyword column generous flexible width while keeping metric columns compact and aligned.
 const SEO_IDEA_TABLE_CLASS = cn(
-  "sm:table-fixed sm:min-w-[35rem] md:min-w-[43rem] sm:max-md:[&_th]:px-3 sm:max-md:[&_td]:px-3",
+  "sm:max-md:[&_th]:px-3 sm:max-md:[&_td]:px-3",
   // Headings of one and two lines stand on one line at the foot of the header, small, so the rows lead. A button
   // centres wrapped text: the heading takes its column's side instead.
   "[&_th]:py-2 [&_th]:align-bottom [&_th]:text-xs [&_th]:text-balance [&_th>button]:[text-align:inherit]",
-  // The sort arrow of a number heading stands in the cell padding after the label, out of the flow: the label
-  // keeps the full column and ends where the numbers end, and "Suchen pro Monat" takes two lines, not three, from
-  // 640 to 767 px. The arrow takes the last line, the one over the numbers.
+  // The sort arrow of a number heading stands in the cell padding after the label, out of the flow.
   "[&_th.text-right>button]:relative [&_th.text-right>button>span]:absolute [&_th.text-right>button>span]:-end-3.5 [&_th.text-right>button>span]:bottom-0.5",
 );
-const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-24 md:w-32 sm:whitespace-normal";
-// The gain reads "+2 Klicks/Monat" beside the action: it keeps its width, so the two never touch. From lg it
-// takes 2rem more, so "Geschätztes Plus auf Platz 10" wraps to two lines, like the other headings.
-const SEO_IDEA_GAIN_CLASS = "text-right sm:w-32 lg:w-40 sm:whitespace-normal";
-// A smaller indent there leaves "Schwierigkeit", one word, room inside its column. Heading and cells take the same
-// indent, so the word stands over its values.
-const SEO_IDEA_DIFFICULTY_INDENT = "sm:max-md:ps-8!";
+const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-24 sm:whitespace-normal";
+const SEO_IDEA_GAIN_CLASS = "text-right sm:w-28 lg:w-32 sm:whitespace-normal";
+const SEO_IDEA_DIFFICULTY_INDENT = "sm:ps-4!";
 const SEO_IDEA_DIFFICULTY_CLASS = cn(
   SEO_DIFFICULTY_COLUMN_CLASS,
   SEO_IDEA_DIFFICULTY_INDENT,
-  "sm:w-32 md:w-40 sm:whitespace-normal",
+  "sm:w-28 sm:whitespace-normal",
 );
 // The bar under a count hangs below the line, so the count reads on one line with the keyword and the values.
 const SEO_IDEA_BAR_CELL_CLASS =
   "text-right tabular-nums [&>span]:relative [&>span>span]:absolute [&>span>span]:end-0 [&>span>span]:top-full [&>span>span]:mt-1";
-const SEO_IDEA_ACTIONS_CLASS = "sm:w-24 md:w-28";
+const SEO_IDEA_ACTIONS_CLASS = "sm:w-20";
 
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
@@ -123,18 +110,22 @@ export function SeoKeywordIdeas({
   model,
   ideas,
   comparisonIdeas = ideas,
+  filter: controlledFilter,
+  onFilterChange,
   onArticleIdeas,
 }: {
   model: SeoWorkspaceModel;
   ideas: SeoKeywordGroup[];
   comparisonIdeas?: SeoKeywordGroup[];
+  filter?: SeoIdeaFilter;
+  onFilterChange?: (next: SeoIdeaFilter) => void;
   /** Shows the audit's article ideas, the topics it found for a difficult keyword topic. */
   onArticleIdeas?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState<IdeaFilter>("all");
+  const [localFilter, setLocalFilter] = useState<SeoIdeaFilter | null>(null);
   // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
   const [{ ideaSort }, setQuery] = useQueryStates(IDEA_SORT_QUERY, {
     history: "push",
@@ -157,35 +148,33 @@ export function SeoKeywordIdeas({
   const assessments = assessKeywordIdeas(ideas);
   const assess = (group: SeoKeywordGroup) => assessments.get(group.lead.id)!;
   const ordered = orderKeywordIdeas(ideas, assessments, sort);
-  const priorityCount = ordered.filter(
-    (group) => assess(group).reason === "priority",
-  ).length;
-  const counts: Record<IdeaFilter, number> = {
-    all: ordered.length,
-    recommended: priorityCount,
-    needsAssessment: ordered.filter(
-      (group) => assess(group).reason === "needsAssessment",
-    ).length,
-  };
+  const counts = ideaFilterCounts(ordered, assessments);
+  const priorityCount = counts.recommended;
   // A view is offered only when it splits the list: some ideas, not all, fall in it.
-  const offered = IDEA_FILTERS.filter(
-    (key) => key === "all" || (counts[key] > 0 && counts[key] < counts.all),
-  );
+  const offered = offeredIdeaFilters(counts);
   const filterable = offered.length > 1;
-  // A view that no longer splits the list falls back to every idea.
-  if (!offered.includes(filter)) {
-    setFilter("all");
+  const requestedFilter = controlledFilter ?? localFilter ?? "all";
+  if (
+    !controlledFilter &&
+    localFilter !== null &&
+    !offered.includes(localFilter)
+  ) {
+    setLocalFilter("all");
     setExpanded(false);
   }
-  const listed =
-    filter === "all" || !offered.includes(filter)
-      ? ordered
-      : ordered.filter(
-          (group) => assess(group).reason === FILTER_REASON[filter],
-        );
-  // The recommended ideas lead the full list; the filtered list holds none of them. The fold counts rows, not
-  // which rows: a sort or a reset swaps the rows and keeps how many show.
-  const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
+  const filter: SeoIdeaFilter = offered.includes(requestedFilter)
+    ? requestedFilter
+    : "all";
+  const applyFilter = (next: SeoIdeaFilter) => {
+    if (onFilterChange) onFilterChange(next);
+    else setLocalFilter(next);
+  };
+  const listed = filterIdeasByBucket(ordered, assessments, filter);
+  // Recommended ideas lead the full list; fold at most SEO_LIST_PAGE_SIZE rows so Seasonal ideas stay reachable.
+  const visible =
+    filter === "all" && priorityCount > 0
+      ? Math.min(priorityCount, SEO_LIST_PAGE_SIZE)
+      : SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? listed : listed.slice(0, visible);
   // The cause comes from the ideas the heading counts: a search's matches, before the filter (which can hide the
@@ -276,11 +265,13 @@ export function SeoKeywordIdeas({
         <SeoExportMenu
           // The file of a filtered list says which ideas it holds.
           name={
-            listed === ordered
+            filter === "all"
               ? "keyword-ideas"
               : filter === "recommended"
                 ? "keyword-ideas-recommended"
-                : "keyword-ideas-needs-assessment"
+                : filter === "needsAssessment"
+                  ? "keyword-ideas-needs-assessment"
+                  : "keyword-ideas-other"
           }
           titleKey="keywords.ideas.name"
           workspace={model.data}
@@ -346,7 +337,7 @@ export function SeoKeywordIdeas({
                 )}
                 onClick={() => {
                   if (key === filter) return;
-                  setFilter(key);
+                  applyFilter(key);
                   setExpanded(false);
                 }}
               >
@@ -518,7 +509,7 @@ function SeoIdeaRow({
           setOpen((value) => !value);
         }}
       >
-        <TableCell className="min-w-48 whitespace-normal break-words">
+        <TableCell className="w-full min-w-52 whitespace-normal break-words">
           {/* A hanging indent: the chevron stands in the margin, so a wrapped badge, market or page starts under
               the keyword, not under the chevron. 1.375rem is the chevron and its gap. */}
           <div className="ps-[1.375rem]">

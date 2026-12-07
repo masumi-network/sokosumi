@@ -50,6 +50,10 @@ const PAD = 12;
 const MINOR_FROM = 2;
 /** The plot height: one class for the axis column and the frame, so the labels stand on their lines. */
 const PLOT_HEIGHT = "h-44 sm:h-52";
+/** From this dot count on, non-recommended idea dots render as compact solid dots instead of opaque rings. */
+const COMPACT_DOT_THRESHOLD = 60;
+/** Diameter in px for compact dots in dense idea clouds, preventing crescent-pile overlap. */
+const COMPACT_DOT_SIZE = 6;
 /** The three bands of the Difficulty column, with the place of their word on the axis. */
 const BANDS = [
   { band: "easy", middle: SEO_DIFFICULTY_MEDIUM_FROM / 2 },
@@ -70,9 +74,11 @@ const BANDS = [
 export function SeoKeywordMap({
   groups,
   model,
+  hideTable = false,
 }: {
   groups: { checked: SeoKeywordGroup[]; ideas: SeoKeywordGroup[] };
   model: SeoWorkspaceModel;
+  hideTable?: boolean;
 }) {
   const t = useTranslations("App.Seo.keywords");
   const result = useSeoResultTranslations("App.Seo.keywords");
@@ -487,47 +493,64 @@ export function SeoKeywordMap({
                   )}
                 </svg>
               ) : null}
-              {points.map((point, index) => {
-                const left = measured ? toX(point.x) : `${point.x}%`;
-                const top = measured ? toY(point.y) : `${point.y}%`;
-                return (
-                  <span
-                    key={point.group.lead.id}
-                    aria-hidden
-                    data-testid="seo-keyword-dot"
-                    data-recommended={reasonOf(point) ? true : undefined}
-                    className={cn(
-                      "ring-background pop-in stagger-delay pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 transition-colors duration-150 motion-reduce:transition-none",
-                      // The picked dot sits over a neighbour it touches.
-                      (index === active || point === opened) && "z-[1]",
-                      reasonOf(point) && "rotate-45 rounded-xs",
-                      point === opened &&
-                        "ring-foreground ring-offset-background ring-offset-2",
-                      point.checked || reasonOf(point)
-                        ? index === active || point === opened
-                          ? "bg-foreground"
-                          : "bg-chart-5"
-                        : cn(
-                            "bg-background border-2",
-                            index === active || point === opened
-                              ? "border-foreground"
-                              : "border-muted-foreground",
-                          ),
-                    )}
-                    style={
-                      {
-                        left,
-                        top,
-                        width: SEO_MAP_RADIUS * 2,
-                        height: SEO_MAP_RADIUS * 2,
-                        // The dots come in one by one, by their place in the list, not by size.
-                        "--stagger-index": Math.min(index, DOT_STAGGER_MAX),
-                        "--stagger-step": "30ms",
-                      } as CSSProperties
-                    }
-                  />
-                );
-              })}
+              {(() => {
+                const dense = points.length > COMPACT_DOT_THRESHOLD;
+                return points.map((point, index) => {
+                  const left = measured ? toX(point.x) : `${point.x}%`;
+                  const top = measured ? toY(point.y) : `${point.y}%`;
+                  const recommended = reasonOf(point);
+                  const highlighted = index === active || point === opened;
+                  const compact =
+                    dense && !point.checked && !recommended && !highlighted;
+                  const dotSize = compact
+                    ? COMPACT_DOT_SIZE
+                    : SEO_MAP_RADIUS * 2;
+                  return (
+                    <span
+                      key={point.group.lead.id}
+                      aria-hidden
+                      data-testid="seo-keyword-dot"
+                      data-recommended={recommended ? true : undefined}
+                      className={cn(
+                        "pop-in stagger-delay pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                        !compact && "ring-background ring-2",
+                        // Two-layer z-order: active/opened above all, recommended diamonds above background dots.
+                        highlighted
+                          ? "z-[2]"
+                          : recommended
+                            ? "z-[1]"
+                            : undefined,
+                        recommended && "rotate-45 rounded-xs",
+                        point === opened &&
+                          "ring-foreground ring-offset-background ring-offset-2",
+                        point.checked || recommended
+                          ? highlighted
+                            ? "bg-foreground"
+                            : "bg-chart-5"
+                          : compact
+                            ? "bg-muted-foreground"
+                            : cn(
+                                "bg-background border-2",
+                                highlighted
+                                  ? "border-foreground"
+                                  : "border-muted-foreground",
+                              ),
+                      )}
+                      style={
+                        {
+                          left,
+                          top,
+                          width: dotSize,
+                          height: dotSize,
+                          // The dots come in one by one, by their place in the list, not by size.
+                          "--stagger-index": Math.min(index, DOT_STAGGER_MAX),
+                          "--stagger-step": "30ms",
+                        } as CSSProperties
+                      }
+                    />
+                  );
+                });
+              })()}
               {opened ? (
                 // The anchor covers the dot: a popover that flips to the other side leaves the dot in view.
                 <PopoverAnchor asChild>
@@ -627,64 +650,68 @@ export function SeoKeywordMap({
             }}
           />
         ) : null}
-        <details className="text-sm">
-          <SeoFoldSummary className="text-muted-foreground py-1 text-xs">
-            {t("map.table")}
-          </SeoFoldSummary>
-          <p className="text-muted-foreground pt-2 text-xs">
-            {result("map.source")}
-          </p>
-          <div className="max-h-64 overflow-auto pt-2">
-            <table className="w-full text-xs">
-              <thead className="text-muted-foreground text-left">
-                <tr>
-                  <th scope="col" className="py-1 font-normal">
-                    {t("keyword")}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-normal">
-                    {t("volume")}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-normal">
-                    {t("map.axis")}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-normal">
-                    {t("shortlist.gain")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {points
-                  .toSorted(
-                    (left, right) =>
-                      priorityFirst(assessmentOf(left), assessmentOf(right)) ||
-                      (right.gain?.top10 ?? 0) - (left.gain?.top10 ?? 0),
-                  )
-                  .map((point) => (
-                    <tr key={point.group.lead.id} className="border-t">
-                      <td className="py-1 break-words">
-                        {point.group.lead.keyword}
-                        {point.checked ? null : (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            · {reasonText(point) ?? result("map.idea")}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-1 text-right tabular-nums">
-                        {format.number(point.volume)}
-                      </td>
-                      <td className="py-1 text-right tabular-nums">
-                        {Math.round(point.difficulty)}
-                      </td>
-                      <td className="py-1 text-right tabular-nums">
-                        {point.gain ? format.number(point.gain.top10) : null}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
+        {hideTable ? null : (
+          <details className="text-sm">
+            <SeoFoldSummary className="text-muted-foreground py-1 text-xs">
+              {t("map.table")}
+            </SeoFoldSummary>
+            <p className="text-muted-foreground pt-2 text-xs">
+              {result("map.source")}
+            </p>
+            <div className="max-h-64 overflow-auto pt-2">
+              <table className="w-full text-xs">
+                <thead className="text-muted-foreground text-left">
+                  <tr>
+                    <th scope="col" className="py-1 font-normal">
+                      {t("keyword")}
+                    </th>
+                    <th scope="col" className="py-1 text-right font-normal">
+                      {t("volume")}
+                    </th>
+                    <th scope="col" className="py-1 text-right font-normal">
+                      {t("map.axis")}
+                    </th>
+                    <th scope="col" className="py-1 text-right font-normal">
+                      {t("shortlist.gain")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {points
+                    .toSorted(
+                      (left, right) =>
+                        priorityFirst(
+                          assessmentOf(left),
+                          assessmentOf(right),
+                        ) || (right.gain?.top10 ?? 0) - (left.gain?.top10 ?? 0),
+                    )
+                    .map((point) => (
+                      <tr key={point.group.lead.id} className="border-t">
+                        <td className="py-1 break-words">
+                          {point.group.lead.keyword}
+                          {point.checked ? null : (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              · {reasonText(point) ?? result("map.idea")}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {format.number(point.volume)}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {Math.round(point.difficulty)}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {point.gain ? format.number(point.gain.top10) : null}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
       </figure>
     </Popover>
   );

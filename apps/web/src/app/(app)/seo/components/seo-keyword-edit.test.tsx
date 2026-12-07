@@ -1253,7 +1253,7 @@ describe("Keywords after a check", () => {
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
   });
 
-  it("opens keyword details and the Studio availability even when every idea has the same source", async () => {
+  it("opens keyword details without dead Studio controls even when every idea has the same source", async () => {
     const user = userEvent.setup();
     const { workspace } = savedKeywordWorkspace();
     const idea = (
@@ -1278,8 +1278,11 @@ describe("Keywords after a check", () => {
     expect(screen.getByText("idea 1")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "idea 1" }));
     expect(
-      screen.getByRole("button", { name: /Draft in Content Studio/ }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: /Draft in Content Studio/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Ask the SEO agent" }),
+    ).toBeVisible();
     expect(screen.getByText("Related search")).toBeVisible();
     unmount();
     workspace.keywords[1] = idea(1, "gap");
@@ -1426,20 +1429,22 @@ describe("Keywords after a check", () => {
     };
     renderWorkspace(workspace);
     const header = screen.getByRole("columnheader", {
-      name: "Chance to convert",
+      name: "Conversion",
     });
     const table = header.closest("table");
     if (!table) throw new Error("no Keywords table");
     const row = within(table).getByText("Stablecoins").closest("tr");
     if (!row) throw new Error("no keyword row");
     expect(within(row).getByText("Medium")).toBeVisible();
-    // The reader sees why the level is medium, in plain words.
-    expect(row).toHaveTextContent("Has a problem to solve, matches your offer");
-    expect(row).toHaveTextContent("Feature: Yield tracker");
     await user.click(screen.getByRole("button", { name: "Daily positions" }));
     const chart = screen
       .getByRole("group", { name: "Average position for “Stablecoins”" })
       .closest("td");
+    // The expanded detail panel holds why the conversion level is medium, keeping the table row compact.
+    expect(chart).toHaveTextContent(
+      "Has a problem to solve, matches your offer",
+    );
+    expect(chart).toHaveTextContent("Feature: Yield tracker");
     expect(chart).toHaveAttribute(
       "colspan",
       // The chart holds a table of its own: count the header cells of this table only.

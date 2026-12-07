@@ -14956,13 +14956,14 @@
           },
           "high": "Hoch",
           "medium": "Mittel",
-          "low": "Niedrig"
+          "low": "Niedrig",
+          "short": "Konversion",
+          "featureLabel": "Funktion"
         },
         "recommendation": {
           "editorial": "Proposed by {models}. DataForSEO measured demand and difficulty in this market.",
           "page": "Geprüfte Seite",
-          "action": "Seitenziel: {action}",
-          "studio": "Entwurf im Content Studio erstellen (demnächst)"
+          "action": "Seitenziel: {action}"
         },
         "planning": {
           "gap": "Mitbewerber erscheinen für „{keyword}“. Prüfen, ob die Erklärung zu {feature} diese Suche beantwortet.",
@@ -14970,7 +14971,13 @@
           "basis": "Die geschätzte Nachfrage in {market} beträgt {volume, number} Suchanfragen pro Monat. Eine fehlende Antwort ergänzen, wenn sie zur Seite passt.",
           "related": "Diese verwandten Suchanfragen bei derselben Änderung prüfen: {queries}.",
           "rising": "Das relative Interesse an „{keyword}“ stieg im Beobachtungszeitraum. Die vorhandene Antwort prüfen und die Nachfrage vor der Terminplanung bestätigen.",
-          "falling": "Das relative Interesse an „{keyword}“ sank im Beobachtungszeitraum. Marktnachfrage und Seitenimpressionen prüfen, bevor ein Rückgang dem Inhalt zugeschrieben wird."
+          "falling": "Das relative Interesse an „{keyword}“ sank im Beobachtungszeitraum. Marktnachfrage und Seitenimpressionen prüfen, bevor ein Rückgang dem Inhalt zugeschrieben wird.",
+          "heading": "Nächster Inhaltsschritt",
+          "badge": {
+            "gap": "Wettbewerbslücke",
+            "idea": "Verwandte Suche"
+          },
+          "morePlans": "{count, plural, one {# weiteren Inhaltsschritt anzeigen} other {# weitere Inhaltsschritte anzeigen}}"
         },
         "seasonal": {
           "draft": "Eine Antwort auf „{keyword}“ und die nächste Entscheidung der Leser skizzieren. Den Entwurf vor der Erweiterung mit verwandten Suchanfragen vergleichen.",
@@ -15010,7 +15017,12 @@
           "existing_page_may_cover": "Prüfe, welche Fragen die vorhandene Seite bereits beantwortet.",
           "passed": "Dieser Zeitraum ist vorbei ({timing}). Starte ein neues Audit, um die nächste Saison zu planen.",
           "noWindowRise": "Im Vorjahr stiegen die lokalen Suchanfragen in diesem und den nächsten drei Monaten nicht deutlich.",
-          "observed": "Geschätzte lokale Suchanfragen für genau diese Suche: {counts}."
+          "observed": "Geschätzte lokale Suchanfragen für genau diese Suche: {counts}.",
+          "badge": {
+            "now": "Jetzt vorbereiten",
+            "upcoming": "Bevorstehend",
+            "passed": "Vorbei"
+          }
         },
         "ideas": {
           "title": "{count, plural, one {# Keyword-Idee} other {# Keyword-Ideen}}",
@@ -15026,8 +15038,10 @@
             "all": "Alle",
             "recommended": "Empfohlen",
             "needsAssessment": "Bewertung fehlt",
-            "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?"
-          }
+            "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?",
+            "other": "Weitere"
+          },
+          "searchPlaceholder": "Keyword-Ideen filtern"
         },
         "addButton": "Keyword hinzufügen",
         "keywordAndPage": "Keyword und seine Seite",
@@ -15164,6 +15178,15 @@
             "recommended": "Warum diese Idee empfohlen wird",
             "notRecommended": "Warum diese Idee nicht empfohlen wird"
           }
+        },
+        "detailsShow": "Details",
+        "notInTop": "Nicht in Top {depth}",
+        "statusFilter": {
+          "label": "Verfolgte Keywords filtern",
+          "all": "Alle",
+          "ranked": "Mit Position",
+          "notFound": "Nicht gefunden",
+          "firstPage": "Seite 1"
         }
       },
       "competitors": {
@@ -15198,7 +15221,14 @@
         "searchPlaceholder": "Websites filtern",
         "rankHint": "Beste Position: der höchste Platz, den eine Seite dieser Website für eines deiner Keywords hat.",
         "domainsShort": "Verlinkende Websites",
-        "about": "Zu diesen Zahlen"
+        "about": "Zu diesen Zahlen",
+        "yourSiteSummary": "{count, plural, one {# verlinkende Website auf {page}} other {# verlinkende Websites auf {page}}}",
+        "pageCount": "{count, plural, one {# Seite} other {# Seiten}}",
+        "filter": {
+          "label": "Wettbewerber-Websites filtern",
+          "all": "Alle Websites",
+          "confirmed": "Bestätigt"
+        }
       },
       "actions": {
         "title": "Aktionen",
@@ -17244,7 +17274,9 @@
         "products": "Competitors with visits",
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
-        "regionalVersion": "Declared version: {tag}"
+        "regionalVersion": "Declared version: {tag}",
+        "summaryCandidates": "{count, plural, one {# möglicher Markt} other {# mögliche Märkte}}",
+        "summaryCountries": "{count, plural, one {# Land außerhalb des Hauptmarkts} other {# Länder außerhalb des Hauptmarkts}}"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# Suche} other {# Suchen}} pro Monat",

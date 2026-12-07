@@ -37,6 +37,16 @@ describe("seoPagePath", () => {
     expect(seoPagePath("https://example.com", site)).toBe("/");
   });
 
+  it("treats apex and www hosts on the same port as the same site", () => {
+    expect(seoPagePath("https://www.example.com/guides/a", site)).toBe(
+      "/guides/a",
+    );
+    expect(
+      seoPagePath("https://example.com/guides/a", "https://www.example.com/"),
+    ).toBe("/guides/a");
+    expect(seoPagePath("https://www.example.com:8443/a", site)).toBeNull();
+  });
+
   it("keeps the whole address of a page on another host", () => {
     // A subdomain is another host: its path alone would name a page of the site.
     expect(seoPagePath("https://blog.example.com/a", site)).toBeNull();

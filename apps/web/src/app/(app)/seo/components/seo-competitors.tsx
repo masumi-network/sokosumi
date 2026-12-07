@@ -2,10 +2,15 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import {
   Table,
   TableBody,
@@ -19,11 +24,9 @@ import {
   competitorSites,
   type SeoCompetitorSite,
 } from "./seo-competitors-model";
-import { SeoContentPlanning } from "./seo-content-planning";
 import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoCompetitorsExport } from "./seo-export-model";
-import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
 import { seoStrategyRows } from "./seo-places-model";
 import { SeoRankPill } from "./seo-rank-pill";
 import { SeoRowMenu } from "./seo-row-menu";
@@ -42,34 +45,47 @@ import {
   SeoState,
   seoFoldCount,
   seoPagePath,
+  seoSiteUrl,
 } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
+const COMPETITOR_FILTERS = ["all", "confirmed"] as const;
+type CompetitorFilter = (typeof COMPETITOR_FILTERS)[number];
+
+export function SeoCompetitors({
+  model,
+  hideInlineSearch = false,
+}: {
+  model: SeoWorkspaceModel;
+  hideInlineSearch?: boolean;
+}) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
-  // The reader's own pages are not competitors: they sit above the table.
+  // The reader's own pages are not competitors: they sit in a compact summary above the table.
   const own = model.filteredCompetitors.filter((row) => row.role === "page");
   const all = model.filteredCompetitors.filter((row) => row.role !== "page");
   // One row per site, the sites the reader chose first; video sites, forums and help pages are apart.
   const { sites, platforms } = competitorSites(all);
   const [expanded, setExpanded] = useState(false);
+  const [siteFilter, setSiteFilter] = useState<CompetitorFilter>("all");
+  // A page the reader added and then stopped tracking came from no check.
+  const chosen = (row: SeoCompetitorSite["lead"]) =>
+    row.confirmed || row.source === "saved";
+  const confirmedSites = sites.filter((site) => chosen(site.lead));
+  const filterable =
+    confirmedSites.length > 0 && confirmedSites.length < sites.length;
+  const activeFilter: CompetitorFilter = filterable ? siteFilter : "all";
+  const listedSites = activeFilter === "confirmed" ? confirmedSites : sites;
   // A search already narrows the list; it shows every match.
-  const visible = seoFoldCount(sites.length);
+  const visible = seoFoldCount(listedSites.length);
   const rows =
-    expanded || model.competitorSearch ? sites : sites.slice(0, visible);
+    expanded || model.competitorSearch
+      ? listedSites
+      : listedSites.slice(0, visible);
   const number = (value: number | null) =>
     value === null ? t("none") : format.number(value);
-  // The checks are dated once above the table, not on every row. A date on each row stood on 10 of 11 rows when
-  // one check found one new site. The rows can come from several checks, so the line names the day of the
-  // oldest and of the newest: one date alone would give an older row the newer date.
-  // A competitor the reader added comes from no check, and a row without a date cannot date the line.
-  // The whole list counts, not the rows of a search: the line stands over the search field, and a line that
-  // comes and goes while the reader types moves the field.
   const time = (value: string | Date | null) =>
     value ? new Date(value).getTime() : 0;
-  // No row carries a date, so every row counts: the further pages of a site and the other sites in the
-  // results show positions too.
   const dated = model.data.competitors
     .filter((row) => row.role !== "page" && row.observationId && row.observedAt)
     .sort((a, b) => time(b.observedAt) - time(a.observedAt));
@@ -78,8 +94,6 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
     value ? format.dateTime(new Date(value), { dateStyle: "medium" }) : "";
   const oldest = dated.at(-1)?.observedAt ?? null;
   const firstDay = day(oldest);
-  // Where the runs row over the tabs names these days, the list needs no date line: Keywords, one switch away,
-  // keeps the one link to the position checks. Without results to open, the line keeps its dates.
   const namedDays = model.data.observations.find(
     (item) => item.id === newest?.observationId,
   )?.sourceTaskId
@@ -102,11 +116,9 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
     shown.domains ? null : t("competitors.domainsShort"),
   ].filter((label): label is string => label !== null);
   const paidOff = model.data.availableActions.canUsePaidSearchData !== true;
-  // A page the reader added and then stopped tracking came from no check.
-  const chosen = (row: SeoCompetitorSite["lead"]) =>
-    row.confirmed || row.source === "saved";
   // The badge tells a found page from a chosen one; in a list of found pages only, the line above says it once.
-  const mixed = all.some(chosen) && !all.every(chosen);
+  const mixed =
+    activeFilter === "all" && all.some(chosen) && !all.every(chosen);
   // The numbers of one page, for the lines under a site and in the platform list.
   const facts = (row: SeoCompetitorSite["lead"]) =>
     [
@@ -121,6 +133,14 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       .join(" · ");
   // The actions of the keyword strategy come from these results (a list to get on, a forum to post in).
   const strategyActions = seoStrategyRows(model.data.strategy);
+  const siteUrl = seoSiteUrl(model.data);
+  const ownLead = own.reduce<SeoCompetitorSite["lead"] | null>((best, row) => {
+    if (!best) return row;
+    return (row.referringDomains ?? -1) > (best.referringDomains ?? -1)
+      ? row
+      : best;
+  }, null);
+
   return (
     <SeoSection
       // The switch above names the list, so the title says what the list holds.
@@ -138,8 +158,8 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
               name="competitors"
               titleKey="competitors.title"
               workspace={model.data}
-              table={(report) => seoCompetitorsExport(sites, report)}
-              empty={!sites.length}
+              table={(report) => seoCompetitorsExport(listedSites, report)}
+              empty={!listedSites.length}
             />
           ) : null}
           {model.data.availableActions.canEdit ? (
@@ -153,8 +173,6 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       }
     >
       {newest?.observedAt && !namedDays ? (
-        // The date opens the results of the newest check. It stands under the title, at the place and in the
-        // size of the meta line on Keywords.
         <p className="text-muted-foreground px-2 pb-1 text-sm">
           <SeoSource
             workspace={model.data}
@@ -177,8 +195,9 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
           </SeoSource>
         </p>
       ) : null}
-      {/* A list that shows every site needs no filter. */}
-      {sites.length > visible || model.competitorSearch ? (
+      {/* A list that shows every site needs no filter. Suppressed when the parent tab renders a unified search bar. */}
+      {!hideInlineSearch &&
+      (sites.length > visible || model.competitorSearch) ? (
         <div className="px-2 pb-3">
           <Label htmlFor="seo-competitor-search" className="sr-only">
             {t("search")}
@@ -192,8 +211,8 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
           />
         </div>
       ) : null}
-      {own.length ? (
-        <dl className="space-y-1 px-2 pb-3 text-sm">
+      {own.length === 1 ? (
+        <dl className={cn(HOLDER_ITEM_CLASS, "space-y-1 px-4 py-3 text-sm")}>
           <dt className="font-medium">
             {t("competitors.yourPages", { count: own.length })}
           </dt>
@@ -204,8 +223,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
             >
               <SeoPageLink url={row.url} />
               {row.backlinks !== null || row.referringDomains !== null ? (
-                <span className="text-muted-foreground tabular-nums">
-                  {/* One link number, in the words of the competitor rows: the sites that link. The link count shows only without it. */}
+                <span className="text-muted-foreground text-xs tabular-nums">
                   {row.referringDomains === null
                     ? `${t("competitors.backlinks")}: ${number(row.backlinks)}`
                     : t("competitors.domainsOf", {
@@ -223,16 +241,94 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
             </dd>
           ))}
         </dl>
+      ) : own.length > 1 ? (
+        <details className={cn(HOLDER_ITEM_CLASS, "px-4 py-2 text-sm")}>
+          <SeoFoldSummary className="justify-between gap-2 py-1">
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="font-medium">
+                {t("competitors.yourPages", { count: own.length })}
+              </span>
+              {ownLead && ownLead.referringDomains !== null ? (
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {t("competitors.yourSiteSummary", {
+                    count: ownLead.referringDomains,
+                    page:
+                      (siteUrl ? seoPagePath(ownLead.url, siteUrl) : null) ??
+                      ownLead.url,
+                  })}
+                </span>
+              ) : null}
+            </span>
+          </SeoFoldSummary>
+          <dl className="mt-2 space-y-1.5 border-t pt-2.5 pb-1 text-sm">
+            {own.map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+              >
+                <dt className="min-w-0">
+                  <SeoPageLink url={row.url} site={siteUrl} />
+                </dt>
+                <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  {row.backlinks !== null || row.referringDomains !== null ? (
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {/* One link number, in the words of the competitor rows: the sites that link. The link count shows only without it. */}
+                      {row.referringDomains === null
+                        ? `${t("competitors.backlinks")}: ${number(row.backlinks)}`
+                        : t("competitors.domainsOf", {
+                            count: row.referringDomains,
+                          })}
+                    </span>
+                  ) : null}
+                  {row.observationId &&
+                  row.observationId !== newest?.observationId ? (
+                    <SeoSource
+                      workspace={model.data}
+                      observationId={row.observationId}
+                    />
+                  ) : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       ) : null}
-      {!model.competitorSearch &&
-        rows.length > 0 &&
-        model.data.keywords?.length > 0 && (
-          <SeoContentPlanning
-            groups={workspaceKeywordGroups(model.data).ideas}
-            model={model}
-            gapsOnly
-          />
-        )}
+      {filterable ? (
+        <div className="flex px-2">
+          <fieldset
+            className={cn(
+              SEGMENTED_CONTROL_CLASS_NAME,
+              "min-w-0 overflow-x-auto",
+            )}
+          >
+            <legend className="sr-only">{t("competitors.filter.label")}</legend>
+            {COMPETITOR_FILTERS.map((key) => {
+              const count =
+                key === "confirmed" ? confirmedSites.length : sites.length;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={activeFilter === key}
+                  data-state={activeFilter === key ? "on" : "off"}
+                  className={cn(
+                    SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                    "flex-none max-sm:h-10",
+                  )}
+                  onClick={() => {
+                    if (key === activeFilter) return;
+                    setSiteFilter(key);
+                    setExpanded(false);
+                  }}
+                >
+                  {t(`competitors.filter.${key}`)}
+                  <span className="tabular-nums">{count}</span>
+                </button>
+              );
+            })}
+          </fieldset>
+        </div>
+      ) : null}
       {/* A list of sites alone had no next step. The row opens the strategy actions, as the Agent row does. */}
       {rows.length && strategyActions.count ? (
         <SeoNextStepRow onClick={model.showStrategy}>
@@ -268,7 +364,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                     {t("competitors.domainsShort")}
                   </TableHead>
                 ) : null}
-                <TableHead>
+                <TableHead className="w-10">
                   <span className="sr-only">{t("manage")}</span>
                 </TableHead>
               </TableRow>
@@ -285,14 +381,32 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                   <TableRow key={row.id}>
                     <TableCell className="min-w-56 whitespace-normal">
                       {seoPagePath(row.url, row.url) === "/" ? (
-                        <span className="font-medium">
-                          <SeoPageLink url={row.url} label={host} />
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">
+                            <SeoPageLink url={row.url} label={host} />
+                          </span>
+                          {pages.length > 1 ? (
+                            <Badge variant="outline" className="text-xs">
+                              {t("competitors.pageCount", {
+                                count: pages.length,
+                              })}
+                            </Badge>
+                          ) : null}
+                        </div>
                       ) : (
                         <>
-                          <p className="font-medium [overflow-wrap:anywhere]">
-                            {host}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium [overflow-wrap:anywhere]">
+                              {host}
+                            </p>
+                            {pages.length > 1 ? (
+                              <Badge variant="outline" className="text-xs">
+                                {t("competitors.pageCount", {
+                                  count: pages.length,
+                                })}
+                              </Badge>
+                            ) : null}
+                          </div>
                           {/* The site is the line above: the page shows as its path. */}
                           <SeoPageLink
                             url={row.url}
@@ -314,7 +428,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                       ) : null}
                       {pages.length > 1 ? (
                         <details className="text-muted-foreground text-xs">
-                          <SeoFoldSummary className="py-2">
+                          <SeoFoldSummary className="py-1.5">
                             {t("competitors.morePages", {
                               count: pages.length - 1,
                             })}
@@ -456,10 +570,10 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
           }
         />
       )}
-      {sites.length > visible && !model.competitorSearch ? (
+      {listedSites.length > visible && !model.competitorSearch ? (
         <SeoShowMore
           more={t("competitors.more", {
-            count: sites.length - visible,
+            count: listedSites.length - visible,
           })}
           expanded={expanded}
           onToggle={() => setExpanded((open) => !open)}
@@ -467,27 +581,29 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       ) : null}
       {platforms.length ? (
         // In the results, but no rival: closed, so the list above stays the list of competitors.
-        <details className="px-2 text-sm">
-          <SeoFoldSummary className="py-2.5 font-medium">
+        <details className={cn(HOLDER_ITEM_CLASS, "px-4 py-2 text-sm")}>
+          <SeoFoldSummary className="py-1 font-medium">
             {t("competitors.platforms", { count: platforms.length })}
           </SeoFoldSummary>
-          <p className="text-muted-foreground pb-2">
-            {t("competitors.platformsHelp")}
-          </p>
-          <ul className="space-y-2 pb-2">
-            {platforms.flatMap((site) =>
-              site.pages.map((page) => (
-                <li key={page.id}>
-                  <SeoPageLink url={page.url} />
-                  {facts(page) ? (
-                    <p className="text-muted-foreground text-xs tabular-nums">
-                      {facts(page)}
-                    </p>
-                  ) : null}
-                </li>
-              )),
-            )}
-          </ul>
+          <div className="mt-2 space-y-2 border-t pt-2.5 pb-1">
+            <p className="text-muted-foreground text-xs">
+              {t("competitors.platformsHelp")}
+            </p>
+            <ul className="space-y-2">
+              {platforms.flatMap((site) =>
+                site.pages.map((page) => (
+                  <li key={page.id}>
+                    <SeoPageLink url={page.url} />
+                    {facts(page) ? (
+                      <p className="text-muted-foreground text-xs tabular-nums">
+                        {facts(page)}
+                      </p>
+                    ) : null}
+                  </li>
+                )),
+              )}
+            </ul>
+          </div>
         </details>
       ) : null}
     </SeoSection>
