@@ -432,9 +432,7 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     expect(screen.getByText("1.0 (1 impr. · low volume)")).toBeInTheDocument();
     expect(screen.getByText("8.3 (94 impr.)")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /Blended average across all queries.*not a page-1 rank/i,
-      ),
+      screen.getByText(/Average spot across every search.*#1–#10 is page 1/i),
     ).toBeVisible();
 
     fireEvent.click(screen.getByTestId("seo-position-open-rankings"));

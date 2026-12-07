@@ -15775,8 +15775,8 @@
         "impressions": "Search impressions",
         "ctr": "Click-through rate",
         "average_position": "Average position",
-        "average_position_hint": "Avg across all queries · #1 is top",
-        "average_position_tooltip": "Impression-weighted average across every search query where your site appeared (including brand searches) — not a page-1 rank for a single target keyword. Position #1 is top.",
+        "average_position_hint": "Lower is better · #1–#10 is page 1",
+        "average_position_tooltip": "Average spot on Google across the searches where your site appeared. Lower is better: #1–#3 is top of page 1, #1–#10 is page 1, #11+ is page 2 or deeper. Read alongside impressions.",
         "position": "Average position"
       },
       "severity": {
@@ -16331,9 +16331,9 @@
         "ctrHideLowVolume": "Hide low-volume days",
         "positionPointImpressions": "{impressions} impr.",
         "positionPointLowVolume": "{impressions} impr. · low volume",
-        "positionExplainer": "Blended average across all queries where your site got an impression (including brand searches) — not a page-1 rank for your target keywords. Position #1 is top; days with fewer than {min} impressions can swing sharply.",
-        "positionRankingsPrompt": "Want rank by individual keyword?",
-        "positionOpenRankings": "Open Rankings",
+        "positionExplainer": "Average spot across every search where your site appeared on Google. Lower is better: #1–#3 gets most clicks, #1–#10 is page 1, and #11+ is page 2 or deeper. Days with fewer than {min} impressions reflect only a handful of searches.",
+        "positionRankingsPrompt": "Check individual target keywords",
+        "positionOpenRankings": "Open rankings",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {

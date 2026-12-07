@@ -15775,8 +15775,8 @@
         "impressions": "Impresiones de búsqueda",
         "ctr": "Porcentaje de clics",
         "average_position": "Posición media",
-        "average_position_hint": "Media de consultas · #1 es arriba",
-        "average_position_tooltip": "Media ponderada por impresiones entre todas las búsquedas en las que apareció tu sitio (incluidas búsquedas de marca), no un puesto en página 1 para una palabra clave concreta. El puesto #1 es el más alto.",
+        "average_position_hint": "Más bajo es mejor · #1–#10 es página 1",
+        "average_position_tooltip": "Puesto medio en Google entre las búsquedas en las que apareció tu sitio. Más bajo es mejor: #1–#3 es la parte superior de la página 1, #1–#10 es página 1 y #11+ es página 2 o más atrás. Léelo junto con las impresiones.",
         "position": "Posición media"
       },
       "severity": {
@@ -16331,9 +16331,9 @@
         "ctrHideLowVolume": "Ocultar volumen bajo",
         "positionPointImpressions": "{impressions} impr.",
         "positionPointLowVolume": "{impressions} impr. · volumen bajo",
-        "positionExplainer": "Media combinada de todas las búsquedas en las que tu sitio obtuvo impresiones (incluidas búsquedas de marca), no un puesto en página 1 para tus palabras clave objetivo. El puesto #1 está arriba; los días con menos de {min} impresiones pueden variar bruscamente.",
-        "positionRankingsPrompt": "¿Quieres ver la posición por palabra clave?",
-        "positionOpenRankings": "Abrir Rankings",
+        "positionExplainer": "Puesto medio entre todas las búsquedas en las que tu sitio apareció en Google. Más bajo es mejor: #1–#3 concentra más clics, #1–#10 es página 1 y #11+ es página 2 o más atrás. Los días con menos de {min} impresiones reflejan solo un puñado de búsquedas.",
+        "positionRankingsPrompt": "Revisa palabras clave objetivo",
+        "positionOpenRankings": "Abrir rankings",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {

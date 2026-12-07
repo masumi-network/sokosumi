@@ -15775,8 +15775,8 @@
         "impressions": "Suchimpressionen",
         "ctr": "Klickrate",
         "average_position": "Durchschnittliche Position",
-        "average_position_hint": "Ø aller Anfragen · #1 ist oben",
-        "average_position_tooltip": "Nach Impressionen gewichteter Durchschnitt über alle Suchanfragen, bei denen deine Website erschien (inkl. Markensuchen) — kein Seite-1-Rang für ein einzelnes Ziel-Keyword. Position #1 ist ganz oben.",
+        "average_position_hint": "Niedriger ist besser · #1–#10 ist Seite 1",
+        "average_position_tooltip": "Durchschnittliche Position auf Google über alle Suchen, bei denen deine Website erschien. Niedriger ist besser: #1–#3 ist oben auf Seite 1, #1–#10 ist Seite 1, ab #11 ist Seite 2 oder tiefer. Immer mit Impressionen lesen.",
         "position": "Durchschnittliche Position"
       },
       "severity": {
@@ -16331,8 +16331,8 @@
         "ctrHideLowVolume": "Tage mit geringem Volumen ausblenden",
         "positionPointImpressions": "{impressions} Impr.",
         "positionPointLowVolume": "{impressions} Impr. · geringes Volumen",
-        "positionExplainer": "Gemischter Durchschnitt über alle Suchanfragen mit Impressionen (inkl. Markensuchen) — kein Seite-1-Rang für deine Ziel-Keywords. Position #1 ist ganz oben; Tage mit weniger als {min} Impressionen können stark schwanken.",
-        "positionRankingsPrompt": "Positionen für einzelne Keywords ansehen?",
+        "positionExplainer": "Durchschnittliche Position über alle Suchanfragen, bei denen deine Website auf Google erschien. Niedriger ist besser: #1–#3 erhält die meisten Klicks, #1–#10 ist Seite 1, ab #11 ist Seite 2 oder tiefer. Tage mit weniger als {min} Impressionen spiegeln nur wenige Suchen wider.",
+        "positionRankingsPrompt": "Einzelne Ziel-Keywords prüfen",
         "positionOpenRankings": "Rankings öffnen",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
