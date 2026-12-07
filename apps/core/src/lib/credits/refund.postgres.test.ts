@@ -1881,7 +1881,7 @@ describe.runIf(enabled)(
       CASE_TIMEOUT,
     );
 
-    // Both generators count up within a millisecond, so two repeats decide it; 50 leaves margin.
+    // Both generators are monotonic within a millisecond; 50 repeats leave margin.
     const ORDER_REPEATS = 50;
 
     it(
