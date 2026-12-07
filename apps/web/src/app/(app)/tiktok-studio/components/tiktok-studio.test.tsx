@@ -303,6 +303,61 @@ describe("TikTokStudio", () => {
     expect(screen.getByLabelText("script")).toHaveValue(SCRIPT);
   });
 
+  it("retries a lost start with the same key, so Core makes the video once", async () => {
+    startTalkingVideoMock
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ ok: false, message: "no", uncertain: false });
+    renderStudio();
+    const create = screen.getByRole("button", { name: "create" });
+
+    fireEvent.click(create);
+    await screen.findByText("startUncertain");
+    fireEvent.click(create);
+    await screen.findByText("startFailed");
+
+    const [first, second] = startTalkingVideoMock.mock.calls.map(
+      ([request]) => request.idempotencyKey,
+    );
+    expect(second).toBe(first);
+  });
+
+  it("gives a changed draft a new key after a lost start", async () => {
+    startTalkingVideoMock
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ ok: false, message: "no", uncertain: false });
+    renderStudio();
+
+    fireEvent.click(screen.getByRole("button", { name: "create" }));
+    await screen.findByText("startUncertain");
+    fireEvent.change(screen.getByLabelText("script"), {
+      target: { value: `${SCRIPT} Order today.` },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "create" }));
+    await screen.findByText("startFailed");
+
+    const [first, second] = startTalkingVideoMock.mock.calls.map(
+      ([request]) => request.idempotencyKey,
+    );
+    expect(second).not.toBe(first);
+  });
+
+  it("reads the video list again after a lost start, to find a video Core made", async () => {
+    startTalkingVideoMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderStudio();
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "create" }));
+
+    await screen.findByText("startUncertain");
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/projects/project-1/image-studio/talking-videos",
+        expect.anything(),
+      ),
+    );
+  });
+
   it("names a script that speaks as a customer beside the script", async () => {
     startTalkingVideoMock.mockResolvedValue({
       ok: false,

@@ -13,13 +13,13 @@ export default async function TikTokStudioLoading() {
   const t = await getTranslations("App.TikTokStudio");
 
   return (
+    // A named, indeterminate progress indicator: a live region mounted with its
+    // text and busy would unmount before its announcement.
     <div
-      aria-busy="true"
-      aria-live="polite"
+      aria-label={t("loading")}
       className="w-full min-w-0"
-      role="status"
+      role="progressbar"
     >
-      <span className="sr-only">{t("loading")}</span>
       <div
         aria-hidden
         className="grid min-w-0 items-start gap-2 lg:grid-cols-[minmax(0,1fr)_22rem]"
