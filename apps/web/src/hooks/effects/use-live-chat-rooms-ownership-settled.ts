@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MOBILE_BREAKPOINT } from "@/hooks/effects/use-mobile";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 
 /** How long a desktop page waits for its sidebar to take over the reads. */
 export const SIDEBAR_REGISTRATION_WAIT_MS = 2_000;

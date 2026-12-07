@@ -62,6 +62,14 @@ const APPS = [
   },
 ];
 
+const HOOKS_DIR = "src/hooks/effects/";
+const HOOKS_BASELINE = "effect-hooks-baseline.json";
+const INVENTORY_OWNERS = [
+  ...APPS.map(({ name, dir }) => ({ name, dir, hooksOnly: true })),
+  { name: "mcp-ui", dir: join(ROOT, "packages/mcp-ui") },
+  { name: "lazy-chunk", dir: join(ROOT, "packages/lazy-chunk") },
+];
+
 // Captures the category list of any Biome suppression directive up to `:`,
 // `<`, or end-of-line so multi-category headers (e.g.
 // `biome-ignore lint/correctness/noUnusedVariables lint/plugin/no-direct-effects(x): ...`)
@@ -95,9 +103,9 @@ function toPosixPath(p) {
   return p.split(sep).join("/");
 }
 
-function isExemptPath(relPath, { exemptUi }) {
+function isExemptPath(relPath, { exemptUi, exemptEffects = true }) {
   if (!relPath.startsWith("src/")) return true;
-  if (relPath.startsWith("src/hooks/effects/")) return true;
+  if (exemptEffects && relPath.startsWith(HOOKS_DIR)) return true;
   if (exemptUi && relPath.startsWith("src/components/ui/")) return true;
   if (relPath.startsWith("src/test/")) return true;
   if (relPath.startsWith("src/test-fixtures/")) return true;
@@ -109,6 +117,14 @@ function isExemptPath(relPath, { exemptUi }) {
   if (/^fixtures\.[^/]+$/.test(base)) return true;
   if (/^fixture-[^/]+\.[^/]+$/.test(base)) return true;
   return false;
+}
+
+function isInventoryPath(relPath, { hooksOnly }) {
+  return (
+    SCRIPT_FILE_RE.test(relPath) &&
+    (!hooksOnly || relPath.startsWith(HOOKS_DIR)) &&
+    !isExemptPath(relPath, { exemptEffects: false })
+  );
 }
 
 function walkFiles(dir) {
@@ -244,13 +260,17 @@ function runBiomeJson(args, cwd) {
  * extension allowlist so Biome checks every file type it supports). Direct
  * calls (`no-direct-effects.grit`, warn) and alias/indirection hits
  * (`no-effect-aliases.grit`, error) are separated by diagnostic severity.
+ * The hook inventories supply their own path selection.
  */
-function scanAppsWithPlugins(apps) {
+function scanAppsWithPlugins(
+  apps,
+  includes = (relPath, app) => !isExemptPath(relPath, app),
+) {
   const tempConfigDir = mkdtempSync(join(tmpdir(), "effect-scan-"));
   const results = new Map(
     apps.map((app) => [
       app.name,
-      { directCounts: new Map(), aliasCounts: new Map() },
+      { files: [], directCounts: new Map(), aliasCounts: new Map() },
     ]),
   );
 
@@ -278,7 +298,8 @@ function scanAppsWithPlugins(apps) {
     for (const app of apps) {
       for (const absPath of walkFiles(join(app.dir, "src"))) {
         const relPath = toPosixPath(relative(app.dir, absPath));
-        if (isExemptPath(relPath, app)) continue;
+        if (!includes(relPath, app)) continue;
+        results.get(app.name).files.push(relPath);
         const fromRoot = relative(ROOT, absPath);
         targets.push(fromRoot.startsWith("..") ? absPath : fromRoot);
       }
@@ -309,7 +330,7 @@ function scanAppsWithPlugins(apps) {
       );
       if (!owner) continue;
       const relPath = toPosixPath(relative(owner.dir, absPath));
-      if (isExemptPath(relPath, owner)) continue;
+      if (!includes(relPath, owner)) continue;
 
       const bucket = results.get(owner.name);
       if (diagnostic.severity === "warning") {
@@ -464,10 +485,10 @@ function findBaselineViolations({
 function findBaselineGrowth(currentBaseline, baseBaseline) {
   const errors = [];
   for (const [file, count] of Object.entries(currentBaseline)) {
-    const previous = baseBaseline[file] ?? 0;
-    if (count > previous) {
+    const previous = baseBaseline[file];
+    if (previous === undefined || count > previous) {
       errors.push(
-        `${file}: baseline grew from ${previous} to ${count}. The baseline may only shrink. ${EXPECTED_MESSAGE}`,
+        `${file}: baseline grew from ${previous ?? "no entry"} to ${count}. The baseline may only shrink.`,
       );
     }
   }
@@ -475,13 +496,13 @@ function findBaselineGrowth(currentBaseline, baseBaseline) {
 }
 
 /**
- * Reads `apps/<appName>/effect-baseline.json` from `baseRef`.
+ * Reads a baseline file from `baseRef`.
  * Returns `null` ONLY when `baseRef` is a valid commit that predates the file;
  * invalid refs, git errors, and malformed JSON all throw.
  */
 function readBaseBaseline(
   baseRef,
-  appName,
+  relPath,
   { cwd = ROOT, env = process.env } = {},
 ) {
   const verify = spawnSync(
@@ -496,7 +517,6 @@ function readBaseBaseline(
     );
   }
 
-  const relPath = `apps/${appName}/effect-baseline.json`;
   const lsTree = spawnSync(
     "git",
     ["ls-tree", "--name-only", baseRef, "--", relPath],
@@ -518,6 +538,54 @@ function readBaseBaseline(
     encoding: "utf8",
   });
   return JSON.parse(raw);
+}
+
+function assertBaselineShrinks(path, baseline, baseRef) {
+  const base = readBaseBaseline(baseRef, path);
+  if (base) {
+    const growth = findBaselineGrowth(baseline, base);
+    assert.deepEqual(
+      growth,
+      [],
+      `${path} grew against ${baseRef}:\n${growth.join("\n")}`,
+    );
+  }
+}
+
+function checkHookInventory(owner, scan) {
+  const baselinePath = join(owner.dir, HOOKS_BASELINE);
+  const rawBaseline = readFileSync(baselinePath, "utf8");
+  const baseline = JSON.parse(rawBaseline);
+  const actual = Object.fromEntries(scan.directCounts);
+  if (owner.hooksOnly) {
+    for (const file of scan.files) {
+      actual[file] ??= 0;
+    }
+  }
+
+  const suppressions = findEffectSuppressionsInFiles(
+    new Map(
+      scan.files.map((file) => [
+        file,
+        readFileSync(join(owner.dir, file), "utf8"),
+      ]),
+    ),
+  );
+  const aliases = formatAliasViolations(scan.aliasCounts);
+  assert.deepEqual(suppressions, [], suppressions.join("\n"));
+  assert.deepEqual(aliases, [], aliases.join("\n"));
+  assert.deepEqual(
+    actual,
+    baseline,
+    `${baselinePath} must match the effect counts in source`,
+  );
+  assert.equal(
+    rawBaseline,
+    formatEffectBaseline(baseline),
+    `${baselinePath} must be sorted with one entry per line`,
+  );
+
+  return baseline;
 }
 
 function checkAppDir(app, precomputedScan) {
@@ -1073,6 +1141,45 @@ describe("no-direct-effects Grit plugins", () => {
 describe("effect baseline invariants", () => {
   const baseIncludes = ["src/**", "!src/hooks/effects/**"];
 
+  test("rejects new hook files and increased hook counts, and requires removing deleted hooks", () => {
+    const dir = mkdtempSync(join(tmpdir(), "effect-hooks-"));
+    const owner = { name: "web", dir, hooksOnly: true };
+    const existing = `${HOOKS_DIR}use-existing.ts`;
+    const added = `${HOOKS_DIR}use-added.tsx`;
+    const baselinePath = join(dir, HOOKS_BASELINE);
+    const readInventory = () =>
+      checkHookInventory(
+        owner,
+        scanAppsWithPlugins([owner], isInventoryPath).get(owner.name),
+      );
+    const effect =
+      'import { useEffect } from "react";\nexport function useExample() { useEffect(() => {}, []); }\n';
+
+    try {
+      mkdirSync(join(dir, HOOKS_DIR), { recursive: true });
+      writeFileSync(join(dir, existing), effect);
+      writeFileSync(baselinePath, formatEffectBaseline({ [existing]: 1 }));
+      assert.deepEqual(readInventory(), { [existing]: 1 });
+
+      writeFileSync(join(dir, added), effect);
+      assert.throws(readInventory, /must match the effect counts in source/);
+      rmSync(join(dir, added));
+
+      writeFileSync(
+        join(dir, existing),
+        `${effect}\n${effect.replaceAll("useEffect", "useLayoutEffect").replace("useExample", "useLayoutExample")}`,
+      );
+      assert.throws(readInventory, /must match the effect counts in source/);
+
+      rmSync(join(dir, existing));
+      assert.throws(readInventory, /must match the effect counts in source/);
+      writeFileSync(baselinePath, formatEffectBaseline({}));
+      assert.deepEqual(readInventory(), {});
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("fails on a new effect in a non-baselined file", () => {
     const errors = findBaselineViolations({
       actualCounts: new Map([["src/new-component.tsx", 1]]),
@@ -1194,7 +1301,7 @@ describe("effect baseline invariants", () => {
     );
     assert.equal(grew.length, 2);
     assert.match(grew[0], /src\/a\.tsx.*grew from 2 to 3/);
-    assert.match(grew[1], /src\/new\.tsx.*grew from 0 to 1/);
+    assert.match(grew[1], /src\/new\.tsx.*grew from no entry to 1/);
   });
 
   test("allows unrelated suppressions, prose, and string literals while rejecting all effect-rule suppressions in comments", () => {
@@ -1231,6 +1338,7 @@ describe("effect baseline invariants", () => {
     const env = fixtureGitEnv();
     const git = (...args) =>
       execFileSync("git", args, { cwd: repo, env, encoding: "utf8" }).trim();
+    const baselinePath = "apps/web/effect-baseline.json";
 
     try {
       git("init", "-q");
@@ -1240,13 +1348,13 @@ describe("effect baseline invariants", () => {
       const preBaselineSha = git("rev-parse", "HEAD");
 
       assert.equal(
-        readBaseBaseline(preBaselineSha, "web", { cwd: repo, env }),
+        readBaseBaseline(preBaselineSha, baselinePath, { cwd: repo, env }),
         null,
       );
 
       assert.throws(
         () =>
-          readBaseBaseline("refs/heads/does-not-exist", "web", {
+          readBaseBaseline("refs/heads/does-not-exist", baselinePath, {
             cwd: repo,
             env,
           }),
@@ -1254,23 +1362,23 @@ describe("effect baseline invariants", () => {
       );
 
       mkdirSync(join(repo, "apps/web"), { recursive: true });
-      writeFileSync(
-        join(repo, "apps/web/effect-baseline.json"),
-        '{"src/a.tsx": 2}\n',
-      );
+      writeFileSync(join(repo, baselinePath), '{"src/a.tsx": 2}\n');
       git("add", "-f", ".");
       git("commit", "-q", "-m", "valid baseline");
       const validSha = git("rev-parse", "HEAD");
-      assert.deepEqual(readBaseBaseline(validSha, "web", { cwd: repo, env }), {
-        "src/a.tsx": 2,
-      });
+      assert.deepEqual(
+        readBaseBaseline(validSha, baselinePath, { cwd: repo, env }),
+        {
+          "src/a.tsx": 2,
+        },
+      );
 
-      writeFileSync(join(repo, "apps/web/effect-baseline.json"), "{not-json");
+      writeFileSync(join(repo, baselinePath), "{not-json");
       git("add", "-f", ".");
       git("commit", "-q", "-m", "corrupt baseline");
       const corruptSha = git("rev-parse", "HEAD");
       assert.throws(
-        () => readBaseBaseline(corruptSha, "web", { cwd: repo, env }),
+        () => readBaseBaseline(corruptSha, baselinePath, { cwd: repo, env }),
         SyntaxError,
       );
     } finally {
@@ -1281,9 +1389,11 @@ describe("effect baseline invariants", () => {
 
 describe("live repo effect baseline", () => {
   let liveScan;
+  let hookScan;
 
   beforeAll(() => {
     liveScan = scanAppsWithPlugins(APPS);
+    hookScan = scanAppsWithPlugins(INVENTORY_OWNERS, isInventoryPath);
   });
 
   for (const app of APPS) {
@@ -1313,16 +1423,21 @@ describe("live repo effect baseline", () => {
 
       const baseRef = process.env.EFFECT_BASELINE_BASE_REF;
       if (baseRef) {
-        const baseBaseline = readBaseBaseline(baseRef, app.name);
-        if (baseBaseline) {
-          const growth = findBaselineGrowth(baseline, baseBaseline);
-          assert.deepEqual(
-            growth,
-            [],
-            `apps/${app.name} effect baseline grew against ${baseRef}:\n${growth.join("\n")}`,
-          );
-        }
+        assertBaselineShrinks(
+          `apps/${app.name}/effect-baseline.json`,
+          baseline,
+          baseRef,
+        );
       }
+    });
+  }
+
+  for (const owner of INVENTORY_OWNERS) {
+    test(`${owner.name} matches its shrink-only ${HOOKS_BASELINE}`, () => {
+      const baseRef = process.env.EFFECT_BASELINE_BASE_REF || "HEAD";
+      const path = toPosixPath(relative(ROOT, join(owner.dir, HOOKS_BASELINE)));
+      const baseline = checkHookInventory(owner, hookScan.get(owner.name));
+      assertBaselineShrinks(path, baseline, baseRef);
     });
   }
 

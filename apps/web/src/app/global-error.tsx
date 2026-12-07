@@ -1,9 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-
-import { useMediaQuery } from "@/hooks/effects/use-media-query";
 import { useGlobalRouteError } from "@/hooks/effects/use-report-route-error";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { shouldReportRouteError } from "@/lib/sentry/report-route-error";
 import { isStaleDeploymentError } from "@/lib/utils/deployment-refresh";
 

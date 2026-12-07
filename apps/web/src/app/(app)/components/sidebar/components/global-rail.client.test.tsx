@@ -51,7 +51,7 @@ vi.mock("@/app/components/project-scope/use-project-scope", () => ({
   useProjectScope: () => ({ hrefFor: (href: string) => href }),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-vi.mock("@/hooks/effects/use-mobile", () => ({ useIsMobile: () => mobile }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mobile }));
 vi.mock("@/app/chat/components/use-chat-tab-unread-presence", () => ({
   useChatTabUnreadPresence: () => ({ showUnreadDot: false }),
 }));

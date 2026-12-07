@@ -132,7 +132,7 @@ import { getEnvPublicConfig } from "@/config/env.public";
 import { useDriveOrganizationName } from "@/hooks/effects/use-drive-organization-name";
 import { useDriveWorkspaceSwitchUrlReset } from "@/hooks/effects/use-drive-workspace-switch-url-reset";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useSession } from "@/lib/auth/auth.client";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { isDocumentFile } from "@/lib/documents/is-document";
