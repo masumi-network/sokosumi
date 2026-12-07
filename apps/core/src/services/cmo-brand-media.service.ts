@@ -470,6 +470,10 @@ export async function readCmoResearchJson<T>(
 }
 
 const indexes = new Map<string, BrandIndex | null>();
+const siteIndexes = new Map<
+  string,
+  z.infer<typeof cmoSiteIndexSchema> | null
+>();
 
 /** A capture's index.json, read once per upload of it. */
 async function readBrandIndex(blob: {
@@ -487,6 +491,25 @@ async function readBrandIndex(blob: {
   const index = parsed.success ? parsed.data : null;
   indexes.set(key, index);
   return index;
+}
+
+/** A capture's site index JSON, read once per upload of it. */
+async function readCachedSiteIndex(blob: {
+  url: string;
+  uploadedAt: Date;
+}): Promise<z.infer<typeof cmoSiteIndexSchema> | null> {
+  const key = `${blob.url}?v=${blob.uploadedAt.getTime()}`;
+  if (siteIndexes.has(key)) return siteIndexes.get(key) ?? null;
+  const siteIndex = await readJsonBlob(blob, cmoSiteIndexSchema);
+  // Leave transient fetch failures uncached so the next read can recover.
+  if (siteIndex !== null) {
+    if (siteIndexes.size >= RESEARCH_BLOB_CACHE_SIZE) {
+      const oldest = siteIndexes.keys().next().value;
+      if (oldest !== undefined) siteIndexes.delete(oldest);
+    }
+    siteIndexes.set(key, siteIndex);
+  }
+  return siteIndex;
 }
 
 type ResearchBlobs = Map<string, { url: string; uploadedAt: Date }>;
@@ -579,7 +602,7 @@ export async function cmoBrandMedia(input: {
   const siteBlob = blobs.get(`${prefix}${CMO_SITE_INDEX}`);
   const [index, siteIndex] = await Promise.all([
     indexBlob ? readBrandIndex(indexBlob) : null,
-    siteBlob ? readJsonBlob(siteBlob, cmoSiteIndexSchema) : null,
+    siteBlob ? readCachedSiteIndex(siteBlob) : null,
   ]);
   // A capture from before the index names its pages by what research cited.
   const ownPages = input.brain

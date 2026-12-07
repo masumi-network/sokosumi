@@ -50,11 +50,16 @@ export interface CmoMeasurementStatus {
 export async function listCmoMeasurement(
   sokoBotId: string,
   sitePlatform: string | null,
+  testCopyOfProjectId?: string | null,
 ): Promise<CmoMeasurementStatus[]> {
+  const effectiveBotId =
+    testCopyOfProjectId === null
+      ? sokoBotId
+      : ((await testCopySourceBotId(sokoBotId)) ?? sokoBotId);
   const rows = await prisma.sokoBotIntegration.findMany({
     where: {
       // A test copy reads its source's accounts (ADR 0073).
-      sokoBotId: (await testCopySourceBotId(sokoBotId)) ?? sokoBotId,
+      sokoBotId: effectiveBotId,
       provider: { in: CMO_MEASUREMENT_SOURCES.map((source) => source.id) },
     },
     select: { provider: true, status: true },

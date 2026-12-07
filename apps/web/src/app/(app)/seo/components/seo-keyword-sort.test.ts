@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { keywordGroups } from "./seo-keyword-rows-model";
 import {
+  defaultKeywordStatusFilter,
   filterKeywordsByStatus,
   formatKeywordSort,
   keywordStatusCounts,
@@ -93,5 +94,32 @@ describe("seo-keyword-sort", () => {
         (g) => g.lead.id,
       ),
     ).toEqual(["p1", "p2", "miss"]);
+  });
+
+  it("defaults to ranked only when a subset of checked keywords ranks", () => {
+    expect(
+      defaultKeywordStatusFilter({
+        all: 203,
+        ranked: 6,
+        firstPage: 1,
+        notFound: 197,
+      }),
+    ).toBe("ranked");
+    expect(
+      defaultKeywordStatusFilter({
+        all: 5,
+        ranked: 5,
+        firstPage: 3,
+        notFound: 0,
+      }),
+    ).toBe("all");
+    expect(
+      defaultKeywordStatusFilter({
+        all: 5,
+        ranked: 0,
+        firstPage: 0,
+        notFound: 5,
+      }),
+    ).toBe("all");
   });
 });

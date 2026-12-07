@@ -370,7 +370,7 @@ describe("monthStatus", () => {
       monthStatus(at({ state: "stuck", writerFailed: true, retryAt: soon })),
     ).toEqual({
       stage: "paused",
-      title: "Month paused",
+      title: "Month delayed",
       countLabel: expect.stringMatching(
         /^tries again (tomorrow )?at \d\d:\d\d$/,
       ),

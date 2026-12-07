@@ -3,7 +3,7 @@
 1. The owner types a question or a change in the chat and presses Enter.
 2. Their message shows in the thread at once, muted with "Sending…" under it, and the box clears.
 3. Once Core has it, "Sending…" goes and Cuso's working row shows under it, then his step as he works.
-4. His reply lands in the thread on the next read, without a reload.
+4. His reply lands in the thread on the next read, without a reload. Bold, links (also inside bold) and lists ("- ", "1. ") show as such, never as raw Markdown.
 
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
 

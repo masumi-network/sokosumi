@@ -6,7 +6,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { emailCodeSignIn } from "./auth-email-code-sign-in.js";
 
@@ -146,6 +146,8 @@ async function createTestAuth(
     return codes.get(email) ?? "";
   }
   return {
+    codes,
+    context,
     db,
     post,
     sendCode,
@@ -161,6 +163,30 @@ const SIGN_UP = {
   termsAccepted: true,
   marketingOptIn: false,
 };
+
+it("sends the same sign-in response without looking up either address", async () => {
+  const existing = "ada@example.com";
+  const newAddress = "grace@example.com";
+  const auth = await createTestAuth({
+    user: [userRow("ada", existing, true)],
+  });
+  using findUserByEmail = vi.spyOn(
+    auth.context.internalAdapter,
+    "findUserByEmail",
+  );
+
+  for (const email of [existing, newAddress]) {
+    const response = await auth.post("/email-otp/send-verification-otp", {
+      email,
+      type: "sign-in",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+    expect(auth.codes.get(email)).toMatch(/^\d{6}$/);
+  }
+  expect(findUserByEmail).not.toHaveBeenCalled();
+});
 
 describe("password sign-up through an email code", () => {
   it("creates a verified account that then signs in with the password", async () => {

@@ -27,11 +27,7 @@ import { SeoKeywords } from "./seo-keywords";
 import { SeoMarkets } from "./seo-markets";
 import { SeoQueryFilter } from "./seo-query-filter";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
-import {
-  SEO_RANKINGS_SECTIONS,
-  type SeoRankingsSection,
-  seoSectionClass,
-} from "./seo-shared";
+import { type SeoRankingsSection, seoSectionClass } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -50,12 +46,9 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
     model.data.competitors.filter((row) => row.role !== "page"),
   ).sites.length;
 
-  const [linked, setSection] = useQueryState(
-    "rankings",
-    parseAsStringLiteral(SEO_RANKINGS_SECTIONS).withOptions({
-      history: "push",
-    }),
-  );
+  const linked = model.filters.rankings;
+  const setSection = (id: SeoRankingsSection) =>
+    void model.setFilters({ tab: "rankings", rankings: id });
   const [opening] = useState<SeoRankingsSection>(() =>
     ideasTotal && !groups.checked.length ? "ideas" : "keywords",
   );

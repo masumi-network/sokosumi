@@ -51,11 +51,10 @@ export function interruptionCauses(
   }
 
   const causes = {
-    async kill(db: Client, stage: string) {
+    async kill(db: Client, _stage: string) {
       const pid = await pidOf(db);
       await getAdmin().query("SELECT pg_terminate_backend($1)", [pid]);
       await gone(pid);
-      if (stage === "Ticket 54 reversal (pending)") await db.query("SELECT 1");
     },
     cancel,
     async lock_timeout(db: Client) {
@@ -67,13 +66,12 @@ export function interruptionCauses(
         await db.query("SELECT pg_advisory_xact_lock($1)", [key]);
       });
     },
-    async session_timeout(db: Client, stage: string) {
+    async session_timeout(db: Client, _stage: string) {
       const pid = await pidOf(db);
       await db.query(
         "SET idle_in_transaction_session_timeout = '10ms'; SET idle_session_timeout = '10ms'",
       );
       await gone(pid);
-      if (stage === "Ticket 54 reversal (pending)") await db.query("SELECT 1");
     },
   };
 

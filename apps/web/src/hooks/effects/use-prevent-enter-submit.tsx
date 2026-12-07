@@ -66,14 +66,14 @@ export default function usePreventEnterSubmit<T extends FieldValues>(
     (e: React.FormEvent) => {
       if (preventEnterSubmit.current) {
         // only don't run handleSubmit
-        form.handleSubmit(() => {})(e);
+        const submission = form.handleSubmit(() => {})(e);
         // Reset the flag immediately
         preventEnterSubmit.current = false;
-        return;
+        return submission;
       }
 
       // Normal form submission
-      form.handleSubmit(handleSubmit)(e);
+      return form.handleSubmit(handleSubmit)(e);
     },
     [form, handleSubmit],
   );

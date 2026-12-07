@@ -221,6 +221,12 @@ const driveFolderSchema = z
  */
 const driveFileItemSchema = driveFileSchema
   .extend({
+    mimeType: z.string().nullable().optional().openapi({
+      description: "Catalog media type when requested and available.",
+    }),
+    resourceId: z.string().optional().openapi({
+      description: "Catalog identity when requested and available.",
+    }),
     type: z.literal("file").openapi({
       example: "file",
       description: "Item type discriminator",

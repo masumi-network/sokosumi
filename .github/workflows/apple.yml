@@ -64,7 +64,7 @@ jobs:
 
       - name: Detect Apple-relevant changes
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4.0.3
         with:
           base: ${{ github.event.merge_group.base_sha }}
           ref: ${{ github.event.merge_group.head_sha }}
@@ -239,9 +239,10 @@ jobs:
       - name: Test scrolling performance runner
         run: python3 apps/apple/scripts/test-scrolling-performance.py
 
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3.2.0
         with:
           install: false
+          node-version-file: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc

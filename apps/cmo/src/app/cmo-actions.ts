@@ -144,6 +144,7 @@ import {
 import { coreForCurrentUser } from "../lib/core";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
+import { type PolledOverview, withoutHeldMonth } from "../lib/month";
 import {
   readSkippedSteps,
   SKIPPED_STEPS_MAX_AGE,
@@ -151,6 +152,7 @@ import {
   skippedStepsCookie,
   withSkippedSteps,
 } from "../lib/skipped-steps";
+import { oneApprovedStrategy } from "../lib/strategy";
 import {
   describeTrendApiError,
   type TrendAddSourceResult,
@@ -178,10 +180,13 @@ export async function skippedSteps(projectId: string): Promise<SkippedStep[]> {
 /**
  * Core's overview with the steps this person skipped. Every overview CMO
  * shows goes through here: the poll once showed Accounts again after the
- * person had moved on.
+ * person had moved on. It also sends an approved strategy that equals the
+ * one shown once, not twice.
  */
 async function withSkipped(overview: CmoOverview): Promise<CmoOverview> {
-  return withSkippedSteps(overview, await skippedSteps(overview.projectId));
+  return oneApprovedStrategy(
+    withSkippedSteps(overview, await skippedSteps(overview.projectId)),
+  );
 }
 
 /**
@@ -758,9 +763,14 @@ export async function loadState(projectId: string): Promise<{
  * Overview, messages and chat work in one action, for the app's polling. The
  * app's server actions run one at a time, so one call a poll (its reads in
  * parallel here) keeps the queue short enough that a send never waits long.
+ * The month (plans, calendars, media) is left out while it is the one the
+ * page holds, `monthRevision`.
  */
-export async function loadApp(projectId: string): Promise<{
-  overview: CmoOverview | null;
+export async function loadApp(
+  projectId: string,
+  monthRevision?: string,
+): Promise<{
+  overview: PolledOverview | null;
   messages: CusoMessage[];
   work: ChatWork[];
 }> {
@@ -770,7 +780,11 @@ export async function loadApp(projectId: string): Promise<{
     loadChatWork(projectId).catch(() => []),
   ]);
   if (!overview) return { overview: null, messages: [], work };
-  return { overview, messages: await messagesFor(core, overview), work };
+  const [polled, messages] = await Promise.all([
+    withoutHeldMonth(overview, monthRevision),
+    messagesFor(core, overview),
+  ]);
+  return { overview: polled, messages, work };
 }
 
 /**

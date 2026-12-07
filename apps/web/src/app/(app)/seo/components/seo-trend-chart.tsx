@@ -23,6 +23,7 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
+  buildUpdateAxisBounds,
   SeoTrendLegend,
   SeoTrendSrTable,
   SeoTrendUpdateTimelineRow,
@@ -37,7 +38,11 @@ import {
   seoPendingMarkerGroups,
   seoTrendModel,
 } from "./seo-trend-model";
-import { assignUpdateColors, SeoTrendPlot } from "./seo-trend-plot";
+import {
+  assignUpdateColors,
+  SeoTrendPlot,
+  updateVisualBounds,
+} from "./seo-trend-plot";
 
 interface SeoTrendChartProps {
   report?: boolean;
@@ -130,7 +135,7 @@ export function SeoTrendChart({
   variant = "default",
   groupPendingMarkers = false,
   hideUpdatesAsOf = false,
-  interactiveUpdates = false,
+  interactiveUpdates = true,
   formatPointDetail,
   footnote,
 }: SeoTrendChartProps) {
@@ -141,10 +146,21 @@ export function SeoTrendChart({
   const hintId = useId();
   const [active, setActive] = useState<number | null>(null);
   const [markerRow, setMarkerRow] = useState<HTMLDivElement | null>(null);
+  const [axisRow, setAxisRow] = useState<HTMLDivElement | null>(null);
+  const [axisWidth, setAxisWidth] = useState(0);
   const [markerRoom, setMarkerRoom] = useState({
     width: 0,
     rem: DEFAULT_REM_PX,
   });
+  useLayoutResizeObserver(
+    axisRow,
+    () => {
+      if (!axisRow) return;
+      const width = axisRow.getBoundingClientRect().width;
+      setAxisWidth((prev) => (prev === width ? prev : width));
+    },
+    { immediate: true },
+  );
   useLayoutResizeObserver(
     markerRow,
     () => {
@@ -185,6 +201,9 @@ export function SeoTrendChart({
       : null;
   const activeUpdate = interactiveUpdates
     ? (activeHoveredUpdate ?? activePinnedUpdate)
+    : null;
+  const activeUpdateEntry = activeUpdate
+    ? (model.updates.find((update) => update.name === activeUpdate) ?? null)
     : null;
   const updateColors = assignUpdateColors(model.updates);
   const last = points.length - 1;
@@ -426,73 +445,149 @@ export function SeoTrendChart({
           ) : null}
           <span />
           <div
+            ref={setAxisRow}
+            data-testid="seo-trend-axis"
             aria-hidden
             className="text-muted-foreground relative h-4 text-xs tabular-nums"
           >
-            {(model.axis ?? labelled.map((index) => model.points[index])).map(
-              ({ x, date }, index, labels) => {
-                return (
-                  <span
-                    key={date}
-                    className={cn(
-                      "absolute whitespace-nowrap",
-                      index > 0 && index < labels.length - 1 && "max-sm:hidden",
-                    )}
-                    style={
-                      x > 50
-                        ? { right: `${100 - x}%` }
-                        : x < 50
-                          ? { left: `${x}%` }
-                          : { left: "50%", transform: "translateX(-50%)" }
-                    }
-                  >
-                    {day(date)}
-                  </span>
+            {(() => {
+              const axisTicks =
+                model.axis ?? labelled.map((index) => model.points[index]);
+              const activeBounds = activeUpdateEntry
+                ? updateVisualBounds(activeUpdateEntry, drawBars)
+                : null;
+              const { labels: boundLabels, minStaticSeparationPct } =
+                buildUpdateAxisBounds(
+                  activeUpdateEntry,
+                  activeBounds,
+                  axisWidth,
+                  day,
                 );
-              },
-            )}
+              const collidesWithBound = (x: number) =>
+                boundLabels.some(
+                  (bound) => Math.abs(bound.x - x) < minStaticSeparationPct,
+                );
+              return (
+                <>
+                  {axisTicks.map(({ x, date }, index, labels) => {
+                    if (collidesWithBound(x)) return null;
+                    return (
+                      <span
+                        key={date}
+                        className={cn(
+                          "absolute whitespace-nowrap transition-opacity duration-150 motion-reduce:transition-none",
+                          index > 0 &&
+                            index < labels.length - 1 &&
+                            "max-sm:hidden",
+                          boundLabels.length > 0 && "opacity-50",
+                        )}
+                        style={
+                          x > 50
+                            ? { right: `${100 - x}%` }
+                            : x < 50
+                              ? { left: `${x}%` }
+                              : { left: "50%", transform: "translateX(-50%)" }
+                        }
+                      >
+                        {day(date)}
+                      </span>
+                    );
+                  })}
+                  {boundLabels.map((bound) => (
+                    <span
+                      key={`${bound.text}:${bound.x}`}
+                      data-testid="seo-trend-update-bound"
+                      className="text-foreground absolute font-medium whitespace-nowrap"
+                      style={
+                        bound.align === "right"
+                          ? { right: `${Math.max(0, 100 - bound.x)}%` }
+                          : bound.align === "center"
+                            ? {
+                                left: `${bound.x}%`,
+                                transform: "translateX(-50%)",
+                              }
+                            : { left: `${Math.max(0, bound.x)}%` }
+                      }
+                    >
+                      {bound.text}
+                    </span>
+                  ))}
+                </>
+              );
+            })()}
           </div>
+          {model.updates.length > 0 && interactiveUpdates ? (
+            <>
+              <span />
+              <SeoTrendUpdateTimelineRow
+                updates={model.updates}
+                updateColors={updateColors}
+                activeUpdate={activeUpdate}
+                pinnedUpdate={activePinnedUpdate}
+                trackWidth={axisWidth}
+                onHoverUpdate={setHoveredUpdate}
+                onLeaveUpdate={(name) =>
+                  setHoveredUpdate((current) =>
+                    current === name ? null : current,
+                  )
+                }
+                onTogglePinUpdate={(name) => {
+                  if (activePinnedUpdate === name) {
+                    setPinnedUpdate(null);
+                    setHoveredUpdate((current) =>
+                      current === name ? null : current,
+                    );
+                  } else {
+                    setPinnedUpdate(name);
+                  }
+                }}
+                onDismissUpdate={(name) => {
+                  setPinnedUpdate((current) =>
+                    current === name ? null : current,
+                  );
+                  setHoveredUpdate((current) =>
+                    current === name ? null : current,
+                  );
+                }}
+                shortLabel={(update) =>
+                  t("googleEventShort", {
+                    kind: (update.kind ?? "core update").replaceAll(" ", "_"),
+                  })
+                }
+                dateRange={(update) =>
+                  update.open
+                    ? t("googleUpdateDateOpen", { from: fullDay(update.first) })
+                    : update.last && update.last !== update.first
+                      ? t("googleUpdateDateRange", {
+                          from: updateDay(update.first, update.last),
+                          to: fullDay(update.last),
+                        })
+                      : fullDay(update.first)
+                }
+                explainUpdate={(update) =>
+                  t("googleEventExplain", {
+                    kind: (update.kind ?? "core update").replaceAll(" ", "_"),
+                  })
+                }
+                clippedStartNote={t("googleUpdateStartedBefore")}
+                anchorPctOf={(update) =>
+                  updateVisualBounds(
+                    {
+                      x: update.x,
+                      width: update.width,
+                      startX: update.startX ?? update.x,
+                      endX: update.endX ?? update.x + update.width,
+                      clippedStart: update.clippedStart ?? false,
+                      clippedEnd: update.clippedEnd ?? update.open,
+                    },
+                    drawBars,
+                  ).left
+                }
+              />
+            </>
+          ) : null}
         </div>
       </div>
-      {model.updates.length > 0 && interactiveUpdates ? (
-        <SeoTrendUpdateTimelineRow
-          updates={model.updates}
-          updateColors={updateColors}
-          activeUpdate={activeUpdate}
-          pinnedUpdate={activePinnedUpdate}
-          onHoverUpdate={setHoveredUpdate}
-          onLeaveUpdate={(name) =>
-            setHoveredUpdate((current) => (current === name ? null : current))
-          }
-          onTogglePinUpdate={(name) => {
-            if (activePinnedUpdate === name) {
-              setPinnedUpdate(null);
-              setHoveredUpdate((current) =>
-                current === name ? null : current,
-              );
-            } else {
-              setPinnedUpdate(name);
-            }
-          }}
-          updateLabel={(update) =>
-            update.open
-              ? t("googleUpdateOpen", {
-                  name: update.name,
-                  from: day(update.first),
-                })
-              : update.last && update.last !== update.first
-                ? t("googleUpdate", {
-                    name: update.name,
-                    from: updateDay(update.first, update.last),
-                    to: updateDay(update.last, update.first),
-                  })
-                : t("googleUpdateDay", {
-                    name: update.name,
-                    day: day(update.first),
-                  })
-          }
-        />
-      ) : null}
       {/* One short key for the marks; the readout names each day's events. */}
       <SeoTrendLegend
         t={t}

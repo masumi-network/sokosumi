@@ -174,11 +174,16 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
   return items;
 }
 
-/** The month's written posts that wait for a network, counted per network. */
+/**
+ * The month's made posts that wait for a network, counted per network. A post
+ * still being made is not counted, so this agrees with the month bar's Written.
+ */
 export function waitingByNetwork(overview: CmoOverview): Map<string, number> {
   const connected = connectedNetworks(overview.channels);
+  const media = mediaEntryIds(overview);
   const waiting = new Map<string, number>();
   for (const entry of monthEntries(overview)) {
+    if (didNotGoOut(entry) || !pieceMade(entry, media.has(entry.id))) continue;
     const network = waitsForNetwork(entry, connected);
     if (network) waiting.set(network, (waiting.get(network) ?? 0) + 1);
   }
@@ -299,7 +304,7 @@ export function todayLine(overview: CmoOverview, needs: number): string {
       return "I couldn't finish this month's posts. Our team has been told, and I won't try again on my own.";
     const when = retryWhen(overview.production.retryAt, overview.timeZone);
     if (overview.production.writerFailed)
-      return `Something on our side stopped your month at ${ready} of ${total}. We're fixing it, and I try again ${when}.`;
+      return `Your month is delayed at ${ready} of ${total}. Something on our side stopped it; I try again ${when}.`;
     return `I stopped making your month at ${ready} of ${total}. My last try made nothing new, so I try the rest again ${when}.`;
   }
   if (state === "blocked") {
@@ -310,7 +315,7 @@ export function todayLine(overview: CmoOverview, needs: number): string {
 
 /** The month while it is not made, said beside what needs the owner. */
 function monthNote(overview: CmoOverview): string | null {
-  // Only a month the card and the strip show: never past the paused banners.
+  // Only a month Today's card shows (the strip only while it is made): never past the paused banners.
   if (!monthStatus(overview)) return null;
   const { state } = overview.production;
   const { ready, total } = monthMade(overview);
@@ -321,7 +326,7 @@ function monthNote(overview: CmoOverview): string | null {
   if (state === "stuck") {
     return monthGivenUp(overview.production)
       ? "I couldn't finish this month's posts."
-      : `Your month is paused at ${ready} of ${total}.`;
+      : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone)}.`;
   }
   if (state === "blocked") return "Your month hasn't started yet.";
   return null;

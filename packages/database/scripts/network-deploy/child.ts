@@ -75,8 +75,7 @@ export function childEnvironment(
     // Prisma 7.10.1 treats libpq's verify-full spelling as prefer.
     query.set("sslmode", "require");
     query.set("sslaccept", "strict");
-    if (binding || destination.channelBinding)
-      query.set("channel_binding", "require");
+    query.set("channel_binding", "require");
     const env: ChildEnv = {};
     for (const key of ["PATH", "HOME", "TMPDIR"]) {
       const value = process.env[key];
@@ -92,6 +91,7 @@ export function childEnvironment(
       )
     )
       throw new Error();
+    // The engine adds this CA to its roots; required binding also authenticates the server with this role's SCRAM key.
     const ca = process.env.NETWORK_DEPLOY_CA_FILE;
     if (ca !== undefined) {
       if (!isAbsolute(ca) || !statSync(ca).isFile()) throw new Error();

@@ -192,6 +192,101 @@ export async function listMarketingStrategies(
   ]);
 }
 
+interface OverviewStrategyRow extends MarketingStrategyVersion {
+  plan: Prisma.JsonValue | null;
+  monthReview: Prisma.JsonValue | null;
+  isNewest: boolean;
+  inPage: boolean;
+}
+
+/**
+ * Single-snapshot read of the CMO overview's strategy data: the newest `take`
+ * version headers plus the full `plan` and `monthReview` for the newest and
+ * approved versions (transferred once when they are the same row).
+ */
+export async function readOverviewMarketingStrategies(
+  projectId: string,
+  take: number,
+  db: Prisma.TransactionClient = prisma,
+): Promise<{
+  approved: MarketingStrategy | null;
+  newest: MarketingStrategy | null;
+  strategyVersions: MarketingStrategyVersion[];
+}> {
+  const rows = await db.$queryRaw<OverviewStrategyRow[]>`
+    WITH versions AS (
+      SELECT
+        "id",
+        "projectId",
+        "createdAt",
+        "updatedAt",
+        "authorSokoBotId",
+        "authorUserId",
+        "authorTurnId",
+        "approvedAt",
+        "approvedByUserId",
+        ROW_NUMBER() OVER (ORDER BY "createdAt" DESC, "id" DESC) AS rn
+      FROM ${sharedTable("marketing_strategy")}
+      WHERE "projectId" = ${projectId}::uuid
+    )
+    SELECT
+      v."id",
+      v."projectId",
+      v."createdAt",
+      v."updatedAt",
+      v."authorSokoBotId",
+      v."authorUserId",
+      v."authorTurnId",
+      v."approvedAt",
+      v."approvedByUserId",
+      CASE WHEN v.rn = 1 OR v."approvedAt" IS NOT NULL THEN ms."plan" ELSE NULL END AS "plan",
+      CASE WHEN v.rn = 1 OR v."approvedAt" IS NOT NULL THEN ms."monthReview" ELSE NULL END AS "monthReview",
+      (v.rn = 1) AS "isNewest",
+      (v.rn <= ${take}) AS "inPage"
+    FROM versions AS v
+    INNER JOIN ${sharedTable("marketing_strategy")} AS ms ON ms."id" = v."id"
+    WHERE v.rn <= ${take} OR v."approvedAt" IS NOT NULL
+    ORDER BY v.rn ASC
+  `;
+  const toStrategy = (row: OverviewStrategyRow): MarketingStrategy => ({
+    id: row.id,
+    projectId: row.projectId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    authorSokoBotId: row.authorSokoBotId,
+    authorUserId: row.authorUserId,
+    authorTurnId: row.authorTurnId,
+    approvedAt: row.approvedAt,
+    approvedByUserId: row.approvedByUserId,
+    plan: row.plan,
+    monthReview: row.monthReview,
+  });
+  let approved: MarketingStrategy | null = null;
+  let newest: MarketingStrategy | null = null;
+  const strategyVersions: MarketingStrategyVersion[] = [];
+  for (const row of rows) {
+    if (row.inPage) {
+      strategyVersions.push({
+        id: row.id,
+        projectId: row.projectId,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        authorSokoBotId: row.authorSokoBotId,
+        authorUserId: row.authorUserId,
+        authorTurnId: row.authorTurnId,
+        approvedAt: row.approvedAt,
+        approvedByUserId: row.approvedByUserId,
+      });
+    }
+    if (row.isNewest || row.approvedAt !== null) {
+      const full = toStrategy(row);
+      if (row.isNewest) newest = full;
+      if (row.approvedAt !== null) approved = full;
+    }
+  }
+  return { approved, newest, strategyVersions };
+}
+
 /** A member's own version: unapproved until an owner or admin approves it. */
 export function createMarketingStrategy(input: {
   projectId: string;
@@ -1969,16 +2064,20 @@ export async function listMarketingStrategyPosts(
   // its post too: by its plan id they never found it and were never made.
   // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
   // an independent standalone post, and prefer active rows over canceled ones.
+  const parsedPlannings = posts.map((post) =>
+    parseSocialPostPlanning(post.planning),
+  );
   const postIds = new Map<string, string>();
-  for (const post of posts) {
-    const planning = parseSocialPostPlanning(post.planning);
+  for (let i = 0; i < posts.length; i += 1) {
+    const post = posts[i]!;
+    const planning = parsedPlannings[i];
     if (!planning?.id || planning.videoOf) continue;
     if (!postIds.has(planning.id) || post.status !== "CANCELED") {
       postIds.set(planning.id, post.id);
     }
   }
-  return posts.map((post) => {
-    const planning = parseSocialPostPlanning(post.planning);
+  return posts.map((post, index) => {
+    const planning = parsedPlannings[index];
     const videoOf = planning?.videoOf
       ? (postIds.get(planning.videoOf) ?? planning.videoOf)
       : undefined;

@@ -436,6 +436,10 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     ).toBeVisible();
 
     fireEvent.click(screen.getByTestId("seo-position-open-rankings"));
-    expect(setFilters).toHaveBeenCalledWith({ tab: "rankings" });
+    expect(setFilters).toHaveBeenCalledWith({
+      tab: "rankings",
+      rankings: "keywords",
+      keywordStatus: "ranked",
+    });
   });
 });

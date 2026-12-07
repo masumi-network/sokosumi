@@ -4,6 +4,11 @@
   "files": {
     "includes": ["**", "!next-env.d.ts", "!public/site"]
   },
+  "linter": {
+    "rules": {
+      "correctness": { "useExhaustiveDependencies": "error" }
+    }
+  },
   "overrides": [
     {
       "includes": [

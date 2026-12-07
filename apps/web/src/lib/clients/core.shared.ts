@@ -78,6 +78,7 @@ import type {
   GetCoworkersData,
   GetEnterpriseContractsData,
   GetHistoryData,
+  GetHistoryResponse,
   GetImageStudioStateData,
   GetJobsData,
   GetNotificationsData,
@@ -101,12 +102,15 @@ import type {
   GetShareByTokenError,
   GetTasksByIdData,
   GetTasksByIdEventsData,
+  GetTasksByIdResponse,
   GetTasksData,
+  GetTasksResponse,
   GetTasksSchedulesByIdRunsData,
   GetTasksSchedulesData,
   GetTasksSummaryData,
   GetTransactionsDailyData,
   GetTransactionsData,
+  GetTransactionsResponse,
   GetTransactionsTotalData,
   GetWorkspacesCalendarConnectionsData,
   GetWorkspacesCalendarData,
@@ -673,8 +677,9 @@ function toDate(value: Date | string): Date {
   return value instanceof Date ? value : new Date(value);
 }
 
-function transformHistoryResponseEnvelope(data: any) {
-  data.data = data.data.map((item: any) => ({
+function transformHistoryResponseEnvelope(response: unknown) {
+  const data = response as GetHistoryResponse;
+  data.data = data.data.map((item) => ({
     ...item,
     createdAt: toDate(item.createdAt),
     archivedAt: item.archivedAt ? toDate(item.archivedAt) : null,
@@ -686,8 +691,9 @@ function transformHistoryResponseEnvelope(data: any) {
   return data;
 }
 
-function transformTransactionsResponseEnvelope(data: any) {
-  data.data = data.data.map((item: any) => ({
+function transformTransactionsResponseEnvelope(response: unknown) {
+  const data = response as GetTransactionsResponse;
+  data.data = data.data.map((item) => ({
     ...item,
     consumedAt: toDate(item.consumedAt),
   }));
@@ -697,8 +703,9 @@ function transformTransactionsResponseEnvelope(data: any) {
   return data;
 }
 
-function transformTaskListResponseEnvelope(data: any) {
-  data.data = (data.data ?? []).map((item: any) => {
+function transformTaskListResponseEnvelope(response: unknown) {
+  const data = response as GetTasksResponse;
+  data.data = (data.data ?? []).map((item) => {
     item.createdAt = toDate(item.createdAt);
     item.updatedAt = toDate(item.updatedAt);
     if (item.statusSince) {
@@ -720,7 +727,8 @@ function transformTaskListResponseEnvelope(data: any) {
   return data;
 }
 
-function transformTaskResponseEnvelope(data: any) {
+function transformTaskResponseEnvelope(response: unknown) {
+  const data = response as GetTasksByIdResponse;
   const task = data.data;
 
   task.createdAt = toDate(task.createdAt);
@@ -731,12 +739,12 @@ function transformTaskResponseEnvelope(data: any) {
   if (task.archivedAt) {
     task.archivedAt = toDate(task.archivedAt);
   }
-  task.events = task.events.map((event: any) => ({
+  task.events = task.events.map((event) => ({
     ...event,
     createdAt: toDate(event.createdAt),
     updatedAt: toDate(event.updatedAt),
   }));
-  task.jobs = task.jobs.map((job: any) => ({
+  task.jobs = task.jobs.map((job) => ({
     ...job,
     createdAt: toDate(job.createdAt),
     updatedAt: toDate(job.updatedAt),
@@ -749,7 +757,7 @@ function transformTaskResponseEnvelope(data: any) {
         updatedAt: toDate(task.share.updatedAt),
       }
     : null;
-  task.links = task.links.map((link: any) => ({
+  task.links = task.links.map((link) => ({
     ...link,
     createdAt: toDate(link.createdAt),
     updatedAt: toDate(link.updatedAt),
@@ -4565,11 +4573,14 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function uploadStudioProjectLogo(id: string, file: File) {
+  async function uploadStudioProjectLogo(
+    id: string,
+    source: { file: File } | { resourceId: string },
+  ) {
     return executeCoreOperation(
       getClient,
       (client) =>
-        coreUploadStudioProjectLogo({ client, path: { id }, body: { file } }),
+        coreUploadStudioProjectLogo({ client, path: { id }, body: source }),
       "Failed to upload the Studio project logo",
     );
   }
