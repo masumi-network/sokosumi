@@ -77,7 +77,7 @@ describe("ad image vision judge", () => {
 
     expect(result).toEqual({
       judge: VERDICT,
-      rawJson: RESPONSE,
+      rawJson: VERDICT,
       judgeModel: AD_EVAL_JUDGE_MODEL,
       costUsdMicros: 12_346n,
       latencyMs: expect.any(Number),
@@ -98,7 +98,7 @@ describe("ad image vision judge", () => {
     );
     expect(model.doGenerateCalls[0]).toMatchObject({
       temperature: 0,
-      maxOutputTokens: 2_000,
+      maxOutputTokens: 4_000,
       responseFormat: { type: "json", schema: expect.any(Object) },
       providerOptions: {
         gateway: {
@@ -275,10 +275,7 @@ describe("ad image vision judge", () => {
       },
     };
     mockModel(JSON.stringify({ ...RESPONSE, ...verdict }));
-    expect((await judgeAdImage(INPUT)).rawJson).toEqual({
-      ...RESPONSE,
-      ...verdict,
-    });
+    expect((await judgeAdImage(INPUT)).rawJson).toEqual(verdict);
     expect(
       adEvalJudgeSchema.safeParse({ ...verdict, issues: [" "] }).success,
     ).toBe(false);

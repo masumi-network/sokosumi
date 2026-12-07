@@ -134,7 +134,11 @@ export function installMeter(path: string, cap: number) {
           model
         ];
         if (!prices) throw Error("Unpriced Gateway model");
-        const output = Math.min(2048, body.maxOutputTokens ?? 2048);
+        // Structured visual grading needs room for six reasons and the defect audit.
+        const limit = body.responseFormat?.schema?.properties?.craftDefects
+          ? 4000
+          : 2048;
+        const output = Math.min(limit, body.maxOutputTokens ?? limit);
         body.maxOutputTokens = output;
         let images = 0;
         const text = JSON.stringify(body, (k, v) => {

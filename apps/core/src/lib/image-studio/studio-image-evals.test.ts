@@ -74,43 +74,53 @@ describe("Studio image evaluation evidence", () => {
       selectCases(cases, "brand-10", "all", edit.id).map((c) => c.id),
     ).toEqual([edit.expected.parent, edit.id]);
   });
-  it("settles only provider-reported Gateway billing metadata", async () => {
-    const path = join(await folder(), "meter.db");
-    const db = ledger(path);
-    db.prepare("INSERT INTO active VALUES (?)").run("fixture");
-    await writeFile(
-      path + ".prices",
-      JSON.stringify({ model: { input: 0.00001, output: 0.00001 } }),
-    );
-    const previous = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(
-        'data: {"type":"finish","providerMetadata":{"gateway":{"cost":"0.003"}}}\n\ndata: [DONE]\n',
+  it.each([
+    { responseFormat: undefined, expectedCap: 2048 },
+    {
+      responseFormat: { schema: { properties: { craftDefects: {} } } },
+      expectedCap: 4000,
+    },
+  ])(
+    "meters the actual output limit and settles provider billing ($expectedCap tokens)",
+    async ({ responseFormat, expectedCap }) => {
+      const path = join(await folder(), "meter.db");
+      const db = ledger(path);
+      db.prepare("INSERT INTO active VALUES (?)").run("fixture");
+      await writeFile(
+        path + ".prices",
+        JSON.stringify({ model: { input: 0.00001, output: 0.00001 } }),
       );
-    const restore = installMeter(path, 0.1);
-    try {
-      await fetch("https://ai-gateway.vercel.sh/v4/ai/language-model", {
-        method: "POST",
-        headers: {
-          "ai-language-model-id": "model",
-          "ai-gateway-auth-method": "oidc",
-          authorization: "Bearer test-only",
-        },
-        body: "{}",
-      });
-      const row = db.prepare("SELECT micros,payload FROM request").get();
-      expect(row?.micros).toBe(3000);
-      expect(JSON.parse(String(row?.payload))).toMatchObject({
-        authMethod: "oidc",
-        gatewayCostUsd: 0.003,
-      });
-      expect(row?.payload).not.toContain("test-only");
-    } finally {
-      restore();
-      globalThis.fetch = previous;
-      db.close();
-    }
-  });
+      const previous = globalThis.fetch;
+      globalThis.fetch = async () =>
+        new Response(
+          'data: {"type":"finish","providerMetadata":{"gateway":{"cost":"0.003"}}}\n\ndata: [DONE]\n',
+        );
+      const restore = installMeter(path, 0.1);
+      try {
+        await fetch("https://ai-gateway.vercel.sh/v4/ai/language-model", {
+          method: "POST",
+          headers: {
+            "ai-language-model-id": "model",
+            "ai-gateway-auth-method": "oidc",
+            authorization: "Bearer test-only",
+          },
+          body: JSON.stringify({ maxOutputTokens: 5000, responseFormat }),
+        });
+        const row = db.prepare("SELECT micros,payload FROM request").get();
+        expect(row?.micros).toBe(3000);
+        expect(JSON.parse(String(row?.payload))).toMatchObject({
+          authMethod: "oidc",
+          gatewayCostUsd: 0.003,
+          outputTokenCap: expectedCap,
+        });
+        expect(row?.payload).not.toContain("test-only");
+      } finally {
+        restore();
+        globalThis.fetch = previous;
+        db.close();
+      }
+    },
+  );
   it("preserves exact case, punctuation, ordering and unexpected text", () => {
     expect(
       exactText(
