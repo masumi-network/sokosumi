@@ -3859,6 +3859,26 @@
           "stop": "Dejar de compartir",
           "stopped": "Se dejó de compartir. El enlace ya no funciona.",
           "stopError": "No se pudo dejar de compartir. Inténtalo de nuevo."
+        },
+        "retro": {
+          "title": "Retros",
+          "write": "Escribir una retro",
+          "empty": "Aún no hay retros. Anota qué salió bien, qué no y qué probar la próxima vez.",
+          "retroOn": "Retro, {date}",
+          "dialogTitle": "Retro de {project}",
+          "dialogDescription": "Escribe un punto por línea. Al guardarla se archiva como documento en los Archivos de este proyecto.",
+          "wentWell": "Salió bien",
+          "wentWellHint": "Lo que funcionó y debe seguir",
+          "didNotGoWell": "No salió bien",
+          "didNotGoWellHint": "Lo que estorbó",
+          "tryNext": "Probar la próxima vez",
+          "tryNextHint": "Qué cambiar la próxima vez",
+          "tasksHeading": "Tareas terminadas y fallidas",
+          "failed": "fallida",
+          "documentTitle": "Retro: {project}",
+          "cancel": "Cancelar",
+          "save": "Guardar retro",
+          "saveError": "No se pudo guardar la retro. Inténtalo de nuevo."
         }
       },
       "Newsletter": {

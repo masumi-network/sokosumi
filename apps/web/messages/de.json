@@ -3859,6 +3859,26 @@
           "stop": "Teilen beenden",
           "stopped": "Teilen beendet. Der Link funktioniert nicht mehr.",
           "stopError": "Teilen konnte nicht beendet werden. Versuche es noch einmal."
+        },
+        "retro": {
+          "title": "Retros",
+          "write": "Retro schreiben",
+          "empty": "Noch keine Retro. Halte fest, was gut lief, was nicht und was ihr als Nächstes ausprobiert.",
+          "retroOn": "Retro, {date}",
+          "dialogTitle": "Retro für {project}",
+          "dialogDescription": "Schreib einen Punkt pro Zeile. Beim Speichern wird sie als Dokument in den Dateien dieses Projekts abgelegt.",
+          "wentWell": "Lief gut",
+          "wentWellHint": "Was funktioniert hat und bleiben soll",
+          "didNotGoWell": "Lief nicht gut",
+          "didNotGoWellHint": "Was im Weg stand",
+          "tryNext": "Nächstes Mal ausprobieren",
+          "tryNextHint": "Was ihr beim nächsten Mal ändert",
+          "tasksHeading": "Erledigte und fehlgeschlagene Aufgaben",
+          "failed": "fehlgeschlagen",
+          "documentTitle": "Retro: {project}",
+          "cancel": "Abbrechen",
+          "save": "Retro speichern",
+          "saveError": "Die Retro konnte nicht gespeichert werden. Versuch es noch einmal."
         }
       },
       "Newsletter": {

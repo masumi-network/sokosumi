@@ -72,6 +72,14 @@ vi.mock("@/app/projects/components/workspace-column", async () => ({
   },
 }));
 
+// The Retros section reads Files and Tasks through react-query; its own test
+// covers that. Here: whether the page offers it, and to which workspace.
+vi.mock("@/app/projects/components/project-retros", () => ({
+  ProjectRetros: ({ organizationId }: { organizationId: string | null }) => (
+    <div data-testid="project-retros" data-organization={organizationId} />
+  ),
+}));
+
 // The Bots tab asks Core about shared bots; off by default.
 const listSharedMock = vi.fn(async (): Promise<unknown> => null);
 const getActiveOrganizationIdMock = vi.fn(
@@ -386,6 +394,8 @@ describe("ProjectDetailPage", () => {
           name: "App.Projects.Detail.writeBriefing",
         }) !== null,
       ).toBe(!cmo);
+      // CMO keeps a CMO Project's files, so it offers no retro.
+      expect(screen.queryByTestId("project-retros") !== null).toBe(!cmo);
     },
   );
 

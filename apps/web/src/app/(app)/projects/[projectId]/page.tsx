@@ -10,6 +10,7 @@ import { ProjectBriefing } from "@/app/projects/components/project-briefing";
 import { ProjectCloseStatusCard } from "@/app/projects/components/project-close-status";
 import { ProjectHeaderActions } from "@/app/projects/components/project-header-actions";
 import { ProjectLatestUpdate } from "@/app/projects/components/project-latest-update";
+import { ProjectRetros } from "@/app/projects/components/project-retros";
 import {
   ProjectStatusStrip,
   projectTaskCounts,
@@ -59,7 +60,8 @@ export default async function ProjectDetailPage({
   if (!data) {
     notFound();
   }
-  const { project, closeStatus, stats, showBots, isHidden } = data;
+  const { project, closeStatus, stats, showBots, isHidden, organizationId } =
+    data;
 
   // Started before the page's own awaits, awaited inside their panels'
   // boundaries, so a slow feed holds up nothing above it. Each waits for the
@@ -171,6 +173,15 @@ export default async function ProjectDetailPage({
             showMoreLabel={t("showMore")}
             showLessLabel={t("showLess")}
           />
+
+          {/* CMO keeps a CMO Project's files; Core refuses uploads to it. */}
+          {project.cmo ? null : (
+            <ProjectRetros
+              projectId={project.id}
+              projectName={project.name}
+              organizationId={organizationId}
+            />
+          )}
 
           <ProjectBrandCard
             readOnly={project.cmo}

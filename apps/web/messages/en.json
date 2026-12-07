@@ -3859,6 +3859,26 @@
           "stop": "Stop sharing",
           "stopped": "Sharing stopped. The link no longer works.",
           "stopError": "Couldn't stop sharing. Try again."
+        },
+        "retro": {
+          "title": "Retros",
+          "write": "Write a retro",
+          "empty": "No retro yet. Note what went well, what didn't and what to try next.",
+          "retroOn": "Retro, {date}",
+          "dialogTitle": "Retro for {project}",
+          "dialogDescription": "Write one point per line. Saving files it as a Document in this Project's Files.",
+          "wentWell": "Went well",
+          "wentWellHint": "What worked and should stay",
+          "didNotGoWell": "Didn't go well",
+          "didNotGoWellHint": "What got in the way",
+          "tryNext": "Try next",
+          "tryNextHint": "What to change next time",
+          "tasksHeading": "Finished and failed Tasks",
+          "failed": "failed",
+          "documentTitle": "Retro: {project}",
+          "cancel": "Cancel",
+          "save": "Save retro",
+          "saveError": "Couldn't save the retro. Try again."
         }
       },
       "Newsletter": {

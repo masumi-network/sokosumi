@@ -349,6 +349,7 @@ function discover(program: ts.Program): CacheSite[] {
 // as persistent caches. Deferred entries follow the coordinator's allocation.
 const CHECKED_SITES = {
   network: `
+src/app/(app)/projects/components/project-retros.tsx#ProjectRetros|query|useQuery|2
 src/lib/clients/core.browser.client.ts#getNetworkCoreClient/fetch|query-client|cancelQueries|1
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|query-client|setQueryData|1
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|query-client|dehydrate|1
@@ -384,6 +385,7 @@ src/queries/jobs.ts#getJobQueryOptions|query|queryOptions|1
 src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1
 `,
   shared: `
+src/app/(app)/projects/components/project-retros.tsx#ProjectRetros|query|useQuery|1
 src/components/documents/document-page.tsx#DocumentPage/fetchRemote|fetch|fetch|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query-wrapper|useWorkspaceTags|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|map|Map|1

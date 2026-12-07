@@ -58,6 +58,7 @@ async function readProjectOverviewData(projectId: string) {
     stats,
     showBots: Boolean(sharedBots && organizationId),
     isHidden,
+    organizationId,
   };
 }
 
