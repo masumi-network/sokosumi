@@ -3189,6 +3189,56 @@ describe("one catalog, not two", () => {
     ]);
   });
 
+  it("imports ChatGPT chats into the workspace's ChatGPT folder from any open folder", async () => {
+    searchParams = new URLSearchParams("view=workspace&folder=Clients");
+    listDriveItemsMock.mockResolvedValue([]);
+    uploadDriveFileMock.mockReset();
+    uploadDriveFileMock.mockResolvedValue({ pathname: "a", fileUrl: null });
+    const user = userEvent.setup();
+
+    renderDrive();
+    await waitFor(() => {
+      expect(screen.getByTestId("drive-all-files")).toBeInTheDocument();
+    });
+    const header = within(screen.getByTestId("files-desktop-header"));
+    // Phone and desktop menus both render here (menus are flat in tests).
+    await user.click(
+      header.getAllByRole("button", { name: "ChatgptImport.menuItem" })[0],
+    );
+    const exportFile = new File(
+      [
+        JSON.stringify([
+          {
+            id: "6f1e2a90-4c1b",
+            title: "Launch plan",
+            create_time: 1_764_590_400,
+            current_node: "u",
+            mapping: {
+              u: {
+                parent: null,
+                message: {
+                  author: { role: "user" },
+                  content: { content_type: "text", parts: ["Plan it"] },
+                },
+              },
+            },
+          },
+        ]),
+      ],
+      "conversations.json",
+      { type: "application/json" },
+    );
+    await user.upload(screen.getByTestId("chatgpt-import-input"), exportFile);
+    await user.click(await screen.findByRole("button", { name: "import" }));
+
+    await waitFor(() => {
+      expect(uploadDriveFileMock).toHaveBeenCalledTimes(1);
+    });
+    const [file, options] = uploadDriveFileMock.mock.calls[0];
+    expect((file as File).name).toBe("Launch plan (6f1e2a90).md");
+    expect((options as { folder: string }).folder).toBe("ChatGPT");
+  });
+
   describe("drag and drop", () => {
     const fileEntry = (fullPath: string) => {
       const name = fullPath.split("/").at(-1)!;

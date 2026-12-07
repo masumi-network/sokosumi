@@ -719,14 +719,17 @@ function DrivePageWorkspace({
    * dropped folder takes a while, and a second drop or pick in that window
    * would race the first.
    */
-  async function runUpload(read: () => Promise<DriveDropRead> | DriveDropRead) {
+  async function runUpload(
+    read: () => Promise<DriveDropRead> | DriveDropRead,
+    options?: { atRoot?: boolean },
+  ) {
     if (uploadBusyRef.current) return;
     uploadBusyRef.current = true;
     setUploading(true);
     setUploadProgress(0);
     try {
       const { entries, overflow } = await read();
-      await uploadEntries(entries, overflow);
+      await uploadEntries(entries, overflow, options);
     } catch (err) {
       console.error("Failed to upload files", err);
       toast.error(t("uploadError"));
@@ -743,8 +746,15 @@ function DrivePageWorkspace({
    * hundreds of requests at once. `overflow` files were past the cap and
    * never read; they count as not uploaded.
    */
-  async function uploadEntries(entries: DriveUploadEntry[], overflow: number) {
-    const targetFolder = canWriteProjectFolder ? "" : currentFolder;
+  async function uploadEntries(
+    entries: DriveUploadEntry[],
+    overflow: number,
+    options?: { atRoot?: boolean },
+  ) {
+    // `atRoot`: the paths already name their folder from the store's root
+    // (the ChatGPT import), wherever the reader is browsing.
+    const targetFolder =
+      canWriteProjectFolder || options?.atRoot ? "" : currentFolder;
     const targetProjectId =
       canWriteProjectFolder && activeProjectId ? activeProjectId : undefined;
     const plan = planDriveFolderUpload(entries, targetFolder);
@@ -2618,7 +2628,9 @@ function DrivePageWorkspace({
             viewHeaderRef.current,
           )
         }
-        onImport={(entries) => void runUpload(() => ({ entries, overflow: 0 }))}
+        onImport={(entries) =>
+          void runUpload(() => ({ entries, overflow: 0 }), { atRoot: true })
+        }
       />
 
       <DriveDataRoomDialog
