@@ -5898,6 +5898,14 @@ export type DriveFolder = {
 
 export type DriveFileItem = DriveFile & {
     /**
+     * Catalog media type when requested and available.
+     */
+    mimeType?: string | null;
+    /**
+     * Catalog identity when requested and available.
+     */
+    resourceId?: string;
+    /**
      * Item type discriminator
      */
     type: 'file';
@@ -50133,6 +50141,10 @@ export type GetDriveFilesData = {
          */
         organizationId?: string;
         /**
+         * Include the catalog resource ID and media type for indexed Drive uploads.
+         */
+        includeCatalogMetadata?: 'true';
+        /**
          * Folder path relative to scope root (empty/omit for root, nested with slashes)
          */
         folder?: string;
@@ -86361,6 +86373,8 @@ export type SaveStudioBrandLookResponse = SaveStudioBrandLookResponses[keyof Sav
 export type UploadStudioProjectLogoData = {
     body: {
         file?: Blob | File;
+    } | {
+        resourceId: string;
     };
     headers?: {
         /**
