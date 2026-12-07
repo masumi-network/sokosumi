@@ -68,11 +68,9 @@ export const CMO_BUSINESS_ARCHETYPES = [
   "dev_tools",
   "services_other",
 ] as const;
-export type CmoBusinessArchetype = (typeof CMO_BUSINESS_ARCHETYPES)[number];
 
 export const CMO_INDUSTRY_TARGET_MIN = 80;
 export const CMO_INDUSTRY_MAX_ITEMS = 120;
-export const CMO_INDUSTRY_MIN_PER_BUCKET = 15;
 const TARGET_ITEMS_PER_BUCKET = 30;
 
 const BUCKET_LABELS: Record<CmoIndustryBucket, string> = {

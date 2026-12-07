@@ -29,8 +29,8 @@ type IssuingAuth = NonNullable<
   Parameters<typeof oauthProviderResourceClient>[0]
 >;
 
-export const CMO_PENDING_AGENT_TOKEN_TTL_MS = 30 * 60 * 1_000;
-export const CMO_ACTIVE_AGENT_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
+const CMO_PENDING_AGENT_TOKEN_TTL_MS = 30 * 60 * 1_000;
+const CMO_ACTIVE_AGENT_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
 
 export type CmoAgentTokenStatus = "pending_payment" | "active";
 

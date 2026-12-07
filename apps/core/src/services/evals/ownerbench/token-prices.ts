@@ -14,8 +14,6 @@ export interface TokenPrice {
   output: number;
 }
 
-export const TOKEN_PRICES_AS_OF = "2026-11-27";
-
 const TOKEN_PRICES: Readonly<Record<string, TokenPrice>> = {
   "gpt-6-luna": {
     input: 0.0000001,
