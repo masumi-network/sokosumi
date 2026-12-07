@@ -29,7 +29,8 @@ afterAll(() => browser.close());
 
 /** The step's heading sits in the page's one main landmark. */
 async function expectStep(page: Page, path: RegExp, heading: string) {
-  await page.waitForURL(path);
+  // Setup URLs carry `?next=…`; the step is its path.
+  await page.waitForURL((url) => path.test(url.pathname));
   const main = page.getByRole("main");
   await main.getByRole("heading", { name: heading }).waitFor();
   assert.equal(await main.count(), 1, `${page.url()} has one main landmark`);
@@ -164,6 +165,8 @@ for (const { name, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Continue" }).click();
 
       await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
+      // The tab says Soko Bot, like the page.
+      assert.equal(await page.title(), "Sokosumi - Set up your Soko Bot");
       // An empty name gets the page's own error, not the browser's bubble.
       await page.getByRole("button", { name: "Continue" }).click();
       await page
@@ -517,6 +520,14 @@ for (const { name, ...viewport } of PROJECTS) {
         await page.waitForURL(/\/chat\/rooms$/);
         await globalSearch.waitFor();
         await newTask.waitFor();
+        // Turned to a tablet, the phone-only Chats list goes Home instead of
+        // leaving an empty page.
+        await page.setViewportSize({ width: 768, height: 1024 });
+        await page.waitForURL((url) => url.pathname === "/chat");
+        await page
+          .getByRole("main")
+          .getByRole("heading", { level: 1 })
+          .waitFor();
       }
       await context.close();
       assert.deepEqual(errors, []);
