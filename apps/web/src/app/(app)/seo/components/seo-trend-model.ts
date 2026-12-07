@@ -314,16 +314,24 @@ export function seoTrendModel(
   // A lasting change (no last day) is a step on its first day.
   const updates = points.length
     ? events.flatMap((event) => {
-        const from = Math.max(dayNumber(event.first), first);
+        const eventFirst = dayNumber(event.first);
+        const eventLast = event.open
+          ? OPEN_UPDATE_LAST_DAY
+          : dayNumber(event.last ?? event.first);
+        const from = Math.max(eventFirst, first);
         // An update still rolling out has no known end: its band runs on, at most to OPEN_UPDATE_LAST_DAY.
-        const to = Math.min(
-          event.open
-            ? OPEN_UPDATE_LAST_DAY
-            : dayNumber(event.last ?? event.first),
-          last,
-        );
+        const to = Math.min(eventLast, last);
         if (from > to) return [];
         const x = clip(edges(from)[0]);
+        const width = clip(edges(to)[1]) - x;
+        const pointX = (day: number) =>
+          clip(
+            bars
+              ? (day - first + 0.5) * band
+              : span > 0
+                ? ((day - first) / span) * 100
+                : 50,
+          );
         return [
           {
             name: event.name,
@@ -332,8 +340,14 @@ export function seoTrendModel(
             last: event.last,
             // Still rolling out on the as-of day: last is that day, not the real end.
             open: event.open === true,
+            clippedStart: eventFirst < first,
+            clippedEnd: event.open === true || eventLast > last,
             x,
-            width: clip(edges(to)[1]) - x,
+            width,
+            /** Exact plotted x (%) of the update's first visible day (matches the data point / cursor). */
+            startX: pointX(from),
+            /** Exact plotted x (%) of the update's last visible day. */
+            endX: pointX(to),
           },
         ];
       })
