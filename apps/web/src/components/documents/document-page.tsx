@@ -536,7 +536,7 @@ export function DocumentPage(props: Props) {
                 editor.current?.focus();
               }
             }}
-            className="mb-5 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
+            className="mb-5 w-full text-ellipsis bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
           />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (

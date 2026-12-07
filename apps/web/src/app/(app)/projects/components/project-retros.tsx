@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
@@ -43,9 +43,9 @@ import { useScopedQuery } from "@/queries/scoped-queries";
 
 import {
   buildRetroMarkdown,
-  retroDate,
   retroDateKey,
   retroFileName,
+  retroTitle,
 } from "./project-retro";
 
 /** Retros the Overview lists, newest first. */
@@ -81,7 +81,6 @@ export function ProjectRetros({
   organizationId,
 }: ProjectRetrosProps) {
   const t = useTranslations("App.Projects.Detail.retro");
-  const format = useFormatter();
   const router = useRouter();
   const queryClient = useQueryClient();
   const network = useCoreNetwork();
@@ -102,7 +101,7 @@ export function ProjectRetros({
   const retros = useScopedQuery({
     ...splitDriveQueryKey(driveQueryKeys.projectRetros(store, projectId)),
     queryFn: async ({ signal }) => {
-      const found: { id: string; dateKey: string }[] = [];
+      const found: { id: string; title: string }[] = [];
       let cursor: string | undefined;
       let complete = false;
       for (let page = 0; page < MAX_SEARCH_PAGES; page += 1) {
@@ -123,8 +122,9 @@ export function ProjectRetros({
         });
         const { items, search } = response.data.data;
         for (const item of items) {
-          const dateKey = retroDateKey(item.displayName);
-          if (dateKey) found.push({ id: item.id, dateKey });
+          if (retroDateKey(item.displayName)) {
+            found.push({ id: item.id, title: retroTitle(item.displayName) });
+          }
         }
         cursor = search.nextCursor ?? undefined;
         // Other files that mention a retro share the pages, so read on until
@@ -257,18 +257,18 @@ export function ProjectRetros({
                   className="text-muted-foreground size-4 shrink-0"
                   aria-hidden
                 />
-                {t("retroOn", {
-                  date: format.dateTime(retroDate(retro.dateKey), {
-                    dateStyle: "medium",
-                    timeZone: "UTC",
-                  }),
-                })}
+                {/* The Document's own title, so the row and the page agree. */}
+                {retro.title}
               </Link>
             </li>
           ))}
         </ul>
       ) : retros.data?.complete ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
+      ) : retros.isError ? (
+        <p role="alert" className="text-muted-foreground text-sm">
+          {t("loadError")}
+        </p>
       ) : null}
       <Dialog
         open={open}

@@ -42,13 +42,9 @@ export function retroDateKey(fileName: string): string | null {
   return RETRO_NAME.exec(fileName)?.[1] ?? null;
 }
 
-/**
- * The day a retro's name carries, as a Date to format in UTC. A calendar day
- * has no zone: read at local midnight and shown in another zone, it would
- * move a day.
- */
-export function retroDate(dateKey: string): Date {
-  return new Date(`${dateKey}T00:00:00Z`);
+/** The title a retro's Document shows: its file name without `.md`. */
+export function retroTitle(fileName: string): string {
+  return fileName.replace(/\.md$/, "");
 }
 
 export interface RetroHeadings {

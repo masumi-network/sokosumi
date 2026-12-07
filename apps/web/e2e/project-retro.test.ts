@@ -109,7 +109,9 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await shot(page, size, "document");
 
       await page.goto(overview);
-      const link = retros.getByRole("link", { name: /^Retro, / });
+      const link = retros.getByRole("link", {
+        name: /^Retro \d{4}-\d{2}-\d{2} - E2E spring launch$/,
+      });
       await link.waitFor();
       assert.equal(await link.count(), 1);
       await shot(page, size, "listed");

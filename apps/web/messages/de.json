@@ -3864,7 +3864,6 @@
           "title": "Retros",
           "write": "Retro schreiben",
           "empty": "Noch keine Retro. Halte fest, was gut lief, was nicht und was ihr als Nächstes ausprobiert.",
-          "retroOn": "Retro, {date}",
           "dialogTitle": "Retro für {project}",
           "dialogDescription": "Schreib einen Punkt pro Zeile. Beim Speichern wird sie als Dokument in den Dateien dieses Projekts abgelegt.",
           "wentWell": "Lief gut",
@@ -3878,7 +3877,8 @@
           "cancel": "Abbrechen",
           "save": "Retro speichern",
           "saveError": "Die Retro konnte nicht gespeichert werden. Versuch es noch einmal.",
-          "landedNote": "Hochgeladen, aber noch nicht diesem Projekt zugeordnet. Speichere noch einmal, um abzuschließen. Deine Antworten sind gesperrt, damit das Dokument zu ihnen passt."
+          "landedNote": "Hochgeladen, aber noch nicht diesem Projekt zugeordnet. Speichere noch einmal, um abzuschließen. Deine Antworten sind gesperrt, damit das Dokument zu ihnen passt.",
+          "loadError": "Die Retros dieses Projekts konnten nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen."
         }
       },
       "Newsletter": {

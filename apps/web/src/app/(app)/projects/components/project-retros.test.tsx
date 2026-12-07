@@ -66,16 +66,11 @@ function page(
 function mount({
   projectId = "project-1",
   projectName = "Launch site",
-  timeZone = "UTC",
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 } = {}) {
   render(
     <QueryClientProvider client={client}>
-      <NextIntlClientProvider
-        locale="en"
-        messages={messages}
-        timeZone={timeZone}
-      >
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
         <ProjectRetros
           projectId={projectId}
           projectName={projectName}
@@ -123,7 +118,8 @@ describe("ProjectRetros", () => {
       "/documents/b",
       "/documents/a",
     ]);
-    expect(links[0]).toHaveTextContent("Retro, Dec 7, 2026");
+    // The row reads exactly as the Document's title does.
+    expect(links[0]).toHaveTextContent(/^Retro 2026-12-07 - Launch site$/);
     expect(mocks.search).toHaveBeenCalledWith(
       expect.objectContaining({
         query: expect.objectContaining({
@@ -136,18 +132,32 @@ describe("ProjectRetros", () => {
     );
   });
 
-  it.each(["America/Los_Angeles", "Asia/Tokyo"])(
-    "shows the day the name carries in %s",
-    async (timeZone) => {
-      mocks.search.mockResolvedValue(
-        page([file("b", "Retro 2026-12-07 - Launch site.md")]),
-      );
-      mount({ timeZone });
-      expect(await screen.findByRole("link")).toHaveTextContent(
-        "Retro, Dec 7, 2026",
-      );
-    },
-  );
+  it("tells apart two retros written the same day", async () => {
+    mocks.search.mockResolvedValue(
+      page([
+        file("b", "Retro 2026-12-07 - Launch site (2f6e8b3c4d51).md"),
+        file("a", "Retro 2026-12-07 - Launch site.md"),
+      ]),
+    );
+    mount();
+
+    const links = await screen.findAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Retro 2026-12-07 - Launch site (2f6e8b3c4d51)",
+      "Retro 2026-12-07 - Launch site",
+    ]);
+  });
+
+  it("says so when the retros cannot load, and still offers to write one", async () => {
+    mocks.search.mockRejectedValue(new Error("network"));
+    mount();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load this Project's retros.",
+    );
+    expect(screen.queryByText(/No retro yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write a retro" })).toBeEnabled();
+  });
 
   it("reads past other files that mention a retro before saying there is none", async () => {
     mocks.search

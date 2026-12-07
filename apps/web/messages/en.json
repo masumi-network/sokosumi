@@ -3864,7 +3864,6 @@
           "title": "Retros",
           "write": "Write a retro",
           "empty": "No retro yet. Note what went well, what didn't and what to try next.",
-          "retroOn": "Retro, {date}",
           "dialogTitle": "Retro for {project}",
           "dialogDescription": "Write one point per line. Saving files it as a Document in this Project's Files.",
           "wentWell": "Went well",
@@ -3878,7 +3877,8 @@
           "cancel": "Cancel",
           "save": "Save retro",
           "saveError": "Couldn't save the retro. Try again.",
-          "landedNote": "Uploaded, but not filed under this Project yet. Save again to finish. Your answers are locked so the Document matches them."
+          "landedNote": "Uploaded, but not filed under this Project yet. Save again to finish. Your answers are locked so the Document matches them.",
+          "loadError": "Couldn't load this Project's retros. Reload the page to try again."
         }
       },
       "Newsletter": {

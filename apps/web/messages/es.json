@@ -3864,7 +3864,6 @@
           "title": "Retros",
           "write": "Escribir una retro",
           "empty": "Aún no hay retros. Anota qué salió bien, qué no y qué probar la próxima vez.",
-          "retroOn": "Retro, {date}",
           "dialogTitle": "Retro de {project}",
           "dialogDescription": "Escribe un punto por línea. Al guardarla se archiva como documento en los Archivos de este proyecto.",
           "wentWell": "Salió bien",
@@ -3878,7 +3877,8 @@
           "cancel": "Cancelar",
           "save": "Guardar retro",
           "saveError": "No se pudo guardar la retro. Inténtalo de nuevo.",
-          "landedNote": "Subida, pero aún no archivada en este proyecto. Guarda de nuevo para terminar. Tus respuestas están bloqueadas para que el documento coincida con ellas."
+          "landedNote": "Subida, pero aún no archivada en este proyecto. Guarda de nuevo para terminar. Tus respuestas están bloqueadas para que el documento coincida con ellas.",
+          "loadError": "No se pudieron cargar las retros de este proyecto. Recarga la página para intentarlo de nuevo."
         }
       },
       "Newsletter": {

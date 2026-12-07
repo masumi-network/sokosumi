@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRetroMarkdown,
-  retroDate,
   retroDateKey,
   retroFileName,
+  retroTitle,
 } from "./project-retro";
 
 describe("retroFileName", () => {
@@ -86,10 +86,13 @@ describe("retroDateKey", () => {
   });
 });
 
-describe("retroDate", () => {
-  it("reads the day as UTC midnight, never as the browser's midnight", () => {
-    expect(retroDate("2026-12-07").toISOString()).toBe(
-      "2026-12-07T00:00:00.000Z",
+describe("retroTitle", () => {
+  it("is the name the Document shows, without .md", () => {
+    expect(retroTitle("Retro 2026-12-07 - Launch site.md")).toBe(
+      "Retro 2026-12-07 - Launch site",
+    );
+    expect(retroTitle("Retro 2026-12-07 - Launch site (2f6e8b3c4d51).md")).toBe(
+      "Retro 2026-12-07 - Launch site (2f6e8b3c4d51)",
     );
   });
 });
