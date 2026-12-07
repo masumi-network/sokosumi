@@ -9,8 +9,8 @@ import { createMailbox } from "./mailbox.ts";
 // A new user's first ad brief in Content Studio: reach it through the sidebar
 // (opened from the header on a phone), create a project from "Start from a
 // website", add a product and use it in the brief, then pick a starting point.
-// The brief must name the product rather than ask for "[product]", and a
-// Generate that is refused for the slots still left keeps "Undo template".
+// The product fills the brief's "[product]" slot, so Generate is refused only
+// for the headline slot still left, and the refusal keeps "Undo template".
 // Generating costs credits, so the spec only presses Generate while a slot is
 // unfilled, which the studio refuses before any request. If that guard ever
 // regresses, the generation request is aborted in the browser and counted, so
@@ -128,16 +128,16 @@ for (const { name: size, ...viewport } of SIZES) {
         .getByRole("dialog", { name: "What do you want to make first?" })
         .getByRole("button", { name: "Product imagery / e-commerce" })
         .click();
-      const brief = page.getByRole("textbox", {
-        name: "Describe the ad you want to create…",
-      });
-      const value = await brief.inputValue();
-      assert.ok(value.includes(`hero image for ${PRODUCT}.`), value);
-      assert.ok(!value.includes("[product]"), value);
       await shot("2-brief");
 
       await page.getByRole("button", { name: "Generate" }).click();
-      await page.getByText(/^Fill in \[approved headline\]/).waitFor();
+      // The product slot is filled from the product used, so only the
+      // headline is left to fill.
+      await page
+        .getByText(
+          "Fill in [approved headline] in the brief, then generate again.",
+        )
+        .waitFor();
       await page.getByRole("button", { name: "Undo template" }).waitFor();
       await shot("3-refused");
       assert.deepEqual(generations, [], "a refused brief sent a generation");

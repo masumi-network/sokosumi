@@ -12,7 +12,6 @@ import { ImageStudio } from "./image-studio";
 import { TEST_CATALOG, TEST_LABELS } from "./studio-fixtures";
 import {
   fillProductSlots,
-  renameFilledProduct,
   STUDIO_TEMPLATES,
   unfilledTemplateSlots,
 } from "./studio-templates";
@@ -159,6 +158,25 @@ async function useProductInBrief(id: string) {
   await waitFor(() => expect(use).toBeEnabled());
   fireEvent.click(use);
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
+}
+
+/** Fills the "ad" template's one non-product slot. */
+function fillCallToAction(prompt: HTMLElement) {
+  fireEvent.change(prompt, {
+    target: {
+      value: (prompt as HTMLTextAreaElement).value.replace(
+        "[call to action]",
+        "Shop now",
+      ),
+    },
+  });
+}
+
+/** The prompts of every request handed to the generation queue. */
+function sentPrompts(): string[] {
+  return mocks.enqueue.mock.calls.flatMap(([requests]) =>
+    (requests as { prompt: string }[]).map(({ prompt }) => prompt),
+  );
 }
 
 afterEach(() => {
@@ -920,7 +938,8 @@ describe("starting from a template", () => {
     expect(prompt).toHaveValue("My own brief");
   });
 
-  it("fills the product slot with the product used in the brief, either order", async () => {
+  it("names the product in the prompt sent, whichever came first", async () => {
+    mocks.enqueue.mockClear();
     mocks.loadProducts.mockResolvedValue({
       revision: 1,
       products: [product("can", "Cold Brew Can"), product("mug", "Clay Mug")],
@@ -929,20 +948,15 @@ describe("starting from a template", () => {
     const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
     pickTemplate("ad");
     await useProductInBrief("can");
-    await waitFor(() =>
-      expect(prompt).toHaveProperty(
-        "value",
-        expect.stringContaining("spotlight ad for Cold Brew Can."),
-      ),
-    );
-    pickTemplate("social-post");
-    expect(prompt).toHaveProperty(
-      "value",
-      expect.stringContaining("feed ad for Cold Brew Can aimed at"),
-    );
+    fillCallToAction(prompt);
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(sentPrompts()).toEqual([
+      expect.stringContaining("spotlight ad for Cold Brew Can."),
+    ]);
   });
 
-  it("renames the filled product when another product replaces it", async () => {
+  it("sends the new product after a switch, even with a neighbouring slot filled", async () => {
+    mocks.enqueue.mockClear();
     mocks.loadProducts.mockResolvedValue({
       revision: 1,
       products: [product("can", "Cold Brew Can"), product("mug", "Clay Mug")],
@@ -951,48 +965,59 @@ describe("starting from a template", () => {
     const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
     await useProductInBrief("can");
     pickTemplate("ad");
+    fillCallToAction(prompt);
     await useProductInBrief("mug");
-    await waitFor(() =>
-      expect(prompt).toHaveProperty(
-        "value",
-        expect.stringContaining("spotlight ad for Clay Mug."),
-      ),
-    );
-    expect(prompt).not.toHaveProperty(
-      "value",
-      expect.stringContaining("Cold Brew Can"),
-    );
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    const [sent] = sentPrompts();
+    expect(sent).toContain("spotlight ad for Clay Mug.");
+    expect(sent).not.toContain("Cold Brew Can");
   });
 
-  it("names the product picked for the brief in the template's product slot", () => {
+  it("names each batch product in its own prompt after a single product", async () => {
+    mocks.enqueue.mockClear();
+    mocks.loadProducts.mockResolvedValue({
+      revision: 1,
+      products: [product("can", "Cold Brew Can"), product("mug", "Clay Mug")],
+    });
+    mount();
+    const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
+    await useProductInBrief("can");
+    pickTemplate("ad");
+    fillCallToAction(prompt);
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const dialog = await screen.findByRole("dialog");
+    const picker = await within(dialog).findByRole("combobox");
+    await waitFor(() => expect(picker).toBeEnabled());
+    for (const id of ["can", "mug"]) {
+      fireEvent.change(picker, { target: { value: id } });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "addToBatch" }),
+      );
+    }
+    const useBatch = within(dialog).getByRole("button", { name: "useBatch" });
+    await waitFor(() => expect(useBatch).toBeEnabled());
+    fireEvent.click(useBatch);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(screen.queryByText("templateSlotsUnfilled")).not.toBeInTheDocument();
+    const sent = sentPrompts();
+    expect(sent).toEqual([
+      expect.stringContaining("spotlight ad for Cold Brew Can."),
+      expect.stringContaining("spotlight ad for Clay Mug."),
+    ]);
+    expect(sent[1]).not.toContain("Cold Brew Can");
+  });
+
+  it("fills only the templates' product slots", () => {
     expect(
       fillProductSlots(
         "Ad for [product] or [product, offer or event] aimed at [audience].",
         "Cold Brew Can",
-      ).prompt,
+      ),
     ).toBe("Ad for Cold Brew Can or Cold Brew Can aimed at [audience].");
     expect(
-      fillProductSlots("See [production notes] and [products]", "Can").prompt,
+      fillProductSlots("See [production notes] and [products]", "Can"),
     ).toBe("See [production notes] and [products]");
-  });
-
-  it("renames only the names it filled, and puts slots back for a batch", () => {
-    const { prompt, filled } = fillProductSlots(
-      "Launch ad for [product] on a clean backdrop.",
-      "Can",
-    );
-    const typed = `${prompt} The Can is cold.`;
-    expect(renameFilledProduct(typed, filled, "Can", "Mug").prompt).toBe(
-      "Launch ad for Mug on a clean backdrop. The Can is cold.",
-    );
-    expect(renameFilledProduct(typed, filled, "Can", null).prompt).toBe(
-      "Launch ad for [product] on a clean backdrop. The Can is cold.",
-    );
-    const edited = typed.replace("Launch ad for Can", "Launch ad for my Can");
-    expect(renameFilledProduct(edited, filled, "Can", "Mug")).toEqual({
-      prompt: edited,
-      filled: [],
-    });
   });
 
   it("refuses to generate while the brief still has template slots", () => {

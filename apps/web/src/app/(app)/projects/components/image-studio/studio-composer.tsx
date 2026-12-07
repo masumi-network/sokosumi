@@ -45,7 +45,7 @@ import { readStudioHeadlineKit } from "./studio-headline-kit";
 import { AD_PLACEMENTS, type PlacementRatio } from "./studio-placements";
 import { StudioProductPhotoControl } from "./studio-product-photo";
 import { StudioTemplateMenu } from "./studio-template-picker";
-import type { StudioTemplate } from "./studio-templates";
+import { fillProductSlots, type StudioTemplate } from "./studio-templates";
 import {
   assetContentUrl,
   MAX_STUDIO_REFERENCES,
@@ -215,13 +215,19 @@ export function StudioComposer({
   )?.guidance;
   const brief = prompt.trim();
   const directionSuffix = guidance ? `\n\nCreative direction: ${guidance}` : "";
-  const directedBrief = brief ? brief + directionSuffix : "";
+  // A template's "[product]" stays in the brief; each prompt sent names the
+  // product it is for, so a product change or a batch needs no rewrite.
+  const directedBrief = brief
+    ? (product ? fillProductSlots(brief, product.name) : brief) +
+      directionSuffix
+    : "";
   const batchPrompts = useMemo(
     () =>
       batchProducts.map(
         ({ product }) =>
-          [brief, productBrief(product)].filter(Boolean).join("\n\n") +
-          directionSuffix,
+          [fillProductSlots(brief, product.name), productBrief(product)]
+            .filter(Boolean)
+            .join("\n\n") + directionSuffix,
       ),
     [batchProducts, brief, directionSuffix],
   );

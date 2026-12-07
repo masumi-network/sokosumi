@@ -106,13 +106,7 @@ import { StudioLogoPositionSelect } from "./studio-logo-position-select";
 import { StudioModelScoreboard } from "./studio-model-scoreboard";
 import { StudioProjectToolbar } from "./studio-project-toolbar";
 import { StudioTemplateCanvas } from "./studio-template-canvas";
-import {
-  type FilledProductSlot,
-  fillProductSlots,
-  renameFilledProduct,
-  type StudioBrief,
-  unfilledTemplateSlots,
-} from "./studio-templates";
+import { type StudioBrief, unfilledTemplateSlots } from "./studio-templates";
 import {
   StudioModeSwitch,
   StudioVideoComposer,
@@ -423,12 +417,6 @@ export function ImageStudio({
   const [prompt, setPrompt] = useImageStudioWorkspaceBrief(projectId);
   const [draftProduct, setDraftProduct] = useState<StudioProductIdentity>();
   const productDetailsRef = useRef<string | null>(null);
-  // The product names the studio wrote into template slots, so a product
-  // change renames them and a batch puts the slots back.
-  const filledProductSlotsRef = useRef<FilledProductSlot[]>([]);
-  function rememberFilledProductSlots(filled: FilledProductSlot[]) {
-    filledProductSlotsRef.current = filled;
-  }
   const [batchProducts, setBatchProducts] = useState<StudioBatchProduct[]>([]);
   const catalogPhotoRef = useRef<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -1055,14 +1043,11 @@ export function ImageStudio({
       (current) => current ?? (prompt.trim() ? { prompt, target } : null),
     );
     const details = productDetailsRef.current;
-    if (details && draftProduct && prompt.endsWith(details)) {
-      const filled = fillProductSlots(template.prompt, draftProduct.name);
-      rememberFilledProductSlots(filled.filled);
-      setPrompt(`${filled.prompt}\n\n${details}`);
-    } else {
-      rememberFilledProductSlots([]);
-      setPrompt(template.prompt);
-    }
+    setPrompt(
+      details && prompt.endsWith(details)
+        ? `${template.prompt}\n\n${details}`
+        : template.prompt,
+    );
     setTarget((current) => ({
       ...current,
       templateId: template.id,
@@ -1099,21 +1084,13 @@ export function ImageStudio({
     setTemplateUndo(null);
     const previousDetails = productDetailsRef.current;
     productDetailsRef.current = details;
-    const rest =
-      previousDetails && prompt.endsWith(previousDetails)
-        ? prompt.slice(0, -previousDetails.length).trim()
-        : prompt.trim();
-    const renamed = draftProduct
-      ? renameFilledProduct(
-          rest,
-          filledProductSlotsRef.current,
-          draftProduct.name,
-          product.name,
-        )
-      : { prompt: rest, filled: [] };
-    const filled = fillProductSlots(renamed.prompt, product.name);
-    rememberFilledProductSlots([...renamed.filled, ...filled.filled]);
-    setPrompt([filled.prompt, details].filter(Boolean).join("\n\n"));
+    setPrompt((current) => {
+      const rest =
+        previousDetails && current.endsWith(previousDetails)
+          ? current.slice(0, -previousDetails.length).trim()
+          : current.trim();
+      return [rest, details].filter(Boolean).join("\n\n");
+    });
     requestAnimationFrame(() => promptRef.current?.focus());
   }
 
@@ -1130,23 +1107,11 @@ export function ImageStudio({
     setMode("image");
     setHasNewerSettings(true);
     setTemplateUndo(null);
-    const rest =
-      previousDetails && prompt.endsWith(previousDetails)
-        ? prompt.slice(0, -previousDetails.length).trim()
-        : prompt;
-    // Each product of a batch has its own details, so a name written for the
-    // single product before goes back to the slot it filled.
-    setPrompt(
-      draftProduct
-        ? renameFilledProduct(
-            rest,
-            filledProductSlotsRef.current,
-            draftProduct.name,
-            null,
-          ).prompt
-        : rest,
+    setPrompt((current) =>
+      previousDetails && current.endsWith(previousDetails)
+        ? current.slice(0, -previousDetails.length).trim()
+        : current,
     );
-    rememberFilledProductSlots([]);
     requestAnimationFrame(() => promptRef.current?.focus());
   }
 

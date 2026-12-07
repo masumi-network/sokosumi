@@ -55,70 +55,13 @@ export function unfilledTemplateSlots(prompt: string): string[] {
 
 /** The slots the templates use to ask for the product, and nothing else. */
 const PRODUCT_SLOT = /\[product(?:, offer or event| or offer)?\]/g;
-/** How much text either side of a filled name identifies it later. */
-const CONTEXT = 24;
 
 /**
- * A product name the studio wrote into a slot, found again by the text
- * around it, so a later product change renames only what the studio wrote.
+ * Names the product a request is for in each slot that asks for one, such as
+ * "[product]" or "[product or offer]". The brief keeps the slot, so the same
+ * brief serves a product change or every product of a batch; only the prompt
+ * sent for one product carries its name.
  */
-export interface FilledProductSlot {
-  slot: string;
-  before: string;
-  after: string;
-}
-
-/**
- * Names the product the brief already features in each slot that asks for
- * one, such as "[product]" or "[product or offer]", so a person who picked a
- * product is not asked to type its name again before generating.
- */
-export function fillProductSlots(
-  prompt: string,
-  product: string,
-): { prompt: string; filled: FilledProductSlot[] } {
-  const spans: { slot: string; start: number }[] = [];
-  let shift = 0;
-  const text = prompt.replace(PRODUCT_SLOT, (slot, offset: number) => {
-    spans.push({ slot, start: offset + shift });
-    shift += product.length - slot.length;
-    return product;
-  });
-  const filled = spans.map(({ slot, start }, index) => {
-    const end = start + product.length;
-    const previousEnd = index ? spans[index - 1].start + product.length : 0;
-    const nextStart = spans[index + 1]?.start ?? text.length;
-    return {
-      slot,
-      before: text.slice(Math.max(previousEnd, start - CONTEXT), start),
-      after: text.slice(end, Math.min(nextStart, end + CONTEXT)),
-    };
-  });
-  return { prompt: text, filled };
-}
-
-/**
- * Renames the product the studio wrote into its slots, or puts the slots back
- * when `to` is null. A span the person has edited no longer matches and is
- * left as they wrote it.
- */
-export function renameFilledProduct(
-  prompt: string,
-  filled: FilledProductSlot[],
-  from: string,
-  to: string | null,
-): { prompt: string; filled: FilledProductSlot[] } {
-  let text = prompt;
-  const kept: FilledProductSlot[] = [];
-  for (const span of filled) {
-    const found = `${span.before}${from}${span.after}`;
-    const at = text.indexOf(found);
-    if (at < 0) continue;
-    text =
-      text.slice(0, at) +
-      `${span.before}${to ?? span.slot}${span.after}` +
-      text.slice(at + found.length);
-    if (to !== null) kept.push(span);
-  }
-  return { prompt: text, filled: kept };
+export function fillProductSlots(prompt: string, product: string): string {
+  return prompt.replace(PRODUCT_SLOT, () => product);
 }
