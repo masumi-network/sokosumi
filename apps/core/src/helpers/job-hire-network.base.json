@@ -5461,7 +5461,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"organizationId\" FROM \"public\".\"member\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"member\".\"organizationId\") WHERE (\"public\".\"member\".\"userId\" = $1 AND (\"j0\".\"slug\" = $2 AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+            "sql": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\", \"public\".\"member\".\"seatAssignedAt\", \"public\".\"member\".\"organizationId\" FROM \"public\".\"member\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"member\".\"organizationId\") WHERE (\"public\".\"member\".\"userId\" = $1 AND (\"j0\".\"slug\" = $2 AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $3 OFFSET $4",
             "values": ["hire-member", "hire-org", "1", "0"],
             "after": []
           },
@@ -6314,7 +6314,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"organizationId\" FROM \"public\".\"member\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"member\".\"organizationId\") WHERE (\"public\".\"member\".\"userId\" = $1 AND (\"j0\".\"slug\" = $2 AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+            "sql": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\", \"public\".\"member\".\"seatAssignedAt\", \"public\".\"member\".\"organizationId\" FROM \"public\".\"member\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"member\".\"organizationId\") WHERE (\"public\".\"member\".\"userId\" = $1 AND (\"j0\".\"slug\" = $2 AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $3 OFFSET $4",
             "values": ["hire-seatless", "hire-org", "1", "0"],
             "after": []
           },
@@ -7044,7 +7044,7 @@
             "after": []
           },
           {
-            "sql": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"organizationId\" FROM \"public\".\"member\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"member\".\"organizationId\") WHERE (\"public\".\"member\".\"userId\" = $1 AND (\"j0\".\"slug\" = $2 AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $3 OFFSET $4",
+            "sql": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\", \"public\".\"member\".\"seatAssignedAt\", \"public\".\"member\".\"organizationId\" FROM \"public\".\"member\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"member\".\"organizationId\") WHERE (\"public\".\"member\".\"userId\" = $1 AND (\"j0\".\"slug\" = $2 AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $3 OFFSET $4",
             "values": ["hire-seated", "hire-org", "1", "0"],
             "after": []
           },
