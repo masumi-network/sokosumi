@@ -46,7 +46,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 Product code in Web and CMO never calls `useEffect` or `useLayoutEffect` directly (named import or `React.*` form), and never wraps them in a general effect-callback hook (the former `useMountEffect` wrapper is deleted and remains blocked by Biome). `biome-plugins/no-direct-effects.grit` warns across product files and `biome-plugins/no-effect-aliases.grit` errors on aliases and indirections ([ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md)); locally `pnpm effects:check` (run in Husky pre-commit) enforces each app's `effect-baseline.json` (sorted, one entry per line — the only file a migration PR updates), and CI's `Biome` job runs the full `scripts/ci/__tests__/no-direct-effects.test.mjs` suite against the base SHA (`EFFECT_BASELINE_BASE_REF`) to reject any baseline growth or `biome-ignore` suppression for the effect rules.
 
-Before adding or repairing an effect, first ask if you need it at all. Check the alternatives below and read React's [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect) and [Separating Events from Effects](https://react.dev/learn/separating-events-from-effects).
+Before reaching for an effect, read React's [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect) and [Separating Events from Effects](https://react.dev/learn/separating-events-from-effects), and prefer:
 
 - **Derived values**: compute during render (or `useMemo` only when expensive) instead of syncing state.
 - **User actions**: run side effects in event handlers rather than watching a state flag.
@@ -54,8 +54,6 @@ Before adding or repairing an effect, first ask if you need it at all. Check the
 - **Data loading**: use `@tanstack/react-query` (or Server Components / loaders) instead of `fetch` + `setState` in an effect.
 - **External store subscriptions**: use `useSyncExternalStore` for browser state (`matchMedia`, `visualViewport`, `localStorage`, hydration checks).
 - **Latest callback or prop inside an effect**: use `useEffectEvent`, and call it only from that effect or from callbacks the effect registers (its timers, listeners, subscriptions). A callback registered outside an effect (a JSX event handler, a library callback, a timer started in a handler) that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly, never a ref.
-
-When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
 
 When you genuinely need to synchronize with an external system, host the effect in a **single-site, owner-named hook** under `src/hooks/effects/` (one job per hook, named for its owner and job, covered by a Vitest behaviour test, and never taking a general effect callback). Single-site owner-named hooks are the standard way to host an effect: do not generalize a single-site effect into a reusable API, and reach for a shared hook from `src/hooks/effects/` (`useEventListener`, `useInterval`, `useTimeout`, observer hooks) only when its semantics match the site identically (for example, `useEventListener` and `useInterval` always call the latest handler rather than binding a callback at effect setup). Tests, test fixtures, and Web's vendored `src/components/ui/**` are exempt.
 
@@ -110,6 +108,8 @@ Shared hooks in `apps/web/src/hooks/effects/` (CMO keeps its own under `apps/cmo
 - `use-chat-refresh-scheduler` (`useChatRefreshScheduler`) — React wrapper around `createChatRefreshScheduler` for scheduled chat recovery reads, foreground/online catch-up, and shared 429 throttle deferral
 
 Lazy chunks: `lazyChunk`, `preloadChunk`, `ChunkBoundary` and `usePreloadWhenIdle` live in `@sokosumi/lazy-chunk` (`packages/lazy-chunk`), shared with CMO. `usePreloadWhenIdle` runs a stable `load` (a lazy chunk's `import()`) once the browser is idle on mount, 2s timeout fallback, cancelled on unmount. Web's `ChunkBoundary` in `apps/web/src/components/lazy-chunk.tsx` adds the default error card and Sentry report.
+
+When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
 
 ### React Query in migrations
 
