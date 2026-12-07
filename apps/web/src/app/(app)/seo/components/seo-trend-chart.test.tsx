@@ -413,7 +413,7 @@ describe("SEO trend chart site events", () => {
     );
     const remainingBand = screen.getByTestId("seo-trend-update");
     expect(remainingBand).not.toHaveAttribute("data-highlighted");
-    expect(remainingBand).toHaveAttribute("stroke-opacity", "0.22");
+    expect(remainingBand).toHaveAttribute("stroke-opacity", "0");
     expect(remainingBand).toHaveAttribute("data-update-color", "chart-2");
   });
 
@@ -629,13 +629,12 @@ describe("SEO trend chart site events", () => {
         />
       </NextIntlClientProvider>,
     );
-    // Must not draw a fake start hairline on Nov 28 when the update actually started Nov 10;
-    // the subtle baseline span ribbon covers the clipped visible range (0%..100%).
+    // Must not draw a fake start dot or visible hairline on Nov 28 when the update actually started Nov 10.
     const clippedLine = screen.getByTestId("seo-trend-update");
     expect(clippedLine.getAttribute("y1")).toBe("100");
     expect(clippedLine.getAttribute("y2")).toBe("100");
-    const clippedMark = screen.getByTestId("seo-trend-update-mark");
-    expect(clippedMark).toHaveStyle({ left: "0%", width: "100%" });
+    expect(clippedLine).toHaveAttribute("stroke-opacity", "0");
+    expect(screen.queryAllByTestId("seo-trend-update-mark")).toHaveLength(0);
     const toggle = screen.getByTestId("seo-trend-update-toggle");
     fireEvent.click(toggle);
     expect(screen.getByTestId("seo-trend-update-details")).toHaveTextContent(

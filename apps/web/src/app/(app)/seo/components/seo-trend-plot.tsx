@@ -306,13 +306,12 @@ export function SeoTrendPlot({
               );
             })}
 
-          {/* Google updates: whisper-quiet start hairline by default; exact shaded region & non-clipped bounds when active. */}
+          {/* Google updates: hidden on the plot until hovered/pinned so the chart stays quiet at rest; exact shaded region & non-clipped bounds when active. */}
           {model.updates.map((update, index) => {
             const color = updateColors[index] ?? "chart-2";
             const fillClass = UPDATE_FILL_CLASS[color];
             const strokeClass = UPDATE_STROKE_CLASS[color];
             const highlighted = activeUpdate === update.name;
-            const dimmed = Boolean(activeUpdate && !highlighted);
             const bounds = updateVisualBounds(update, drawBars);
             return (
               <g key={`update:${update.name}`}>
@@ -347,9 +346,8 @@ export function SeoTrendPlot({
                     data-highlighted={highlighted ? "true" : undefined}
                     data-update-color={color}
                     className={strokeClass}
-                    strokeOpacity={highlighted ? 0.7 : dimmed ? 0.1 : 0.22}
-                    strokeDasharray={highlighted ? undefined : "2 4"}
-                    strokeWidth={highlighted ? 1.25 : 1}
+                    strokeOpacity={highlighted ? 0.7 : 0}
+                    strokeWidth={1.25}
                     vectorEffect="non-scaling-stroke"
                     x1={bounds.left}
                     x2={bounds.left}
@@ -362,8 +360,8 @@ export function SeoTrendPlot({
                     data-highlighted={highlighted ? "true" : undefined}
                     data-update-color={color}
                     className={strokeClass}
-                    strokeOpacity={highlighted ? 0.7 : dimmed ? 0.1 : 0.28}
-                    strokeWidth={highlighted ? 2 : 1.5}
+                    strokeOpacity={highlighted ? 0.7 : 0}
+                    strokeWidth={2}
                     vectorEffect="non-scaling-stroke"
                     x1={bounds.left}
                     x2={bounds.right}
@@ -503,8 +501,9 @@ export function SeoTrendPlot({
           ) : null}
         </svg>
 
-        {/* Subtle baseline span ribbons indicating each Google update's exact timeline window (avoids misleading point dots over axis dates). */}
+        {/* Quiet baseline start dots marking when each in-window Google update began (omitted when clipped before the window). */}
         {model.updates.map((update, index) => {
+          if (update.clippedStart) return null;
           const color = updateColors[index] ?? "chart-2";
           const swatchClass = UPDATE_SWATCH_CLASS[color];
           const highlighted = activeUpdate === update.name;
@@ -517,18 +516,15 @@ export function SeoTrendPlot({
               data-testid="seo-trend-update-mark"
               data-highlighted={highlighted ? "true" : undefined}
               className={cn(
-                "pointer-events-none absolute bottom-0 translate-y-1/2 rounded-full transition-opacity duration-150 motion-reduce:transition-none",
+                "pointer-events-none absolute bottom-0 -translate-x-1/2 translate-y-1/2 rounded-full transition-[transform,opacity] duration-150 motion-reduce:transition-none",
                 swatchClass,
                 highlighted
-                  ? "h-0.5 opacity-95"
+                  ? "ring-background size-2 opacity-100 ring-2"
                   : dimmed
-                    ? "h-0.5 opacity-15"
-                    : "h-0.5 opacity-45",
+                    ? "size-1.5 opacity-20"
+                    : "size-1.5 opacity-70",
               )}
-              style={{
-                left: `${bounds.left}%`,
-                width: bounds.width > 0 ? `${bounds.width}%` : "2px",
-              }}
+              style={{ left: `${bounds.left}%` }}
             />
           );
         })}
