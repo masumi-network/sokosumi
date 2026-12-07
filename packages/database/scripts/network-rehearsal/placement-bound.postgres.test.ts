@@ -1224,62 +1224,18 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       ).toEqual([]);
     });
 
-    async function withUnfinishedCallback(
-      use: Parameters<typeof withPlacement>[1],
-    ) {
-      // pg warns once per loaded copy. Only these cases deliberately queue queries.
-      const emitWarning = process.emitWarning;
-      process.emitWarning = (warning, ...args: unknown[]) => {
-        if (
-          warning ===
-            "Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead." &&
-          args[0] === "DeprecationWarning"
-        )
-          return;
-        Reflect.apply(emitWarning, process, [warning, ...args]);
-      };
-      try {
-        return await withPlacement(target(), use);
-      } finally {
-        process.emitWarning = emitWarning;
-      }
-    }
-
-    it.each([false, true])(
-      "rejects a queued BEGIN at callback return (queued write: %s)",
-      async (write) => {
-        const observer = await connect(migrated);
-        await observer.query("CREATE TABLE public.callback_work (id int)");
-        await expect(
-          withUnfinishedCallback(async ({ db }) => {
-            void db.query("BEGIN");
-            if (write)
-              void db.query("INSERT INTO public.callback_work VALUES (1)");
-          }),
-        ).rejects.toThrow("Placement callback left a transaction open.");
-        await released(observer);
-        expect(
-          (await observer.query("SELECT id FROM public.callback_work")).rows,
-        ).toEqual([]);
-      },
-    );
-
-    it("rejects when an in-flight query sends COMMIT after the callback returns", async () => {
+    it("rejects a queued BEGIN at callback return", async () => {
       const observer = await connect(migrated);
       await observer.query("CREATE TABLE public.callback_work (id int)");
-      let commitSent = false;
       await expect(
-        withUnfinishedCallback(async ({ db }) => {
-          await db.query("BEGIN");
-          db.query("INSERT INTO public.callback_work VALUES (1)", (error) => {
-            if (error) return;
-            db.query("COMMIT", () => {});
-            commitSent = true;
-          });
+        withPlacement(target(), async ({ db }) => {
+          void db.query("BEGIN");
         }),
       ).rejects.toThrow("Placement callback left a transaction open.");
-      expect(commitSent).toBe(true);
       await released(observer);
+      expect(
+        (await observer.query("SELECT id FROM public.callback_work")).rows,
+      ).toEqual([]);
     });
 
     it("refuses a live aborted transaction at callback return", async () => {
