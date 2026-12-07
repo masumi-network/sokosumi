@@ -31,6 +31,26 @@ const BACKFILL_PAGE_SIZE = 200;
  */
 const BACKFILL_PAGES_PER_VISIT = 5;
 
+/**
+ * Completed stores observed in this process.
+ *
+ * `backfilledAt` is monotonic — once set, a store never becomes pending again
+ * — so keeping completed keys in memory avoids a DB round trip on every search.
+ */
+const backfilledStores = new Set<string>();
+
+function backfillStoreKey(input: {
+  workspaceId: string;
+  scope: "user" | "organization";
+  ownerId: string;
+}): string {
+  return `${input.workspaceId}:${input.scope}:${input.ownerId}`;
+}
+
+export function clearBackfilledDriveStoreCacheForTests(): void {
+  backfilledStores.clear();
+}
+
 export interface BackfillResult {
   scanned: number;
   adopted: number;
@@ -56,7 +76,10 @@ export async function backfillDriveStore(input: {
     sourceScope,
     ownerId: input.ownerId,
   });
-  if (progress.backfilledAt) return { scanned: 0, adopted: 0, complete: true };
+  if (progress.backfilledAt) {
+    backfilledStores.add(backfillStoreKey(input));
+    return { scanned: 0, adopted: 0, complete: true };
+  }
 
   const prefix =
     input.scope === "user"
@@ -145,6 +168,9 @@ export async function backfillDriveStore(input: {
       backfilledAt: complete ? new Date() : null,
     },
   });
+  if (complete) {
+    backfilledStores.add(backfillStoreKey(input));
+  }
 
   return { scanned, adopted, complete };
 }
@@ -211,6 +237,9 @@ export async function isDriveStoreBackfillPending(input: {
    */
   if (!getEnv().BLOB_READ_WRITE_TOKEN) return false;
 
+  const key = backfillStoreKey(input);
+  if (backfilledStores.has(key)) return false;
+
   const scope = await prisma.fileEvidenceScope.findUnique({
     where: {
       workspaceId_sourceKind_sourceScope_sourceId: {
@@ -225,7 +254,11 @@ export async function isDriveStoreBackfillPending(input: {
     },
     select: { backfilledAt: true },
   });
-  return scope?.backfilledAt == null;
+  if (scope?.backfilledAt != null) {
+    backfilledStores.add(key);
+    return false;
+  }
+  return true;
 }
 
 /**

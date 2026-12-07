@@ -16,7 +16,11 @@ vi.mock("@/services/file-catalog.service", () => ({
   adoptDriveUploadResource: vi.fn(),
 }));
 
-import { adoptDriveStoreIfPending } from "@/services/file-backfill.service";
+import {
+  adoptDriveStoreIfPending,
+  clearBackfilledDriveStoreCacheForTests,
+  isDriveStoreBackfillPending,
+} from "@/services/file-backfill.service";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
 const FILENAME = "users/u-1/Q3-layoffs-confidential.pdf";
@@ -24,9 +28,31 @@ const SECRET = "sk_live_abc123";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearBackfilledDriveStoreCacheForTests();
 });
 
 describe("adoptDriveStoreIfPending", () => {
+  it("caches completed stores in-process so subsequent searches skip the lookup", async () => {
+    findUniqueMock.mockResolvedValue({ backfilledAt: new Date() });
+
+    await expect(
+      isDriveStoreBackfillPending({
+        workspaceId: "workspace-1",
+        scope: "user",
+        ownerId: "u-1",
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      isDriveStoreBackfillPending({
+        workspaceId: "workspace-1",
+        scope: "user",
+        ownerId: "u-1",
+      }),
+    ).resolves.toBe(false);
+
+    expect(findUniqueMock).toHaveBeenCalledTimes(1);
+  });
+
   it("logs a failed adoption without the file names or secrets its error quotes", async () => {
     const warnings = expectCoreLogWhys(
       "warn",

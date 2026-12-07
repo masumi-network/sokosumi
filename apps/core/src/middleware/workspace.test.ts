@@ -203,6 +203,9 @@ describe("workspaceMiddleware", () => {
     });
 
     memberFindFirstMock.mockResolvedValue({
+      id: "member_123",
+      role: "member",
+      seatAssignedAt: null,
       organizationId: "org_123",
     });
     resolveWorkspaceForContextMock.mockResolvedValueOnce({
@@ -224,6 +227,11 @@ describe("workspaceMiddleware", () => {
         actor: "user",
         userId: "user_123",
         organizationId: "org_123",
+        activeOrganizationMembership: {
+          id: "member_123",
+          role: "member",
+          seatAssignedAt: null,
+        },
         role: "user",
         authenticationMethod: "session",
       },

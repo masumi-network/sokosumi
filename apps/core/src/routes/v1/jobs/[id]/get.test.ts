@@ -365,7 +365,7 @@ describe("GET /jobs/{id}", () => {
           organizationId: "org_123",
         },
       },
-      select: { id: true, role: true },
+      select: { id: true, role: true, seatAssignedAt: true },
     });
     expect(setActiveOrganizationMock).toHaveBeenCalledWith({
       body: { organizationId: null },

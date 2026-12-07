@@ -157,7 +157,12 @@ describe("organizationContextMiddleware", () => {
   });
 
   it("verifies current membership and ignores the header when organizationId is already set", async () => {
-    memberFindUniqueMock.mockResolvedValue({ id: "member_1", role: "admin" });
+    const seatAssignedAt = new Date("2026-01-01T00:00:00.000Z");
+    memberFindUniqueMock.mockResolvedValue({
+      id: "member_1",
+      role: "admin",
+      seatAssignedAt,
+    });
 
     const app = createUserApp("org_existing");
     const response = await app.request("http://localhost/", {
@@ -172,7 +177,11 @@ describe("organizationContextMiddleware", () => {
       userId: "user_123",
       organizationId: "org_existing",
       role: "user",
-      activeOrganizationMembership: { id: "member_1", role: "admin" },
+      activeOrganizationMembership: {
+        id: "member_1",
+        role: "admin",
+        seatAssignedAt: seatAssignedAt.toISOString(),
+      },
     });
     expect(memberFindUniqueMock).toHaveBeenCalledWith({
       where: {
@@ -181,7 +190,7 @@ describe("organizationContextMiddleware", () => {
           organizationId: "org_existing",
         },
       },
-      select: { id: true, role: true },
+      select: { id: true, role: true, seatAssignedAt: true },
     });
     expect(memberFindFirstMock).not.toHaveBeenCalled();
   });
@@ -280,7 +289,11 @@ describe("organizationContextMiddleware", () => {
   });
 
   it("sets organizationId when header slug is valid and user is a member", async () => {
+    const seatAssignedAt = new Date("2026-01-02T00:00:00.000Z");
     memberFindFirstMock.mockResolvedValue({
+      id: "member_2",
+      role: "member",
+      seatAssignedAt,
       organizationId: "org_new",
     });
 
@@ -297,6 +310,11 @@ describe("organizationContextMiddleware", () => {
       userId: "user_123",
       organizationId: "org_new",
       role: "user",
+      activeOrganizationMembership: {
+        id: "member_2",
+        role: "member",
+        seatAssignedAt: seatAssignedAt.toISOString(),
+      },
     });
     expect(memberFindFirstMock).toHaveBeenCalledWith({
       where: {
@@ -305,7 +323,12 @@ describe("organizationContextMiddleware", () => {
           slug: "new-org",
         },
       },
-      select: { organizationId: true },
+      select: {
+        id: true,
+        role: true,
+        seatAssignedAt: true,
+        organizationId: true,
+      },
     });
   });
 

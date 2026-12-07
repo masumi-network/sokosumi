@@ -1,10 +1,17 @@
+import { workspaceRepository } from "@sokosumi/database/repositories";
+
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
-import { requireDriveFileAccess } from "@/helpers/drive-file-access";
-import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
-import { unprocessableEntity } from "@/helpers/error";
+import { requireDriveStoreMatchesActiveWorkspace } from "@/helpers/drive-file-access";
+import { forbidden, unprocessableEntity } from "@/helpers/error";
+import { resolveWorkspaceForContextOrNotFound } from "@/helpers/personal-workspace-error";
+import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { resolveFileActor } from "@/lib/files/actor";
-import type { AuthenticationContext } from "@/middleware/auth";
+import {
+  type AuthenticationContext,
+  isUserAuthContext,
+} from "@/middleware/auth";
+import type { WorkspaceContext } from "@/middleware/workspace";
 
 /**
  * Bind a Files request to one workspace and one actor.
@@ -24,6 +31,7 @@ export async function resolveFileRequestContext(input: {
   authContext: AuthenticationContext;
   scope: "me" | "org";
   organizationId?: string;
+  workspaceContext?: WorkspaceContext | null;
 }): Promise<FileRequestContext> {
   const userContext = await requireAuthorizedUserContext(input.authContext);
 
@@ -37,17 +45,65 @@ export async function resolveFileRequestContext(input: {
       ? userContext.userId
       : (input.organizationId as string);
 
-  await requireDriveFileAccess(input.authContext, storeScope, ownerId);
+  requireDriveStoreMatchesActiveWorkspace(userContext, storeScope, ownerId);
 
-  const workspace = await resolveDriveTasksWorkspace({
-    userContext,
-    scope: input.scope,
-    organizationId: input.organizationId,
-  });
+  let workspaceId: string;
+  if (storeScope === "user") {
+    if (userContext.userId !== ownerId) {
+      throw forbidden("You can only access your own personal drive files");
+    }
+    if (
+      input.workspaceContext &&
+      input.workspaceContext.organizationId === null &&
+      input.workspaceContext.userId === userContext.userId
+    ) {
+      workspaceId = input.workspaceContext.workspaceId;
+    } else {
+      const workspace = await resolveWorkspaceForContextOrNotFound(
+        userContext.userId,
+        null,
+        prisma,
+      );
+      workspaceId = workspace.id;
+    }
+  } else {
+    const hasVerifiedMembership =
+      isUserAuthContext(input.authContext) &&
+      input.authContext.organizationId === ownerId &&
+      input.authContext.activeOrganizationMembership !== undefined;
+
+    if (!hasVerifiedMembership) {
+      const member = await prisma.member.findUnique({
+        where: {
+          userId_organizationId: {
+            userId: userContext.userId,
+            organizationId: ownerId,
+          },
+        },
+        select: { id: true },
+      });
+      if (!member) {
+        throw forbidden(
+          "You can only access organization drive files if you are a member",
+        );
+      }
+    }
+
+    if (input.workspaceContext?.organizationId === ownerId) {
+      workspaceId = input.workspaceContext.workspaceId;
+    } else {
+      const workspace = await workspaceRepository.resolveWorkspaceForContext(
+        userContext.userId,
+        ownerId,
+        prisma,
+      );
+      workspaceId = workspace.id;
+    }
+  }
 
   return {
-    workspaceId: workspace.workspaceId,
-    // The store this request is for, which `requireDriveFileAccess` has
+    workspaceId,
+    // The store this request is for, which the Drive gate above has
     // just authorized — not the caller's active organization, which an
     // API-key or OAuth context never has.
     actor: resolveFileActor(userContext, {
