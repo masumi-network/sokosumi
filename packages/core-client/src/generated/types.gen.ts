@@ -6441,6 +6441,7 @@ export type TableColumn = {
     options?: Array<string>;
     width: number | null;
     wrap: boolean | null;
+    defaultValue: string | number | boolean | Array<string> | null;
     tableId: string;
     position: number;
     version: number;
@@ -54642,6 +54643,7 @@ export type PostDriveTablesData = {
             options?: Array<string>;
             width?: number | null;
             wrap?: boolean | null;
+            defaultValue?: string | number | boolean | Array<string> | null;
         }>;
         rows?: Array<{
             id?: string;
@@ -54943,6 +54945,7 @@ export type PatchDriveTablesByIdData = {
             options?: Array<string>;
             width?: number | null;
             wrap?: boolean | null;
+            defaultValue?: string | number | boolean | Array<string> | null;
         }>;
     };
     headers?: {

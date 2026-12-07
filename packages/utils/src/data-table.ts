@@ -54,6 +54,8 @@ export const tableColumnInputSchema = z.object({
     .optional(),
   /** Presentational: wrap long values instead of clipping them to one line. */
   wrap: z.boolean().nullable().optional(),
+  /** Filled into a new row that leaves this column out; omitted keeps the stored value, null clears it. */
+  defaultValue: tableValueSchema.optional(),
 });
 export const tableFilterSchema = z.object({
   columnId: z.uuid(),

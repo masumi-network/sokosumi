@@ -18,7 +18,7 @@ import { dataTableService } from "@/lib/services/data-table.client";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 import { TABLE_TYPES } from "./table-create-dialog";
 import { isTableRejection } from "./table-mutations";
-import { tableError } from "./table-value";
+import { parseTableInput, tableError, tableValueText } from "./table-value";
 export function TableColumnDialog({
   table,
   column,
@@ -37,6 +37,9 @@ export function TableColumnDialog({
   const [description, setDescription] = useState(column?.description ?? "");
   const [type, setType] = useState<TableColumn["type"]>(column?.type ?? "text");
   const [options, setOptions] = useState(column?.options?.join("; ") ?? "");
+  const [defaultText, setDefaultText] = useState(() =>
+    tableValueText(column?.defaultValue ?? null),
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [reviewConflict, setReviewConflict] = useState(false);
@@ -60,15 +63,25 @@ export function TableColumnDialog({
   async function handleSave() {
     setPending(true);
     try {
+      const optionList = splitOptions(options);
+      let defaultValue: TableColumn["defaultValue"] = null;
+      if (type !== "last_updated")
+        try {
+          defaultValue = parseTableInput(
+            { type, options: optionList },
+            defaultText,
+          );
+        } catch {
+          setError(t("defaultValueInvalid"));
+          return;
+        }
       const next = {
         id: columnId,
         name,
         description,
         type,
-        options: options
-          .split(";")
-          .map((value) => value.trim())
-          .filter(Boolean),
+        options: optionList,
+        defaultValue,
       };
       const body = request ?? {
         key: crypto.randomUUID(),
@@ -170,9 +183,10 @@ export function TableColumnDialog({
                 "bg-background h-10 rounded-md border px-3 py-2",
               )}
               value={type}
-              onChange={(event) =>
-                setType(event.target.value as TableColumn["type"])
-              }
+              onChange={(event) => {
+                setType(event.target.value as TableColumn["type"]);
+                setDefaultText("");
+              }}
             >
               {TABLE_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -196,6 +210,14 @@ export function TableColumnDialog({
               />
             </div>
           )}
+          {type !== "last_updated" && (
+            <ColumnDefaultField
+              type={type}
+              options={splitOptions(options)}
+              value={defaultText}
+              onChange={setDefaultText}
+            />
+          )}
           {error && (
             <p role="alert" className="text-destructive text-sm">
               {error}
@@ -213,5 +235,73 @@ export function TableColumnDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function splitOptions(text: string) {
+  return text
+    .split(";")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+/** The value a new row starts with, typed as a cell of this column. */
+function ColumnDefaultField({
+  type,
+  options,
+  value,
+  onChange,
+}: {
+  type: TableColumn["type"];
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const t = useTranslations("App.Tables");
+  const choices =
+    type === "checkbox"
+      ? [
+          ["true", t("yes")],
+          ["false", t("no")],
+        ]
+      : type === "single_select"
+        ? options.map((option) => [option, option])
+        : null;
+  const shared = {
+    id: "column-default",
+    "aria-describedby": "column-default-hint",
+    value,
+  };
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="column-default">{t("defaultValue")}</Label>
+      {choices ? (
+        <select
+          {...shared}
+          className={withEditableTextSize(
+            "bg-background h-10 rounded-md border px-3 py-2",
+          )}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">{t("defaultValueNone")}</option>
+          {choices.map(([option, label]) => (
+            <option key={option} value={option}>
+              {label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <Input
+          {...shared}
+          type={
+            type === "date" ? "date" : type === "number" ? "number" : "text"
+          }
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      <p id="column-default-hint" className="text-muted-foreground text-sm">
+        {t("defaultValueHint")}
+      </p>
+    </div>
   );
 }

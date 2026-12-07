@@ -12,6 +12,7 @@ import {
   tableQuerySchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
+  withColumnDefaults,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import {
@@ -26,7 +27,7 @@ import {
   unprocessableEntity,
 } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
-import { jsonInput } from "@/helpers/prisma-json";
+import { jsonInput, nullableJsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { AuthenticationContext } from "@/middleware/auth";
@@ -321,6 +322,7 @@ function columnData({
   id,
   width,
   wrap,
+  defaultValue,
   ...column
 }: z.output<typeof tableColumnInputSchema>) {
   return {
@@ -328,7 +330,26 @@ function columnData({
     id: id ?? randomUUID(),
     ...(width !== undefined && { width }),
     ...(wrap !== undefined && { wrap }),
+    ...(defaultValue !== undefined && {
+      defaultValue: nullableJsonInput(defaultValue),
+    }),
   };
+}
+/** A default must be a value its column would accept in a cell. */
+function assertDefaultFits(
+  column: z.output<typeof tableColumnInputSchema> & { id: string },
+  defaultValue: unknown,
+) {
+  if (defaultValue == null) return;
+  const parsed = tableValuesSchema.safeParse({ [column.id]: defaultValue });
+  try {
+    if (!parsed.success) throw new Error();
+    validateTableValues([column], parsed.data, {});
+  } catch {
+    throw unprocessableEntity(
+      `${column.name}: the default value does not fit this column`,
+    );
+  }
 }
 
 function rowData({
@@ -436,13 +457,23 @@ export async function createDataTable(
         },
         include: tableInclude,
       });
-      for (const row of body.rows)
-        validateTableValues(columns, row.values, row.evidence);
+      const parsedColumns = body.columns.map((column, index) => ({
+        ...column,
+        id: columns[index]!.id,
+      }));
+      for (const column of parsedColumns)
+        assertDefaultFits(column, column.defaultValue);
+      const rows = body.rows.map((row) => ({
+        ...row,
+        values: withColumnDefaults(parsedColumns, row.values),
+      }));
+      for (const row of rows)
+        validateTableValues(parsedColumns, row.values, row.evidence);
       // Bounded bulk inserts: a Core-built table of a thousand rows stays a
       // handful of statements inside the one transaction.
-      for (let start = 0; start < body.rows.length; start += 200) {
+      for (let start = 0; start < rows.length; start += 200) {
         const created = await tx.tableRow.createManyAndReturn({
-          data: body.rows
+          data: rows
             .slice(start, start + 200)
             .map((row) => ({ ...rowData(row), tableId: table.id })),
         });
@@ -528,6 +559,13 @@ export async function mutateDataTable(
           );
         for (const [position, column] of columns.entries()) {
           const previous = table.columns.find((item) => item.id === column.id);
+          const input = body.columns[position]!;
+          assertDefaultFits(
+            { ...input, id: column.id },
+            input.defaultValue === undefined
+              ? previous?.defaultValue
+              : input.defaultValue,
+          );
           if (
             previous &&
             (previous.type !== column.type ||
@@ -839,7 +877,11 @@ export async function batchTableRows(
         );
       const rows = [];
       const audit: Prisma.TableChangeCreateManyInput[] = [];
-      for (const row of body.insert) {
+      for (const insert of body.insert) {
+        const row = {
+          ...insert,
+          values: withColumnDefaults(columns, insert.values),
+        };
         validateTableValues(columns, row.values, row.evidence);
         const created = await tx.tableRow.create({
           data: { ...rowData(row), tableId: id },

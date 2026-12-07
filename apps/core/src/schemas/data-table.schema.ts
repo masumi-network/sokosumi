@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   tableColumnInputSchema,
   tableEvidenceSchema,
+  tableValueSchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
 } from "@sokosumi/utils";
@@ -14,6 +15,7 @@ export const tableColumnSchema = tableColumnInputSchema
     version: z.int(),
     width: z.int().nullable(),
     wrap: z.boolean().nullable(),
+    defaultValue: tableValueSchema,
   })
   .openapi("TableColumn");
 export const tableRowSchema = z

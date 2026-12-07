@@ -1,0 +1,186 @@
+/**
+ * A column default fills a new row that leaves the column out, for every
+ * writer (New row, CSV append, a Soko Bot). An explicit blank stays blank, and
+ * a default must be a value the column would accept in a cell.
+ */
+import { randomUUID } from "node:crypto";
+import { tableMutationSchema } from "@sokosumi/utils";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import prisma from "@/lib/db/prisma";
+import {
+  batchTableRows,
+  createDataTable,
+  mutateDataTable,
+  type TableActor,
+} from "./data-table";
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  process.env.DATABASE_URL?.startsWith("postgres");
+
+const userId = randomUUID();
+const workspaceId = randomUUID();
+const actor: TableActor = {
+  workspaceId,
+  userId,
+  actorId: userId,
+  actorKind: "user",
+};
+
+describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
+  beforeAll(async () => {
+    await prisma.user.create({
+      data: {
+        id: userId,
+        name: "Defaults test",
+        email: `defaults-${userId}@sokosumi.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await prisma.workspace.create({ data: { id: workspaceId, userId } });
+  });
+  afterAll(async () => {
+    await prisma.dataTable.deleteMany({ where: { workspaceId } });
+    await prisma.workspace.deleteMany({ where: { id: workspaceId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  });
+
+  it("fills left-out columns on insert, keeps explicit blanks, and can be changed or cleared", async () => {
+    const nameId = randomUUID();
+    const statusId = randomUUID();
+    const table = await createDataTable(actor, {
+      key: randomUUID(),
+      title: "Leads",
+      description: "",
+      columns: [
+        {
+          id: nameId,
+          name: "Name",
+          type: "text",
+          description: "",
+          options: [],
+        },
+        {
+          id: statusId,
+          name: "Status",
+          type: "single_select",
+          description: "",
+          options: ["New", "Won"],
+          defaultValue: "New",
+        },
+      ],
+      rows: [{ values: { [nameId]: "Ada" }, evidence: {} }],
+    });
+    expect(table.columns[1]).toMatchObject({ defaultValue: "New" });
+    expect(table.columns[0]).toMatchObject({ defaultValue: null });
+    const created = await prisma.tableRow.findFirstOrThrow({
+      where: { tableId: table.id },
+    });
+    expect(created.values).toEqual({ [nameId]: "Ada", [statusId]: "New" });
+
+    const batch = await batchTableRows(actor, table.id, {
+      key: randomUUID(),
+      insert: [
+        { values: {}, evidence: {} },
+        { values: { [statusId]: null }, evidence: {} },
+        { values: { [statusId]: "Won" }, evidence: {} },
+      ],
+      patch: [],
+    });
+    expect(batch.rows.map((row) => row.values[statusId])).toEqual([
+      "New",
+      null,
+      "Won",
+    ]);
+
+    // A writer that lists columns without a default keeps the stored one.
+    const renamed = await mutateDataTable(
+      actor,
+      table.id,
+      tableMutationSchema.parse({
+        key: randomUUID(),
+        version: table.version,
+        columns: [
+          { id: nameId, name: "Name", type: "text" },
+          {
+            id: statusId,
+            name: "Stage",
+            type: "single_select",
+            options: ["New", "Won"],
+          },
+        ],
+      }),
+    );
+    expect(renamed.columns[1]).toMatchObject({
+      name: "Stage",
+      defaultValue: "New",
+    });
+
+    const cleared = await mutateDataTable(
+      actor,
+      table.id,
+      tableMutationSchema.parse({
+        key: randomUUID(),
+        version: renamed.version,
+        columns: [
+          renamed.columns[0],
+          { ...renamed.columns[1], defaultValue: null },
+        ],
+      }),
+    );
+    expect(cleared.columns[1]).toMatchObject({ defaultValue: null });
+    const after = await batchTableRows(actor, table.id, {
+      key: randomUUID(),
+      insert: [{ values: {}, evidence: {} }],
+      patch: [],
+    });
+    expect(after.rows[0]?.values).toEqual({});
+  });
+
+  it("rejects a default the column would not accept", async () => {
+    const column = {
+      id: randomUUID(),
+      name: "Status",
+      type: "single_select" as const,
+      description: "",
+      options: ["New"],
+    };
+    await expect(
+      createDataTable(actor, {
+        key: randomUUID(),
+        title: "Bad default",
+        description: "",
+        columns: [{ ...column, defaultValue: "Lost" }],
+        rows: [],
+      }),
+    ).rejects.toThrow();
+    const table = await createDataTable(actor, {
+      key: randomUUID(),
+      title: "Good default",
+      description: "",
+      columns: [{ ...column, defaultValue: "New" }],
+      rows: [],
+    });
+    // Removing the option the stored default uses is refused too.
+    await expect(
+      mutateDataTable(
+        actor,
+        table.id,
+        tableMutationSchema.parse({
+          key: randomUUID(),
+          version: table.version,
+          columns: [
+            {
+              id: column.id,
+              name: "Status",
+              type: "single_select",
+              options: ["Won"],
+            },
+          ],
+        }),
+      ),
+    ).rejects.toThrow("default");
+  });
+});
