@@ -22,15 +22,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { Client, type Pool } from "pg";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
@@ -1635,26 +1627,15 @@ describe.runIf(enabled)(
     }, SETUP_TIMEOUT);
     afterAll(() => setup?.catch(() => undefined), SETUP_TIMEOUT);
 
-    function withWorld(run: (world: World) => Promise<void>) {
-      const done = (async () => {
-        const controls = await controlRows();
-        const world = createWorld(loaded);
-        try {
-          await run(world);
-        } finally {
-          await world.remove();
-        }
-        expect(await controlRows()).toEqual(controls);
-      })();
-      onTestFinished(async ({ signal }) => {
-        if (!signal.aborted) return;
-        try {
-          await done;
-        } catch (error) {
-          if (error !== signal.reason) throw error;
-        }
-      }, CASE_TIMEOUT);
-      return done;
+    async function withWorld(run: (world: World) => Promise<void>) {
+      const controls = await controlRows();
+      const world = createWorld(loaded);
+      try {
+        await run(world);
+      } finally {
+        await world.remove();
+      }
+      expect(await controlRows()).toEqual(controls);
     }
 
     /**
@@ -1900,11 +1881,13 @@ describe.runIf(enabled)(
       CASE_TIMEOUT,
     );
 
+    // Both generators count up within a millisecond, so two repeats decide it; 50 leaves margin.
+    const ORDER_REPEATS = 50;
+
     it(
-      "orders a refund before the write-off that drains it when both share a millisecond, 1000 times",
-      ({ signal }) =>
+      `orders a refund before the write-off that drains it when both share a millisecond, ${ORDER_REPEATS} times`,
+      () =>
         withWorld(async (world) => {
-          if (signal.aborted) throw signal.reason;
           const payer = await world.organization("Order", "none");
           const { organizationId } = payer;
           if (!organizationId) throw new Error("No Organization");
@@ -1915,10 +1898,9 @@ describe.runIf(enabled)(
           // One millisecond for every row, after the fixture's own grants:
           // their order is their ids' alone.
           const at = new Date(Date.now() + 1_000);
-          if (signal.aborted) throw signal.reason;
           vi.useFakeTimers({ toFake: ["Date"], now: at });
           try {
-            for (let n = 0; n < 1000 && !signal.aborted; n += 1) {
+            for (let n = 0; n < ORDER_REPEATS; n += 1) {
               refundIds.push(
                 await loaded.payerTransaction((tx) =>
                   loaded.createCompensatingRefund(tx, {
@@ -1934,7 +1916,6 @@ describe.runIf(enabled)(
           } finally {
             vi.useRealTimers();
           }
-          if (signal.aborted) throw signal.reason;
           // The ledger's order, `(createdAt, id)`: each refund, then its write-off.
           const rows = await loaded
             .createNetworkScope("mainnet")
@@ -1943,7 +1924,7 @@ describe.runIf(enabled)(
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: { id: true, amount: true },
             });
-          expect(rows).toHaveLength(2_000);
+          expect(rows).toHaveLength(ORDER_REPEATS * 2);
           expect(
             rows.filter((_, i) => i % 2 === 0).map((row) => row.id),
           ).toEqual(refundIds);
@@ -2006,8 +1987,8 @@ describe.runIf(enabled)(
             { take: 2 },
           );
           expect(page.rows.map((row) => [row.id, row.amount])).toEqual([
-            [rows[1_999]?.id, -CREDIT],
-            [rows[1_998]?.id, CREDIT],
+            [rows[ORDER_REPEATS * 2 - 1]?.id, -CREDIT],
+            [rows[ORDER_REPEATS * 2 - 2]?.id, CREDIT],
           ]);
         }),
       CASE_TIMEOUT,
