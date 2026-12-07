@@ -283,6 +283,26 @@ describe("TikTokStudio", () => {
     );
   });
 
+  it("keeps the draft and says why when the script writer cannot be reached", async () => {
+    writeScriptsMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderStudio();
+
+    fireEvent.click(screen.getByRole("button", { name: "writeForMe" }));
+
+    expect(await screen.findByText("scriptsFailed")).toBeInTheDocument();
+    expect(screen.getByLabelText("script")).toHaveValue(SCRIPT);
+  });
+
+  it("keeps the draft and says the video may have started when the request is lost", async () => {
+    startTalkingVideoMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderStudio();
+
+    fireEvent.click(screen.getByRole("button", { name: "create" }));
+
+    expect(await screen.findByText("startUncertain")).toBeInTheDocument();
+    expect(screen.getByLabelText("script")).toHaveValue(SCRIPT);
+  });
+
   it("names a script that speaks as a customer beside the script", async () => {
     startTalkingVideoMock.mockResolvedValue({
       ok: false,

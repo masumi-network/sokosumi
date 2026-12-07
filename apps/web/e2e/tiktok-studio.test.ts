@@ -9,7 +9,8 @@ import { createMailbox } from "./mailbox.ts";
 // A new user's first visit to TikTok Studio: reach it through the app's own
 // navigation (the You page on a phone, the sidebar elsewhere), create a
 // project from its prompt, pick a presenter (the voice follows them), write a
-// script, read the cost, then switch to their own photo and confirm consent.
+// script, read the cost, lose the connection while asking for script ideas
+// (the draft stays), then switch to their own photo and confirm consent.
 // Making a video costs credits, so the spec stops before "Make video", and a
 // new user has no video yet to open on the stage. Each size signs up its own
 // disposable mail.tm inbox.
@@ -122,6 +123,21 @@ for (const { name: size, ...viewport } of SIZES) {
         .getByText(/^Stop scrolling\. Most people/)
         .waitFor();
       await shot("3-cost");
+
+      // A lost connection keeps the studio and the draft, and says what failed.
+      await context.setOffline(true);
+      await form.getByRole("button", { name: "Write it for me" }).click();
+      await form
+        .getByText(
+          "Unable to write scripts right now. Try again, or write your own.",
+        )
+        .waitFor();
+      assert.equal(
+        await form.getByRole("textbox", { name: "Script" }).inputValue(),
+        SCRIPT,
+      );
+      await shot("3b-offline");
+      await context.setOffline(false);
 
       const chooser = page.waitForEvent("filechooser");
       await form.getByRole("button", { name: "You" }).click();

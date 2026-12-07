@@ -339,12 +339,13 @@ export function TikTokStudio({
   function handleWrite() {
     setProblem(null);
     startWriting(async () => {
+      // A call that never reaches the server rejects; it must not end the page and its draft.
       const result = await writeTalkingVideoScripts({
         projectId,
         languageCode,
         ...(short ? { format: short } : {}),
-      });
-      if (!result.ok || result.value.length === 0) {
+      }).catch(() => null);
+      if (!result?.ok || result.value.length === 0) {
         setProblem({ step: "script", message: t("scriptsFailed") });
         return;
       }
@@ -357,8 +358,8 @@ export function TikTokStudio({
     setProblem(null);
     const idempotencyKey = `ui:${crypto.randomUUID()}`;
     startStarting(async () => {
-      const result = short
-        ? await startShortVideo({
+      const request = short
+        ? startShortVideo({
             projectId,
             format: short,
             script: trimmed,
@@ -371,7 +372,7 @@ export function TikTokStudio({
             shapes,
             idempotencyKey,
           })
-        : await startTalkingVideo({
+        : startTalkingVideo({
             projectId,
             modelId: model.id,
             script: trimmed,
@@ -387,6 +388,12 @@ export function TikTokStudio({
             shapes,
             idempotencyKey,
           });
+      // Lost on the way: the video may have started, so say so rather than end the page.
+      const result = await request.catch(() => null);
+      if (!result) {
+        setProblem({ step: "make", message: t("startUncertain") });
+        return;
+      }
       if (!result.ok) {
         const testimonial = result.kind === "talking_video_testimonial";
         setProblem({
@@ -424,8 +431,8 @@ export function TikTokStudio({
       const result = await prepareStudioAssetSocialMedia({
         projectId,
         assetId: asset.id,
-      });
-      if (!result.ok) {
+      }).catch(() => null);
+      if (!result?.ok) {
         toast.error(t("postFailed"));
         return;
       }
