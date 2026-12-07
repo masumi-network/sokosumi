@@ -90,7 +90,12 @@ async function readSide(db: Client, schema: string, owner: string) {
   for (const row of rows) {
     const d = row.details;
     if (
-      d.options?.length ||
+      ((row.kind !== "index" || d.backedByConstraint) && d.options?.length) ||
+      d.valid === false ||
+      d.ready === false ||
+      (d.accessMethod && d.accessMethod !== "heap") ||
+      (d.constraintKind === "n" &&
+        /\b(NOT VALID|NO INHERIT)$/.test(row.definition ?? "")) ||
       d.comment ||
       d.acl ||
       d.rowTypeAcl ||
@@ -184,6 +189,7 @@ function emit(rows: CatalogObject[], functions?: string) {
   } else {
     for (const row of of("function")) statements.push(definition(row) + ";");
   }
+  statements.push("RESET check_function_bodies;");
   for (const row of constraints) {
     if (row.details.constraintKind === "n") continue;
     const add = `ALTER TABLE ${quote(row.table)} ADD CONSTRAINT ${quote(row.name)} `;

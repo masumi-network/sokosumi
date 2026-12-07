@@ -88,6 +88,8 @@ interface Details {
   constraintKind?: string;
   constraintColumn?: string;
   backedByConstraint?: boolean;
+  valid?: boolean;
+  ready?: boolean;
   enabled?: string;
   sequenceDefinition?: string[];
   owner?: string;
@@ -195,7 +197,7 @@ SELECT * FROM (
   UNION ALL
   SELECT 'index', r.schema, r.relname, x.relname, pg_catalog.pg_get_indexdef(x.oid, 0, true),
     jsonb_strip_nulls(jsonb_build_object('comment', md5(pg_catalog.obj_description(x.oid, 'pg_class')),
-      'backedByConstraint', EXISTS (
+      'options', x.reloptions, 'backedByConstraint', EXISTS (
       SELECT FROM pg_catalog.pg_constraint co WHERE co.conindid = x.oid AND co.conrelid = r.oid
         AND co.contype IN ('p', 'u', 'x')), 'valid', i.indisvalid, 'ready', i.indisready))
   FROM relations r JOIN pg_catalog.pg_index i ON i.indrelid = r.oid

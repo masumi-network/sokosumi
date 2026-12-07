@@ -10,6 +10,7 @@ import {
   readdir,
   readFile,
   rm,
+  writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -285,6 +286,35 @@ describe.skipIf(!source)("Network baselines", () => {
     sameCatalog(schema, await catalog(target));
   }, 30_000);
 
+  it.each(["shared", "mainnet"] as const)(
+    "%s checks SQL function bodies in the next migration of the same deploy",
+    async (schema) => {
+      const target = await create();
+      if (schema === "mainnet") assert.equal(deploy(target, out, "shared"), 0);
+      const side = schema === "shared" ? "shared" : "network";
+      const dir = await mkdtemp(join(work, "follow-up-"));
+      await cp(join(out, side), join(dir, side), { recursive: true });
+      const name = "20261207000001_bad_function";
+      const followUp = join(dir, side, "migrations", name);
+      await mkdir(followUp);
+      await writeFile(
+        join(followUp, "migration.sql"),
+        "CREATE FUNCTION broken() RETURNS int LANGUAGE sql AS $$ SELECT id FROM missing_baseline_table $$;",
+      );
+      expect(deploy(target, dir, schema)).not.toBe(0);
+      const failure = await withClient(target, (db) =>
+        db.query(
+          `SELECT logs FROM ${quote(schema)}._prisma_migrations WHERE migration_name = $1 AND finished_at IS NULL`,
+          [name],
+        ),
+      );
+      expect(failure.rows[0]?.logs).toContain(
+        'relation "missing_baseline_table" does not exist',
+      );
+    },
+    30_000,
+  );
+
   it.each([
     ["B6", "other", true],
     ["D4", "mainnet", false],
@@ -306,7 +336,7 @@ describe.skipIf(!source)("Network baselines", () => {
     30_000,
   );
 
-  it.each([
+  it.for([
     [
       "missing schema",
       "DROP SCHEMA preprod CASCADE",
@@ -322,6 +352,38 @@ describe.skipIf(!source)("Network baselines", () => {
       "reloptions",
       "ALTER TABLE shared.vendor SET (fillfactor=75)",
       /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "invalid index",
+      "CREATE INDEX baseline_idx ON shared.vendor(slug); UPDATE pg_catalog.pg_index SET indisvalid = false WHERE indexrelid = 'shared.baseline_idx'::regclass",
+      /Unsupported attributes: .*baseline_idx/,
+    ],
+    [
+      "index that is not ready",
+      "CREATE INDEX baseline_idx ON shared.vendor(slug); UPDATE pg_catalog.pg_index SET indisready = false WHERE indexrelid = 'shared.baseline_idx'::regclass",
+      /Unsupported attributes: .*baseline_idx/,
+    ],
+    [
+      "non-heap table access method",
+      "CREATE ACCESS METHOD baseline_heap TYPE TABLE HANDLER heap_tableam_handler; ALTER TABLE shared.vendor SET ACCESS METHOD baseline_heap",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "constraint-backed index options",
+      "ALTER INDEX shared.vendor_pkey SET (fillfactor=75)",
+      /Unsupported attributes: .*vendor_pkey/,
+    ],
+    [
+      "NOT VALID on NOT NULL (PostgreSQL 18)",
+      'ALTER TABLE shared.vendor ADD CONSTRAINT baseline_nn NOT NULL "logoLight" NOT VALID',
+      /Unsupported attributes: .*baseline_nn/,
+      18,
+    ],
+    [
+      "NO INHERIT on NOT NULL (PostgreSQL 18)",
+      "CREATE TABLE shared.baseline_extra(id int CONSTRAINT baseline_nn NOT NULL NO INHERIT)",
+      /Unsupported attributes: .*baseline_nn/,
+      18,
     ],
     [
       "comment",
@@ -375,7 +437,9 @@ describe.skipIf(!source)("Network baselines", () => {
     ],
   ] as const)(
     "B7 refuses a reference with %s",
-    async (_, ddl, reason) => {
+    { timeout: 30_000 },
+    async ([, ddl, reason, onlyMajor], { skip }) => {
+      skip(onlyMajor !== undefined && major !== onlyMajor);
       const copy = await create(ref);
       const dir = await mkdtemp(join(work, "refusal-"));
       await withClient(copy, async (db) => {
@@ -386,8 +450,26 @@ describe.skipIf(!source)("Network baselines", () => {
       });
       assert.deepEqual(await readdir(dir), []);
     },
-    30_000,
   );
+
+  it("preserves options on a plain index", async () => {
+    const copy = await create(ref);
+    const dir = join(work, "index-options");
+    await withClient(copy, async (db) => {
+      await db.query(
+        "CREATE INDEX baseline_idx ON shared.vendor(slug) WITH (fillfactor=75)",
+      );
+      await generateBaselines(db, dir, migration);
+    });
+    const target = await create();
+    assert.equal(deploy(target, dir, "shared"), 0);
+    const index = await withClient(target, (db) =>
+      db.query(
+        "SELECT reloptions FROM pg_catalog.pg_class WHERE oid = 'shared.baseline_idx'::regclass",
+      ),
+    );
+    assert.deepEqual(index.rows[0].reloptions, ["fillfactor=75"]);
+  }, 30_000);
 
   it("keeps a caller's transaction open", async () => {
     const dir = await mkdtemp(join(work, "transaction-"));
