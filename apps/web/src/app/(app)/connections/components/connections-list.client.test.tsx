@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "@/../messages/en.json";
@@ -270,5 +276,66 @@ describe("ConnectionsList", () => {
   it("shows a retry state when the list could not load", () => {
     ui(null);
     expect(screen.getByRole("alert").textContent).toContain("Could not load");
+  });
+
+  it("sends Connect to Soko Bot setup when the service needs a Soko Bot first", () => {
+    ui({
+      configured: true,
+      hiddenToolkits: [],
+      connections: [
+        row({
+          provider: "gmail",
+          name: "Gmail",
+          manageHref: "/personal-assistant",
+        }),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Gmail" }));
+    expect(m.push).toHaveBeenCalledWith("/personal-assistant");
+    expect(m.startConnect).not.toHaveBeenCalled();
+  });
+
+  it("frees Connect again when Back returns from the provider", async () => {
+    let settle = (_: null) => {};
+    m.startConnect.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+    );
+    ui();
+    const connect = screen.getByRole("button", { name: "Connect Outlook" });
+    fireEvent.click(connect);
+    await waitFor(() => expect(connect.getAttribute("aria-busy")).toBe("true"));
+    const back = new Event("pageshow") as PageTransitionEvent;
+    Object.defineProperty(back, "persisted", { value: true });
+    act(() => {
+      window.dispatchEvent(back);
+    });
+    expect(connect.getAttribute("aria-busy")).toBeNull();
+    await act(async () => settle(null));
+  });
+
+  it("moves focus into the detail sheet", async () => {
+    ui();
+    const card = screen.getByRole("button", { name: "Outlook" });
+    card.focus();
+    fireEvent.click(card);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+  });
+
+  it("returns focus to the card when the detail sheet closes at once", async () => {
+    ui();
+    const card = screen.getByRole("button", { name: "Outlook" });
+    card.focus();
+    fireEvent.click(card);
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(card));
   });
 });

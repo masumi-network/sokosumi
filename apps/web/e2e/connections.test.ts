@@ -6,13 +6,11 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
 
-// A new user per size (disposable mail.tm inbox) opens Connections through
-// the app's own navigation. Connected apps finishes loading into its empty
-// state and says so in its status region; a filter that matches nothing
-// leaves no empty Sign-in or apps box behind; Set up MCP in the empty state
-// opens the MCP tab in place and focuses it; returning to Connected apps
-// shows the list at once and reads it again in the background. Signs up
-// nobody else and connects no account.
+// A new user per size (disposable mail.tm inbox) who skips Soko Bot setup
+// opens Connections through the app's own navigation. The list loads without
+// a Soko Bot; a search that matches nothing says so; a service's detail sheet
+// takes focus and gives it back to its card on Escape; Connect on a Soko Bot
+// service opens Soko Bot setup instead of failing. Connects no account.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 
@@ -71,7 +69,7 @@ afterAll(() => browser.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
   describe(size, () => {
-    test("a new user reads Connections' loading, empty and no-match states", async () => {
+    test("a new user without a Soko Bot opens Connections, a service's sheet and Connect", async () => {
       const context = await browser.newContext({
         viewport,
         isMobile,
@@ -81,10 +79,6 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       page.setDefaultTimeout(30_000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      let consentReads = 0;
-      page.on("request", (request) => {
-        if (request.url().includes("/oauth2/get-consents")) consentReads++;
-      });
 
       const mailbox = await createMailbox();
       await page.goto(`${BASE_URL}/signup`);
@@ -117,55 +111,46 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page
         .getByRole("heading", { name: "Connections", level: 1 })
         .waitFor();
-      const apps = page.getByRole("tabpanel", { name: "Connected apps" });
-      const status = apps.getByRole("status");
-      await apps.getByText("No connected apps yet").waitFor();
-      assert.equal(await status.textContent(), "Connected apps loaded");
-      await shot(page, size, "1-empty");
-
-      // A filter that matches nothing leaves no empty Sign-in list box.
-      const filter = page.getByRole("searchbox", { name: "Filter this list" });
-      await filter.fill("github");
-      await page.getByText("No matches").waitFor();
-      const signIn = page.getByTestId("connections-sign-in");
+      // No Soko Bot yet: the list still loads (it was a 500 before).
+      await page
+        .getByRole("heading", { name: "Calendar & mail", level: 3 })
+        .waitFor();
       assert.equal(
-        await signIn.locator(".rounded-xl.border").count(),
+        await page.getByText("Could not load connections.").count(),
         0,
-        "empty Sign-in box left behind",
       );
-      await shot(page, size, "2-no-match");
-      await filter.fill("");
+      await shot(page, size, "1-list");
 
-      // Set up MCP, by keyboard: the MCP tab opens in place and takes focus.
-      await apps.getByRole("button", { name: "Set up MCP" }).focus();
-      await page.keyboard.press("Enter");
-      const mcpTab = page.getByRole("tab", { name: "MCP" });
-      await page.getByText("MCP server URL").waitFor();
-      assert.equal(await mcpTab.getAttribute("aria-selected"), "true");
-      assert.ok(
-        await mcpTab.evaluate((tab) => tab === document.activeElement),
-        "MCP tab not focused after Set up MCP",
-      );
-      await page.waitForURL((url) => url.searchParams.get("tab") === "mcp");
-      await shot(page, size, "3-set-up-mcp");
-
-      // Back from MCP: the list shows at once and is read again.
-      const readsBefore = consentReads;
-      await page.getByRole("tab", { name: "Connected apps" }).click();
-      await apps.getByText("No connected apps yet").waitFor({
-        timeout: 2_000,
+      const search = page.getByRole("searchbox", {
+        name: "Search connections",
       });
-      assert.equal(
-        await page.getByTestId("authorized-clients-loading").count(),
-        0,
-        "skeleton shown on tab return",
+      await search.fill("zzz-nothing");
+      await page.getByText("No connections match.").waitFor();
+      await shot(page, size, "2-no-match");
+      await search.fill("gmail");
+
+      // The detail sheet takes focus and returns it to its card on Escape.
+      const card = page.getByRole("button", { name: "Gmail", exact: true });
+      await card.click();
+      const sheet = page.getByRole("dialog", { name: "Gmail" });
+      await sheet.waitFor();
+      await page.waitForFunction(() =>
+        document.activeElement?.closest("[role=dialog]"),
       );
-      const deadline = Date.now() + 15_000;
-      while (consentReads === readsBefore && Date.now() < deadline) {
-        await page.waitForTimeout(250);
-      }
-      assert.ok(consentReads > readsBefore, "no background read on tab return");
-      await shot(page, size, "4-tab-return");
+      await shot(page, size, "3-detail");
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      await page.waitForFunction(
+        () => document.activeElement?.textContent?.trim() === "Gmail",
+      );
+
+      // Without a Soko Bot, Connect opens Soko Bot setup.
+      await page.getByRole("button", { name: "Connect Gmail" }).click();
+      await page.waitForURL(`${BASE_URL}/personal-assistant`);
+      await page
+        .getByRole("heading", { name: "Name your Soko Bot", level: 1 })
+        .waitFor();
+      await shot(page, size, "4-setup");
 
       const overflow = await page.evaluate(
         () =>

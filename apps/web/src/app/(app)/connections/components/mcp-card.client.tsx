@@ -54,7 +54,6 @@ export function McpCard() {
           side="right"
           className="w-full gap-0 overflow-y-auto sm:max-w-md"
           aria-describedby={undefined}
-          onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <SheetHeader>
             <SheetTitle>{t("name")}</SheetTitle>

@@ -16,7 +16,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { type ComponentType, useState, useTransition } from "react";
+import { type ComponentType, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   type CalendarPrefs,
@@ -45,6 +45,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useConnectionReturn } from "@/hooks/effects/use-connection-return";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
 import {
   disconnectSokoBotIntegrationAction,
   listConnectionsAction,
@@ -109,6 +110,8 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<string[] | null>(null);
   const [, startTransition] = useTransition();
+  // The sheet has no trigger of its own, so it returns focus here on close.
+  const opener = useRef<HTMLElement | null>(null);
 
   async function reload() {
     const result = await listConnectionsAction({});
@@ -131,8 +134,15 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
     router.replace(pathname, { scroll: false });
   });
 
+  // Back from the provider restores this page from the back-forward cache
+  // with the connect still pending; free its button again.
+  useEventListener("window", "pageshow", (event) => {
+    if (event.persisted) setBusy(null);
+  });
+
   function connect(c: Connection) {
-    if (c.source !== "composio") {
+    // Not a Soko Bot service, or no Soko Bot yet: Core says where to go.
+    if (c.source !== "composio" || c.manageHref) {
       router.push(c.manageHref ?? pathname);
       return;
     }
@@ -167,6 +177,13 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
   }
 
   function openDetail(c: Connection) {
+    opener.current =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : document.querySelector<HTMLElement>(
+            `#connection-${c.provider} button`,
+          );
     setHidden(readHidden().hidden);
     setConfirming(false);
     setOpen(c);
@@ -357,6 +374,10 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
             onShowCalendar={(show) => showInCalendar(open, show)}
             onConfirm={setConfirming}
             onDisconnect={() => disconnect(open)}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              opener.current?.focus();
+            }}
           />
         )}
       </Sheet>
@@ -461,6 +482,7 @@ function ConnectionTile({
         connected && !reconnect ? (
           <Button
             size="sm"
+            className="hit-area"
             onClick={onOpen}
             aria-label={`${t("actions.manage")} ${c.name}`}
           >
@@ -469,7 +491,8 @@ function ConnectionTile({
         ) : (
           <Button
             size="sm"
-            disabled={busy}
+            className="hit-area"
+            loading={busy}
             onClick={onConnect}
             aria-label={`${t(`actions.${reconnect ? "reconnect" : "connect"}`)} ${c.name}`}
           >
@@ -489,6 +512,7 @@ function Detail({
   onShowCalendar,
   onConfirm,
   onDisconnect,
+  onCloseAutoFocus,
 }: {
   c: Connection;
   confirming: boolean;
@@ -497,6 +521,7 @@ function Detail({
   onShowCalendar: (show: boolean) => void;
   onConfirm: (confirming: boolean) => void;
   onDisconnect: () => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const t = useTranslations("App.Connections.List");
   const format = useFormatter();
@@ -508,7 +533,7 @@ function Detail({
       side="right"
       className="w-full gap-0 overflow-y-auto sm:max-w-md"
       aria-describedby={undefined}
-      onOpenAutoFocus={(e) => e.preventDefault()}
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       <SheetHeader>
         <SheetTitle>{c.name}</SheetTitle>
