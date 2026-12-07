@@ -109,12 +109,13 @@ export function onboardingStep(
   }
 
   // Cuso starts the first plan himself once the research ends; it is the
-  // Plan step only after the founder confirms the brand.
+  // Plan step only after the founder confirms the brand. If research is still
+  // wrapping up when they confirm, stay on planning while Core hands off.
   if (
     !strategy &&
-    work?.kind === "strategy" &&
-    work.status !== "done" &&
-    overview.brandBrainConfirmedAt
+    overview.brandBrainConfirmedAt &&
+    ((work?.kind === "strategy" && work.status !== "done") ||
+      (work?.kind === "research" && work.status === "running"))
   ) {
     return { step: "plan", phase: "planning" };
   }

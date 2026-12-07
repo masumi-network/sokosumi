@@ -224,6 +224,8 @@ interface PlanStepProps {
   onApprove: () => Promise<void>;
   /** The plan was just requested: wait for Cuso's work to show up. */
   starting?: boolean;
+  /** Refusal or error from an automatic strategy start attempt, shown beside retry. */
+  initialRefusal?: string | null;
   /** Set when the founder opened the plan again: leads on to where they were. */
   ahead?: { label: string; onClick: () => void };
   /** The top-up checkout; left out or null when this Cuso may not top up. */
@@ -264,6 +266,7 @@ export function PlanStep(props: PlanStepProps) {
     return (
       <WriteNeeded
         overview={overview}
+        initialRefusal={props.initialRefusal ?? null}
         onWrite={() => onRequest()}
         topUp={topUp}
         subscribe={subscribe}
@@ -294,7 +297,9 @@ function Planning({
 }: PlanningProps) {
   const work = overview.work;
   const running =
-    starting || (work?.kind === "strategy" && work.status === "running");
+    starting ||
+    ((work?.kind === "strategy" || work?.kind === "research") &&
+      work.status === "running");
   const noCredits = !running && overview.billing.availableCredits <= 0;
   const elapsed = useElapsed(work?.startedAt, running);
   const steps = work?.kind === "strategy" ? work.steps : [];
@@ -359,6 +364,7 @@ function Planning({
 
 interface WriteNeededProps {
   overview: CmoOverview;
+  initialRefusal?: string | null;
   onWrite: () => Promise<string | null>;
   topUp: StartTopUp | null;
   subscribe: StartTopUp | null;
@@ -368,13 +374,15 @@ interface WriteNeededProps {
 /** Brand is confirmed and nothing writes the plan: one button does. */
 function WriteNeeded({
   overview,
+  initialRefusal = null,
   onWrite,
   topUp,
   subscribe,
   skip,
 }: WriteNeededProps) {
   const [pending, startTransition] = useTransition();
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(initialRefusal);
+  const shownRefusal = refusal ?? initialRefusal;
   return (
     <section className="ob-wait">
       <div className="ob-lead">
@@ -400,9 +408,9 @@ function WriteNeeded({
           {pending ? "Starting…" : "Write my strategy"}
           {pending ? null : <ArrowRight size={16} aria-hidden="true" />}
         </button>
-        {refusal ? (
+        {shownRefusal ? (
           <Refusal
-            text={refusal}
+            text={shownRefusal}
             topUp={topUp}
             subscribe={subscribe}
             skip={skip}
@@ -529,8 +537,33 @@ export function PlanReview({
     send("Fitting your strategy to your answers", onUpdate).catch(() => {});
   };
 
-  // Before approval one line says what approving does; no post count.
-  const line = approved ? null : "Nothing goes out until you approve.";
+  const isChange = Boolean(asked || work?.change);
+  const reviewSteps = work?.kind === "strategy" ? work.steps : [];
+  const reviewWritingNow = writing
+    ? isChange
+      ? "Changing your strategy"
+      : (workNow(
+          reviewSteps,
+          planningChecklist(
+            reviewSteps,
+            strategy,
+            true,
+            overview.strategyShort ?? null,
+            overview.strategyCalendarIncomplete,
+          ),
+        ) ?? "Running final checks")
+    : null;
+
+  // Before approval one line says what approving does; while final checks or a
+  // change run, explain that the owner can already read the slides while
+  // Approve waits for Cuso to finish.
+  const line = approved
+    ? null
+    : writing
+      ? isChange
+        ? `You can read the strategy while ${AGENT_NAME} applies your change. Approve unlocks when he finishes.`
+        : "You can read through your strategy now. Approve unlocks as soon as final checks finish."
+      : "Nothing goes out until you approve.";
   // The short goal is the headline.
   const sentence = strategy.idea?.sentence ?? strategy.summary;
   const goal = outcomeLine(strategy) || firstClause(sentence);
@@ -568,9 +601,7 @@ export function PlanReview({
       ) : writing ? (
         <>
           <Loader2 size={16} className="spin" aria-hidden="true" />
-          {asked || work?.change
-            ? `${AGENT_NAME} is changing it`
-            : `${AGENT_NAME} is finishing`}
+          {isChange ? `${AGENT_NAME} is changing it` : "Final checks running"}
         </>
       ) : (
         <>
@@ -607,16 +638,7 @@ export function PlanReview({
       <div className="ob-lead">
         {/* Cuso leads the hiring step; the app's Strategy page has its own head. */}
         {readOnly ? null : (
-          <CusoScene
-            scene="planning"
-            now={
-              writing
-                ? asked
-                  ? "Changing your strategy"
-                  : "Finishing your strategy"
-                : null
-            }
-          />
+          <CusoScene scene="planning" now={reviewWritingNow} />
         )}
         {readOnly || !line ? null : <p className="muted">{line}</p>}
       </div>
@@ -984,7 +1006,13 @@ export function PlanReview({
                     pending={!approved}
                   />
                 ) : (
-                  <ResultsPanel strategy={strategy} approved={approved} />
+                  <ResultsPanel
+                    strategy={strategy}
+                    approved={approved}
+                    hasShopify={overview.measurement.some(
+                      (item) => item.provider === "shopify",
+                    )}
+                  />
                 )}
               </div>
               <button
