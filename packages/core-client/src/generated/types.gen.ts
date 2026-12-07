@@ -14232,6 +14232,7 @@ export type SeoAuditPlan = {
     insights?: Array<{
         fact: string;
         source: 'search_console' | 'analytics' | 'crawl' | 'keywords' | 'competitors' | 'backlinks';
+        implication?: string;
     }>;
     levers?: Array<{
         lever: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';

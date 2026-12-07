@@ -1,9 +1,11 @@
 "use client";
 
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, EyeOff, RotateCcw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoCopyButton, useSeoPlanStepInstructions } from "./seo-action-copy";
 import { SeoActionTaskButton } from "./seo-action-finding";
 import {
@@ -21,8 +23,8 @@ const LABEL_CLASS = "text-foreground font-medium";
 const RECORD_LINE = /^([a-f0-9]{64}|rankingData\.page\.ranked)$/u;
 /** The step shows the first evidence lines; the action's dialog has the rest. */
 const EVIDENCE_LINES = 3;
-/** A finger needs 44px; the shell asks 40px of its buttons, the plan's actions give more. */
-const TOUCH_CLASS = "min-h-11";
+/** A finger needs 44px on touch viewports while desktop keeps compact aligned 32px sm controls. */
+const TOUCH_CLASS = "max-sm:min-h-11";
 
 type SeoPlanStepItem = SeoPlanMessageModel["steps"][number];
 
@@ -35,12 +37,15 @@ export function SeoPlanStep({
   step,
   index,
   defaultOpen,
+  highlighted = false,
   lead,
   model,
 }: {
   step: SeoPlanStepItem;
   index: number;
   defaultOpen: boolean;
+  /** Highlighted when jumped to from an action popup in the Agent/Chat tab. */
+  highlighted?: boolean;
   /** The sentences the plan leads with: a reason that is one of them shows there, not here again. */
   lead: string;
   model: SeoWorkspaceModel;
@@ -48,6 +53,15 @@ export function SeoPlanStep({
   const ui = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
   const format = useFormatter();
+  const [open, setOpen] = useState(defaultOpen || highlighted);
+  const [dismissing, setDismissing] = useState(false);
+  const [prevHighlighted, setPrevHighlighted] = useState(highlighted);
+  if (highlighted && !prevHighlighted) {
+    setPrevHighlighted(true);
+    setOpen(true);
+  } else if (!highlighted && prevHighlighted) {
+    setPrevHighlighted(false);
+  }
   const reason = seoPlanExcerpt(step.why);
   const instructions = useSeoPlanStepInstructions(step);
   // A measurement can cite an older proposed fix. Keep its instructions and evidence grounded in the ranked step.
@@ -95,15 +109,74 @@ export function SeoPlanStep({
         .filter(Boolean)
         .join(" · ")
     : null;
-  async function toggleDismissed() {
-    return step.review.kind === "action"
-      ? model.setActionDismissed(step.review.action, !step.dismissed)
-      : model.setReviewDismissed(step.review.target, !step.dismissed);
+  const windowDate = step.window
+    ? new Date(`${step.window}-01T00:00:00Z`)
+    : null;
+  const windowLabel =
+    windowDate && !Number.isNaN(windowDate.getTime())
+      ? format.dateTime(windowDate, {
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC",
+        })
+      : null;
+  async function toggleDismissed(trigger: HTMLButtonElement | null) {
+    const scroller = trigger?.closest("main") ?? null;
+    const savedTop = scroller ? scroller.scrollTop : window.scrollY;
+    const row = trigger?.closest("li") ?? null;
+    const siblingSummary =
+      (
+        row?.nextElementSibling ?? row?.previousElementSibling
+      )?.querySelector<HTMLElement>("summary") ?? null;
+    const section = row?.closest("section") ?? null;
+    setDismissing(true);
+    try {
+      const ok =
+        step.review.kind === "action"
+          ? await model.setActionDismissed(step.review.action, !step.dismissed)
+          : await model.setReviewDismissed(step.review.target, !step.dismissed);
+      if (ok) {
+        requestAnimationFrame(() => {
+          if (scroller) {
+            scroller.scrollTop = savedTop;
+          } else {
+            window.scrollTo({ top: savedTop, behavior: "instant" });
+          }
+          const active = document.activeElement;
+          if (!active || active === document.body || !active.isConnected) {
+            const fallbackTarget = siblingSummary?.isConnected
+              ? siblingSummary
+              : (section?.querySelector<HTMLElement>(
+                  "[data-testid='seo-plan-dismissed'] summary, summary",
+                ) ?? null);
+            fallbackTarget?.focus({ preventScroll: true });
+          }
+        });
+      }
+      return ok;
+    } finally {
+      setDismissing(false);
+    }
   }
   return (
-    <li className="border-border border-b">
-      <details className="group min-w-0" open={defaultOpen}>
-        <summary className="hover:bg-quinary focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
+    <li
+      data-highlighted={highlighted ? "true" : undefined}
+      className={cn(
+        "border-border border-b",
+        highlighted &&
+          "bg-senary ring-ring my-1 rounded-lg px-3 ring-2 ring-inset",
+      )}
+    >
+      <details
+        className="group min-w-0"
+        open={open}
+        onToggle={(event) => {
+          const next = event.currentTarget.open;
+          setOpen(next);
+          if (highlighted && !next) model.setHighlightedAction?.(null);
+        }}
+      >
+        <summary className="hover:bg-accent focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
           <span
             aria-hidden
             className="text-muted-foreground group-open:text-foreground pt-0.5 text-sm font-semibold tabular-nums"
@@ -111,12 +184,14 @@ export function SeoPlanStep({
             {step.state === "done" ? <Check className="size-4" /> : index + 1}
           </span>
           <span className="min-w-0 space-y-1">
-            <h4
+            <span
+              role="heading"
+              aria-level={4}
               lang="en"
-              className="text-foreground text-sm leading-snug font-semibold break-words sm:text-base"
+              className="text-foreground block text-sm leading-snug font-semibold break-words sm:text-base"
             >
               {step.action}
-            </h4>
+            </span>
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
               {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
                   worst issue the step fixes is the check's own, and shows beside the rating, named apart. */}
@@ -152,7 +227,7 @@ export function SeoPlanStep({
             className="text-muted-foreground group-open:text-foreground mt-1 size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180"
           />
         </summary>
-        <div className="space-y-3 ps-9 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words">
+        <div className="space-y-3 ps-0 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words sm:ps-9">
           {reason.lead && !repeated(reason.lead) && (
             <p lang="en" className="text-foreground max-w-prose">
               {reason.lead}
@@ -201,14 +276,9 @@ export function SeoPlanStep({
               </ul>
             </div>
           ) : null}
-          {step.window ? (
+          {windowLabel ? (
             <p className="text-xs">
-              {ui("planMessage.window", {
-                month: format.dateTime(
-                  new Date(`${step.window}-01T00:00:00Z`),
-                  { month: "long", year: "numeric", timeZone: "UTC" },
-                ),
-              })}
+              {ui("planMessage.window", { month: windowLabel })}
             </p>
           ) : null}
           {/* The plan's own words for checking the step. */}
@@ -256,9 +326,13 @@ export function SeoPlanStep({
               ))}
             </ul>
           ) : null}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             {!step.dismissed && step.actions.length === 1 ? (
-              <SeoActionTaskButton action={step.actions[0]} model={model} />
+              <SeoActionTaskButton
+                action={step.actions[0]}
+                model={model}
+                className={TOUCH_CLASS}
+              />
             ) : null}
             <SeoCopyButton
               text={instructions}
@@ -269,14 +343,24 @@ export function SeoPlanStep({
               className={TOUCH_CLASS}
             />
             {canEdit ? (
-              // A quiet word under the facts, as in the action's dialog: the step's own controls are for the work.
               <Button
+                type="button"
                 size="sm"
-                variant="link"
-                className="text-muted-foreground px-0"
-                loading={model.pending}
-                onClick={() => void toggleDismissed()}
+                variant="ghost"
+                className={cn(
+                  "text-muted-foreground hover:text-foreground ms-auto",
+                  TOUCH_CLASS,
+                )}
+                loading={dismissing}
+                disabled={model.pending && !dismissing}
+                title={step.dismissed ? undefined : ui("actions.dismissHint")}
+                onClick={(event) => void toggleDismissed(event.currentTarget)}
               >
+                {step.dismissed ? (
+                  <RotateCcw aria-hidden className="size-3.5" />
+                ) : (
+                  <EyeOff aria-hidden className="size-3.5" />
+                )}
                 {step.dismissed
                   ? ui("actions.dismissed.restore")
                   : ui("actions.dismiss")}

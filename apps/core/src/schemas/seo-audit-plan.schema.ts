@@ -16,11 +16,12 @@ export const SEO_AUDIT_PLAN_LIMITS = {
   source: 200,
   thesis: 300,
   fact: 200,
+  implication: 200,
   leverWhy: 200,
   queries: 8,
   ideas: 4,
   steps: 7,
-  insights: 3,
+  insights: 4,
   levers: 5,
 } as const;
 const limits = SEO_AUDIT_PLAN_LIMITS;
@@ -68,6 +69,8 @@ export const seoAuditPlanInsightSchema = z.object({
   // A bare number says nothing: the fact names what it counts.
   fact: z.string().trim().min(1).max(limits.fact).regex(/\d/).regex(/\p{L}/u),
   source: z.enum(seoAuditPlanInsightSources),
+  /** Optional concise strategic takeaway explaining what this signal means for the plan. */
+  implication: z.string().trim().min(1).max(limits.implication).optional(),
 });
 
 /** A lever the worker weighed: in the plan, or left out for now with its reason. */

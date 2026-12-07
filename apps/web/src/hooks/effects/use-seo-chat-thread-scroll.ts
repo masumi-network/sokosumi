@@ -13,12 +13,13 @@ export function useSeoChatThreadScroll(
   thread: RefObject<HTMLDivElement | null>,
   follow: string,
   landed: boolean,
+  active = true,
 ): void {
   useEffect(() => {
     const box = thread.current;
-    if (!box) return;
+    if (!box || !active) return;
     const last = box.querySelector<HTMLElement>("article:last-of-type");
     box.scrollTop =
       landed && last ? last.offsetTop - LANDED_INSET_PX : box.scrollHeight;
-  }, [follow, landed]);
+  }, [follow, landed, active]);
 }

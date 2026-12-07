@@ -44,11 +44,11 @@ const MINUTE_MS = 60_000;
 const WHOLE = "whole";
 /** One stop of the timeline. The line runs through the middle of its dot, 7 px from the top. */
 const STOP_CLASS =
-  "relative flex min-w-24 flex-1 flex-col items-center pt-0.5 text-center";
+  "relative flex min-w-28 flex-1 flex-col items-center pt-0.5 text-center";
 const LINE_CLASS = "absolute top-[7px] h-0 border-t";
 /** A day of the line: muted, bright while pressed. Clicking selects directly without an intermediate popup. */
 const STOP_BUTTON_CLASS =
-  "group text-muted-foreground hover:text-foreground hover:bg-accent aria-pressed:bg-quinary aria-pressed:text-foreground focus-visible:ring-ring press relative -mt-1 flex min-h-10 flex-col items-center rounded-md border border-transparent px-2.5 py-1 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-control-border aria-pressed:font-medium";
+  "group text-muted-foreground hover:text-foreground hover:bg-accent aria-pressed:bg-quinary aria-pressed:text-foreground focus-visible:ring-ring press relative -mt-1 flex min-h-10 flex-col items-center rounded-md border border-transparent px-2.5 py-0.5 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-control-border aria-pressed:font-medium";
 
 /**
  * The checks of the site over the tabs, in a compact card of their own: title, "Other dates" calendar, reports, and
@@ -177,17 +177,6 @@ export function SeoRuns({
   const selectedPageCheck = selectedDayBatches.find(
     (batch) => batch.pageCheck && batch.pageCheck.issues !== null,
   )?.pageCheck;
-  const selectedAuditReport =
-    selectedDayBatches
-      .flatMap((batch) => batch.audits)
-      .find((audit) => audit.report)?.report ??
-    (inView
-      ? versions.find(
-          (version) =>
-            new Date(version.at).toISOString().slice(0, 10) === inView.day,
-        )
-      : undefined) ??
-    null;
   const detailsBatch = detailsBatchId
     ? (batches.find((batch) => batch.id === detailsBatchId) ?? null)
     : null;
@@ -262,11 +251,19 @@ export function SeoRuns({
     </button>
   );
   const selectedSummaryParts: string[] = [];
+  const formatDelta = (delta: number | undefined) => {
+    if (!delta) return null;
+    return delta > 0
+      ? t("runs.deltaNew", { count: delta })
+      : t("runs.deltaFixed", { count: Math.abs(delta) });
+  };
   if (inView && !ranged && !model.invalidDates) {
+    const selectedDeltaLabel = formatDelta(deltas[inView.day]);
     if (inView.actions !== null) {
       selectedSummaryParts.push(
         t("runs.actionsToFixLong", { count: inView.actions }),
       );
+      if (selectedDeltaLabel) selectedSummaryParts.push(selectedDeltaLabel);
       if (inView.issues !== null && inView.issues > 0) {
         selectedSummaryParts.push(
           t("runs.ruleIssues", { count: inView.issues }),
@@ -278,8 +275,10 @@ export function SeoRuns({
           ? t("runs.pageCheckClean")
           : t("runs.pageCheckIssues", { count: inView.issues }),
       );
+      if (selectedDeltaLabel) selectedSummaryParts.push(selectedDeltaLabel);
     } else if (inView.issues !== null) {
       selectedSummaryParts.push(t("runs.ruleIssues", { count: inView.issues }));
+      if (selectedDeltaLabel) selectedSummaryParts.push(selectedDeltaLabel);
     }
     if (
       !inView.pageCheckOnly &&
@@ -351,15 +350,50 @@ export function SeoRuns({
               "min-w-0 basis-full overflow-hidden",
             )}
           >
-            <div className="px-2 pt-3 pb-2 max-sm:pt-2 max-sm:pb-1">
+            <div className="px-2 pt-2 pb-1.5 max-sm:pt-2 max-sm:pb-1">
               <ol
                 ref={line}
                 role="list"
                 // On a phone the line scrolls sideways in itself, without a scroll track. The days come in from the oldest.
                 className="app-scrollbar stagger scroll-edge-x -mx-1 -mb-1 flex min-w-0 flex-1 overflow-x-auto p-1 text-sm max-sm:supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "ArrowLeft" &&
+                    event.key !== "ArrowRight" &&
+                    event.key !== "Home" &&
+                    event.key !== "End"
+                  ) {
+                    return;
+                  }
+                  const buttons = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      "li button[aria-pressed]",
+                    ),
+                  );
+                  const currentButton =
+                    event.target instanceof Element
+                      ? event.target.closest<HTMLButtonElement>(
+                          "button[aria-pressed]",
+                        )
+                      : null;
+                  const currentIndex = currentButton
+                    ? buttons.indexOf(currentButton)
+                    : -1;
+                  if (currentIndex === -1 || buttons.length < 2) return;
+                  event.preventDefault();
+                  const nextIndex =
+                    event.key === "ArrowLeft"
+                      ? Math.max(0, currentIndex - 1)
+                      : event.key === "ArrowRight"
+                        ? Math.min(buttons.length - 1, currentIndex + 1)
+                        : event.key === "Home"
+                          ? 0
+                          : buttons.length - 1;
+                  buttons[nextIndex]?.focus();
+                }}
               >
                 {stops.map((entry, index) => {
-                  const delta = deltas[entry.day];
+                  const deltaLabel = formatDelta(deltas[entry.day]);
                   const showMetric = countDays.has(entry.day);
                   const stopMetricLabel = !showMetric
                     ? null
@@ -399,7 +433,7 @@ export function SeoRuns({
                       ) : null}
                       <SeoRunDayHover
                         workspace={model.data}
-                        day={dayOf(entry.at, reportFormat)}
+                        day={dayOf(entry.at)}
                         nodes={stopOf(entry.day).nodes}
                         issues={entry.issues}
                         actions={entry.actions}
@@ -461,24 +495,29 @@ export function SeoRuns({
                             aria-hidden
                             className={cn(
                               // The ring in the page colour cuts the line around the dot.
-                              "ring-background group-hover:ring-accent group-aria-pressed:ring-quinary mb-1.5 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
+                              "ring-background group-hover:ring-accent group-aria-pressed:ring-quinary mb-1 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
                               entry.selected || entry.inRange
                                 ? "bg-foreground"
                                 : "bg-muted-foreground group-hover:bg-foreground",
                             )}
                           />
-                          <time dateTime={entry.day}>{dayOf(entry.at)}</time>
+                          <time
+                            dateTime={entry.day}
+                            className="whitespace-nowrap"
+                          >
+                            {dayOf(entry.at)}
+                          </time>
                           {entry.inRange ? (
                             <span className="sr-only">{t("runs.inRange")}</span>
                           ) : null}
                           {stopMetricLabel ? (
-                            <span className="text-muted-foreground group-aria-pressed:text-foreground inline-flex items-center gap-1 text-xs font-normal tabular-nums">
-                              <span>{stopMetricLabel}</span>
-                              {delta ? (
-                                <span className="bg-muted text-muted-foreground rounded-sm px-1 text-2xs font-medium tabular-nums">
-                                  {delta > 0 ? `+${delta}` : delta}
-                                </span>
-                              ) : null}
+                            <span className="text-muted-foreground group-aria-pressed:text-foreground text-xs font-normal tabular-nums">
+                              {stopMetricLabel}
+                            </span>
+                          ) : null}
+                          {stopMetricLabel && deltaLabel ? (
+                            <span className="text-muted-foreground text-2xs font-normal tabular-nums">
+                              {deltaLabel}
                             </span>
                           ) : null}
                           {entry.scheduled ? (
@@ -613,7 +652,6 @@ export function SeoRuns({
               detailsOpen={detailsOpen}
               rangeTrigger={rangeTrigger}
               selectedSummaryParts={selectedSummaryParts}
-              selectedAuditReport={selectedAuditReport}
               dayOf={dayOf}
               stopNodes={(day) => stopOf(day).nodes}
               onChangePreview={changePreview}

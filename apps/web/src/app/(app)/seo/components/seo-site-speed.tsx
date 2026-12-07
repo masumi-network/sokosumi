@@ -28,7 +28,11 @@ import {
   seoPageName,
   seoSiteUrl,
 } from "./seo-shared";
-import { seoDeviceReason, seoSiteSpeedRows } from "./seo-speed-model";
+import {
+  seoDeviceReason,
+  seoSiteSpeedRows,
+  seoSpeedValue,
+} from "./seo-speed-model";
 import { SeoSpeedMark, seoSpeedVerdictText } from "./seo-speed-status";
 
 const COLUMNS = ["page", "tier", "devices", "status", "source"] as const;
@@ -94,7 +98,7 @@ export function SeoSiteSpeed({
           </TableHeader>
           <TableBody>
             {(all ? rows : rows.slice(0, fold)).map(
-              ({ row, verdict, trend }, index) => {
+              ({ row, verdict, unmeasured, trend }, index) => {
                 const isOpen = open === row.url;
                 const detailId = `${id}-${index}`;
                 const reason = row.check && seoDeviceReason(row.check);
@@ -103,6 +107,23 @@ export function SeoSiteSpeed({
                   : row.cause
                     ? t(`siteSpeed.cause.${row.cause}`)
                     : null;
+                const statusLabel =
+                  verdict.worst === "too_little_data"
+                    ? unmeasured.kind === "template_covered"
+                      ? t("siteSpeed.unmeasured.templateCovered", {
+                          template: unmeasured.template,
+                        })
+                      : unmeasured.kind === "no_visitor_data"
+                        ? t("siteSpeed.unmeasured.noVisitorData")
+                        : seoSpeedVerdictText(t, verdict)
+                    : seoSpeedVerdictText(t, verdict);
+                const sourceLabel = verdict.source
+                  ? t(`pageSpeed.source.${verdict.source}`)
+                  : unmeasured.kind === "template_covered"
+                    ? t("siteSpeed.source.sharedTemplate")
+                    : unmeasured.kind === "no_visitor_data"
+                      ? t("siteSpeed.source.notMeasured")
+                      : null;
                 return [
                   <TableRow key={row.url}>
                     <TableCell className="whitespace-normal">
@@ -139,15 +160,29 @@ export function SeoSiteSpeed({
                       className="whitespace-normal"
                     >
                       <SeoSpeedMark status={verdict.worst}>
-                        {seoSpeedVerdictText(t, verdict)}
+                        <span>{statusLabel}</span>
+                        {verdict.worstLcp != null ? (
+                          <span className="text-muted-foreground ms-1.5 text-xs whitespace-nowrap tabular-nums">
+                            {t("siteSpeed.lcpReadout", {
+                              value: seoSpeedValue("lcp", verdict.worstLcp),
+                            })}
+                          </span>
+                        ) : null}
                       </SeoSpeedMark>
                     </TableCell>
                     <TableCell
                       data-label={t("siteSpeed.column.source")}
                       className="whitespace-normal"
                     >
-                      {verdict.source &&
-                        t(`pageSpeed.source.${verdict.source}`)}
+                      {sourceLabel ? (
+                        <span
+                          className={
+                            verdict.source ? undefined : "text-muted-foreground"
+                          }
+                        >
+                          {sourceLabel}
+                        </span>
+                      ) : null}
                     </TableCell>
                     {columns.includes("trend") && (
                       <TableCell data-label={t("siteSpeed.column.trend")}>
