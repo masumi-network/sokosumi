@@ -3,7 +3,11 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { startGeneration } from "../lib/core";
-import { idempotencyKeyFor, identityFrom } from "../lib/identity";
+import {
+  idempotencyKeyFor,
+  identityFrom,
+  studioUserBrief,
+} from "../lib/identity";
 import {
   CURATED_IMAGE_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
@@ -34,7 +38,7 @@ export default defineTool({
       .min(1)
       .max(4000)
       .describe(
-        "Describe the exact subject count and state, composition and lighting. For required copy, quote each line exactly and reserve a mobile-legible headline zone inside the placement margins. Integrate type into the scene, using full-bleed framing for safe margins. Give abstract visuals a dimensional focal form, material and directional light. Keep singular subjects together. State which other marks or text to exclude.",
+        "Describe the exact subject count and state, composition and lighting. For required copy, quote each line exactly and reserve a mobile-legible headline zone inside the scene. Fit single-line copy on one horizontal baseline and preserve reference geometry. Describe Stories as continuous sky above and ground below with centrally placed type. Give abstract visuals tactile foreground, midground and background planes with reflected light. Keep singular subjects together. State which other marks or text to exclude.",
       ),
     variant: z
       .number()
@@ -71,6 +75,7 @@ export default defineTool({
     const identity = identityFrom(ctx);
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
+      qaBrief: studioUserBrief(ctx.messages),
       route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: null,

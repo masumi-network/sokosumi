@@ -298,13 +298,18 @@ async function figure(dir: string, file: string, label: string) {
   const m = await sharp(bytes).metadata();
   if (!["png", "jpeg", "webp"].includes(m.format))
     throw Error("Unsupported raster");
+  const preview = await sharp(bytes)
+    .rotate()
+    .resize(1000, 1000, { fit: "inside", withoutEnlargement: true })
+    .flatten({ background: "white" })
+    .jpeg({ quality: 85 })
+    .toBuffer();
   return (
     '<figure><img alt="' +
     esc(label) +
     '" src="data:image/' +
-    m.format +
-    ";base64," +
-    bytes.toString("base64") +
+    "jpeg;base64," +
+    preview.toString("base64") +
     '"><figcaption>' +
     esc(label) +
     "</figcaption></figure>"

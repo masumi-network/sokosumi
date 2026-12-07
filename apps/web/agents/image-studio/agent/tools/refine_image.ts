@@ -3,7 +3,11 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { listVersions, startGeneration } from "../lib/core";
-import { idempotencyKeyFor, identityFrom } from "../lib/identity";
+import {
+  idempotencyKeyFor,
+  identityFrom,
+  studioUserBrief,
+} from "../lib/identity";
 import {
   CURATED_EDIT_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
@@ -108,6 +112,7 @@ export default defineTool({
     }
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
+      qaBrief: studioUserBrief(ctx.messages),
       route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: input.sourceVersionId,

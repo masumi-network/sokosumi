@@ -245,7 +245,7 @@ describe("Studio image evaluation evidence", () => {
     await renderRun(root);
     await compare(root, root, join(root, "ab.html"));
     expect(await readFile(join(root, "report.html"), "utf8")).toContain(
-      "data:image/png;base64,",
+      "data:image/jpeg;base64,",
     );
     expect(await readFile(join(root, "ab.html"), "utf8")).toContain(
       "verdicts.json",

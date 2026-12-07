@@ -35,6 +35,10 @@ import { saveCusoProjectFile } from "@/services/cuso-project-files.service";
 import { readAssetBytes } from "@/services/image-studio-assets.service";
 import { reconcileProjectJobs } from "@/services/image-studio-jobs.service";
 import {
+  judgePreview,
+  judgeReferenceSheet,
+} from "../src/lib/image-studio/judge-preview";
+import {
   type Case,
   type Evidence,
   fixtures,
@@ -287,47 +291,11 @@ export async function judgeSavedImage(
     r.artifacts.find((a) => a.role === "export") ??
     r.artifacts.find((a) => a.file.startsWith(r.finalJobId + "-source"));
   if (!final) throw Error("Missing judge target");
-  const jpeg = async (file: string) =>
-    new Uint8Array(
-      await sharp(join(dir, file))
-        .resize(880, 880, { fit: "inside", withoutEnlargement: true })
-        .flatten({ background: "white" })
-        .jpeg({ quality: 82 })
-        .toBuffer(),
-    );
-  const refs = await Promise.all(
-    r.references.map(async (ref) => Buffer.from(await jpeg(ref.file))),
+  const refImage = await judgeReferenceSheet(
+    r.references.map((ref) => join(dir, ref.file)),
   );
-  const refImage = refs.length
-    ? new Uint8Array(
-        await sharp({
-          create: {
-            width: 480 * refs.length,
-            height: 480,
-            channels: 3,
-            background: "white",
-          },
-        })
-          .composite(
-            await Promise.all(
-              refs.map(async (buf, i) => ({
-                input: await sharp(buf)
-                  .resize(480, 480, {
-                    fit: "contain",
-                    background: "white",
-                  })
-                  .toBuffer(),
-                left: i * 480,
-                top: 0,
-              })),
-            ),
-          )
-          .jpeg()
-          .toBuffer(),
-      )
-    : undefined;
   const result = await judgeAdImage({
-    image: await jpeg(final.file),
+    image: await judgePreview(join(dir, final.file)),
     conciseReasons,
     referenceImage: refImage,
     referencePanels: r.references.length
