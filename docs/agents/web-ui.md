@@ -44,7 +44,9 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Effects
 
-Use an effect only when React must keep an external system in sync, such as a browser API or a third-party widget. Check these alternatives first. [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect)
+Web and CMO product code may call `useEffect` and `useLayoutEffect` only in `src/hooks/effects/`. Biome flags direct calls and aliases, and `pnpm effects:check` and CI enforce the per-file baseline described in [ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md).
+
+Use an effect only when React must keep an external system in sync, such as a browser API or a third-party widget. Before adding one, check the alternatives below and read React's [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect) and [Separating Events from Effects](https://react.dev/learn/separating-events-from-effects).
 
 - Compute derived values during render. Use `useMemo` for expensive calculations when needed.
 - Run work triggered by a user action in its event handler.
@@ -52,7 +54,7 @@ Use an effect only when React must keep an external system in sync, such as a br
 - Load data with React Query, a Server Component, or a loader.
 - Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription.
 
-If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment. [ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md)
+If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment.
 
 Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
 
