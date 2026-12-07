@@ -214,18 +214,13 @@ function sourcesForResource<T extends { resource: string | null }>(
       normalizeResourceUrl(source.resource) === resource,
   );
   if (pinned.length > 0) return pinned;
-  // `findListedX402Agent` only returns agents whose type-specific discovery
-  // URL parses as http(s), so `new URL` cannot throw here.
   const discoveryUrl =
     agent.type === AgentEntryType.X402
       ? agent.x402ResourcesUrl
       : agent.openApiSpecUrl;
-  if (
-    discoveryUrl === null ||
-    new URL(discoveryUrl).origin !== new URL(resource).origin
-  ) {
-    return [];
-  }
+  // The listing gate validates the trimmed URL; the column is stored verbatim.
+  const discoveryOrigin = URL.parse(discoveryUrl?.trim() ?? "")?.origin;
+  if (discoveryOrigin !== new URL(resource).origin) return [];
   return agent.paymentSources.filter((source) => source.resource === null);
 }
 

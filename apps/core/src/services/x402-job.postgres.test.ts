@@ -209,7 +209,11 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
       withWorld(async (world) => {
         const agentWide = await world.agent("FIXED", null);
         const pinned = await world.agent("FIXED");
-        serveResource(outside.resource, () => demandOf());
+        // No `resource` in the 402: only the source match can refuse below.
+        serveResource(outside.resource, () => ({
+          ...demandOf(),
+          resource: undefined,
+        }));
         const person = await world.person("discovery payer");
 
         const paid = await post(
