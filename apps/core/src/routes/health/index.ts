@@ -22,10 +22,8 @@ app.get("/ready", async (c) => {
     probe = "mainnet";
     await mainnet.networkDb.creditCost.findFirst({ select: { id: true } });
 
-    let preprod:
-      | { enabled: false }
-      | { enabled: true; state: "open" | "paused" } = { enabled: false };
-    if (isPreprodOn()) {
+    const preprodOn = isPreprodOn();
+    if (preprodOn) {
       probe = "preprod";
       await createNetworkScope("preprod").networkDb.creditCost.findFirst({
         select: { id: true },
@@ -37,16 +35,14 @@ app.get("/ready", async (c) => {
       if (control.state === "unavailable") {
         throw serviceUnavailable("Service is not ready");
       }
-      preprod = { enabled: true, state: control.state };
     }
     return ok(c, {
       status: "ready" as const,
       checks: {
         shared: "ok" as const,
         mainnet: "ok" as const,
-        preprod: preprod.enabled ? ("ok" as const) : ("off" as const),
+        preprod: preprodOn ? ("ok" as const) : ("off" as const),
       },
-      preprod,
     });
   } catch (error) {
     const code = safeErrorCode(error);

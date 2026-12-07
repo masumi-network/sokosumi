@@ -18,7 +18,11 @@ const outside = vi.hoisted(() => ({ pools: [] as Pool[] }));
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (load) => ({
   ...(await load<typeof import("@vercel/functions")>()),
-  attachDatabasePool: (pool: Pool) => outside.pools.push(pool),
+  attachDatabasePool: (pool: Pool) => {
+    // Let startup seeding finish, then give probes fresh database connections.
+    pool.options.maxUses = 1;
+    outside.pools.push(pool);
+  },
 }));
 
 const source =
@@ -56,14 +60,37 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
   const request = (path = "/health/ready") =>
     api.fetch(new Request(`http://localhost${path}`));
 
-  async function ready(state?: "paused" | "open") {
+  async function ready(preprodOn = false) {
     const response = await request();
     expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual({
       status: "ready",
-      checks: { shared: "ok", mainnet: "ok", preprod: state ? "ok" : "off" },
-      preprod: state ? { enabled: true, state } : { enabled: false },
+      checks: {
+        shared: "ok",
+        mainnet: "ok",
+        preprod: preprodOn ? "ok" : "off",
+      },
     });
+  }
+
+  async function readOnlyReady(preprodOn = false) {
+    await loadCore(preprodOn);
+    const { auth } = await import("@/lib/auth");
+    await auth.$context;
+    await db.query(
+      `ALTER DATABASE "${copy.name}" SET default_transaction_read_only = on`,
+    );
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const scope = createNetworkScope("mainnet");
+    await expect(
+      scope.sharedDb.$queryRaw`SHOW transaction_read_only`,
+    ).resolves.toEqual([{ transaction_read_only: "on" }]);
+    await expect(
+      scope.sharedDb.syncMetadata.updateMany({
+        data: { lastSyncedAt: new Date() },
+      }),
+    ).rejects.toThrow();
+    await ready(preprodOn);
   }
 
   async function unavailable(probe: string) {
@@ -142,9 +169,19 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
 
   it("R2/R3: reads healthy schemas without writing any table", async () => {
     const before = await rowCounts();
-    await ready();
+    await readOnlyReady();
     expect(await rowCounts()).toEqual(before);
   }, 15_000);
+
+  it.runIf(onSplitLayout)(
+    "R4/R5: stays ready on a read-only database with Preprod on",
+    async () => {
+      const before = await rowCounts();
+      await readOnlyReady(true);
+      expect(await rowCounts()).toEqual(before);
+    },
+    15_000,
+  );
 
   it.runIf(onSplitLayout)(
     "R3/R9: stays ready with Preprod off and its configured schema missing",
@@ -175,12 +212,12 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
   );
 
   it.runIf(onSplitLayout)(
-    "R4/R5: reports absent, paused and open control rows",
+    "R4/R5: stays ready with absent, paused and open control rows",
     async () => {
       await db.query(`DELETE FROM shared.sync_metadata
       WHERE key IN ('network-pause:preprod', 'network-generation:preprod')`);
       await loadCore(true);
-      await ready("paused");
+      await ready(true);
       const { default: prisma } = await import("@/lib/db/prisma");
       await prisma.syncMetadata.create({
         data: {
@@ -189,12 +226,12 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
           lastSyncedAt: new Date(),
         },
       });
-      await ready("paused");
+      await ready(true);
       await prisma.syncMetadata.update({
         where: { key: "network-pause:preprod" },
         data: { cursorId: "open" },
       });
-      await ready("open");
+      await ready(true);
     },
     15_000,
   );
