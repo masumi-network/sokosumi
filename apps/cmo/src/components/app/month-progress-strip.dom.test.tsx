@@ -142,6 +142,23 @@ it("sits on top of every page but Today while the month is made, and opens the C
   expect(host.querySelector(".month-strip")).not.toBeNull();
 });
 
+it("leaves once the month is made", async () => {
+  let polled = month({});
+  render(
+    polled,
+    async () => ({ overview: polled, messages: [], work: [] }),
+    "chat",
+  );
+  expect(host.querySelector(".month-strip")).not.toBeNull();
+
+  polled = month({ state: "ready", ready: 10 });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  expect(host.querySelector(".month-strip")).toBeNull();
+});
+
 it("leaves a stopped month to Today and the chat card, since the owner can't act on it", () => {
   render(
     month({

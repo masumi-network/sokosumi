@@ -6627,10 +6627,6 @@ body:has(.app) > .cookie-panel {
   animation: none;
 }
 
-.month-strip[data-paused] .uprogress > span {
-  background: var(--muted);
-}
-
 /* ── What's working (Trend Radar) ── */
 .trend-page,
 .trend-page > .card {

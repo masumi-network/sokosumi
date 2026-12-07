@@ -46,6 +46,7 @@ describe("messageBlocks", () => {
       {
         kind: "list",
         ordered: false,
+        start: 1,
         items: ["Tue: Hackerspace", "Wed: AWS Dublin", "Fri: Give(a)Go"],
       },
       { kind: "text", text: "I'd pick Give(a)Go." },
@@ -57,9 +58,31 @@ describe("messageBlocks", () => {
       {
         kind: "list",
         ordered: true,
+        start: 1,
         items: ["Connect X", "Approve the strategy"],
       },
     ]);
+  });
+
+  it("keeps a numbered list whole across blank lines and indented detail", () => {
+    expect(
+      messageBlocks(
+        "3. **Connect X**\n   It takes a minute.\n\n4. **Approve**\n\nThat's all.",
+      ),
+    ).toEqual([
+      {
+        kind: "list",
+        ordered: true,
+        start: 3,
+        items: ["**Connect X** It takes a minute.", "**Approve**"],
+      },
+      { kind: "text", text: "That's all." },
+    ]);
+  });
+
+  it("leaves a line that starts with a year as words", () => {
+    const text = "2026. was the year we shipped.";
+    expect(messageBlocks(text)).toEqual([{ kind: "text", text }]);
   });
 
   it("leaves pipes that are not a table as written", () => {
@@ -88,6 +111,16 @@ describe("MessageText", () => {
         <MessageText content={"One.\n\nTwo."} inline={plain} />,
       ),
     ).toBe('<p class="txt">One.\n\nTwo.</p>');
+  });
+
+  it("keeps a numbered list's own numbers", () => {
+    expect(
+      renderToStaticMarkup(
+        <MessageText content={"3. Connect X\n4. Approve"} inline={plain} />,
+      ),
+    ).toBe(
+      '<ol class="txt txt-list" start="3"><li>Connect X</li><li>Approve</li></ol>',
+    );
   });
 
   it("shows a list as a list, not as lines of dashes", () => {
