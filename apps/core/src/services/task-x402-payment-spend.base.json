@@ -2065,7 +2065,7 @@
             "values": ["<id 2>", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN ($1) OFFSET $2",
+            "sql": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN ($1) ORDER BY \"public\".\"credit_consumption\".\"createdAt\" ASC, \"public\".\"credit_consumption\".\"id\" ASC OFFSET $2",
             "values": ["<id 2>", "0"]
           },
           {
@@ -12448,7 +12448,7 @@
             "values": ["<id 1>", "0"]
           },
           {
-            "sql": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN ($1) OFFSET $2",
+            "sql": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN ($1) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
