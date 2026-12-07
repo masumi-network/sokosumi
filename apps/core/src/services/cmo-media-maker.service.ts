@@ -1844,8 +1844,21 @@ export async function advanceCmoMedia(
   if (wanted.length === 0 && unscheduled.length === 0) return;
   const drive = await cusoDrive(context.cuso);
   if (!drive) return;
-  for (const piece of unscheduled)
-    await scheduleWhenComplete(context, drive, piece);
+  for (const piece of unscheduled) {
+    try {
+      await scheduleWhenComplete(context, drive, piece);
+    } catch (error) {
+      recordCoreWarning(
+        { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
+        {
+          message: "Could not schedule a completed CMO post",
+          why: "Scheduling this post threw; other posts in the month kept going",
+          fix: "The next production sync tries this post again. If it repeats, check pieceId and failure.",
+        },
+        { pieceId: piece.id, failure: messageSafeErrorFields(error) },
+      );
+    }
+  }
   if (wanted.length === 0) return;
   const { projectId } = context.cuso;
   const jobs = await listCmoMediaJobs(projectId, context.versionId);
@@ -1894,142 +1907,157 @@ export async function advanceCmoMedia(
   // Talking videos started in this pass, so its other posts wait for it.
   const started = new Set<string>();
   for (const piece of wanted) {
-    // Slides go on in order, so the next one missing is always slot
-    // media.length: a carousel once attached slides 2 and 3 while its cover
-    // failed, and the cover was never tried again or handed back to Cuso.
-    let inOrder = true;
-    for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
-      const pick = pickOf(piece, slot);
-      const existingJobs = slotJobs(piece, slot, jobs);
-      let rejectionReasons: (string | null | undefined)[] = existingJobs
-        .filter((candidate) => candidate.rejected)
-        .map((candidate) => candidate.rejectionReason);
-      let action = cmoSlotAction(piece, existingJobs, {
-        picker: picker && styled(piece),
-        pick,
-      });
-      if (action.kind === "pick") {
-        const picked = await pickPicture(
-          context,
-          drive,
-          piece,
-          slot,
-          action.jobs,
-          await brandFor(),
-          await lookFor(),
-        );
-        if (!picked.chosen) {
-          rejectionReasons = [...rejectionReasons, ...picked.rejectionReasons];
-        }
-        action = picked.chosen
-          ? { kind: "attach", job: picked.chosen }
-          : {
-              kind: "start",
-              step: "image",
-              attempt: "r1",
-              sourceAssetId: null,
-            };
-      }
-      if (action.kind === "attach") {
-        if (inOrder) {
-          inOrder = await attach(
+    try {
+      // Slides go on in order, so the next one missing is always slot
+      // media.length: a carousel once attached slides 2 and 3 while its cover
+      // failed, and the cover was never tried again or handed back to Cuso.
+      let inOrder = true;
+      for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
+        const pick = pickOf(piece, slot);
+        const existingJobs = slotJobs(piece, slot, jobs);
+        let rejectionReasons: (string | null | undefined)[] = existingJobs
+          .filter((candidate) => candidate.rejected)
+          .map((candidate) => candidate.rejectionReason);
+        let action = cmoSlotAction(piece, existingJobs, {
+          picker: picker && styled(piece),
+          pick,
+        });
+        if (action.kind === "pick") {
+          const picked = await pickPicture(
             context,
             drive,
             piece,
-            action.job,
-            styled(piece) &&
-              action.job.step !== "video" &&
-              action.job.step !== "talking"
-              ? await brandFor()
-              : null,
+            slot,
+            action.jobs,
+            await brandFor(),
+            await lookFor(),
           );
-          // A remake that passed is the pick's choice once it is on the post.
-          if (inOrder && action.job.attempt.startsWith("r"))
-            await prisma.cmoPicturePick.updateMany({
-              where: {
-                marketingStrategyId: context.versionId,
-                pieceId: piece.id,
-                slot,
-                visualKey: cmoVisualKey(piece),
-                chosenJobId: null,
-              },
-              data: {
-                chosenJobId: action.job.id,
-                reason: `None of the alternatives passed the check; the remake on ${imageModel(cmoPickModel(action.job.attempt, aspectRatio(piece))).label} passed.`,
-              },
-            });
+          if (!picked.chosen) {
+            rejectionReasons = [
+              ...rejectionReasons,
+              ...picked.rejectionReasons,
+            ];
+          }
+          action = picked.chosen
+            ? { kind: "attach", job: picked.chosen }
+            : {
+                kind: "start",
+                step: "image",
+                attempt: "r1",
+                sourceAssetId: null,
+              };
         }
-        continue;
-      }
-      inOrder = false;
-      if (action.kind !== "start" || capacity <= 0) continue;
-      const startKey = jobKey(
-        context.versionId,
-        piece,
-        slot,
-        action.step,
-        action.attempt,
-      );
-      if (started.has(startKey)) continue;
-      started.add(startKey);
-      brandPictures ??= await listCmoBrandPictures(projectId);
-      // A cmo-v11 picture starts its alternatives together.
-      const attempts =
-        typeof action.attempt === "string" && action.attempt.startsWith("p")
-          ? Array.from(
-              {
-                length:
-                  PICK_MODELS.length - Number(action.attempt.slice(1)) + 1,
-              },
-              (_, index) =>
-                `p${Number(action.attempt.toString().slice(1)) + index}`,
-            )
-          : [action.attempt];
-      const layout =
-        picker && styled(piece) && typeof action.attempt === "string"
-          ? {
-              composition: await composition(context, piece.styleReferenceId),
-              pictureStyle: await lookFor(),
-            }
-          : null;
-      const styledMedia =
-        styled(piece) && action.step === "image"
-          ? styleBrandMedia(piece, brandPictures)
-          : null;
-      const previousFailure = styled(piece)
-        ? cmoRetryFeedback(rejectionReasons)
-        : null;
-      const styleMeta =
-        styled(piece) && action.step !== "video" && action.step !== "talking"
-          ? await brandFor()
-          : null;
-      for (const attempt of attempts) {
-        if (capacity <= 0) break;
-        const accepted = await start(context, drive, {
+        if (action.kind === "attach") {
+          if (inOrder) {
+            inOrder = await attach(
+              context,
+              drive,
+              piece,
+              action.job,
+              styled(piece) &&
+                action.job.step !== "video" &&
+                action.job.step !== "talking"
+                ? await brandFor()
+                : null,
+            );
+            // A remake that passed is the pick's choice once it is on the post.
+            if (inOrder && action.job.attempt.startsWith("r"))
+              await prisma.cmoPicturePick.updateMany({
+                where: {
+                  marketingStrategyId: context.versionId,
+                  pieceId: piece.id,
+                  slot,
+                  visualKey: cmoVisualKey(piece),
+                  chosenJobId: null,
+                },
+                data: {
+                  chosenJobId: action.job.id,
+                  reason: `None of the alternatives passed the check; the remake on ${imageModel(cmoPickModel(action.job.attempt, aspectRatio(piece))).label} passed.`,
+                },
+              });
+          }
+          continue;
+        }
+        inOrder = false;
+        if (action.kind !== "start" || capacity <= 0) continue;
+        const startKey = jobKey(
+          context.versionId,
           piece,
           slot,
-          layout,
-          action: { ...action, attempt },
-          // Screenshots are placed on a plain panel by Core afterwards; real
-          // brand/product photos go as image references instead of UI chrome.
-          references:
-            action.step === "short"
-              ? cmoShortPictures(piece, brandPictures)
-              : action.step === "video" || action.step === "talking"
-                ? []
-                : styled(piece)
-                  ? (styledMedia?.photos ?? [])
-                  : references(piece, brandPictures),
-          screen: Boolean(styledMedia && styledMedia.screens.length > 0),
-          colours: styleMeta?.colours ?? [],
-          darkSurface: styleMeta?.darkSurface === true,
-          logoFileId: styleMeta?.logoFileId ?? null,
-          previousFailure,
-        });
-        // A refusal (credits, the hourly limit) stops starting, never
-        // attaching: finished pictures further down still go on their posts.
-        capacity = accepted ? capacity - 1 : 0;
+          action.step,
+          action.attempt,
+        );
+        if (started.has(startKey)) continue;
+        started.add(startKey);
+        brandPictures ??= await listCmoBrandPictures(projectId);
+        // A cmo-v11 picture starts its alternatives together.
+        const attempts =
+          typeof action.attempt === "string" && action.attempt.startsWith("p")
+            ? Array.from(
+                {
+                  length:
+                    PICK_MODELS.length - Number(action.attempt.slice(1)) + 1,
+                },
+                (_, index) =>
+                  `p${Number(action.attempt.toString().slice(1)) + index}`,
+              )
+            : [action.attempt];
+        const layout =
+          picker && styled(piece) && typeof action.attempt === "string"
+            ? {
+                composition: await composition(context, piece.styleReferenceId),
+                pictureStyle: await lookFor(),
+              }
+            : null;
+        const styledMedia =
+          styled(piece) && action.step === "image"
+            ? styleBrandMedia(piece, brandPictures)
+            : null;
+        const previousFailure = styled(piece)
+          ? cmoRetryFeedback(rejectionReasons)
+          : null;
+        const styleMeta =
+          styled(piece) && action.step !== "video" && action.step !== "talking"
+            ? await brandFor()
+            : null;
+        for (const attempt of attempts) {
+          if (capacity <= 0) break;
+          const accepted = await start(context, drive, {
+            piece,
+            slot,
+            layout,
+            action: { ...action, attempt },
+            // Screenshots are placed on a plain panel by Core afterwards; real
+            // brand/product photos go as image references instead of UI chrome.
+            references:
+              action.step === "short"
+                ? cmoShortPictures(piece, brandPictures)
+                : action.step === "video" || action.step === "talking"
+                  ? []
+                  : styled(piece)
+                    ? (styledMedia?.photos ?? [])
+                    : references(piece, brandPictures),
+            screen: Boolean(styledMedia && styledMedia.screens.length > 0),
+            colours: styleMeta?.colours ?? [],
+            darkSurface: styleMeta?.darkSurface === true,
+            logoFileId: styleMeta?.logoFileId ?? null,
+            previousFailure,
+          });
+          // A refusal (credits, the hourly limit) stops starting, never
+          // attaching: finished pictures further down still go on their posts.
+          capacity = accepted ? capacity - 1 : 0;
+        }
       }
+    } catch (error) {
+      recordCoreWarning(
+        { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
+        {
+          message: "Skipped a CMO piece whose media step threw",
+          why: "Processing this piece's picture or video threw; other pieces in the month kept going",
+          fix: "The next production sync tries this piece again. If it repeats, check pieceId and failure.",
+        },
+        { pieceId: piece.id, failure: messageSafeErrorFields(error) },
+      );
     }
   }
 }
@@ -2643,23 +2671,25 @@ async function attachFile(
     });
     return true;
   }
-  const post = await prisma.socialPost.findUnique({
-    where: { id: piece.socialPostId },
-    select: {
-      id: true,
-      provider: true,
-      text: true,
-      media: true,
-      revision: true,
-      status: true,
-      scheduledAt: true,
-      planning: true,
-    },
-  });
+  const readAttachablePost = () =>
+    prisma.socialPost.findUnique({
+      where: { id: piece.socialPostId as string },
+      select: {
+        id: true,
+        provider: true,
+        text: true,
+        media: true,
+        revision: true,
+        status: true,
+        scheduledAt: true,
+        planning: true,
+      },
+    });
+  let post = await readAttachablePost();
   // Cuso may schedule a post before its picture is made; it still gets it.
   if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
     return false;
-  const media = parseSocialPostMedia(post.media, post.id);
+  let media = parseSocialPostMedia(post.media, post.id);
   if (media.some((item) => item.pathname === file.pathname)) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
   if (!kind) return false;
@@ -2670,21 +2700,52 @@ async function attachFile(
     userId: drive.userId,
     organizationId: drive.organizationId,
   };
-  const updated = await updateSocialPost({
-    ...scope,
-    revision: post.revision,
-    media: [
-      ...media,
-      {
-        pathname: file.pathname,
-        fileUrl: (await head(file.pathname)).url,
-        name: file.name,
-        size: file.size,
-        mimeType: file.mimeType,
-        kind,
-      },
-    ],
-  });
+  const attachment = {
+    pathname: file.pathname,
+    fileUrl: (await head(file.pathname)).url,
+    name: file.name,
+    size: file.size,
+    mimeType: file.mimeType,
+    kind,
+  };
+  let updated: Awaited<ReturnType<typeof updateSocialPost>> | null = null;
+  for (let tryIndex = 0; tryIndex < 2; tryIndex += 1) {
+    try {
+      updated = await updateSocialPost({
+        ...scope,
+        revision: post.revision,
+        media: [...media, attachment],
+      });
+      break;
+    } catch (error) {
+      if (!(error instanceof HTTPException) || error.status !== 409) {
+        throw error;
+      }
+      if (tryIndex === 0) {
+        post = await readAttachablePost();
+        if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
+          return false;
+        media = parseSocialPostMedia(post.media, post.id);
+        if (media.some((item) => item.pathname === file.pathname)) return true;
+        continue;
+      }
+      recordCoreWarning(
+        { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
+        {
+          message: "Could not attach media to a CMO Social post after conflict",
+          why: "Social post revision conflicted twice while attaching media",
+          fix: "The next production sync tries again without blocking other posts.",
+        },
+        {
+          socialPosts: [
+            { id: post.id, failure: messageSafeErrorFields(error) },
+          ],
+        },
+      );
+      return false;
+    }
+  }
+  if (!updated) return false;
   if (post.status === "DRAFT" && updated.media.length >= slotsOf(piece))
     await schedule(context, scope, { ...post, revision: updated.revision });
   return true;
@@ -3129,6 +3190,9 @@ async function scheduleWhenComplete(
   );
 }
 
+/** Lead time when rescheduling a same-day CMO draft whose planned time already passed. */
+const PAST_DUE_RESCHEDULE_LEAD_MS = 15 * 60_000;
+
 /**
  * Schedules a written post at its planned time on a connected network, or
  * hands it to the owner where the network wants each post confirmed.
@@ -3162,11 +3226,18 @@ async function schedule(
     });
     return;
   }
-  if (!post.scheduledAt || post.scheduledAt.getTime() <= Date.now()) return;
+  if (!post.scheduledAt) return;
+  const nowMs = Date.now();
+  // A same-day post whose planned slot passed while the month was generating
+  // would otherwise stay an unscheduled draft and keep the month unfinished.
+  const scheduledAt =
+    post.scheduledAt.getTime() <= nowMs
+      ? new Date(nowMs + PAST_DUE_RESCHEDULE_LEAD_MS)
+      : post.scheduledAt;
   await scheduleSocialPost({
     ...scope,
     revision: post.revision,
-    scheduledAt: post.scheduledAt,
+    scheduledAt,
   }).catch((error: unknown) => {
     if (!(error instanceof HTTPException)) throw error;
     // A post's refusal can quote its text, so only its status and name.

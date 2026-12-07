@@ -1288,6 +1288,7 @@ function ProductionCard({
   // yet is about to start.
   const notStarted =
     production.state === "starting" && production.written === 0;
+  const hasProgress = month.ready > 0 || production.written > 0;
   return (
     <div className="production">
       <p className="production-head">
@@ -1302,7 +1303,9 @@ function ProductionCard({
               : production.state === "stuck"
                 ? "Making your month stopped"
                 : production.state === "blocked"
-                  ? `${AGENT_NAME} couldn't start your month`
+                  ? hasProgress
+                    ? `${AGENT_NAME} couldn't resume your month`
+                    : `${AGENT_NAME} couldn't start your month`
                   : notStarted
                     ? `${AGENT_NAME} is about to make your month`
                     : `${AGENT_NAME} is making your month`}
@@ -1332,7 +1335,9 @@ function ProductionCard({
             : production.state === "stuck"
               ? stoppedNote(production, month.total, timeZone)
               : production.state === "blocked"
-                ? "Something on our side keeps him from starting. He tries again every ten minutes."
+                ? hasProgress
+                  ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                  : "Something on our side keeps him from starting. He tries again every ten minutes."
                 : notStarted
                   ? "He starts shortly: first every post's words, then the pictures."
                   : production.state === "starting"
