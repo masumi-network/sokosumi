@@ -32,6 +32,7 @@ import {
 } from "@/lib/seo/owner";
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
+import { competitorMatchesSearch } from "./seo-competitors-model";
 import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import {
   type SeoReviewTarget,
@@ -482,7 +483,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     });
   }
   const filteredCompetitors = data.competitors.filter((row) =>
-    row.url.toLocaleLowerCase().includes(competitorSearch.toLocaleLowerCase()),
+    competitorMatchesSearch(row, competitorSearch),
   );
   function toggleKeyword(row: ProjectSeoKeyword) {
     return execute({

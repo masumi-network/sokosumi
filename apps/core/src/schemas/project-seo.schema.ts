@@ -49,7 +49,10 @@ import {
   seoMonitorLastRunSchema,
   seoMonitorRuleSchema,
 } from "./project-seo-monitor.schema";
-import { seoProductCompetitorSchema } from "./project-seo-product-competitors.schema";
+import {
+  seoCompetitorKeywordSchema,
+  seoProductCompetitorSchema,
+} from "./project-seo-product-competitors.schema";
 import {
   SEO_RANK_HISTORY_POINTS,
   SEO_SERP_SERIES_MAX,
@@ -491,6 +494,8 @@ export const seoCompetitorSchema = z
     version: z.number().int(),
     canConfirm: z.boolean(),
     exclusionReason: z.string().nullable(),
+    keywords: z.array(seoCompetitorKeywordSchema).max(50).optional(),
+    scopePageUrls: z.array(seoUrlSchema).max(SEO_MAX_PAGES).optional(),
   })
   .openapi("ProjectSeoCompetitor");
 /** The same read over the equal-length window just before the period. Absent when it failed or on older observations. */

@@ -58298,6 +58298,39 @@ export const ProjectSeoCompetitorSchema = {
                 'string',
                 'null'
             ]
+        },
+        keywords: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    keyword: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    position: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'keyword',
+                    'position'
+                ]
+            },
+            maxItems: 50
+        },
+        scopePageUrls: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 4096,
+                format: 'uri'
+            },
+            maxItems: 10
         }
     },
     required: [

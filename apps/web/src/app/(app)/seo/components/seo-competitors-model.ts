@@ -155,6 +155,43 @@ export function matchProductCompetitors(
 
 const UNRANKED = Number.POSITIVE_INFINITY;
 
+export const SEO_COMPETITOR_RANK_FILTERS = [
+  "all",
+  "top3",
+  "top10",
+  "beyond10",
+] as const;
+export type SeoCompetitorRankFilter =
+  (typeof SEO_COMPETITOR_RANK_FILTERS)[number];
+
+export const SEO_COMPETITOR_LINK_FILTERS = ["all", "linked"] as const;
+export type SeoCompetitorLinkFilter =
+  (typeof SEO_COMPETITOR_LINK_FILTERS)[number];
+
+export const SEO_COMPETITOR_SORTS = ["rank", "pages", "domains"] as const;
+export type SeoCompetitorSort = (typeof SEO_COMPETITOR_SORTS)[number];
+
+export interface SeoCompetitorKeyword {
+  keyword: string;
+  position: number | null;
+}
+
+export interface SeoCompetitorFacetFilters {
+  keyword: string;
+  pageUrl: string;
+  rankBucket: SeoCompetitorRankFilter;
+  linkFilter: SeoCompetitorLinkFilter;
+  sortBy: SeoCompetitorSort;
+}
+
+export const DEFAULT_SEO_COMPETITOR_FACETS: SeoCompetitorFacetFilters = {
+  keyword: "all",
+  pageUrl: "all",
+  rankBucket: "all",
+  linkFilter: "all",
+  sortBy: "rank",
+};
+
 export type SeoCompetitorSite = {
   host: string;
   /** The page the row shows: a page the reader chose, else the best placed one. */
@@ -163,7 +200,57 @@ export type SeoCompetitorSite = {
   pages: Competitor[];
   /** The best place a page of the site holds; null where no page has one. */
   best: number | null;
+  /** Distinct keywords this site ranks for across its observed pages, best position first. */
+  keywords: SeoCompetitorKeyword[];
+  /** Distinct audited site page URLs where this competitor surfaced. */
+  scopePageUrls: string[];
 };
+
+export type FilteredSeoCompetitorSite = SeoCompetitorSite & {
+  /** Rank shown in the Best position pill: keyword-specific when filtered by keyword, else site best. */
+  displayRank: number | null;
+};
+
+/** Matches a search query against a competitor's URL or any of its ranked keywords. */
+export function competitorMatchesSearch(
+  row: Competitor,
+  query: string,
+): boolean {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return true;
+  if (row.url.toLocaleLowerCase().includes(needle)) return true;
+  return (row.keywords ?? []).some((entry) =>
+    entry.keyword.toLocaleLowerCase().includes(needle),
+  );
+}
+
+function mergeSiteKeywords(
+  pages: readonly Competitor[],
+): SeoCompetitorKeyword[] {
+  const byKey = new Map<string, SeoCompetitorKeyword>();
+  for (const page of pages) {
+    for (const entry of page.keywords ?? []) {
+      const label = entry.keyword.trim();
+      if (!label) continue;
+      const key = label.normalize("NFKC").toLowerCase();
+      const existing = byKey.get(key);
+      if (
+        !existing ||
+        (entry.position ?? UNRANKED) < (existing.position ?? UNRANKED)
+      ) {
+        byKey.set(key, {
+          keyword: existing?.keyword ?? label,
+          position: entry.position,
+        });
+      }
+    }
+  }
+  return [...byKey.values()].sort(
+    (left, right) =>
+      (left.position ?? UNRANKED) - (right.position ?? UNRANKED) ||
+      left.keyword.localeCompare(right.keyword),
+  );
+}
 
 /**
  * Competitor pages as one row per site. A check lists several pages of one
@@ -183,11 +270,16 @@ export function competitorSites(rows: Competitor[]) {
       const ranks = pages.flatMap((row) =>
         row.rank === null ? [] : [row.rank],
       );
+      const scopePageUrls = [
+        ...new Set(pages.flatMap((row) => row.scopePageUrls ?? [])),
+      ];
       return {
         host,
         lead: pages[0],
         pages,
         best: ranks.length ? Math.min(...ranks) : null,
+        keywords: mergeSiteKeywords(pages),
+        scopePageUrls,
         platform: !pages.some(chosen) && isPlatform(host),
       };
     },
@@ -203,4 +295,139 @@ export function competitorSites(rows: Competitor[]) {
     sites: ordered.filter((site) => !site.platform),
     platforms: ordered.filter((site) => site.platform),
   };
+}
+
+/** Distinct ranked keywords across Search competitor sites, most frequent first. */
+export function competitorKeywordOptions(
+  sites: readonly SeoCompetitorSite[],
+): Array<{ keyword: string; count: number }> {
+  const counts = new Map<string, { keyword: string; count: number }>();
+  for (const site of sites) {
+    const seenOnSite = new Set<string>();
+    for (const entry of site.keywords) {
+      const key = entry.keyword.normalize("NFKC").toLowerCase();
+      if (seenOnSite.has(key)) continue;
+      seenOnSite.add(key);
+      const current = counts.get(key);
+      counts.set(key, {
+        keyword: current?.keyword ?? entry.keyword,
+        count: (current?.count ?? 0) + 1,
+      });
+    }
+  }
+  return [...counts.values()].sort(
+    (left, right) =>
+      right.count - left.count || left.keyword.localeCompare(right.keyword),
+  );
+}
+
+/** Distinct audited site pages that surfaced Search competitors, most frequent first. */
+export function competitorPageOptions(
+  sites: readonly SeoCompetitorSite[],
+): Array<{ pageUrl: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const site of sites) {
+    for (const pageUrl of site.scopePageUrls) {
+      counts.set(pageUrl, (counts.get(pageUrl) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([pageUrl, count]) => ({ pageUrl, count }))
+    .sort(
+      (left, right) =>
+        right.count - left.count || left.pageUrl.localeCompare(right.pageUrl),
+    );
+}
+
+export function hasActiveCompetitorFacets(
+  filters: SeoCompetitorFacetFilters,
+): boolean {
+  return (
+    filters.keyword !== "all" ||
+    filters.pageUrl !== "all" ||
+    filters.rankBucket !== "all" ||
+    filters.linkFilter !== "all"
+  );
+}
+
+function matchesRankBucket(
+  rank: number | null,
+  bucket: SeoCompetitorRankFilter,
+): boolean {
+  if (bucket === "all") return true;
+  if (rank === null) return false;
+  if (bucket === "top3") return rank <= 3;
+  if (bucket === "top10") return rank <= 10;
+  return rank > 10;
+}
+
+/** Filters and sorts Search competitor sites by keyword, audited page, rank bucket, linking sites, and sort order. */
+export function filterAndSortCompetitorSites(
+  sites: readonly SeoCompetitorSite[],
+  filters: SeoCompetitorFacetFilters,
+): FilteredSeoCompetitorSite[] {
+  const keywordKey =
+    filters.keyword === "all"
+      ? null
+      : filters.keyword.normalize("NFKC").toLowerCase();
+  const chosen = (row: Competitor) => row.confirmed || row.source === "saved";
+
+  const matched: FilteredSeoCompetitorSite[] = [];
+  for (const site of sites) {
+    if (
+      filters.pageUrl !== "all" &&
+      !site.scopePageUrls.includes(filters.pageUrl)
+    ) {
+      continue;
+    }
+    let displayRank = site.best;
+    if (keywordKey !== null) {
+      const kwMatch = site.keywords.find(
+        (entry) => entry.keyword.normalize("NFKC").toLowerCase() === keywordKey,
+      );
+      if (!kwMatch) continue;
+      displayRank = kwMatch.position ?? site.best;
+    }
+    if (!matchesRankBucket(displayRank, filters.rankBucket)) continue;
+    if (
+      filters.linkFilter === "linked" &&
+      (site.lead.referringDomains ?? 0) <= 0
+    ) {
+      continue;
+    }
+    matched.push({ ...site, displayRank });
+  }
+
+  return matched.toSorted((left, right) => {
+    if (filters.sortBy === "pages") {
+      return (
+        right.pages.length - left.pages.length ||
+        (left.displayRank ?? UNRANKED) - (right.displayRank ?? UNRANKED) ||
+        left.host.localeCompare(right.host)
+      );
+    }
+    if (filters.sortBy === "domains") {
+      return (
+        (right.lead.referringDomains ?? -1) -
+          (left.lead.referringDomains ?? -1) ||
+        (left.displayRank ?? UNRANKED) - (right.displayRank ?? UNRANKED) ||
+        left.host.localeCompare(right.host)
+      );
+    }
+    // When filtered to one keyword, rank strictly by that keyword's position first.
+    if (keywordKey !== null) {
+      return (
+        (left.displayRank ?? UNRANKED) - (right.displayRank ?? UNRANKED) ||
+        Number(chosen(right.lead)) - Number(chosen(left.lead)) ||
+        right.pages.length - left.pages.length ||
+        left.host.localeCompare(right.host)
+      );
+    }
+    return (
+      Number(chosen(right.lead)) - Number(chosen(left.lead)) ||
+      (left.displayRank ?? UNRANKED) - (right.displayRank ?? UNRANKED) ||
+      right.pages.length - left.pages.length ||
+      (right.lead.referringDomains ?? -1) - (left.lead.referringDomains ?? -1)
+    );
+  });
 }

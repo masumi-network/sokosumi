@@ -1,7 +1,12 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 import {
+  competitorKeywordOptions,
+  competitorMatchesSearch,
+  competitorPageOptions,
   competitorSites,
+  DEFAULT_SEO_COMPETITOR_FACETS,
+  filterAndSortCompetitorSites,
   matchProductCompetitors,
   seoHost,
   seoSiteOrigin,
@@ -249,5 +254,82 @@ describe("matchProductCompetitors", () => {
       existingVersion: 3,
       bestRank: 6,
     });
+  });
+});
+
+describe("Search competitor keyword, page, rank, links, and sort filters", () => {
+  it("extracts keyword & page facets, filters with keyword-specific rank, and matches keyword text in search", () => {
+    const rows = [
+      row("https://alpha.example/guide", 1, {
+        referringDomains: 0,
+        keywords: [
+          { keyword: "macbook battery health", position: 1 },
+          { keyword: "battery charge limit", position: 9 },
+        ],
+        scopePageUrls: ["https://site.example/"],
+      }),
+      row("https://beta.example/app", 4, {
+        referringDomains: 12,
+        keywords: [{ keyword: "battery charge limit", position: 2 }],
+        scopePageUrls: ["https://site.example/features/charge-limit"],
+      }),
+      row("https://beta.example/blog", 14, {
+        referringDomains: 3,
+        keywords: [{ keyword: "macbook battery health", position: 14 }],
+        scopePageUrls: ["https://site.example/"],
+      }),
+    ];
+    const { sites } = competitorSites(rows);
+
+    expect(competitorKeywordOptions(sites)).toEqual([
+      { keyword: "battery charge limit", count: 2 },
+      { keyword: "macbook battery health", count: 2 },
+    ]);
+    expect(competitorPageOptions(sites)).toEqual([
+      { pageUrl: "https://site.example/", count: 2 },
+      { pageUrl: "https://site.example/features/charge-limit", count: 1 },
+    ]);
+
+    // Filtering by keyword shows keyword-specific position and sorts by that position.
+    const byKw = filterAndSortCompetitorSites(sites, {
+      ...DEFAULT_SEO_COMPETITOR_FACETS,
+      keyword: "battery charge limit",
+    });
+    expect(byKw.map((s) => [s.host, s.displayRank])).toEqual([
+      ["beta.example", 2],
+      ["alpha.example", 9],
+    ]);
+
+    // Rank bucket applies to keyword-specific position when keyword is selected.
+    const top3ForKw = filterAndSortCompetitorSites(sites, {
+      ...DEFAULT_SEO_COMPETITOR_FACETS,
+      keyword: "battery charge limit",
+      rankBucket: "top3",
+    });
+    expect(top3ForKw.map((s) => s.host)).toEqual(["beta.example"]);
+
+    // Page filter + links filter + sort by pages.
+    expect(
+      filterAndSortCompetitorSites(sites, {
+        ...DEFAULT_SEO_COMPETITOR_FACETS,
+        pageUrl: "https://site.example/features/charge-limit",
+      }).map((s) => s.host),
+    ).toEqual(["beta.example"]);
+    expect(
+      filterAndSortCompetitorSites(sites, {
+        ...DEFAULT_SEO_COMPETITOR_FACETS,
+        linkFilter: "linked",
+      }).map((s) => s.host),
+    ).toEqual(["beta.example"]);
+    expect(
+      filterAndSortCompetitorSites(sites, {
+        ...DEFAULT_SEO_COMPETITOR_FACETS,
+        sortBy: "pages",
+      }).map((s) => s.host),
+    ).toEqual(["beta.example", "alpha.example"]);
+
+    // Unified search matches ranked keywords as well as URLs.
+    expect(competitorMatchesSearch(rows[1], "charge limit")).toBe(true);
+    expect(competitorMatchesSearch(rows[0], "unmatched term")).toBe(false);
   });
 });

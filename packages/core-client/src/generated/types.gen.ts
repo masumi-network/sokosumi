@@ -14455,6 +14455,11 @@ export type ProjectSeoCompetitor = {
     version: number;
     canConfirm: boolean;
     exclusionReason: string | null;
+    keywords?: Array<{
+        keyword: string;
+        position: number | null;
+    }>;
+    scopePageUrls?: Array<string>;
 };
 
 export type ProjectSeoProductCompetitor = {

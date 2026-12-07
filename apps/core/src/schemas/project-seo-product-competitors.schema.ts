@@ -2,6 +2,11 @@ import { z } from "@hono/zod-openapi";
 import { seoIdSchema } from "./seo-page.schema";
 
 /** Price models verified by seo-bot's business_model step against competitor home and pricing pages. */
+export const seoCompetitorKeywordSchema = z.object({
+  keyword: z.string().min(1).max(2048),
+  position: z.number().nullable(),
+});
+
 export const seoBusinessModelSchema = z.enum([
   "free",
   "freemium",

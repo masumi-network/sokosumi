@@ -928,4 +928,72 @@ describe("SEO product competitors", () => {
       within(empty).getByRole("link", { name: /Open competitors/ }),
     ).toHaveAttribute("href", "/competitors?projectId=project-123");
   });
+
+  it("renders ranked keyword chips on Search competitors and lets clicking a keyword filter and update rank", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.competitors = [
+      {
+        id: "comp-alpha",
+        url: "https://alpha.example/guide",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 1,
+        backlinks: null,
+        referringDomains: 0,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [
+          { keyword: "macbook battery health", position: 1 },
+          { keyword: "battery charge limit", position: 8 },
+        ],
+        scopePageUrls: ["https://site.example/"],
+      },
+      {
+        id: "comp-beta",
+        url: "https://beta.example/charge-limit",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 2,
+        backlinks: null,
+        referringDomains: 5,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery charge limit", position: 2 }],
+        scopePageUrls: ["https://site.example/features/charge-limit"],
+      },
+    ];
+    renderWorkspace(workspace);
+    expect(screen.getByTestId("seo-search-competitors-filters")).toBeVisible();
+    // Click the keyword chip on alpha.example -> filters to "battery charge limit" and reorders beta (#2) above alpha (#8).
+    const chip = screen.getByRole("button", {
+      name: /battery charge limit #8/i,
+    });
+    await user.click(chip);
+    const filteredRows = screen.getAllByRole("row").slice(1);
+    expect(filteredRows).toHaveLength(2);
+    expect(
+      within(filteredRows[0]).getByRole("link", { name: "beta.example" }),
+    ).toBeVisible();
+    expect(
+      within(filteredRows[0]).getByRole("cell", { name: "2" }),
+    ).toBeVisible();
+    expect(
+      within(filteredRows[1]).getByRole("link", { name: "alpha.example" }),
+    ).toBeVisible();
+    expect(
+      within(filteredRows[1]).getByRole("cell", { name: "8" }),
+    ).toBeVisible();
+    expect(screen.getByText("Showing 2 of 2")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByText("Showing 2 of 2")).toBeNull();
+  });
 });

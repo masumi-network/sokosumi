@@ -2,6 +2,7 @@ import type {
   ProjectSeoObservation,
   ProjectSeoRankPoint,
 } from "@sokosumi/database";
+import { enrichCompetitorKeywords } from "@/helpers/project-seo-competitor-keywords";
 import {
   type PublicSeoPayload,
   publicSeoPayloadSchema,
@@ -104,6 +105,11 @@ export function withSeoRankings(
       workspace.keywords,
       history.points,
       history.cut,
+    ),
+    competitors: enrichCompetitorKeywords(
+      workspace.competitors,
+      sources.flatMap(({ data }) => data.serps ?? []),
+      workspace.strategy?.rivalKeywords,
     ),
     serpHistory: serpHistory(sources),
     shareOfVoice: shareOfVoice(workspace, sources),
