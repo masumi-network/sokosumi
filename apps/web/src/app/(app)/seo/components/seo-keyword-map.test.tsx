@@ -756,8 +756,11 @@ it("marks recommended ideas in the graph and explains the same marker from the k
     ),
   ).toBeVisible();
   expect(
-    details.getByRole("button", { name: /Draft in Content Studio/ }),
-  ).toBeDisabled();
+    details.queryByRole("button", { name: /Draft in Content Studio/ }),
+  ).toBeNull();
+  expect(
+    details.getByRole("button", { name: "Ask the SEO agent" }),
+  ).toBeVisible();
 });
 
 it("expands the whole idea row, keeps tracking independent, and gives the details a full row", async () => {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ProjectImageJobStatus } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_PICKED_PRODUCTION_SKILL,
   CMO_SCENE_PRODUCTION_SKILL,
@@ -925,11 +926,87 @@ function slotJobs(
   );
 }
 
+function parseCmoMediaJobKey(idempotencyKey: string): {
+  pieceId: string;
+  slot: number;
+  step: CmoMediaJob["step"];
+  visualKey: string;
+  attempt: string;
+} | null {
+  const [, , pieceId, slot, step, visualKey, attempt] =
+    idempotencyKey.split(":");
+  if (
+    !pieceId ||
+    !visualKey ||
+    (step !== "image" &&
+      step !== "still" &&
+      step !== "video" &&
+      step !== "talking" &&
+      step !== "short")
+  ) {
+    return null;
+  }
+  return {
+    pieceId,
+    slot: Number(slot),
+    step,
+    visualKey,
+    attempt: attempt ?? "1",
+  };
+}
+
 /** Core's media jobs for a version, oldest first. */
 export async function listCmoMediaJobs(
   projectId: string,
   versionId: string,
+  options?: { includePrompts?: boolean },
 ): Promise<CmoMediaJob[]> {
+  if (options?.includePrompts === false) {
+    const prefix = `${KEY_PREFIX}:${versionId}:`;
+    const rejectedPrefix = `${CMO_STYLE_REJECTED}%`;
+    const rows = await prisma.$queryRaw<
+      Array<{
+        id: string;
+        idempotencyKey: string;
+        status: ProjectImageJobStatus;
+        rejected: boolean;
+        styleLayoutOnly: boolean | null;
+        createdAt: Date;
+        assetId: string | null;
+      }>
+    >`
+      SELECT
+        j."id",
+        j."idempotencyKey",
+        j."status"::text AS "status",
+        (j."error" IS NOT NULL AND j."error" LIKE ${rejectedPrefix}) AS "rejected",
+        j."styleLayoutOnly",
+        j."createdAt",
+        a."id" AS "assetId"
+      FROM ${sharedTable("project_image_job")} AS j
+      LEFT JOIN ${sharedTable("project_image_asset")} AS a ON a."jobId" = j."id"
+      WHERE j."projectId" = ${projectId}::uuid
+        AND j."idempotencyKey" LIKE (${prefix} || '%')
+      ORDER BY j."createdAt" ASC
+    `;
+    return rows.flatMap((row) => {
+      const parsed = parseCmoMediaJobKey(row.idempotencyKey);
+      if (!parsed) return [];
+      return [
+        {
+          id: row.id,
+          ...parsed,
+          status: row.status,
+          assetId: row.assetId ?? null,
+          prompt: "",
+          rejected: row.rejected === true,
+          rejectionReason: null,
+          styleLayoutOnly: row.styleLayoutOnly === true,
+          createdAt: row.createdAt,
+        },
+      ];
+    });
+  }
   const rows = await prisma.projectImageJob.findMany({
     where: {
       projectId,
@@ -948,26 +1025,13 @@ export async function listCmoMediaJobs(
     },
   });
   return rows.flatMap((row) => {
-    const [, , pieceId, slot, step, visualKey, attempt] =
-      row.idempotencyKey.split(":");
-    if (
-      !pieceId ||
-      !visualKey ||
-      (step !== "image" &&
-        step !== "still" &&
-        step !== "video" &&
-        step !== "talking" &&
-        step !== "short")
-    )
-      return [];
+    const parsed = parseCmoMediaJobKey(row.idempotencyKey);
+    if (!parsed) return [];
     const rejected = row.error?.startsWith(CMO_STYLE_REJECTED) ?? false;
     return [
       {
         id: row.id,
-        pieceId,
-        slot: Number(slot),
-        step,
-        visualKey,
+        ...parsed,
         status: row.status,
         assetId: row.asset?.id ?? null,
         prompt: row.prompt,
@@ -976,7 +1040,6 @@ export async function listCmoMediaJobs(
           ? row.error!.slice(CMO_STYLE_REJECTED.length).trim() || null
           : null,
         styleLayoutOnly: row.styleLayoutOnly === true,
-        attempt: attempt ?? "1",
         createdAt: row.createdAt,
       },
     ];

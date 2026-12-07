@@ -3,13 +3,10 @@
 import type { useFormatter, useTranslations } from "next-intl";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
-import { SeoReportFiles } from "./seo-report-files";
 import { SeoRunDayHover } from "./seo-run-day";
 import type { SeoRunDay } from "./seo-runs-model";
-import type { SeoReportFileProps } from "./use-seo-report-files";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-type ReportFileVersion = SeoReportFileProps["versions"][number];
 type HoverNodes = ComponentProps<typeof SeoRunDayHover>["nodes"];
 
 /**
@@ -31,7 +28,6 @@ export function SeoRunSelectedBar({
   detailsOpen,
   rangeTrigger,
   selectedSummaryParts,
-  selectedAuditReport,
   dayOf,
   stopNodes,
   onChangePreview,
@@ -52,7 +48,6 @@ export function SeoRunSelectedBar({
   detailsOpen: boolean;
   rangeTrigger: RefObject<HTMLButtonElement | null>;
   selectedSummaryParts: string[];
-  selectedAuditReport: ReportFileVersion | null;
   dayOf: (date: Date, formatter?: ReturnType<typeof useFormatter>) => string;
   stopNodes: (day: string) => HoverNodes;
   onChangePreview: (day: string, open: boolean) => void;
@@ -111,26 +106,15 @@ export function SeoRunSelectedBar({
           </span>
         ) : null}
       </p>
-      {hasDetails || selectedAuditReport ? (
+      {hasDetails && detailsStop ? (
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
-          {hasDetails && detailsStop ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={(event) =>
-                onOpenDetails(detailsStop, event.currentTarget)
-              }
-            >
-              {t("runs.viewDetails")}
-            </Button>
-          ) : null}
-          {selectedAuditReport && !ranged ? (
-            <SeoReportFiles
-              model={model}
-              versions={[selectedAuditReport]}
-              label={t("runs.batch.openReport")}
-            />
-          ) : null}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={(event) => onOpenDetails(detailsStop, event.currentTarget)}
+          >
+            {t("runs.viewDetails")}
+          </Button>
         </div>
       ) : null}
     </div>

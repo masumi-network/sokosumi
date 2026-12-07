@@ -77,7 +77,11 @@ export function JobInputsFormBuilder({
     <Form {...form}>
       <form
         ref={formRef}
-        onSubmit={handleSubmit}
+        onSubmit={(event) => {
+          handleSubmit(event).catch((error: unknown) => {
+            console.error("Job input submission failed:", error);
+          });
+        }}
         className="flex flex-1 flex-col"
       >
         <fieldset

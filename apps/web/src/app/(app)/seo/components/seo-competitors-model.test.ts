@@ -94,6 +94,20 @@ describe("competitorSites", () => {
     expect(chosen.sites).toHaveLength(2);
   });
 
+  it("breaks equal best-rank ties by page count then referring domains", () => {
+    const { sites } = competitorSites([
+      row("https://thin-blog.com/a", 1, { referringDomains: 0 }),
+      row("https://linked-blog.com/a", 1, { referringDomains: 12 }),
+      row("https://multi-page.com/a", 1, { referringDomains: 0 }),
+      row("https://multi-page.com/b", 4, { referringDomains: 0 }),
+    ]);
+    expect(sites.map((site) => site.host)).toEqual([
+      "multi-page.com",
+      "linked-blog.com",
+      "thin-blog.com",
+    ]);
+  });
+
   it("has no best place where no page has a rank", () => {
     expect(
       competitorSites([row("https://rival.com/", null)]).sites[0].best,

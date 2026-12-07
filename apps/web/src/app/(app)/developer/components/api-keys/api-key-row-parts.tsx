@@ -73,9 +73,9 @@ export function ApiKeyActions({
         variant="ghost"
         // DESIGN.md touch targets: 40px below md, 32px from md up.
         className="size-10 md:size-8"
-        onClick={(e) => {
+        onClick={async (e) => {
           e.stopPropagation();
-          onToggleStatus(apiKey);
+          await onToggleStatus(apiKey);
         }}
         title={
           apiKey.enabled

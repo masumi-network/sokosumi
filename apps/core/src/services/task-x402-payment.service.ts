@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/node";
 import { PricingType, TaskX402PaymentStatus } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { isX402PaymentIdentifierAdvertised } from "@sokosumi/masumi/schemas";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -36,7 +37,14 @@ import {
   findX402ReadySource,
   x402ChainNetwork,
 } from "@/lib/agent-catalog/x402";
-import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type MainnetScope,
+  type NetworkScope,
+  networkUsesSharedSchema,
+  type SharedDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isNetworkRoutingEnabled, type Network } from "@/lib/network";
@@ -69,8 +77,13 @@ import {
 import {
   createX402DemandFingerprint,
   narrowOrThrow,
+  readChargeAgent,
   sourceRequirementForEntry,
 } from "@/services/task-x402-payment.replay-demand";
+import {
+  insertPendingPayment,
+  readStoredPayment,
+} from "./task-x402-payment.rows";
 
 /**
  * Ceiling on how much of a node message is echoed into a Sentry capture.
@@ -118,6 +131,7 @@ interface TaskEventAgentAttribution {
  * task-events route.
  */
 async function runX402ChargePhase(
+  paymentRows: MainnetScope,
   input: PayTaskX402Input,
   taskEventAttribution: TaskEventAgentAttribution,
 ): Promise<ChargePhaseOutcome> {
@@ -208,7 +222,10 @@ async function runX402ChargePhase(
     (billed: BilledParty): X402ReplayInput["requireNetwork"] =>
     (caip2Network, tx) =>
       mainnetPaymentScope(x402ChainNetwork(caip2Network), billed, tx);
-  const preflightPayment = await prisma.taskX402Payment.findUnique({
+  const db =
+    sharedTxAsNetworkDb(paymentRows, paymentRows.sharedDb) ??
+    paymentRows.networkDb;
+  const preflightPayment = await db.taskX402Payment.findUnique({
     where: { taskId_idempotencyKey: { taskId, idempotencyKey } },
   });
   if (
@@ -216,6 +233,7 @@ async function runX402ChargePhase(
     preflightPayment.status !== TaskX402PaymentStatus.PENDING
   ) {
     const replayArgs = {
+      paymentRows,
       catalogScope,
       agentId,
       normalized,
@@ -251,7 +269,20 @@ async function runX402ChargePhase(
     x402ReadySources(catalogScope),
     needsPricing ? requireRates(catalogScope) : Promise.resolve(undefined),
   ]);
+  const catalogAgentId = preflightPayment?.agentId ?? agentId;
+  const catalogSnapshot = networkUsesSharedSchema()
+    ? undefined
+    : {
+        id: catalogAgentId,
+        listed: await findListedX402Agent(
+          catalogScope,
+          catalogAgentId,
+          catalogScope.networkDb,
+        ),
+      };
   const replayInput = {
+    paymentRows,
+    catalogSnapshot,
     catalogScope,
     agentId,
     normalized,
@@ -263,9 +294,16 @@ async function runX402ChargePhase(
     async (tx): Promise<ChargePhaseOutcome> => {
       const task = await requireTaskCollaboration(authContext, taskId, tx);
 
-      const existing = await tx.taskX402Payment.findUnique({
-        where: { taskId_idempotencyKey: { taskId, idempotencyKey } },
-      });
+      const paymentTx = sharedTxAsNetworkDb(paymentRows, tx);
+      const existing = paymentTx
+        ? await paymentTx.taskX402Payment.findUnique({
+            where: { taskId_idempotencyKey: { taskId, idempotencyKey } },
+          })
+        : await readStoredPayment(
+            paymentRows,
+            tx,
+            PrismaRaw.sql`"taskId" = ${taskId} AND "idempotencyKey" = ${idempotencyKey}`,
+          );
       if (existing) {
         return await resolveExistingPayment(
           existing,
@@ -289,7 +327,12 @@ async function runX402ChargePhase(
         );
       }
 
-      const listed = await findListedX402Agent(catalogScope, agentId, tx);
+      const listed = await readChargeAgent(
+        catalogScope,
+        agentId,
+        tx,
+        catalogSnapshot,
+      );
       if (!listed) {
         throw notFound("x402 agent not found or not listed");
       }
@@ -465,33 +508,33 @@ async function runX402ChargePhase(
       });
 
       const signStartedAt = new Date();
-      const record = await tx.taskX402Payment.create({
-        data: {
-          idempotencyKey,
-          taskId,
-          agentId,
-          caip2Network: demand.caip2Network,
-          asset: demand.asset,
-          amount: demand.amount,
-          payTo: demand.payTo,
-          demandFingerprint,
-          taskEventId: chargeEvent.id,
-          transactionId: charge.transactionId,
-          // Count the sign attempt only when payX402 is actually invoked.
-          // A withheld dispatch (stall) must not spend the first-attempt
-          // auto-refund slot.
-          signAttemptCount: 0,
-          // Hold the sign lease from the moment the record exists, so a
-          // same-key request arriving while this one is at the node is refused
-          // rather than racing it there.
-          processingAt: signStartedAt,
-          signRiskExpiresAt: calculateX402SignRiskExpiresAt(
-            signStartedAt,
-            demand.entry.maxTimeoutSeconds,
-          ),
-        },
-        select: { id: true },
-      });
+      const data = {
+        idempotencyKey,
+        taskId,
+        agentId,
+        caip2Network: demand.caip2Network,
+        asset: demand.asset,
+        amount: demand.amount,
+        payTo: demand.payTo,
+        demandFingerprint,
+        taskEventId: chargeEvent.id,
+        transactionId: charge.transactionId,
+        // Count the sign attempt only when payX402 is actually invoked.
+        // A withheld dispatch (stall) must not spend the first-attempt
+        // auto-refund slot.
+        signAttemptCount: 0,
+        // Hold the sign lease from the moment the record exists, so a
+        // same-key request arriving while this one is at the node is refused
+        // rather than racing it there.
+        processingAt: signStartedAt,
+        signRiskExpiresAt: calculateX402SignRiskExpiresAt(
+          signStartedAt,
+          demand.entry.maxTimeoutSeconds,
+        ),
+      };
+      const record = paymentTx
+        ? await paymentTx.taskX402Payment.create({ data, select: { id: true } })
+        : await insertPendingPayment(paymentRows, tx, data);
 
       // Source-of-truth rule for the charged-demand fields (mirrored by the
       // PENDING replay in the replay module): on this fresh path every field
@@ -593,7 +636,13 @@ export async function payTaskX402(
     ? { coworkerId: authContext.coworkerId }
     : { sokoBotId: authContext.sokoBotId };
 
-  const outcome = await runX402ChargePhase(input, taskEventAttribution);
+  // Task payments are recorded on Mainnet until Preprod payments are supported.
+  const paymentRows = createNetworkScope("mainnet");
+  const outcome = await runX402ChargePhase(
+    paymentRows,
+    input,
+    taskEventAttribution,
+  );
 
   if (outcome.kind === "replay_verified") {
     return { outcome: "signed", payment: outcome.payment };
@@ -638,7 +687,10 @@ export async function payTaskX402(
   // Spend the L3 cap only now so a withheld dispatch never burns the
   // first-attempt auto-refund slot.
   if (outcome.chargedScope) {
-    await prisma.taskX402Payment.update({
+    const db =
+      sharedTxAsNetworkDb(paymentRows, paymentRows.sharedDb) ??
+      paymentRows.networkDb;
+    await db.taskX402Payment.update({
       where: { id: outcome.paymentId },
       data: { signAttemptCount: { increment: 1 } },
     });
@@ -670,6 +722,7 @@ export async function payTaskX402(
 
   if (signResult.isOk()) {
     const payment = await finalizeVerifiedTaskX402Payment(
+      paymentRows,
       outcome.paymentId,
       signResult.value,
       {
@@ -746,6 +799,7 @@ export async function payTaskX402(
       // lands in the catch — so the "Credits were refunded" responses below
       // stay truthful without branching on it.
       await refundRefusedTaskX402Payment(
+        paymentRows,
         outcome.paymentId,
         classifyNodeRefusal(signResult.error.status),
       );

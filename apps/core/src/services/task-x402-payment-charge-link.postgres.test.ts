@@ -12,10 +12,6 @@
  * - A statement that fails after the link leaves no event, debit, link or
  *   payment row.
  *
- * On the split layout the route stops before its charge, as on `origin/main`
- * (its first read of the payment row has no table there), so it writes no
- * link either: one case holds that.
- *
  * Before the first case the database holds charged events of the shape
  * releases before the link wrote (`seedChargesWithoutLinks`): no tag and no
  * link, tagged `mainnet` and no link, and on the split layout a debit under
@@ -27,6 +23,7 @@
 import "@hono/zod-openapi";
 
 import { randomBytes, randomUUID } from "node:crypto";
+import type { Prisma } from "@sokosumi/database";
 import { err, ok } from "neverthrow";
 import type { Pool, PoolClient } from "pg";
 import { privateKeyToAccount } from "viem/accounts";
@@ -59,7 +56,10 @@ await vi.hoisted(async () => {
   vi.stubEnv("NETWORK", "Mainnet");
 });
 
-const outside = vi.hoisted(() => ({
+const outside = await vi.hoisted(async () => ({
+  chargeContext: new (await import("node:async_hooks")).AsyncLocalStorage<
+    Set<string>
+  >(),
   background: [] as Promise<unknown>[],
   pool: undefined as Pool | undefined,
   payX402: vi.fn(),
@@ -67,6 +67,9 @@ const outside = vi.hoisted(() => ({
   isLink: (_sql: string): boolean => false,
   /** The next link insert is followed by a statement PostgreSQL fails. */
   failAfterLink: false,
+  lockedReplay: undefined as ((pid: number) => Promise<void>) | undefined,
+  preflight: undefined as (() => Promise<void>) | undefined,
+  chargeTransactions: undefined as Set<string> | undefined,
 }));
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -89,7 +92,26 @@ vi.mock("@vercel/functions", async (importOriginal) => {
             typeof first === "string"
               ? first
               : ((first as { text?: string } | undefined)?.text ?? "");
+          const sample = outside.chargeContext.getStore();
+          if (sample) {
+            const { rows } = (await run(
+              "SELECT pg_backend_pid()::text || '/' || pg_current_xact_id()::text AS identity",
+            )) as { rows: { identity: string }[] };
+            sample.add(rows[0]!.identity);
+          }
           const result = await run(...args);
+          if (
+            outside.lockedReplay &&
+            text.includes("task_x402_payment") &&
+            text.includes("FOR UPDATE")
+          ) {
+            const locked = outside.lockedReplay;
+            outside.lockedReplay = undefined;
+            const { rows } = (await run("SELECT pg_backend_pid() AS pid")) as {
+              rows: { pid: number }[];
+            };
+            await locked(rows[0]!.pid);
+          }
           if (outside.failAfterLink && outside.isLink(text)) {
             outside.failAfterLink = false;
             // PostgreSQL fails it: 22012, and the transaction is aborted.
@@ -100,6 +122,38 @@ vi.mock("@vercel/functions", async (importOriginal) => {
       });
       actual.attachDatabasePool(pool);
     },
+  };
+});
+vi.mock("@/lib/db/transaction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/transaction")>();
+  return {
+    ...actual,
+    serializableTransaction<T>(
+      work: (tx: Prisma.TransactionClient) => Promise<T>,
+      message: string,
+      timing?: import("@/lib/db/transaction").TransactionTiming,
+    ) {
+      const sample = outside.chargeTransactions;
+      return actual.serializableTransaction(
+        sample
+          ? (tx) => outside.chargeContext.run(sample, () => work(tx))
+          : work,
+        message,
+        timing,
+      );
+    },
+  };
+});
+vi.mock("@/lib/agent-catalog/availability", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/agent-catalog/availability")>();
+  return {
+    ...actual,
+    requireRates: (async (...args) => {
+      const rates = await actual.requireRates(...args);
+      await outside.preflight?.();
+      return rates;
+    }) satisfies typeof actual.requireRates,
   };
 });
 vi.mock("@/clients/masumi", async (importOriginal) => ({
@@ -124,7 +178,10 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
   notifyTaskStatusEvent: vi.fn(),
 }));
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import * as transactions from "@/lib/db/transaction";
+import { PARKED_IDENTIFIER_PREFIX } from "@/services/agent-sync.consolidation";
 import {
   assertCurrentChargeLinks,
   chargeLinkNetwork,
@@ -136,10 +193,9 @@ import {
   withEventColumnPrivileges,
   withoutChargeLinks,
 } from "@/test/charge-link";
-import { expectCoreLog } from "@/test/core-log";
 import { observing, statements } from "@/test/spend-comparison";
-import { onSplitLayout } from "@/test/split-layout";
-import { createCoreApp, ORIGIN } from "@/test-fixtures/core-session";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import { createCoreApp, ORIGIN, signIn } from "@/test-fixtures/core-session";
 import {
   coworkerOf,
   creditCosts,
@@ -150,6 +206,11 @@ import {
   removeMade,
   task,
 } from "@/test-fixtures/preprod-task-payment";
+import { finalizeVerifiedTaskX402Payment } from "./task-x402-payment.finalize";
+import {
+  refundVerifiedTaskX402Payment,
+  resolvePendingTaskX402Payment,
+} from "./task-x402-payment.refund";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -262,7 +323,11 @@ const refused = err({
 });
 const lost = err({ kind: "ambiguous", message: "fixture lost answer" });
 
-async function pay(taskId: string, body: unknown) {
+async function payAnswer(
+  taskId: string,
+  body: unknown,
+  header?: "mainnet" | "preprod",
+) {
   const response = await app.request(
     `${ORIGIN}/v1/tasks/${taskId}/x402-payments`,
     {
@@ -271,15 +336,29 @@ async function pay(taskId: string, body: unknown) {
         origin: ORIGIN,
         "content-type": "application/json",
         authorization: `Bearer ${coworker.token}`,
+        ...(header && { "X-Sokosumi-Network": header }),
       },
       body: JSON.stringify(body),
     },
   );
-  await response.text();
+  const answer = (await response.json()) as { kind?: string; message?: string };
+  return {
+    status: response.status,
+    kind: answer.kind,
+    message: answer.kind ? answer.message : undefined,
+  };
+}
+
+async function pay(taskId: string, body: unknown) {
+  const answer = await payAnswer(taskId, body);
+  await drainRequests();
+  return answer.status;
+}
+
+async function drainRequests() {
   while (outside.background.length > 0) {
     await Promise.allSettled(outside.background.splice(0));
   }
-  return response.status;
 }
 
 /** A payer's debits, a Task's events with their links, and its payment rows. */
@@ -421,7 +500,7 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
     await removeMade(record);
   }, SETUP_TIMEOUT);
 
-  describe.skipIf(onSplitLayout)("on today's layout", () => {
+  describe("on the payment Network", () => {
     it(
       "serves a fresh x402 receipt with access to the live event columns",
       async () => {
@@ -489,6 +568,61 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
       CASE_TIMEOUT,
     );
 
+    it.runIf(onSplitLayout)(
+      "stores the creation and lease timestamps in a non-UTC session",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        const table =
+          createNetworkScope("mainnet").networkTable("task_x402_payment");
+        const observed: {
+          sameCreationTime: boolean;
+          updatedDuringLease: boolean;
+        }[] = [];
+        const serializable = transactions.serializableTransaction;
+        const spy = vi
+          .spyOn(transactions, "serializableTransaction")
+          .mockImplementation((work, message, timing) =>
+            serializable(
+              async (tx) => {
+                await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Tokyo'`;
+                const result = await work(tx);
+                observed.push(
+                  ...(await tx.$queryRaw<typeof observed>`
+                    SELECT "createdAt" = "updatedAt" AS "sameCreationTime",
+                           "updatedAt" BETWEEN "processingAt" AND "signRiskExpiresAt" AS "updatedDuringLease"
+                    FROM ${table} WHERE "taskId" = ${taskId}`),
+                );
+                return result;
+              },
+              message,
+              timing,
+            ),
+          );
+        try {
+          outside.payX402.mockResolvedValue(lost);
+          expect(await pay(taskId, body)).toBe(502);
+          expect(observed).toEqual([
+            { sameCreationTime: true, updatedDuringLease: true },
+          ]);
+          await networkDb("mainnet").taskX402Payment.updateMany({
+            where: { taskId },
+            data: { processingAt: new Date(Date.now() - 60 * 60_000) },
+          });
+          outside.payX402.mockImplementation(signed);
+          expect(await pay(taskId, body)).toBe(200);
+          expect(observed.map((row) => row.updatedDuringLease)).toEqual([
+            true,
+            true,
+          ]);
+        } finally {
+          spy.mockRestore();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
     it(
       "writes no second link while a payment is pending, leased or signed on replay",
       async () => {
@@ -511,6 +645,486 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
         outside.payX402.mockImplementation(signed);
         expect(await pay(taskId, body)).toBe(200);
         await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.each([0, 1])(
+      "charges concurrent first uses of a key once when request %i proceeds first",
+      async (winner) => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        const arrivals = [
+          Promise.withResolvers<void>(),
+          Promise.withResolvers<void>(),
+        ];
+        const releases = [
+          Promise.withResolvers<void>(),
+          Promise.withResolvers<void>(),
+        ];
+        let arrived = 0;
+        outside.preflight = () => {
+          const index = arrived++;
+          arrivals[index]!.resolve();
+          if (arrived === 2) outside.preflight = undefined;
+          return releases[index]!.promise;
+        };
+        const signing = Promise.withResolvers<void>();
+        const finish = Promise.withResolvers<void>();
+        outside.payX402.mockImplementation(async () => {
+          signing.resolve();
+          await finish.promise;
+          return signed();
+        });
+        const calls = [payAnswer(taskId, body)];
+        try {
+          await Promise.race([arrivals[0]!.promise, calls[0]]);
+          calls.push(payAnswer(taskId, body));
+          await Promise.race([arrivals[1]!.promise, Promise.all(calls)]);
+          releases[winner]!.resolve();
+          await Promise.race([signing.promise, calls[winner]]);
+          releases[1 - winner]!.resolve();
+          const loser = await calls[1 - winner]!;
+          expect(loser.status).toBe(409);
+          expect(loser.kind).toBe("x402_payment_key_in_flight");
+          expect(
+            loser.message ===
+              "Another request is already signing this x402 payment. Wait for it to finish, then retry with the SAME idempotencyKey; a new key would charge twice.",
+          ).toBe(true);
+          finish.resolve();
+          expect((await calls[winner]!).status).toBe(200);
+          expect(outside.payX402).toHaveBeenCalledTimes(1);
+          await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+        } finally {
+          outside.preflight = undefined;
+          for (const release of releases) release.resolve();
+          finish.resolve();
+          await Promise.allSettled(calls);
+          await drainRequests();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "reports a payment key collision without a second charge",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        outside.payX402.mockImplementation(signed);
+        expect(await pay(taskId, demand())).toBe(200);
+        const pool = outside.pool!;
+        const schema = testSchemaNames().DATABASE_SCHEMA_MAINNET;
+        const table = `"${schema}".task_x402_payment`;
+        await pool.query(`CREATE FUNCTION "${schema}".test_collide_payment_key() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+          SELECT p."idempotencyKey" INTO STRICT NEW."idempotencyKey" FROM ${table} p WHERE p."taskId" = NEW."taskId";
+          RETURN NEW;
+        END $$`);
+        try {
+          await pool.query(`CREATE TRIGGER test_collide_key BEFORE INSERT ON ${table}
+          FOR EACH ROW EXECUTE FUNCTION "${schema}".test_collide_payment_key()`);
+          const result = await payAnswer(taskId, demand());
+          expect(result.status).toBe(409);
+          expect(result.kind).toBe("x402_payment_key_in_flight");
+          expect(
+            result.message ===
+              "An x402 payment with this idempotencyKey is already in flight for this task",
+          ).toBe(true);
+          await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+          expect(outside.payX402).toHaveBeenCalledTimes(1);
+        } finally {
+          await pool.query(
+            `DROP TRIGGER IF EXISTS test_collide_key ON ${table}`,
+          );
+          await pool.query(
+            `DROP FUNCTION "${schema}".test_collide_payment_key()`,
+          );
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "orders verified replay and goodwill on the payment row",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        outside.payX402.mockImplementation(signed);
+        expect(await pay(taskId, body)).toBe(200);
+        const payment = await networkDb(
+          "mainnet",
+        ).taskX402Payment.findFirstOrThrow({
+          where: { taskId },
+          select: { id: true },
+        });
+        const reached = Promise.withResolvers<number>();
+        const release = Promise.withResolvers<void>();
+        outside.lockedReplay = (pid) => {
+          reached.resolve(pid);
+          return release.promise;
+        };
+        const replay = pay(taskId, body);
+        const scope = createNetworkScope("mainnet");
+        const goodwill = () =>
+          refundVerifiedTaskX402Payment(scope, {
+            paymentId: payment.id,
+            operatorId: payer.id,
+            reason: "support_adjustment",
+          });
+        let refund: ReturnType<typeof goodwill> | undefined;
+        try {
+          const pid = await Promise.race([
+            reached.promise,
+            replay.then(() => {
+              throw new Error("Replay ended before its row lock");
+            }),
+          ]);
+          refund = goodwill();
+          let waiting = false;
+          while (!waiting) {
+            waiting = await Promise.race([
+              outside
+                .pool!.query<{ waiting: boolean }>(
+                  `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND $1::integer = ANY(pg_blocking_pids(pid))) AS waiting`,
+                  [pid],
+                )
+                .then(({ rows }) => rows[0]!.waiting),
+              refund.then(() => {
+                throw new Error(
+                  "Refund completed before replay released its lock",
+                );
+              }),
+            ]);
+          }
+          release.resolve();
+          expect(await replay).toBe(200);
+          expect((await refund).status).toBe("refunded");
+          expect(await pay(taskId, body)).toBe(409);
+          await expectOneLinkedCharge(payer.id, taskId, "REFUNDED");
+        } finally {
+          outside.lockedReplay = undefined;
+          release.resolve();
+          await Promise.allSettled([replay, refund]);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.each(["finalize", "resolve"] as const)(
+      "preserves the first terminal outcome when %s completes first",
+      async (first) => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        outside.payX402.mockResolvedValue(lost);
+        expect(await pay(taskId, body)).toBe(502);
+        const scope = createNetworkScope("mainnet");
+        const { id } = await scope.networkDb.taskX402Payment.findFirstOrThrow({
+          where: { taskId },
+          select: { id: true },
+        });
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+          vi.setSystemTime(Date.now() + 7 * 86_400_000);
+          const receipt = (await signed())._unsafeUnwrap();
+          const finalize = () =>
+            finalizeVerifiedTaskX402Payment(
+              scope,
+              id,
+              receipt,
+              {
+                x402Version: 2,
+                ...CHAIN,
+                domainName: CHAIN.name,
+                domainVersion: "2",
+                scheme: accepted.scheme,
+                amount: accepted.amount,
+                payTo: PAY_TO,
+                maxTimeoutSeconds: accepted.maxTimeoutSeconds,
+                assetTransferMethod: null,
+                sourceRequirement: accepted,
+                evmWalletAddress: PAYER.address.toLowerCase(),
+              },
+              taskId,
+            );
+          const resolve = () =>
+            resolvePendingTaskX402Payment(scope, {
+              paymentId: id,
+              operatorId: payer.id,
+              reason: "node_unreachable",
+            });
+          if (first === "finalize") {
+            await finalize();
+            expect((await resolve()).status).toBe("not_resolvable");
+            await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+          } else {
+            expect((await resolve()).status).toBe("resolved");
+            const consumed = await finalize().then(
+              () => false,
+              (error: { status?: number; cause?: { kind?: string } }) =>
+                error.status === 409 &&
+                error.cause?.kind === "x402_payment_key_consumed",
+            );
+            expect(consumed).toBe(true);
+            await expectOneLinkedCharge(payer.id, taskId, "REFUNDED");
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.runIf(onSplitLayout)(
+      "refuses another Network before reading an operator's payment",
+      async () => {
+        const payer = await owner(record);
+        const { email } = await prisma.user.update({
+          where: { id: payer.id },
+          data: { role: "admin" },
+          select: { email: true },
+        });
+        const cookie = await signIn(app, email);
+        const taskId = await task(record, payer, coworker.id);
+        outside.payX402.mockImplementation(signed);
+        expect(await pay(taskId, demand())).toBe(200);
+        const { id } = await networkDb(
+          "mainnet",
+        ).taskX402Payment.findFirstOrThrow({
+          where: { taskId },
+          select: { id: true },
+        });
+        const act = async (
+          paymentId: string,
+          action: "refund" | "resolve",
+          header?: "mainnet" | "preprod",
+        ) =>
+          app.request(
+            `${ORIGIN}/v1/admin/task-x402-payments/${paymentId}/${action}`,
+            {
+              method: "POST",
+              headers: {
+                cookie,
+                origin: ORIGIN,
+                "content-type": "application/json",
+                ...(header && { "X-Sokosumi-Network": header }),
+              },
+              body: JSON.stringify({
+                reason:
+                  action === "refund"
+                    ? "support_adjustment"
+                    : "node_unreachable",
+              }),
+            },
+          );
+        for (const action of ["refund", "resolve"] as const) {
+          const { outcome, log } = await observing(() =>
+            act(id, action, "preprod"),
+          );
+          if ("threw" in outcome) throw new Error("Missing operator response");
+          expect(outcome.status).toBe(403);
+          expect((await outcome.json()).kind).toBe("network_mismatch");
+          expect(
+            log.some(({ text }) => text.includes("task_x402_payment")),
+          ).toBe(false);
+        }
+        await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+        expect(
+          await networkDb("mainnet").taskX402PaymentAction.count({
+            where: { paymentId: id },
+          }),
+        ).toBe(0);
+        for (const header of [undefined, "mainnet"] as const) {
+          for (const action of ["refund", "resolve"] as const) {
+            const nextTask = await task(record, payer, coworker.id);
+            if (action === "refund") outside.payX402.mockImplementation(signed);
+            else outside.payX402.mockResolvedValue(lost);
+            expect(await pay(nextTask, demand())).toBe(
+              action === "refund" ? 200 : 502,
+            );
+            const db = networkDb("mainnet");
+            const payment = await db.taskX402Payment.findFirstOrThrow({
+              where: { taskId: nextTask },
+              select: { id: true },
+            });
+            if (action === "resolve") {
+              const past = new Date(Date.now() - 7 * 86_400_000);
+              await db.taskX402Payment.update({
+                where: { id: payment.id },
+                data: { processingAt: past, signRiskExpiresAt: past },
+              });
+            }
+            expect((await act(payment.id, action, header)).status).toBe(200);
+            expect(
+              await db.taskX402Payment.count({
+                where: {
+                  id: payment.id,
+                  status: "REFUNDED",
+                  refundTransactionId: { not: null },
+                },
+              }),
+            ).toBe(1);
+            expect(
+              await db.taskX402PaymentAction.count({
+                where: { paymentId: payment.id, action },
+              }),
+            ).toBe(1);
+          }
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.runIf(onSplitLayout)(
+      "validates the payment Network before reading its row",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        const testnet = {
+          ...body,
+          paymentRequired: {
+            x402Version: 2,
+            accepts: [{ ...accepted, network: "eip155:84532" }],
+          },
+        };
+        for (const access of [true, false]) {
+          await prisma.user.update({
+            where: { id: payer.id },
+            data: { preprodEnabled: access },
+          });
+          for (const [offer, header, status, kind] of [
+            [body, "preprod", 400, "network_mismatch"],
+            [testnet, "mainnet", 400, "network_mismatch"],
+            [
+              testnet,
+              "preprod",
+              403,
+              access ? "network_mismatch" : "preprod_access_required",
+            ],
+            [
+              testnet,
+              undefined,
+              403,
+              access ? "network_mismatch" : "preprod_access_required",
+            ],
+          ] as const) {
+            const { outcome, log } = await observing(() =>
+              payAnswer(taskId, offer, header),
+            );
+            if ("threw" in outcome) throw new Error("Missing payment response");
+            expect(outcome.status).toBe(status);
+            expect(outcome.kind).toBe(kind);
+            expect(
+              log.some(({ text }) => text.includes("task_x402_payment")),
+            ).toBe(false);
+          }
+        }
+        expect(
+          await networkDb("mainnet").taskX402Payment.count({
+            where: { taskId },
+          }),
+        ).toBe(0);
+        expect(
+          await networkDb("preprod").taskX402Payment.count({
+            where: { taskId },
+          }),
+        ).toBe(0);
+        expect(outside.payX402).not.toHaveBeenCalled();
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.each(["mixed", "under_score", "per%cent"])(
+      "keeps a pending payment on its catalog Agent after consolidation (%s)",
+      async (spelling) => {
+        const db = networkDb("mainnet");
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        const original = await db.agent.findUniqueOrThrow({
+          where: { id: agentId },
+          select: { blockchainIdentifier: true },
+        });
+        const identifier = `${randomUUID()}-${spelling}`;
+        const parkedId = randomUUID();
+        const pricingId = randomUUID();
+        try {
+          await db.agent.update({
+            where: { id: agentId },
+            data: { blockchainIdentifier: identifier },
+          });
+          await db.agent.create({
+            data: {
+              id: parkedId,
+              name: "Previous catalog entry",
+              isShown: false,
+              blockchainIdentifier: `${PARKED_IDENTIFIER_PREFIX}${parkedId}:${identifier.toUpperCase()}`,
+              lastUptimeCheck: new Date(),
+              uptimeCount: 0,
+              uptimeCheckCount: 0,
+              pricing: { create: { id: pricingId, pricingType: "UNKNOWN" } },
+            },
+          });
+          outside.payX402.mockResolvedValue(lost);
+          expect(await pay(taskId, body)).toBe(502);
+          await db.taskX402Payment.updateMany({
+            where: { taskId, status: "PENDING" },
+            data: { processingAt: new Date(Date.now() - 60 * 60_000) },
+          });
+          outside.payX402.mockImplementation(signed);
+          expect(await pay(taskId, { ...body, agentId: parkedId })).toBe(200);
+          await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+        } finally {
+          await db.agent.deleteMany({ where: { id: parkedId } });
+          await db.agentPricing.deleteMany({ where: { id: pricingId } });
+          await db.agent.update({ where: { id: agentId }, data: original });
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "rolls the charge back when PostgreSQL rejects the payment insert",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = demand();
+        const pool = outside.pool!;
+        const schema = testSchemaNames().DATABASE_SCHEMA_MAINNET;
+        const table = `"${schema}"."task_x402_payment"`;
+        await pool.query(`CREATE FUNCTION "${schema}".test_refuse_task_payment() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture payment write refused'; END $$`);
+        try {
+          await pool.query(`CREATE TRIGGER test_refuse_payment BEFORE INSERT ON ${table}
+          FOR EACH ROW EXECUTE FUNCTION "${schema}".test_refuse_task_payment()`);
+          outside.payX402.mockImplementation(signed);
+          expect(await pay(taskId, body)).toBe(500);
+          const after = await written(payer.id, taskId);
+          expect(
+            after.debits.length + after.events.length + after.payments.length,
+          ).toBe(0);
+          expect(Object.values(after.links).flat().length).toBe(0);
+          expect(outside.payX402).not.toHaveBeenCalled();
+        } finally {
+          await pool.query(
+            `DROP TRIGGER IF EXISTS test_refuse_payment ON ${table}`,
+          );
+          await pool.query(
+            `DROP FUNCTION "${schema}".test_refuse_task_payment()`,
+          );
+        }
+        outside.chargeTransactions = new Set();
+        try {
+          expect(await pay(taskId, body)).toBe(200);
+          expect(outside.chargeTransactions.size).toBe(1);
+          await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+        } finally {
+          outside.chargeTransactions = undefined;
+        }
       },
       CASE_TIMEOUT,
     );
@@ -559,9 +1173,26 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
           ).map((row) => row.amount),
         ).toEqual([-credits(2), credits(2), credits(10)]);
 
+        const payment = await networkDb(
+          "mainnet",
+        ).taskX402Payment.findFirstOrThrow({
+          where: { taskId },
+          select: { id: true, refundTransactionId: true },
+        });
+        expect(payment.refundTransactionId !== null).toBe(true);
+        const failureActions = () =>
+          networkDb("mainnet").taskX402PaymentAction.count({
+            where: {
+              paymentId: payment.id,
+              action: "failure",
+              refundTransactionId: payment.refundTransactionId,
+            },
+          });
+        expect(await failureActions()).toBe(1);
         // Its key is consumed.
         expect(await pay(taskId, body)).toBe(409);
         await expectOneLinkedCharge(payer.id, taskId, "FAILED");
+        expect(await failureActions()).toBe(1);
       },
       CASE_TIMEOUT,
     );
@@ -594,24 +1225,17 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
   });
 
   it.runIf(onSplitLayout)(
-    "stops before its charge on the split layout and writes no link",
+    "charges and links the Mainnet payment on the split layout",
     async () => {
       const payer = await owner(record);
       const taskId = await task(record, payer, coworker.id);
       outside.payX402.mockImplementation(signed);
-      expectCoreLog(
-        "error",
-        "Kept a database schema mismatch out of Sentry",
-        1,
-      );
-      expect(await pay(taskId, demand())).toBe(500);
-      expect(await written(payer.id, taskId)).toEqual({
-        debits: [],
-        events: [],
-        links: NO_LINKS,
-        payments: [],
-      });
-      expect(outside.payX402).not.toHaveBeenCalled();
+      expect(await pay(taskId, demand())).toBe(200);
+      await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+      expect(
+        await networkDb("preprod").taskX402Payment.count({ where: { taskId } }),
+      ).toBe(0);
+      expect(outside.payX402).toHaveBeenCalledTimes(1);
     },
     CASE_TIMEOUT,
   );

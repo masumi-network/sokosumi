@@ -152,7 +152,7 @@ function yearlyLabel(
   }
   const saving = yearlySaving(plans);
   if (vipFreeMonth)
-    return saving > 0 ? `Save ${saving}% + 1 mo free` : "1 month free";
+    return saving > 0 ? `Save ${saving}% + 1 month free` : "1 month free";
   return saving > 0 ? `Save ${saving}%` : null;
 }
 

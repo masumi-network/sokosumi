@@ -350,12 +350,15 @@ export function SeoActionDialog({
   model,
   onClose,
   onCloseAutoFocus,
+  onShowInActions,
 }: {
   action: Extract<SeoAgentStep, { kind: "action" }>["action"] | undefined;
   severity: SeoIssueSeverity | null;
   model: SeoWorkspaceModel;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
+  /** Optional button inside the dialog to jump to this action highlighted on the Actions tab. */
+  onShowInActions?: () => void;
 }) {
   return (
     <Dialog
@@ -373,7 +376,12 @@ export function SeoActionDialog({
           // The action is the whole content: no separate description.
           aria-describedby={undefined}
         >
-          <SeoActionDetail action={action} model={model} severity={severity} />
+          <SeoActionDetail
+            action={action}
+            model={model}
+            severity={severity}
+            onShowInActions={onShowInActions}
+          />
         </DialogContent>
       ) : null}
     </Dialog>

@@ -4,8 +4,9 @@ import "./onboarding.css";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useAnalytics } from "../../hooks/effects/use-analytics";
+import { useAutoRequestStrategy } from "../../hooks/effects/use-auto-request-strategy";
 import { useOnboardingPoll } from "../../hooks/effects/use-onboarding-poll";
 import { useOnboardingReturnNotice } from "../../hooks/effects/use-onboarding-return-notice";
 import { useOnboardingStepScroll } from "../../hooks/effects/use-onboarding-step-scroll";
@@ -153,10 +154,15 @@ export function OnboardingFlow({
   // Asked for the plan this session: it is being written, even before Core
   // reports the work, so the button is not offered a second time.
   const [planRequested, setPlanRequested] = useState(false);
+  const [autoPlanRefusal, setAutoPlanRefusal] = useState<string | null>(null);
+  const autoStrategyAttemptedRef = useRef<string | null>(null);
   const strategyStarted =
     overview.work?.kind === "strategy" || Boolean(overview.strategy);
   if (planRequested && strategyStarted) {
     setPlanRequested(false);
+  }
+  if (autoPlanRefusal && strategyStarted) {
+    setAutoPlanRefusal(null);
   }
   const starting =
     planRequested &&
@@ -180,6 +186,7 @@ export function OnboardingFlow({
   };
   const request = async (note?: string) => {
     setPlanRequested(true);
+    setAutoPlanRefusal(null);
     try {
       const refused = settle(await actions.requestStrategy(note));
       if (refused) setPlanRequested(false);
@@ -189,6 +196,26 @@ export function OnboardingFlow({
       throw error;
     }
   };
+  const shouldAutoRequestStrategy =
+    step === "plan" &&
+    position.step === "plan" &&
+    position.phase === "writing-needed" &&
+    !planRequested &&
+    !strategyStarted;
+  useAutoRequestStrategy(
+    shouldAutoRequestStrategy,
+    overview.projectId,
+    autoStrategyAttemptedRef,
+    () => {
+      void request()
+        .then((refused) => {
+          if (refused) setAutoPlanRefusal(refused);
+        })
+        .catch(() => {
+          setAutoPlanRefusal("That didn't go through. Try again in a moment.");
+        });
+    },
+  );
   const answerBrand = async (input: AnswerInput) => {
     setOverview(await actions.answerBrandQuestion(input));
   };
@@ -261,11 +288,13 @@ export function OnboardingFlow({
               answerBrand({ questionId, answer, note })
             }
             onApprove={async () => {
+              autoStrategyAttemptedRef.current = overview.projectId;
               setOverview(await actions.approveBrandBrain());
               // Cuso starts the plan when the research ends, so it is often
               // written or under way: asking again hands back the one he is
               // writing. A no is already Core's to fix on its section.
               const refused = overview.strategy ? null : await request();
+              if (refused) setAutoPlanRefusal(refused);
               if (!refused) setViewing(null);
               return refused;
             }}
@@ -278,6 +307,7 @@ export function OnboardingFlow({
             overview={overview}
             phase={planPhase}
             starting={starting}
+            initialRefusal={autoPlanRefusal}
             ahead={ahead}
             onRequest={request}
             onSetAds={async (monthly, currency) =>

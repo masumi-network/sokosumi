@@ -207,14 +207,6 @@ export function SeoKeywordDraftDetails({
         </Button>
 
         {track}
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled
-          className="h-auto min-h-8 whitespace-normal"
-        >
-          {t("keywords.recommendation.studio")}
-        </Button>
       </div>
     </div>
   );

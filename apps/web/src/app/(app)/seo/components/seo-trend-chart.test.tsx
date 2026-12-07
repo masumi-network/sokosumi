@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
@@ -6,6 +6,7 @@ import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import german from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
 import { SeoTrendChart } from "./seo-trend-chart";
+import { layoutUpdateTimelineChips } from "./seo-trend-legend";
 
 describe("SEO trend chart Google updates", () => {
   it.each([true, false])(
@@ -104,13 +105,20 @@ describe("SEO trend chart Google updates", () => {
         />
       </NextIntlClientProvider>,
     );
-    expect(
-      screen.getByText("November 2026 core update: since Nov 10"),
-    ).toBeInTheDocument();
+    // Interactive short timeline chips are enabled by default across all charts; hovering/clicking reveals full details.
+    const toggle = screen.getByTestId("seo-trend-update-toggle");
+    expect(toggle).toHaveTextContent("Google ranking change");
+    fireEvent.click(toggle);
+    const details = screen.getByTestId("seo-trend-update-details");
+    expect(details).toHaveTextContent("November 2026 core update");
+    expect(details).toHaveTextContent("Since Nov 10, 2026 (ongoing)");
+    expect(details).toHaveTextContent("Broad Google ranking system update.");
     expect(
       screen.getByText("Google updates known until Nov 13, 2026"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/to Nov 13/)).toBeNull();
+    // An ongoing rollout must not draw a false closing boundary line at the right edge of the chart.
+    expect(screen.queryByTestId("seo-trend-update-end")).toBeNull();
   });
 
   it("keeps both years for an update that crosses a year boundary", () => {
@@ -134,11 +142,15 @@ describe("SEO trend chart Google updates", () => {
         />
       </NextIntlClientProvider>,
     );
-    expect(
-      screen.getByText(
-        "Impressions logging error: May 13, 2025 to Apr 27, 2026",
-      ),
-    ).toBeInTheDocument();
+    const toggles = screen.getAllByTestId("seo-trend-update-toggle");
+    const anomalyToggle = toggles.find((btn) =>
+      btn.textContent?.includes("Google data note"),
+    );
+    expect(anomalyToggle).toBeDefined();
+    fireEvent.click(anomalyToggle!);
+    const details = screen.getByTestId("seo-trend-update-details");
+    expect(details).toHaveTextContent("Impressions logging error");
+    expect(details).toHaveTextContent("May 13, 2025 to Apr 27, 2026");
   });
 });
 
@@ -288,9 +300,9 @@ describe("SEO trend chart site events", () => {
       </NextIntlClientProvider>,
     );
     expect(screen.queryByText(/Google updates known until/)).toBeNull();
-    expect(
-      screen.getByText("November 2026 core update: since Nov 10"),
-    ).toBeVisible();
+    expect(screen.getByTestId("seo-trend-update-toggle")).toHaveTextContent(
+      "Google ranking change",
+    );
   });
 
   it("opens the GSC-lag explanation popover when the grouped pending audit chip is clicked", () => {
@@ -367,13 +379,15 @@ describe("SEO trend chart site events", () => {
     );
     const toggles = screen.getAllByTestId("seo-trend-update-toggle");
     expect(toggles).toHaveLength(2);
-    // Focusing toggle B then mouse-leaving toggle A must keep B highlighted.
+    // Focusing toggle B then mouse-leaving toggle A must keep B highlighted
+    // without bubbling focus into the chart group or triggering a day readout.
     fireEvent.focus(toggles[1]);
     fireEvent.mouseLeave(toggles[0]);
     expect(screen.getAllByTestId("seo-trend-update")[1]).toHaveAttribute(
       "data-highlighted",
       "true",
     );
+    expect(screen.getByTestId("seo-trend-readout")).toBeEmptyDOMElement();
     fireEvent.blur(toggles[1]);
 
     // Pin the September update, then narrow the window so only November remains.
@@ -399,8 +413,140 @@ describe("SEO trend chart site events", () => {
     );
     const remainingBand = screen.getByTestId("seo-trend-update");
     expect(remainingBand).not.toHaveAttribute("data-highlighted");
-    expect(remainingBand.getAttribute("class")).toContain("fill-quinary");
-    expect(remainingBand.getAttribute("class")).not.toContain("fill-senary");
+    expect(remainingBand).toHaveAttribute("stroke-opacity", "0");
+    expect(remainingBand).toHaveAttribute("data-update-color", "chart-2");
+  });
+
+  it("assigns distinct non-overlapping colors to multiple Google updates and marks them on the timeline by default", () => {
+    const points = [
+      { date: "2026-09-20", value: 1 },
+      { date: "2026-10-05", value: 2 },
+      { date: "2026-11-12", value: 3 },
+    ];
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={points}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const updateLines = screen.getAllByTestId("seo-trend-update");
+    expect(updateLines).toHaveLength(2);
+    const colors = updateLines.map((node) =>
+      node.getAttribute("data-update-color"),
+    );
+    expect(new Set(colors).size).toBe(2);
+    for (const line of updateLines) {
+      expect(line.tagName.toLowerCase()).toBe("line");
+    }
+    expect(screen.getAllByTestId("seo-trend-update-mark")).toHaveLength(2);
+  });
+
+  it("uses a square-root visual scale with clean integer rank ticks for wide inverted position series", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-10-01", value: 2 },
+            { date: "2026-10-02", value: 8 },
+            { date: "2026-10-03", value: 97 },
+            { date: "2026-10-04", value: 5 },
+          ]}
+          unit="position"
+          label="Average position"
+          formatValue={(value) => value.toFixed(1)}
+          unavailable="No data"
+          series={{ source: "search_console", key: "average_position" }}
+          variant="area"
+        />
+      </NextIntlClientProvider>,
+    );
+    // Clean integer rank ticks (#1, #10, #25, #50, #100) without trailing .0 decimals.
+    expect(screen.getAllByText("#1").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("#10").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("#100").length).toBeGreaterThan(0);
+    expect(screen.queryByText("1.0")).toBeNull();
+  });
+
+  it("keeps wide position ticks spaced apart for upper=60, prevents tiny positive bars from crossing y=100, and shows no-data and single-day legend items", () => {
+    const { container, rerender } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-10-01", value: 2 },
+            { date: "2026-10-02", value: null },
+            { date: "2026-10-03", value: 55 },
+            { date: "2026-10-04", value: null },
+            { date: "2026-10-05", value: 4 },
+            { date: "2026-10-06", value: 6 },
+          ]}
+          unit="position"
+          label="Average position"
+          formatValue={(value) => value.toFixed(1)}
+          unavailable="No data"
+          series={{ source: "search_console", key: "average_position" }}
+          variant="area"
+        />
+      </NextIntlClientProvider>,
+    );
+    // #50 would sit within 9% of #60 on upper=60, so it is dropped to prevent overlap.
+    expect(screen.getAllByText("#1").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("#60").length).toBeGreaterThan(0);
+    expect(screen.queryByText("#50")).toBeNull();
+    // Legend explains the measured line, lone single-day dot, and dashed no-data gap.
+    expect(screen.getByText("Single day")).toBeVisible();
+    expect(screen.getByText("No data (gap)")).toBeVisible();
+    expect(
+      container.querySelectorAll('[data-testid="seo-trend-gap"]').length,
+    ).toBe(2);
+
+    rerender(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-10-01", value: 1000 },
+            { date: "2026-10-02", value: 1 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+        />
+      </NextIntlClientProvider>,
+    );
+    const bars = screen.getAllByTestId("seo-trend-bar");
+    for (const bar of bars) {
+      const y = Number(bar.getAttribute("y"));
+      const height = Number(bar.getAttribute("height"));
+      expect(y + height).toBeLessThanOrEqual(100.001);
+    }
   });
 
   it("highlights and pins a Google update band on hover and click when interactiveUpdates is enabled", () => {
@@ -429,31 +575,133 @@ describe("SEO trend chart site events", () => {
     const toggle = screen.getByTestId("seo-trend-update-toggle");
     const band = screen.getByTestId("seo-trend-update");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).toHaveTextContent("Google ranking change");
     expect(band).not.toHaveAttribute("data-highlighted");
-    expect(screen.queryByTestId("seo-trend-update-pill")).toBeNull();
+    expect(screen.queryByTestId("seo-trend-update-details")).toBeNull();
+    expect(screen.queryByTestId("seo-trend-update-region")).toBeNull();
 
-    // Hovering highlights the band and shows the pill; leaving clears it.
+    // Hovering highlights the exact region and opens the details popover; leaving clears both.
     fireEvent.mouseEnter(toggle);
     expect(band).toHaveAttribute("data-highlighted", "true");
-    expect(screen.getByTestId("seo-trend-update-pill")).toHaveTextContent(
+    expect(screen.getByTestId("seo-trend-update-region")).toBeInTheDocument();
+    expect(screen.getByTestId("seo-trend-update-details")).toHaveTextContent(
       "November 2026 core update",
     );
     fireEvent.mouseLeave(toggle);
     expect(band).not.toHaveAttribute("data-highlighted");
-    expect(screen.queryByTestId("seo-trend-update-pill")).toBeNull();
+    expect(screen.queryByTestId("seo-trend-update-details")).toBeNull();
+    expect(screen.queryByTestId("seo-trend-update-region")).toBeNull();
 
-    // Clicking pins the band even after pointer leaves; clicking again unpins cleanly.
+    // Clicking pins the band and details card even after pointer leaves; clicking again unpins cleanly.
     fireEvent.mouseEnter(toggle);
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     fireEvent.mouseLeave(toggle);
     expect(band).toHaveAttribute("data-highlighted", "true");
-    expect(screen.getByTestId("seo-trend-update-pill")).toBeVisible();
+    expect(screen.getByTestId("seo-trend-update-details")).toBeVisible();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(band).not.toHaveAttribute("data-highlighted");
-    expect(screen.queryByTestId("seo-trend-update-pill")).toBeNull();
+    expect(screen.queryByTestId("seo-trend-update-details")).toBeNull();
+  });
+
+  it("omits fake start dot and end line for updates clipped by the chart window, and aligns line-chart bounds to exact day points", () => {
+    // Window Nov 28 - Dec 6: November 2026 core update started Nov 10 (before window) and is still open.
+    const clippedPoints = [
+      { date: "2026-11-28", value: 10 },
+      { date: "2026-12-06", value: 13 },
+    ];
+    const { unmount } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={clippedPoints}
+          unit="position"
+          label="Position"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "position" }}
+        />
+      </NextIntlClientProvider>,
+    );
+    // Must not draw a fake start dot or visible hairline on Nov 28 when the update actually started Nov 10.
+    const clippedLine = screen.getByTestId("seo-trend-update");
+    expect(clippedLine.getAttribute("y1")).toBe("100");
+    expect(clippedLine.getAttribute("y2")).toBe("100");
+    expect(clippedLine).toHaveAttribute("stroke-opacity", "0");
+    expect(screen.queryAllByTestId("seo-trend-update-mark")).toHaveLength(0);
+    const toggle = screen.getByTestId("seo-trend-update-toggle");
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("seo-trend-update-details")).toHaveTextContent(
+      "Started before this chart window.",
+    );
+    expect(screen.queryByTestId("seo-trend-update-end")).toBeNull();
+    expect(screen.queryAllByTestId("seo-trend-update-bound")).toHaveLength(0);
+    unmount();
+
+    // Line chart spanning Sep 22 - Dec 4: September spam update (Sep 24 - Oct 8) aligns to exact day points,
+    // shows Sep 24 and Oct 8 on the X-axis, and hides the colliding Sep 22 static tick while hovered.
+    const linePoints = Array.from({ length: 74 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 8, 22 + index)).toISOString().slice(0, 10),
+      value: 8,
+    }));
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={linePoints}
+          unit="position"
+          label="Average position"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "position" }}
+        />
+      </NextIntlClientProvider>,
+    );
+    const spamToggle = screen
+      .getAllByTestId("seo-trend-update-toggle")
+      .find((btn) => btn.textContent?.includes("Google spam update"));
+    expect(spamToggle).toBeDefined();
+    const axis = screen.getByTestId("seo-trend-axis");
+    expect(within(axis).getByText("Sep 22")).toBeInTheDocument();
+    fireEvent.mouseEnter(spamToggle!);
+    const region = screen.getByTestId("seo-trend-update-region");
+    // Sep 24 is day 2 of 73 spans -> 2/73 * 100 = 2.7397%; Oct 8 is day 16 -> 16/73 * 100 = 21.9178%.
+    expect(Number(region.getAttribute("x"))).toBeCloseTo((2 / 73) * 100, 2);
+    expect(Number(region.getAttribute("width"))).toBeCloseTo(
+      (14 / 73) * 100,
+      2,
+    );
+    const endLine = screen.getByTestId("seo-trend-update-end");
+    expect(Number(endLine.getAttribute("x1"))).toBeCloseTo((16 / 73) * 100, 2);
+    const bounds = within(axis).getAllByTestId("seo-trend-update-bound");
+    expect(bounds.map((node) => node.textContent)).toEqual(["Sep 24", "Oct 8"]);
+    expect(within(axis).queryByText("Sep 22")).toBeNull();
+    fireEvent.mouseLeave(spamToggle!);
+    expect(
+      within(axis).queryAllByTestId("seo-trend-update-bound"),
+    ).toHaveLength(0);
+    expect(within(axis).getByText("Sep 22")).toBeInTheDocument();
+
+    // Open November core update (since Nov 10) shows only the Nov 10 start bound and keeps Sep 22 & Dec 4 visible.
+    const coreToggle = screen
+      .getAllByTestId("seo-trend-update-toggle")
+      .find((btn) => btn.textContent?.includes("Google ranking change"));
+    expect(coreToggle).toBeDefined();
+    fireEvent.mouseEnter(coreToggle!);
+    const coreBounds = within(axis).getAllByTestId("seo-trend-update-bound");
+    expect(coreBounds.map((node) => node.textContent)).toEqual(["Nov 10"]);
+    expect(within(axis).getByText("Sep 22")).toBeInTheDocument();
+    expect(within(axis).getByText("Dec 4")).toBeInTheDocument();
   });
 
   it("keeps dense area curves free of spike dots and omits area fill on inverted position charts", () => {
@@ -502,5 +750,38 @@ describe("SEO trend chart site events", () => {
     );
     expect(container.querySelector("polygon")).toBeNull();
     expect(container.querySelector("polyline")).not.toBeNull();
+  });
+
+  it("positions update chips inline under the timeline when room fits and falls back to wrap on collision or narrow tracks", () => {
+    // Wide desktop track (796px): Sep 24 (2.7%) and Nov 10 (66.2%) fit cleanly inline under their marks.
+    const wide = layoutUpdateTimelineChips(
+      [
+        { id: "spam", anchorPct: 2.7, label: "Google spam update" },
+        { id: "core", anchorPct: 66.2, label: "Google ranking change" },
+      ],
+      796,
+    );
+    expect(wide).not.toBeNull();
+    expect(wide![0].left).toBeCloseTo(21.49, 1);
+    expect(wide![1].left).toBeCloseTo(526.95, 1);
+
+    // Narrow mobile track (<320px): falls back to wrapped list.
+    expect(
+      layoutUpdateTimelineChips(
+        [{ id: "core", anchorPct: 50, label: "Google ranking change" }],
+        280,
+      ),
+    ).toBeNull();
+
+    // Closely spaced updates that would overlap: falls back to wrapped list.
+    expect(
+      layoutUpdateTimelineChips(
+        [
+          { id: "a", anchorPct: 40, label: "Google spam update" },
+          { id: "b", anchorPct: 45, label: "Google ranking change" },
+        ],
+        600,
+      ),
+    ).toBeNull();
   });
 });

@@ -75,6 +75,73 @@ export function shortlistCause(
   return "demand";
 }
 
+export const SEO_IDEA_FILTERS = [
+  "recommended",
+  "needsAssessment",
+  "other",
+  "all",
+] as const;
+export type SeoIdeaFilter = (typeof SEO_IDEA_FILTERS)[number];
+
+export function ideaFilterCounts(
+  ideas: SeoKeywordGroup[],
+  assessments: ReadonlyMap<string, IdeaAssessment>,
+): Record<SeoIdeaFilter, number> {
+  let recommended = 0;
+  let needsAssessment = 0;
+  let other = 0;
+  for (const group of ideas) {
+    const reason = assessments.get(group.lead.id)?.reason;
+    if (reason === "priority") recommended += 1;
+    else if (reason === "needsAssessment") needsAssessment += 1;
+    else other += 1;
+  }
+  return {
+    recommended,
+    needsAssessment,
+    other,
+    all: ideas.length,
+  };
+}
+
+export function offeredIdeaFilters(
+  counts: Record<SeoIdeaFilter, number>,
+): SeoIdeaFilter[] {
+  return SEO_IDEA_FILTERS.filter(
+    (key) => key === "all" || (counts[key] > 0 && counts[key] < counts.all),
+  );
+}
+
+export function defaultIdeaFilter(
+  counts: Record<SeoIdeaFilter, number>,
+): SeoIdeaFilter {
+  return counts.recommended > 0 && counts.recommended < counts.all
+    ? "recommended"
+    : "all";
+}
+
+export function filterIdeasByBucket(
+  ideas: SeoKeywordGroup[],
+  assessments: ReadonlyMap<string, IdeaAssessment>,
+  filter: SeoIdeaFilter,
+) {
+  if (filter === "all") return ideas;
+  if (filter === "recommended") {
+    return ideas.filter(
+      (group) => assessments.get(group.lead.id)?.reason === "priority",
+    );
+  }
+  if (filter === "needsAssessment") {
+    return ideas.filter(
+      (group) => assessments.get(group.lead.id)?.reason === "needsAssessment",
+    );
+  }
+  return ideas.filter((group) => {
+    const reason = assessments.get(group.lead.id)?.reason;
+    return reason !== "priority" && reason !== "needsAssessment";
+  });
+}
+
 export function priorityFirst(a?: IdeaAssessment, b?: IdeaAssessment) {
   const priority =
     Number(b?.reason === "priority") - Number(a?.reason === "priority");

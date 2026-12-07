@@ -1219,9 +1219,7 @@ describe("Keywords after a check", () => {
       ),
     ];
     renderWorkspace(workspace);
-    expect(
-      screen.getByText("In Google's top results for 0 of 1 checked keyword"),
-    ).toBeVisible();
+    expect(screen.getByText("0 of 1 keyword ranking")).toBeVisible();
     expect(screen.getAllByText("battery app")).toHaveLength(1);
     // No keyword shows a page: the result line says so once.
     // A Position column of "Not found" in every row would add nothing.
@@ -1253,7 +1251,7 @@ describe("Keywords after a check", () => {
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
   });
 
-  it("opens keyword details and the Studio availability even when every idea has the same source", async () => {
+  it("opens keyword details without dead Studio controls even when every idea has the same source", async () => {
     const user = userEvent.setup();
     const { workspace } = savedKeywordWorkspace();
     const idea = (
@@ -1278,8 +1276,11 @@ describe("Keywords after a check", () => {
     expect(screen.getByText("idea 1")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "idea 1" }));
     expect(
-      screen.getByRole("button", { name: /Draft in Content Studio/ }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: /Draft in Content Studio/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Ask the SEO agent" }),
+    ).toBeVisible();
     expect(screen.getByText("Related search")).toBeVisible();
     unmount();
     workspace.keywords[1] = idea(1, "gap");
@@ -1426,20 +1427,22 @@ describe("Keywords after a check", () => {
     };
     renderWorkspace(workspace);
     const header = screen.getByRole("columnheader", {
-      name: "Chance to convert",
+      name: "Conversion",
     });
     const table = header.closest("table");
     if (!table) throw new Error("no Keywords table");
     const row = within(table).getByText("Stablecoins").closest("tr");
     if (!row) throw new Error("no keyword row");
     expect(within(row).getByText("Medium")).toBeVisible();
-    // The reader sees why the level is medium, in plain words.
-    expect(row).toHaveTextContent("Has a problem to solve, matches your offer");
-    expect(row).toHaveTextContent("Feature: Yield tracker");
     await user.click(screen.getByRole("button", { name: "Daily positions" }));
     const chart = screen
       .getByRole("group", { name: "Average position for “Stablecoins”" })
       .closest("td");
+    // The expanded detail panel holds why the conversion level is medium, keeping the table row compact.
+    expect(chart).toHaveTextContent(
+      "Has a problem to solve, matches your offer",
+    );
+    expect(chart).toHaveTextContent("Feature: Yield tracker");
     expect(chart).toHaveAttribute(
       "colspan",
       // The chart holds a table of its own: count the header cells of this table only.
@@ -1634,9 +1637,7 @@ describe("Keywords after a check", () => {
     if (!search) throw new Error("Keyword search missing");
     await user.type(search, "read 10");
     expect(screen.queryByText("read 9")).toBeNull();
-    expect(
-      screen.getByText("In Google's top results for 21 of 21 checked keywords"),
-    ).toBeVisible();
+    expect(screen.getByText("21 of 21 keywords ranking")).toBeVisible();
     // A search without a match says so; it does not ask for a first check.
     await user.clear(search);
     await user.type(search, "nothing");
@@ -1713,6 +1714,8 @@ describe("Search Console queries", () => {
       },
     );
     renderWorkspace(workspace);
+    // When a subset of keywords ranks, Ranked is focused by default; switch to All to inspect unranked tracked rows.
+    await user.click(screen.getByRole("button", { name: /^All\b/ }));
     expect(
       screen.queryByText("No Search Console impressions in any country"),
     ).toBeNull();
@@ -1728,7 +1731,8 @@ describe("Search Console queries", () => {
     ).toBeVisible();
   });
 
-  it("says once that a tracked keyword had no impressions in the daily read", () => {
+  it("says once that a tracked keyword had no impressions in the daily read", async () => {
+    const user = userEvent.setup();
     const workspace = searchQueryWorkspace();
     if (!workspace.searchQueries) throw new Error("fixture");
     workspace.searchQueries.keywordSeries = {
@@ -1754,6 +1758,7 @@ describe("Search Console queries", () => {
     });
     // Not among the listed queries, so the daily read is the only word on it.
     renderWorkspace(workspace);
+    await user.click(screen.getByRole("button", { name: /^All\b/ }));
     const table = screen
       .getByRole("columnheader", { name: "Keyword" })
       .closest("table");
@@ -1921,9 +1926,7 @@ describe("Search Console queries", () => {
     renderWorkspace(workspace);
     expect(screen.queryByRole("columnheader", { name: "Position" })).toBeNull();
     expect(screen.queryByText(/the check read the first/)).toBeNull();
-    expect(
-      screen.getByText("In Google's top results for 0 of 1 checked keyword"),
-    ).toBeVisible();
+    expect(screen.getByText("0 of 1 keyword ranking")).toBeVisible();
     cleanup();
     // The tracking sentence stands over rows with a Track button: without a row it has no place.
     workspace.keywords = [];
@@ -2175,6 +2178,102 @@ describe("Search Console queries", () => {
       errors.mock.calls.filter((call) => String(call[0]).includes("same key")),
     ).toEqual([]);
     errors.mockRestore();
+  });
+
+  it("focuses Ranked by default when a subset ranks, scans all keywords on search, and opens single-check history snapshots", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const checkedAt = new Date("2026-11-28T08:00:00Z");
+    workspace.keywords.push(
+      seoTestKeyword({
+        id: "ranked-mobile",
+        keyword: "battery health app",
+        device: "mobile",
+        position: 11,
+        positionStatus: "ranked",
+        observedAt: checkedAt,
+        positionHistory: [
+          {
+            observedAt: checkedAt,
+            observationId: "obs-1",
+            position: 11,
+            positionStatus: "ranked",
+            device: "mobile",
+            checkedResults: 20,
+          },
+        ],
+      }),
+      seoTestKeyword({
+        id: "ranked-desktop",
+        keyword: "battery health app",
+        device: "desktop",
+        position: 12,
+        positionStatus: "ranked",
+        observedAt: checkedAt,
+        positionHistory: [
+          {
+            observedAt: checkedAt,
+            observationId: "obs-1",
+            position: 12,
+            positionStatus: "ranked",
+            device: "desktop",
+            checkedResults: 20,
+          },
+        ],
+      }),
+      seoTestKeyword({
+        id: "unranked-one",
+        keyword: "macbook charger guide",
+        device: "mobile",
+        position: null,
+        positionStatus: "not_in_range",
+        checkedResults: 20,
+        observedAt: checkedAt,
+      }),
+      ...Array.from({ length: 20 }, (_, index) =>
+        seoTestKeyword({
+          id: `unranked-extra-${index}`,
+          keyword: `extra keyword ${index + 1}`,
+          device: "mobile",
+          position: null,
+          positionStatus: "not_in_range",
+          checkedResults: 20,
+          observedAt: checkedAt,
+        }),
+      ),
+    );
+    renderWorkspace(workspace);
+    expect(screen.getByText("1 of 22 keywords ranking")).toBeVisible();
+    // Ranked is selected by default so the ranking keyword leads without 197 Not-found rows.
+    expect(screen.getByRole("button", { name: /^Ranked\b/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText("battery health app")).toBeVisible();
+    expect(screen.queryByText("macbook charger guide")).toBeNull();
+
+    // Even a single-check ranked keyword opens a clean history snapshot panel.
+    await user.click(screen.getByRole("button", { name: "History" }));
+    expect(
+      screen.getByText(
+        "1 check recorded so far. Future checks will plot position movement over time.",
+      ),
+    ).toBeVisible();
+
+    // Active search scans across all tracked keywords, including unranked ones, and hides status pills.
+    const search = document.getElementById("seo-keyword-search");
+    if (!search) throw new Error("Keyword search missing");
+    await user.type(search, "macbook charger");
+    expect(screen.getByText("macbook charger guide")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Ranked\b/ })).toBeNull();
+
+    // Clearing search restores the Ranked focus and status pills.
+    await user.clear(search);
+    expect(screen.getByRole("button", { name: /^Ranked\b/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("macbook charger guide")).toBeNull();
   });
 });
 

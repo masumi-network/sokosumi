@@ -1314,6 +1314,55 @@ it("offers Write my plan again when the request is refused", async () => {
   expect(text()).toContain("Write my strategy");
 });
 
+it("automatically starts writing the strategy on writing-needed without a manual click", async () => {
+  const actions = actionsFor({
+    requestStrategy: vi.fn(async () => ({
+      overview: draft({ strategy: null, work: work("strategy") }),
+      error: null,
+    })),
+  });
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={draft({ strategy: null })}
+        messages={[]}
+        skipped={["questions"]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(actions.requestStrategy).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("Writing your strategy");
+  expect(text()).not.toContain("Ready to write your strategy");
+});
+
+it("explains final checks clearly when the strategy deck is visible while Cuso finishes", async () => {
+  const actions = actionsFor();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={draft({
+          strategy: {
+            ...draft().strategy!,
+            changes: ["Tightened the offer."],
+          },
+          work: work("strategy"),
+          strategyCalendarIncomplete: false,
+        })}
+        messages={[]}
+        skipped={["questions"]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(text()).toContain("Final checks against your brand");
+  expect(text()).toContain(
+    "You can read through your strategy now. Approve unlocks as soon as final checks finish.",
+  );
+  expect(text()).toContain("Final checks running");
+  expect(text()).not.toContain("Cuso is finishing");
+});
+
 it("offers Write my plan again when the request throws", async () => {
   const actions = actionsFor({
     requestStrategy: vi.fn(async () => {

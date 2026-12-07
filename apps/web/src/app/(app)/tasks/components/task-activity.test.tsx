@@ -2046,4 +2046,34 @@ describe("TaskActivitySection", () => {
     expect(screen.queryByText("First task comment")).not.toBeInTheDocument();
     expect(screen.getByText("Second task comment")).toBeInTheDocument();
   });
+
+  it("shows a finalizing notice when a completed SEO task has not attached its report yet", () => {
+    const notice = "Finalizing your SEO report and attaching files…";
+    const doneEvent = createEvent("done-evt", {
+      createdAt: "2026-12-06T14:26:40.343Z",
+      status: TaskEventStatus.COMPLETED,
+      comment: "Your SEO audit is ready.",
+    });
+    const { rerender } = render(
+      <TaskActivitySection
+        {...baseProps}
+        events={[doneEvent]}
+        pendingResultNotice={notice}
+      />,
+    );
+
+    expect(screen.getByTestId("task-pending-result-notice")).toHaveTextContent(
+      notice,
+    );
+
+    rerender(
+      <TaskActivitySection
+        {...baseProps}
+        events={[doneEvent]}
+        pendingResultNotice={undefined}
+      />,
+    );
+
+    expect(screen.queryByTestId("task-pending-result-notice")).toBeNull();
+  });
 });

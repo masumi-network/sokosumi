@@ -179,7 +179,7 @@ export function failedSeoSpecialists(raw: unknown) {
 }
 
 /** The worker's codes for an outside data source that gave no answer (seo-bot `source-failures.ts`). */
-export const SEO_SOURCE_FAILURES = [
+const SEO_SOURCE_FAILURES = [
   "webRiskNotRun",
   "webRiskFailed",
   "lighthouseFailed",

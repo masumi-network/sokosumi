@@ -65,7 +65,7 @@ jobs:
 
       - name: Detect JS-relevant changes
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4.0.3
         with:
           # 'every' is required: with the default 'some', the '!' exclusion
           # patterns in js-paths-filter.yml would not exclude anything. The
@@ -410,7 +410,8 @@ jobs:
           NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: |
           test -f packages/database/scripts/network-deploy/child.postgres.test.ts
-          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/legacy.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
@@ -587,15 +588,17 @@ jobs:
       # Nested Biome configs and the Grit plugins use repo files. Install the
       # locked root tooling for Biome and Vitest from the npm registry. The
       # setup-biome GitHub Releases download failed for over an hour on 2026-11-08.
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3.2.0
         with:
           install: false
+          node-version-file: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Install root check tools
-        run: pnpm install --filter sokosumi --frozen-lockfile
+      # Type-aware lint resolves imports through each workspace's node_modules.
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Run Biome checks
         run: pnpm check

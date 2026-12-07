@@ -16,7 +16,12 @@ import {
   type X402VerifiedDemand,
 } from "@/helpers/x402-payment-verify";
 import { findListedX402Agent } from "@/lib/agent-catalog/availability";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import {
+  type MainnetScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
+import { CONCURRENCY_CONFLICT_KIND } from "@/lib/db/transaction";
 import { PARKED_IDENTIFIER_PREFIX } from "@/services/agent-sync.consolidation";
 import type { StoredTaskX402Payment } from "@/services/task-x402-payment.replay";
 
@@ -44,6 +49,30 @@ export interface X402ReplayVerification {
   normalized: X402PaymentRequired;
   /** Original resource-server spellings paired with each normalized accept. */
   requirementSources: readonly X402NormalizedRequirementSource[];
+}
+
+export interface ChargeAgentSnapshot {
+  id: string;
+  listed: Awaited<ReturnType<typeof findListedX402Agent>>;
+}
+
+export function readChargeAgent(
+  scope: NetworkScope,
+  agentId: string,
+  tx: Prisma.TransactionClient,
+  snapshot?: ChargeAgentSnapshot,
+) {
+  if (snapshot) {
+    if (snapshot.id !== agentId) {
+      throw conflict("The payment’s agent changed. Please retry.", {
+        kind: CONCURRENCY_CONFLICT_KIND,
+      });
+    }
+    return snapshot.listed;
+  }
+  const db = sharedTxAsNetworkDb(scope, tx);
+  if (!db) throw internalServerError("Missing payment catalog snapshot");
+  return findListedX402Agent(scope, agentId, db);
 }
 
 export function sourceRequirementForEntry(
@@ -148,6 +177,7 @@ export async function assertReplayMatchesStoredDemand(
   existing: StoredTaskX402Payment,
   input: X402ReplayVerification,
   tx: Prisma.TransactionClient,
+  snapshot?: ChargeAgentSnapshot,
 ): Promise<{
   normalized: X402PaymentRequired;
   sourceRequirement: Readonly<Record<string, unknown>>;
@@ -155,7 +185,12 @@ export async function assertReplayMatchesStoredDemand(
   domainVersion: string;
 }> {
   const normalized = input.normalized;
-  const listed = await findListedX402Agent(catalogScope, existing.agentId, tx);
+  const listed = await readChargeAgent(
+    catalogScope,
+    existing.agentId,
+    tx,
+    snapshot,
+  );
   if (!listed) {
     // Listing state is transient (uptime flap, curation toggle) and proves
     // nothing about the demand — which the fingerprint proof has already
@@ -275,6 +310,7 @@ export function pendingReplayHeld(
  * never weakens what the replay must match.
  */
 export async function assertReplayAgentIdentity(
+  scope: MainnetScope,
   existing: StoredTaskX402Payment,
   suppliedAgentId: string,
   tx: Prisma.TransactionClient,
@@ -282,10 +318,17 @@ export async function assertReplayAgentIdentity(
   if (existing.agentId === suppliedAgentId) {
     return;
   }
-  const supplied = await tx.agent.findUnique({
-    where: { id: suppliedAgentId },
-    select: { blockchainIdentifier: true },
-  });
+  const db = sharedTxAsNetworkDb(scope, tx);
+  const supplied = db
+    ? await db.agent.findUnique({
+        where: { id: suppliedAgentId },
+        select: { blockchainIdentifier: true },
+      })
+    : (
+        await tx.$queryRaw<{ blockchainIdentifier: string }[]>`
+        SELECT "blockchainIdentifier" FROM ${scope.networkTable("Agent")}
+        WHERE id = ${suppliedAgentId}`
+      )[0];
   // Parked identifiers are `legacy-v2:<duplicateId>:<originalIdentifier>`;
   // the canonical row keeps the original identifier. A chain deeper than one
   // park fails closed to the reused-key answer.
@@ -299,15 +342,21 @@ export async function assertReplayAgentIdentity(
     // rollback-era duplicate stored the registry's spelling verbatim while
     // the canonical row normalizes to lowercase, so a byte-exact lookup
     // would miss exactly the rows consolidation parks.
-    const canonical = await tx.agent.findFirst({
-      where: {
-        blockchainIdentifier: {
-          equals: originalIdentifier,
-          mode: "insensitive",
-        },
-      },
-      select: { id: true },
-    });
+    const canonical = db
+      ? await db.agent.findFirst({
+          where: {
+            blockchainIdentifier: {
+              equals: originalIdentifier,
+              mode: "insensitive",
+            },
+          },
+          select: { id: true },
+        })
+      : (
+          await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM ${scope.networkTable("Agent")}
+      WHERE "blockchainIdentifier" ILIKE ${originalIdentifier} LIMIT 1`
+        )[0];
     if (canonical?.id === existing.agentId) {
       return;
     }

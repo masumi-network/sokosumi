@@ -26,13 +26,32 @@ const {
 const splitRead = vi.hoisted(() => ({
   shared: vi.fn(() => true),
   jobs: vi.fn(),
+  jobFindUnique: vi.fn(),
   jobShares: vi.fn(),
+  workspaceFindMany: vi.fn(),
+  organizationFindMany: vi.fn(),
+  userFindMany: vi.fn(),
+  coworkerFindMany: vi.fn(),
+  sokoBotFindMany: vi.fn(),
 }));
 vi.mock("@/lib/db/network-scope", async (load) => ({
   ...(await load<typeof import("@/lib/db/network-scope")>()),
   networkUsesSharedSchema: splitRead.shared,
   createNetworkScope: () => ({
-    networkDb: { job: { findMany: splitRead.jobs } },
+    network: "mainnet",
+    networkDb: {
+      job: {
+        findMany: splitRead.jobs,
+        findUnique: splitRead.jobFindUnique,
+      },
+    },
+    sharedDb: {
+      workspace: { findMany: splitRead.workspaceFindMany },
+      organization: { findMany: splitRead.organizationFindMany },
+      user: { findMany: splitRead.userFindMany },
+      coworker: { findMany: splitRead.coworkerFindMany },
+      sokoBot: { findMany: splitRead.sokoBotFindMany },
+    },
   }),
 }));
 
@@ -60,6 +79,7 @@ vi.mock("@/lib/db/prisma", () => ({
 describe("getPublicSharedResourceByToken", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    splitRead.shared.mockReturnValue(true);
     projectSeoAnalysisFindUniqueMock.mockResolvedValue(null);
   });
 
@@ -201,6 +221,235 @@ describe("getPublicSharedResourceByToken", () => {
           },
         ],
       },
+    });
+    expect(splitRead.jobFindUnique).not.toHaveBeenCalled();
+  });
+
+  describe("Job shares on the split layout", () => {
+    const shareRow = {
+      id: "share_split_job",
+      taskId: null,
+      projectId: null,
+      jobId: "job_split_1",
+      token: "split-job-token",
+      allowSearchIndexing: true,
+      createdAt: new Date("2026-03-30T10:00:00.000Z"),
+      updatedAt: new Date("2026-03-30T10:00:00.000Z"),
+    };
+
+    const networkJob = {
+      id: "job_split_1",
+      createdAt: new Date("2026-03-30T10:00:00.000Z"),
+      updatedAt: new Date("2026-03-30T10:05:00.000Z"),
+      completedAt: null,
+      agentId: "agent_123",
+      ownerId: "user_123",
+      creatorUserId: null,
+      creatorCoworkerId: null,
+      creatorSokoBotId: null,
+      organizationId: null,
+      workspaceId: "11111111-1111-7111-8111-111111111111",
+      projectId: null,
+      taskId: null,
+      name: "Split shared job",
+      jobType: "FREE",
+      transaction: null,
+      transactionId: null,
+      purchase: null,
+      purchaseId: null,
+      refundedTransaction: null,
+      refundedTransactionId: null,
+      blockchainIdentifier: null,
+      payByTime: null,
+      submitResultTime: null,
+      unlockTime: null,
+      externalDisputeUnlockTime: null,
+      sellerVkey: null,
+      identifierFromPurchaser: null,
+      agentJobId: "agent_job_1",
+      events: [
+        {
+          id: "job_event_split",
+          createdAt: new Date("2026-03-30T10:01:00.000Z"),
+          updatedAt: new Date("2026-03-30T10:02:00.000Z"),
+          status: "COMPLETED",
+          inputSchema: null,
+          input: null,
+          result: "# Split result",
+          blobs: [
+            {
+              id: "blob_split",
+              createdAt: new Date("2026-03-30T10:01:30.000Z"),
+              updatedAt: new Date("2026-03-30T10:01:30.000Z"),
+              eventId: "job_event_split",
+              sourceUrl: "https://example.com/split.pdf",
+              name: "split.pdf",
+              status: "READY",
+              size: 512n,
+              mimeType: "application/pdf",
+              fileUrl: "https://blob.example.com/split.pdf",
+            },
+          ],
+          links: [
+            {
+              id: "link_split",
+              createdAt: new Date("2026-03-30T10:01:45.000Z"),
+              updatedAt: new Date("2026-03-30T10:01:45.000Z"),
+              eventId: "job_event_split",
+              url: "https://example.com/source",
+              title: "Source",
+            },
+          ],
+        },
+      ],
+      agent: {
+        id: "agent_123",
+        name: "Research Agent",
+        icon: null,
+        image: null,
+        legalPrivacyPolicy: null,
+        legalTerms: null,
+        legalDpa: null,
+        legalOther: null,
+        metadataOverride: null,
+      },
+    };
+
+    beforeEach(() => {
+      splitRead.shared.mockReturnValue(false);
+      splitRead.workspaceFindMany.mockResolvedValue([
+        {
+          id: "11111111-1111-7111-8111-111111111111",
+          organizationId: null,
+          organization: null,
+        },
+      ]);
+      splitRead.organizationFindMany.mockResolvedValue([]);
+      splitRead.userFindMany.mockResolvedValue([
+        { id: "user_123", name: "Ada Lovelace", image: null },
+      ]);
+      splitRead.coworkerFindMany.mockResolvedValue([]);
+      splitRead.sokoBotFindMany.mockResolvedValue([]);
+    });
+
+    it("reads the Job from mainnet and hydrates shared relations", async () => {
+      publicShareFindUniqueMock.mockResolvedValueOnce({
+        ...shareRow,
+        task: null,
+      });
+      splitRead.jobFindUnique.mockResolvedValueOnce(networkJob);
+
+      const resource = await getPublicSharedResourceByToken("split-job-token");
+
+      expect(splitRead.jobFindUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "job_split_1" } }),
+      );
+      expect(resource).toMatchObject({
+        kind: "job",
+        share: { id: "share_split_job", jobId: "job_split_1" },
+        job: {
+          id: "job_split_1",
+          network: "mainnet",
+          owner: { id: "user_123", name: "Ada Lovelace", image: null },
+          events: [
+            {
+              id: "job_event_split",
+              blobs: [
+                expect.objectContaining({
+                  id: "blob_split",
+                  jobId: "job_split_1",
+                }),
+              ],
+              links: [
+                expect.objectContaining({
+                  id: "link_split",
+                  jobId: "job_split_1",
+                }),
+              ],
+            },
+          ],
+        },
+      });
+    });
+
+    it("throws the same missing-target error as today's layout when the Mainnet Job is absent", async () => {
+      splitRead.shared.mockReturnValueOnce(true);
+      publicShareFindUniqueMock.mockResolvedValueOnce({
+        ...shareRow,
+        job: null,
+        task: null,
+      });
+      const todayError = await getPublicSharedResourceByToken(
+        "split-job-token",
+      ).catch((error: unknown) => error);
+
+      splitRead.shared.mockReturnValueOnce(false);
+      publicShareFindUniqueMock.mockResolvedValueOnce({
+        ...shareRow,
+        task: null,
+      });
+      splitRead.jobFindUnique.mockResolvedValueOnce(null);
+      const splitError = await getPublicSharedResourceByToken(
+        "split-job-token",
+      ).catch((error: unknown) => error);
+
+      expect(todayError).toBeInstanceOf(Error);
+      expect(splitError).toBeInstanceOf(Error);
+      expect((splitError as Error).constructor).toBe(
+        (todayError as Error).constructor,
+      );
+      expect((splitError as Error).message).toBe(
+        `Public share ${shareRow.id} is missing a target resource`,
+      );
+      expect((splitError as Error).message).toBe((todayError as Error).message);
+      expect(splitRead.workspaceFindMany).not.toHaveBeenCalled();
+    });
+
+    it("returns null when the parent Task is private, archived, or holds Search Console data", async () => {
+      for (const parentTask of [
+        {
+          id: "tsk_hidden",
+          description: null,
+          visibility: "PRIVATE",
+          archivedAt: null,
+        },
+        {
+          id: "tsk_hidden",
+          description: null,
+          visibility: "PUBLIC",
+          archivedAt: new Date("2026-03-30T11:00:00.000Z"),
+        },
+        {
+          id: "tsk_hidden",
+          description: "Audit",
+          visibility: "PUBLIC",
+          archivedAt: null,
+        },
+      ]) {
+        publicShareFindUniqueMock.mockResolvedValueOnce({
+          ...shareRow,
+          task: null,
+        });
+        splitRead.jobFindUnique.mockResolvedValueOnce({
+          ...networkJob,
+          taskId: "tsk_hidden",
+        });
+        taskFindFirstMock.mockResolvedValueOnce(parentTask);
+        projectSeoAnalysisFindUniqueMock.mockResolvedValue(
+          parentTask.description === "Audit"
+            ? {
+                request: {
+                  searchConsoleAccess: { propertyId: "sc-domain:example.com" },
+                },
+              }
+            : null,
+        );
+
+        await expect(
+          getPublicSharedResourceByToken("split-job-token"),
+        ).resolves.toBeNull();
+      }
+      expect(splitRead.workspaceFindMany).not.toHaveBeenCalled();
     });
   });
 
@@ -1241,6 +1490,7 @@ describe("public share of a Task that holds Search Console data", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    splitRead.shared.mockReturnValue(true);
     projectSeoAnalysisFindUniqueMock.mockResolvedValue(null);
   });
 

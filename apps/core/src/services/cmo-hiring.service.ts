@@ -434,18 +434,21 @@ export async function cmoWork(
     select: TURN_ROW_SELECT,
   });
   if (!turn) return null;
-  const calls = await prisma.sokoBotToolCall.findMany({
-    where: { turnId: turn.id },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      capability: true,
-      input: true,
-      status: true,
-      createdAt: true,
-    },
-    take: 60,
-  });
+  const [calls, status] = await Promise.all([
+    prisma.sokoBotToolCall.findMany({
+      where: { turnId: turn.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        capability: true,
+        input: true,
+        status: true,
+        createdAt: true,
+      },
+      take: 60,
+    }),
+    settledTurnStatus(turn),
+  ]);
   const steps = calls.flatMap((call): CmoWorkStep[] => {
     const described = describeCmoStep(
       call.capability,
@@ -473,7 +476,7 @@ export async function cmoWork(
       ? "strategy"
       : "research",
     change: cmoChangeKind(turn.clientTurnId),
-    status: await settledTurnStatus(turn),
+    status,
     startedAt: turn.createdAt,
     steps,
     sections,

@@ -92,10 +92,12 @@ export function InputRequest({
   const sending = useRef(false);
   const headingId = useId();
 
-  const warn = (what: string) => (error: unknown) =>
+  const warn = (what: string) => (error: unknown) => {
+    // Host logging is best effort, including when the host has disconnected.
     app
       .sendLog({ level: "warning", data: `${what} failed: ${String(error)}` })
       .catch(() => {});
+  };
 
   const paused = step.kind === "sending";
   useEffect(() => {

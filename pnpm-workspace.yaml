@@ -79,6 +79,8 @@ overrides:
   # @prisma/config@7.10.1 (exact dependency; still the current Prisma 7 pin).
   # Audit reported the GHSA. The 3.x floor stays.
   "effect@<=3.22.0": "3.22.5"
+  # @hey-api/shared pins vulnerable cross-spawn 7.0.6 instead of a range that accepts 7.1.2.
+  "@hey-api/shared>cross-spawn": "7.1.2"
 
 ignoredOptionalDependencies:
   # `pdfjs-dist` declares `@napi-rs/canvas` as an optional dependency, for

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Prisma } from "@sokosumi/database";
+import type { Prisma, SharedDb } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, hasAdminRole } from "@sokosumi/utils";
@@ -78,7 +78,7 @@ function reportUnavailable(error: unknown, warnOperation?: string): void {
 
 /** One statement for both rows. Throws on a failed read or an invalid value. */
 async function readControl(
-  db: DbClient,
+  db: SharedDb,
   { admittedClaim }: ControlReadOptions = {},
 ): Promise<KnownPreprodControl> {
   const rows = await db.syncMetadata.findMany({
@@ -139,7 +139,7 @@ function controlOf(
 
 /** Preprod's control, read now. A failed read is `unavailable`, and recorded. */
 export async function readPreprodControl(
-  db: DbClient = prisma,
+  db: SharedDb = prisma,
   options: ControlReadOptions = {},
 ): Promise<PreprodControl> {
   try {

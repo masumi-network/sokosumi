@@ -37,6 +37,7 @@ import {
   roleMemberships,
   sequenceChecksum,
   sokoBotCatchUpGate,
+  sokoBotDelegationTagsGate,
   sokoBotScheduleTagsGate,
   statusCounts,
   summarizeTable,
@@ -48,6 +49,10 @@ import {
   validatedKeysGate,
   writeSmoke,
 } from "./checks.js";
+import {
+  checkPublicCrossingKeys,
+  crossingKeyManifest,
+} from "./crossing-keys.js";
 import { rehearsalDestination } from "./destination.js";
 import {
   adjustedCursorSummary,
@@ -74,7 +79,7 @@ type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
 export { renameCursorKeys } from "./keys.js";
-export { networkCursorKeys, taskPaymentClaimsGate };
+export { crossingKeyManifest, networkCursorKeys, taskPaymentClaimsGate };
 
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
@@ -93,7 +98,11 @@ export function guardedUrl(input: string | undefined, hosts: string[]) {
   return rehearsalDestination(input, hosts).url.href;
 }
 
-function connection(config: ClientConfig, readOnly = false, bounded = false) {
+export function connection(
+  config: ClientConfig,
+  readOnly = false,
+  bounded = false,
+) {
   const timeouts = bounded
     ? "idle_session_timeout=360000 -c transaction_timeout=900000"
     : "idle_session_timeout=0 -c transaction_timeout=0";
@@ -114,7 +123,7 @@ function connection(config: ClientConfig, readOnly = false, bounded = false) {
   return client;
 }
 
-async function disconnect(db: Client) {
+export async function disconnect(db: Client) {
   const deadline = globalThis.setTimeout(
     () => db.connection.stream.destroy(),
     5_000,
@@ -751,7 +760,7 @@ function renderReport(
       : []),
     "- Schema-scoped default privileges of roles the mover is not a member of stay with public, are not copied, and are compared after COMMIT.",
     "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
-    "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
+    "- NOT CHECKED: Application-level delete paths for crossing keys (covered by Core's crossing-key deletion tests). The move verifies the native crossing-key manifest, validation and zero orphans.",
     "- NOT CHECKED: Ticket 33 share cutover, lock key changes, and ticket 18 fresh baselines and Prisma drift.",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
     "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
@@ -828,25 +837,6 @@ function parseArguments(args: string[]): Arguments {
   return { mode, hosts, directory, roles: [...roles] };
 }
 
-function crossingInventory(
-  before: CatalogObject[],
-  expected: readonly CrossingKey[],
-): Check {
-  const live = crossingKeys(before).map(({ table, details }) =>
-    JSON.stringify([
-      table,
-      details.reference?.sourceColumns,
-      details.reference?.table,
-    ]),
-  );
-  const reviewed = expected.map((key) => JSON.stringify(key));
-  return {
-    name: "Crossing keys match the reviewed Core inventory",
-    pass: equivalent(live.toSorted(), reviewed.toSorted()),
-    detail: `${live.length} catalogued links, ${reviewed.length} reviewed links.`,
-  };
-}
-
 function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
   const native = new Set(
     after.filter((row) => row.kind === "foreign key").map(objectKey),
@@ -858,7 +848,7 @@ function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
     return {
       name: `${schema}.${row.table}.${row.name}`,
       pass,
-      detail: `${pass ? "Native in the rehearsal; ticket 54 undecided" : "Missing native constraint"}.
+      detail: `${pass ? "Native constraint present (manifest asserted before commit)" : "Missing native constraint"}.
         References ${ref && tableDestination(ref.table)}.${ref?.table}. ON DELETE ${ref?.onDelete}. ON UPDATE ${ref?.onUpdate}.`,
     };
   });
@@ -874,7 +864,7 @@ export async function rehearse(
     probes,
   }: {
     historyGate: HistoryGate;
-    expectedCrossingKeys: readonly CrossingKey[];
+    expectedCrossingKeys?: readonly CrossingKey[];
     runMove?: Move;
     probes?: () => ProbeSet;
   },
@@ -1023,12 +1013,13 @@ export async function rehearse(
           gates.push(
             await taskPaymentClaimsGate(db, layouts.public),
             await taskEventTagsGate(db, layouts.public),
+            await sokoBotDelegationTagsGate(db, layouts.public),
             await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
             await validatedKeysGate(db),
-            crossingInventory(before, expectedCrossingKeys),
+            ...checkPublicCrossingKeys(before, expectedCrossingKeys),
           );
         });
       });
