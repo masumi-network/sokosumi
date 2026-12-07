@@ -16,7 +16,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { type ComponentType, useState, useTransition } from "react";
+import { type ComponentType, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   type CalendarPrefs,
@@ -110,6 +110,8 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<string[] | null>(null);
   const [, startTransition] = useTransition();
+  // The sheet has no trigger of its own, so it returns focus here on close.
+  const opener = useRef<HTMLElement | null>(null);
 
   async function reload() {
     const result = await listConnectionsAction({});
@@ -175,6 +177,13 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
   }
 
   function openDetail(c: Connection) {
+    opener.current =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : document.querySelector<HTMLElement>(
+            `#connection-${c.provider} button`,
+          );
     setHidden(readHidden().hidden);
     setConfirming(false);
     setOpen(c);
@@ -365,6 +374,10 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
             onShowCalendar={(show) => showInCalendar(open, show)}
             onConfirm={setConfirming}
             onDisconnect={() => disconnect(open)}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              opener.current?.focus();
+            }}
           />
         )}
       </Sheet>
@@ -497,6 +510,7 @@ function Detail({
   onShowCalendar,
   onConfirm,
   onDisconnect,
+  onCloseAutoFocus,
 }: {
   c: Connection;
   confirming: boolean;
@@ -505,6 +519,7 @@ function Detail({
   onShowCalendar: (show: boolean) => void;
   onConfirm: (confirming: boolean) => void;
   onDisconnect: () => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const t = useTranslations("App.Connections.List");
   const format = useFormatter();
@@ -516,6 +531,7 @@ function Detail({
       side="right"
       className="w-full gap-0 overflow-y-auto sm:max-w-md"
       aria-describedby={undefined}
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       <SheetHeader>
         <SheetTitle>{c.name}</SheetTitle>

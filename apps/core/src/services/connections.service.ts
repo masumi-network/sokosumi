@@ -2,6 +2,7 @@ import { connectionUsage } from "@sokosumi/soko-bot";
 
 import { getComposio } from "@/clients/composio.client";
 import { PROJECT_AD_PROVIDERS } from "@/config/ads-providers";
+import { getEnv } from "@/config/env";
 import {
   PROJECT_SOCIAL_PROVIDERS,
   socialProviderForToolkit,
@@ -13,6 +14,7 @@ import { SEO_CONNECTION_PROVIDERS } from "@/schemas/seo-connection.schema";
 import { managesCompany } from "@/services/company.service";
 import { composioEntityId } from "@/services/composio-integration-tools.service";
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
+import { getSokoBotAvailability } from "@/services/soko-bot-availability.service";
 import { listSokoBotIntegrationsForBot } from "@/services/soko-bot-integration-list.service";
 import {
   type HiddenToolkit,
@@ -116,6 +118,13 @@ const DESCRIPTIONS: Record<string, string> = {
 
 /** Where a Soko Bot service's Connect goes when the caller has no Soko Bot yet. */
 const SOKO_BOT_SETUP = "/personal-assistant";
+
+/** Soko Bot setup is open: the feature is on and no administrator paused it. */
+async function sokoBotSetupOpen(): Promise<boolean> {
+  return (
+    getEnv().SOKO_BOT_ENABLED && !(await getSokoBotAvailability()).disabled
+  );
+}
 
 const composioLogo = (slug: string) =>
   `https://logos.composio.dev/api/${encodeURIComponent(slug)}`;
@@ -316,9 +325,10 @@ export async function listConnections(
   const live = { status: { not: "disconnected" } };
   const [bot, catalog, botRows, seo, social, ads] = await Promise.all([
     // Without a Soko Bot of one's own the rest still lists; its services
-    // send Connect to setting one up.
+    // send Connect to setting one up, or stay out while setup is closed.
     memberSokoBot(userId, workspaceId, ME_SOKO_BOT).then(async (own) => ({
       setupHref: own ? null : SOKO_BOT_SETUP,
+      offered: own !== null || (await sokoBotSetupOpen()),
       ...(await listSokoBotIntegrationsForBot(own?.id ?? null)),
     })),
     listSokoBotIntegrationCatalog(),
@@ -395,7 +405,7 @@ export async function listConnections(
     people.find((p) => p.id === id)?.name ?? null;
 
   const rows: ConnectionView[] = await Promise.all(
-    bot.integrations.map(async (i) => {
+    (bot.offered ? bot.integrations : []).map(async (i) => {
       const status: Status =
         i.status === "ACTIVE"
           ? "connected"
@@ -449,7 +459,7 @@ export async function listConnections(
     }),
   );
   const have = new Set(rows.map((r) => r.provider));
-  for (const entry of catalog.entries) {
+  for (const entry of bot.offered ? catalog.entries : []) {
     if (have.has(entry.provider) || socialProviderForToolkit(entry.provider))
       continue;
     rows.push(

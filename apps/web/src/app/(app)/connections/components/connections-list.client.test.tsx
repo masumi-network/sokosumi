@@ -325,4 +325,17 @@ describe("ConnectionsList", () => {
       expect(dialog.contains(document.activeElement)).toBe(true),
     );
   });
+
+  it("returns focus to the card when the detail sheet closes at once", async () => {
+    ui();
+    const card = screen.getByRole("button", { name: "Outlook" });
+    card.focus();
+    fireEvent.click(card);
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(card));
+  });
 });
