@@ -1693,9 +1693,72 @@ export async function advanceCmoProduction(
         attempt,
         ready: current.ready,
         total: current.total,
+        missingBreakdown: cmoMissingPieceBreakdown(
+          scopedMissing,
+          failedMedia,
+          connected,
+        ),
       },
     );
   return started ? { ...current, state: "running" } : current;
+}
+
+/** Non-PII counts of why unready pieces are still missing, for `cmo_month_unfinished`. */
+export function cmoMissingPieceBreakdown(
+  missing: readonly CmoPiece[],
+  failedMedia: ReadonlySet<string>,
+  connected: ReadonlySet<string>,
+): {
+  unwritten: number;
+  noVisual: number;
+  failedMedia: number;
+  making: number;
+  unscheduled: number;
+  byChannel: Record<string, number>;
+} {
+  let unwritten = 0;
+  let noVisual = 0;
+  let failed = 0;
+  let making = 0;
+  let unscheduled = 0;
+  const byChannel: Record<string, number> = {};
+  for (const piece of missing) {
+    byChannel[piece.channel] = (byChannel[piece.channel] ?? 0) + 1;
+    if (!piece.draft?.trim() && !piece.fileId) {
+      unwritten += 1;
+      continue;
+    }
+    if (failedMedia.has(piece.id)) {
+      failed += 1;
+      continue;
+    }
+    const needsMedia =
+      cmoPieceNeedsMedia(piece) &&
+      new Set(piece.media).size < Math.max(1, cmoPieceSlides(piece));
+    if (needsMedia) {
+      const hasVisual = cmoPieceIsTalking(piece)
+        ? Boolean(piece.script?.trim())
+        : Boolean(piece.visual?.trim() || piece.slides?.some((s) => s.trim()));
+      if (hasVisual) making += 1;
+      else noVisual += 1;
+      continue;
+    }
+    if (
+      connected.has(piece.channel) &&
+      piece.status !== "scheduled" &&
+      !isCmoOwnerConfirmedChannel(piece.channel)
+    ) {
+      unscheduled += 1;
+    }
+  }
+  return {
+    unwritten,
+    noVisual,
+    failedMedia: failed,
+    making,
+    unscheduled,
+    byChannel,
+  };
 }
 
 /**

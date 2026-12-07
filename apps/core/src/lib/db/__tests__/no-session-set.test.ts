@@ -30,6 +30,8 @@ const ALLOWED: Record<string, string> = {
     "standalone rehearsal only: reads the path without setting it to compare it with the path the mover set on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/placement-session.ts":
     "standalone placement session only: sets the session path to pg_catalog on its own dedicated pg.Client connection to the admitted destination, never a pooled or Core connection",
+  "packages/database/scripts/network-rehearsal/record.ts":
+    "standalone placement session only: verifies the catalog path on the dedicated placement connection",
   "packages/database/scripts/network-rehearsal/runner.ts":
     "standalone rehearsal only: sets the session path to pg_catalog on its own `pg.Client` connections to the caller's isolated database for the rehearsal and lock sampler",
 };

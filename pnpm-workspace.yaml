@@ -124,6 +124,7 @@ allowBuilds:
   puppeteer: false
   puppeteer-core: false
   sharp: false
+  tesseract.js: false
   unrs-resolver: false
   vue-demi: false
 

@@ -12,10 +12,10 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
 import { useRoomSearchQuery } from "@/hooks/effects/use-room-search-query";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 import { splitVoiceTranscript } from "@/lib/utils/voice-message";

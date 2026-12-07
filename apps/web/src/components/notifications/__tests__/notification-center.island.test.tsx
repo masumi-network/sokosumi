@@ -63,7 +63,7 @@ vi.mock("@/lib/clients/core.notifications.browser.client", () => ({
   },
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
   useIsMobile: () => isMobileMock(),
   useIsMobileMedia: () => isMobileMock(),

@@ -151,12 +151,14 @@ function pausedMonth(overview: CmoOverview): PausedMonth | null {
   if (!monthUnderWay(overview)) return null;
   const percent = productionShare(production);
   if (production.state === "blocked") {
+    const started = production.ready > 0 || production.written > 0;
     return {
       stage: "paused",
-      title: "Month not started yet",
+      title: started ? "Month paused" : "Month not started yet",
       countLabel: "trying every ten minutes",
-      detail:
-        "He couldn't start your month yet. He keeps trying every ten minutes.",
+      detail: started
+        ? "He couldn't resume your month yet. He keeps trying every ten minutes."
+        : "He couldn't start your month yet. He keeps trying every ten minutes.",
       percent,
     };
   }

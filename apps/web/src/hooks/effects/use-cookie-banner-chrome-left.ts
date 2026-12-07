@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MOBILE_BREAKPOINT } from "@/hooks/effects/use-mobile";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 
 /** Desktop app chrome reserves a left sidebar; align to that column, not the viewport. */
 export function mainChromeLeftPx(

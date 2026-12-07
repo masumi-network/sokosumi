@@ -17,8 +17,8 @@ import { FileChipMiniPreviewWithMetadata } from "@/components/jobs/job-details/f
 import { Button } from "@/components/ui/button";
 import { MENTION_ANCHOR_SCROLL_MARGIN_TOP_PX } from "@/components/ui/mention-textarea-utils";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useKeyboardOpen } from "@/hooks/effects/use-keyboard-open";
 import { recordEmojiUse } from "@/hooks/use-frequently-used-emojis";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 

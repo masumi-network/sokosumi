@@ -1,11 +1,11 @@
 import { act, render, screen } from "@testing-library/react";
 import { Activity, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MOBILE_BREAKPOINT } from "../use-mobile";
 import {
   SIDEBAR_REGISTRATION_WAIT_MS,
   useLiveChatRoomsOwnershipSettled,
 } from "./use-live-chat-rooms-ownership-settled";
-import { MOBILE_BREAKPOINT } from "./use-mobile";
 
 function OwnershipProbe() {
   const settled = useLiveChatRoomsOwnershipSettled();

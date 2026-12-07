@@ -98,6 +98,10 @@ export function useTasksBoardServerSync({
     initialColumnHiddenCountById,
     initialColumnNextCursorById,
     initialListNextCursor,
+    isLoadingListMoreRef,
+    itemsRef,
+    listCursorRef,
+    pendingMoveByTaskIdRef,
     tasks,
   ]);
 
@@ -290,6 +294,9 @@ export function useTasksBoardServerSync({
     initialFilters.search,
     initialFilters.tag,
     initialListNextCursor,
+    isLoadingListMoreRef,
+    listCursorRef,
+    pendingMoveByTaskIdRef,
     tasks,
   ]);
 }
