@@ -86,9 +86,7 @@ export function CmoOnboardingWizard({
   );
 
   // Hydrate only on sign-in: picking or hiring a Cuso changes projectId and must not sync again.
-  const readActiveProjectId = useEffectEvent(
-    () => projectId ?? harness.activeProjectId ?? null,
-  );
+  const readProjectId = useEffectEvent(() => projectId);
   const loadOverview = useEffectEvent((id: string) => refreshOverview(id));
 
   // Initial server state hydration
@@ -98,7 +96,7 @@ export function CmoOnboardingWizard({
       return;
     }
     let cancelled = false;
-    const startProjectId = readActiveProjectId();
+    const startProjectId = readProjectId();
     const hydrate = async () => {
       setLoading(true);
       setError(null);
@@ -111,9 +109,11 @@ export function CmoOnboardingWizard({
           setOverview(null);
           return;
         }
-        if (startProjectId) {
-          setProjectId(startProjectId);
-          await loadOverview(startProjectId);
+        // syncProjects() picks the active project when none was saved, so read it after the await.
+        const activeId = startProjectId ?? harness.activeProjectId ?? null;
+        if (activeId) {
+          setProjectId(activeId);
+          await loadOverview(activeId);
         }
       } catch (err) {
         if (!cancelled) {

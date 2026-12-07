@@ -24,27 +24,21 @@ const overview: OnboardingOverview = {
   activeChannels: [],
 };
 
-it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId does not sync again", async () => {
-  const syncProjects = vi.fn(async () => []);
-  const hireBrand = vi.fn(async () => ({
-    projectId: PROJECT_ID,
-    businessName: "Acme",
-  }));
-  const callTool = vi.fn((name: string) =>
+function statusTool() {
+  return vi.fn((name: string) =>
     name === "cuso_wait"
       ? new Promise<never>(() => {})
       : Promise.resolve({
           data: name === "cuso_get_status" ? overview : null,
         }),
   );
-  const harness: CmoHarness = Object.create(CmoHarness.prototype, {
-    isAuthenticated: { value: true },
-    activeProjectId: { value: undefined },
-    syncProjects: { value: syncProjects },
-    hireBrand: { value: hireBrand },
-    client: { value: { callTool } },
-  });
+}
 
+async function renderWizard(
+  harness: CmoHarness,
+  initialUrl: string | undefined,
+  run: (output: () => string) => Promise<void>,
+): Promise<void> {
   const stdin = new PassThrough() as PassThrough & NodeJS.ReadStream;
   Object.assign(stdin, {
     isTTY: true,
@@ -64,7 +58,7 @@ it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId doe
     createElement(CmoOnboardingWizard, {
       harness,
       cwd: process.cwd(),
-      initialUrl: "https://acme.example",
+      initialUrl,
       noOpen: true,
     }),
     {
@@ -81,7 +75,28 @@ it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId doe
       await once(stdout, "data");
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
+    await run(() => output);
+  } finally {
+    instance.unmount();
+    instance.cleanup();
+  }
+}
 
+it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId does not sync again", async () => {
+  const syncProjects = vi.fn(async () => []);
+  const hireBrand = vi.fn(async () => ({
+    projectId: PROJECT_ID,
+    businessName: "Acme",
+  }));
+  const harness: CmoHarness = Object.create(CmoHarness.prototype, {
+    isAuthenticated: { value: true },
+    activeProjectId: { value: undefined },
+    syncProjects: { value: syncProjects },
+    hireBrand: { value: hireBrand },
+    client: { value: { callTool: statusTool() } },
+  });
+
+  await renderWizard(harness, "https://acme.example", async (output) => {
     expect(syncProjects).toHaveBeenCalledTimes(1);
     expect(hireBrand).toHaveBeenCalledTimes(1);
     expect(hireBrand).toHaveBeenCalledWith(
@@ -89,11 +104,31 @@ it("`cmo init <url>` hires once and keeps the new Cuso: the hire's projectId doe
       undefined,
       expect.anything(),
     );
-    expect(output.slice(output.lastIndexOf("CMO.XYZ"))).toContain(
+    expect(output().slice(output().lastIndexOf("CMO.XYZ"))).toContain(
       "Acme · https://acme.example",
     );
-  } finally {
-    instance.unmount();
-    instance.cleanup();
-  }
+  });
+});
+
+it("opens the Cuso that syncProjects() makes active when none was saved", async () => {
+  const callTool = statusTool();
+  const harness: CmoHarness = Object.create(CmoHarness.prototype, {
+    isAuthenticated: { value: true },
+    activeProjectId: { value: undefined, writable: true },
+    client: { value: { callTool } },
+  });
+  // Like the real harness, a sync with no saved project picks the first Cuso.
+  const syncProjects = vi.fn(async () => {
+    Object.assign(harness, { activeProjectId: PROJECT_ID });
+    return [{ projectId: PROJECT_ID, businessName: "Acme" }];
+  });
+  Object.defineProperty(harness, "syncProjects", { value: syncProjects });
+
+  await renderWizard(harness, undefined, async () => {
+    expect(syncProjects).toHaveBeenCalledTimes(1);
+    expect(callTool).toHaveBeenCalledWith("cuso_get_status", {
+      projectId: PROJECT_ID,
+      section: "overview",
+    });
+  });
 });
