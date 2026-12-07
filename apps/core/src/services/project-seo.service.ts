@@ -447,6 +447,7 @@ export async function getProjectSeoWorkspace(
     includeActiveCheck?: boolean;
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
+    includeProductCompetitors?: boolean;
     includeTaskPlans?: boolean | "shared_chat";
     includeAuditPerformance?: boolean;
     /** The caller's window length. The audit performance read brings the default one. */
@@ -570,7 +571,9 @@ export async function getProjectSeoWorkspace(
         row.sourceTaskId ? [row.sourceTaskId] : [],
       ),
     ),
-    linkedProjectId ? listTrackedCompetitors(linkedProjectId) : null,
+    options.includeProductCompetitors !== false && linkedProjectId
+      ? listTrackedCompetitors(linkedProjectId)
+      : null,
   ]);
   const workspace = projectSeoProjection({
     project: currentOwner,

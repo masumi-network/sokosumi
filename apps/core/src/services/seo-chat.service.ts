@@ -247,6 +247,7 @@ export async function sendSeoChat(
   const workspace = await getProjectSeoWorkspace(actor, input.scope ?? {}, {
     includeActiveCheck: false,
     includePrivateIndexing: actor.organizationId === null,
+    includeProductCompetitors: false,
     includeTaskPlans:
       input.plan?.audience === "task" &&
       (actor.organizationId ? "shared_chat" : true),
