@@ -52,6 +52,7 @@ import {
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
 import { expectCoreLog } from "@/test/core-log";
+import { recordedCursorReviver } from "@/test/network-cursors";
 import {
   baseFile,
   plain,
@@ -175,7 +176,7 @@ const base = baseFile(
 const catalogBase = baseFile(
   fileURLToPath(new URL("./task-payment-catalog.base.json", import.meta.url)),
   recordingBaseline(),
-  { debitMoved: false },
+  { debitMoved: false, reviver: recordedCursorReviver },
 );
 
 type DeploymentNetwork = "Mainnet" | "Preprod";

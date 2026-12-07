@@ -10,7 +10,6 @@ import {
 // Recorded on origin/main at 48866eb2b, with the same routes, seed and clock.
 // RECORD_AGENT_CATALOG_PR2_BASE=true writes the public-layout recording.
 import "@hono/zod-openapi";
-
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
@@ -21,6 +20,7 @@ import { readinessKey } from "@/lib/agent-catalog/readiness";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { expectCoreLog } from "@/test/core-log";
+import { recordedCursorReviver } from "@/test/network-cursors";
 import { observing, type Statement, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -1068,7 +1068,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);
       } else {
-        const base = JSON.parse(readFileSync(path, "utf8")) as RecordedSnapshot;
+        const base = JSON.parse(
+          readFileSync(path, "utf8"),
+          recordedCursorReviver,
+        ) as RecordedSnapshot;
         expectRecordedParity(expandRecorded(result), expectedFromBase(base), {
           business: (value) =>
             withoutRecordedFields(

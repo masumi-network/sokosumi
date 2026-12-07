@@ -1,12 +1,11 @@
 // Base: 9ed8ced1b. Record only from the public layout on the base implementation.
-
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { networkCursorKey } from "@/lib/network";
 import { expectCoreLog } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import { layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineText,
@@ -235,7 +234,10 @@ it
       "@/routes/sync/agents/get"
     );
     const scope = await testScope(state.preprodEnabled ? "preprod" : "mainnet");
-    const key = networkCursorKey(scope.network, AGENTS_SYNC_METADATA_KEY);
+    const key =
+      scope.network === "mainnet"
+        ? layoutKey(AGENTS_SYNC_METADATA_KEY)
+        : `preprod:${AGENTS_SYNC_METADATA_KEY}`;
     const app = new Hono();
     mount(app);
     // After reading/resetting its cursor the registry sync now reaches the

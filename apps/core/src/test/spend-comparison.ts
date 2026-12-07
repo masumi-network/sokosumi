@@ -522,11 +522,17 @@ interface Observed {
 export function baseFile(
   path: string,
   recording: boolean,
-  { debitMoved = true }: { debitMoved?: boolean } = {},
+  {
+    debitMoved = true,
+    reviver,
+  }: { debitMoved?: boolean; reviver?: Parameters<typeof JSON.parse>[1] } = {},
 ) {
   const recorded = (): Record<string, unknown> =>
     existsSync(path)
-      ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
+      ? (JSON.parse(
+          readFileSync(path, "utf8"),
+          recording ? undefined : reviver,
+        ) as Record<string, unknown>)
       : {};
   return {
     /**

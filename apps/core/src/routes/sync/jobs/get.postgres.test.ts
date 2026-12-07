@@ -11,7 +11,6 @@
  *
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/jobs/get.postgres.test.ts
  */
-
 import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
@@ -32,7 +31,6 @@ import {
 } from "vitest";
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
-import { networkCursorKey } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { cursorObserver, layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
@@ -170,8 +168,8 @@ async function loadCursorKeys() {
   const { PURCHASE_DIFF_SYNC_METADATA_KEY: name } = await import(
     "@/services/job-purchase-diff.service"
   );
-  cursorKey = networkCursorKey("mainnet", name);
-  preprodCursorKey = networkCursorKey("preprod", name);
+  cursorKey = layoutKey(name);
+  preprodCursorKey = `preprod:${name}`;
 }
 const hook = (network: Network) => `https://${network}.example.test/jobs`;
 const recipient = (network: Network) => `${network}@example.test`;

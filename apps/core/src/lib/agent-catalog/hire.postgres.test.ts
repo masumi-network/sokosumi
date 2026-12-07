@@ -37,13 +37,13 @@ import {
  * catalog it reads holds only its own rows.
  */
 import "@hono/zod-openapi";
-
 import { readFileSync } from "node:fs";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
 import { readinessKey } from "@/lib/agent-catalog/readiness";
 import { expectCoreLog } from "@/test/core-log";
+import { recordedCursorReviver } from "@/test/network-cursors";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
@@ -803,7 +803,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
 
 function existsBase(): Record<string, unknown> {
   try {
-    return JSON.parse(readFileSync(basePath, "utf8"));
+    return JSON.parse(readFileSync(basePath, "utf8"), recordedCursorReviver);
   } catch (error) {
     if (recording) return {};
     throw error;

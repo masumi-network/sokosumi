@@ -5,7 +5,6 @@
  * authorization, and a world that seeds payers, Tasks and a listed x402
  * Agent and removes them again. Each suite keeps its own `vi.mock` calls.
  */
-
 import { randomBytes, randomUUID } from "node:crypto";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { ok } from "neverthrow";

@@ -12,7 +12,6 @@ import {
   vi,
 } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
-import { networkCursorKey } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import {
   registrySyncRevision,
@@ -180,8 +179,8 @@ if (enabled) {
     const { default: mountAgents, AGENTS_SYNC_METADATA_KEY } = await import(
       "./get"
     );
-    cursor = networkCursorKey("mainnet", AGENTS_SYNC_METADATA_KEY);
-    preprodCursor = networkCursorKey("preprod", AGENTS_SYNC_METADATA_KEY);
+    cursor = layoutKey(AGENTS_SYNC_METADATA_KEY);
+    preprodCursor = `preprod:${AGENTS_SYNC_METADATA_KEY}`;
     const { default: mountSummaries } = await import("../agents-summary/get");
     control = await import("@/helpers/preprod-control");
     mainnet = createNetworkScope("mainnet");

@@ -18,6 +18,7 @@ import {
   registrySyncRevision,
   stubMasumiSyncHttp,
 } from "@/test/masumi-sync-http";
+import { layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
@@ -236,8 +237,8 @@ it
     const { payment: paymentNode, registry: registryClient } = masumiClients(
       scope.network,
     );
-    const { networkCursorKey } = await import("@/lib/network");
-    const storedKey = networkCursorKey(scope.network, key);
+    const storedKey =
+      scope.network === "mainnet" ? layoutKey(key) : `preprod:${key}`;
     const node = stubMasumiSyncHttp();
     const options = {
       abortSignal: new AbortController().signal,

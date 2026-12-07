@@ -5,7 +5,6 @@
  * of Mainnet must not touch.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/task-x402-payment-headers-purge/get.postgres.test.ts
  */
-
 import { randomUUID } from "node:crypto";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { Hono } from "hono";
@@ -21,8 +20,8 @@ import {
   vi,
 } from "vitest";
 import type { Network } from "@/lib/network";
-import { networkCursorKey } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
@@ -310,7 +309,7 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
     const { PURCHASE_DIFF_SYNC_METADATA_KEY: name } = await import(
       "@/services/job-purchase-diff.service"
     );
-    const storedKey = networkCursorKey("mainnet", name);
+    const storedKey = layoutKey(name);
     const lastSyncedAt = new Date("2026-11-27T10:00:00Z");
     const reached = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();

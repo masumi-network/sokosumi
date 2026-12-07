@@ -10,6 +10,13 @@ import { onSplitLayout, testSchemaNames } from "./split-layout";
 export const layoutKey = (name: string) =>
   onSplitLayout ? `mainnet:${name}` : name;
 
+export const recordedCursorReviver = onSplitLayout
+  ? (_field: string, value: unknown) =>
+      networkCursorKeys.some((name) => name === value)
+        ? `mainnet:${value}`
+        : value
+  : undefined;
+
 export async function cursorObserver(url: string) {
   const db = new Client(url);
   await db.connect();
