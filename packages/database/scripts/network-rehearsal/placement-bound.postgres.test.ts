@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { Client } from "pg";
+import { Client, type QueryResult } from "pg";
 import {
   afterAll,
   afterEach,
@@ -1756,6 +1756,8 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         "conflict",
       );
       expect(await evidence(db)).toEqual(before);
+      expect(await checkpoint(db, "1", step())).toBe("conflict");
+      expect(await evidence(db)).toEqual(before);
       let revision = 0;
       for (const role of placementSchemas.filter((s) => s !== "public")) {
         const input = step(role);
@@ -2112,6 +2114,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
           await db.query(
             "COMMIT; SET idle_in_transaction_session_timeout='1s'; SET transaction_timeout='1s'",
           );
+          await db.query("CREATE TEMP TABLE holder_writes (id int)");
           for (const fail of [false, true]) {
             let rename: Promise<unknown> | undefined;
             const error = new Error("Child failed.");
@@ -2123,6 +2126,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
                   await db.query(`SELECT current_setting('transaction_read_only') AS ro,
                 current_setting('idle_in_transaction_session_timeout') AS idle, current_setting('transaction_timeout') AS tx`);
                 expect(settings).toEqual({ ro: "on", idle: "0", tx: "0" });
+                await db.query("INSERT INTO pg_temp.holder_writes VALUES (1)");
                 await peer.query(
                   "BEGIN; CREATE TABLE mainnet.h (id int); LOCK TABLE mainnet.holder_dml IN ROW EXCLUSIVE MODE NOWAIT; INSERT INTO mainnet.holder_dml VALUES (1); COMMIT",
                 );
@@ -2157,6 +2161,9 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
               await rename;
             }
             expect(db.getTransactionStatus()).toBe("I");
+            expect(
+              (await db.query("TABLE pg_temp.holder_writes")).rows,
+            ).toEqual([]);
             expect(
               (
                 await peer.query(
@@ -2514,6 +2521,107 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
             )
           ).rows,
         ).toEqual([{ revision: "0", checkpoint: null }]);
+      },
+    );
+
+    it.each([
+      [
+        "the record name stays bound while a transition runs",
+        "ALTER SCHEMA public RENAME TO held_public",
+        "object",
+      ],
+      [
+        "a peer update waits and matches no row at the old revision",
+        `UPDATE ${table} SET revision=revision WHERE revision=0`,
+        "relation",
+      ],
+    ] as const)("%s", async (_rule, sql, locktype) => {
+      const { db, database } = fixture;
+      await db.query("COMMIT");
+      await begin(db);
+      await acquire(db);
+      const peer = await connect(database);
+      const pid = (await peer.query("SELECT pg_backend_pid() AS pid")).rows[0]
+        .pid;
+      const anchor = (await peer.query(`SELECT tableoid FROM ${table}`)).rows[0]
+        .tableoid;
+      await peer.query("BEGIN");
+      let pending: Promise<QueryResult> | undefined;
+      let finished = false;
+      const barrier = afterRecordRead(db, async () => {
+        if (locktype === "object") {
+          expect(
+            (
+              await db.query(`SELECT FROM pg_catalog.pg_locks WHERE pid=pg_backend_pid()
+            AND granted AND locktype='object' AND classid='pg_namespace'::regclass
+            AND objid='public'::regnamespace`)
+            ).rowCount,
+          ).toBe(1);
+        }
+        pending = peer.query(sql).finally(() => {
+          finished = true;
+        });
+        void pending.catch(() => {});
+        await expect
+          .poll(
+            async () =>
+              finished ||
+              (
+                await admin.query(
+                  "SELECT FROM pg_catalog.pg_locks WHERE pid=$1 AND NOT granted AND locktype=$2",
+                  [pid, locktype],
+                )
+              ).rowCount === 1,
+            { timeout },
+          )
+          .toBe(true);
+        expect(finished).toBe(false);
+      });
+      try {
+        expect(await checkpoint(barrier, "0", step())).toBe("advanced");
+        await db.query("COMMIT");
+        const result = await pending;
+        if (locktype === "relation") expect(result?.rowCount).toBe(0);
+        else expect(result?.command).toBe("ALTER");
+      } finally {
+        if (db.getTransactionStatus() !== "I") await db.query("ROLLBACK");
+        await pending;
+        await peer.query("ROLLBACK");
+      }
+      expect(
+        (
+          await peer.query(
+            `SELECT tableoid, revision, payload->'checkpoint'->>'runId' AS run FROM ${table}`,
+          )
+        ).rows,
+      ).toEqual([{ tableoid: anchor, revision: "1", run: step().runId }]);
+    });
+
+    it.each([
+      ["stepEnd", stepEnd],
+      ["sealReceipt", sealReceipt],
+      [
+        "reseal",
+        (db: Client, revision: string, input: ReturnType<typeof step>) =>
+          reseal(db, revision, { ...input, added: [], removed: [] }),
+      ],
+    ] as const)(
+      "%s refuses a membership change at the same revision",
+      async (_operation, transition) => {
+        const { db, database } = fixture;
+        const peer = await connect(database);
+        await acquire(db);
+        expect(await checkpoint(db, "0", step())).toBe("advanced");
+        await db.query("COMMIT");
+        const before = (await peer.query(`TABLE ${table}`)).rows;
+        await begin(db);
+        const barrier = afterRecordRead(db, () =>
+          peer.query("CREATE TABLE mainnet.late (id int)"),
+        );
+        await expect(transition(barrier, "1", step())).rejects.toThrow(
+          "Placement state changed during advance.",
+        );
+        expect((await db.query(`TABLE ${table}`)).rows).toEqual(before);
       },
     );
 

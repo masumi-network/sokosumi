@@ -3,6 +3,7 @@ import { mainnetCatalogPath, qualified, RehearsalError } from "./catalog.js";
 import type { Destination } from "./destination.js";
 import { type CursorRename, networkCursorKeys } from "./keys.js";
 import {
+  lockSchemas,
   MEMBERS,
   type Namespaces,
   placementSchemas,
@@ -484,15 +485,17 @@ async function stepProof(db: Client, target: Target, role: Role | null) {
     }
   >(
     `SELECT p.*, coalesce((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.relname,c.oid::pg_catalog.text)
-      ORDER BY c.relname COLLATE pg_catalog."C") FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname=$4 AND c.relkind IN ('r','p')), '[]'::pg_catalog.jsonb) AS members,
-      (CASE WHEN p.entries#>'{0,payload,checkpoint,members}'='[]'::pg_catalog.jsonb THEN ''
-        ELSE pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.entries#>>'{0,payload,checkpoint,members}','UTF8')),'hex') END)
-        = (p.entries#>'{0,payload,bindings,membership}'->>(p.entries#>>'{0,payload,checkpoint,role}')) AS "membersAgree",
+      ORDER BY c.relname COLLATE pg_catalog."C") FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+      WHERE n.nspname OPERATOR(pg_catalog.=) $4 AND c.relkind OPERATOR(pg_catalog.=) ANY('{r,p}'::pg_catalog."char"[])), '[]'::pg_catalog.jsonb) AS members,
+      (CASE WHEN (p.entries OPERATOR(pg_catalog.#>) '{0,payload,checkpoint,members}') OPERATOR(pg_catalog.=) '[]'::pg_catalog.jsonb THEN ''
+        ELSE pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.entries OPERATOR(pg_catalog.#>>) '{0,payload,checkpoint,members}','UTF8')),'hex') END)
+        OPERATOR(pg_catalog.=) ((p.entries OPERATOR(pg_catalog.#>) '{0,payload,bindings,membership}')
+          OPERATOR(pg_catalog.->>) (p.entries OPERATOR(pg_catalog.#>>) '{0,payload,checkpoint,role}')) AS "membersAgree",
       (SELECT pg_catalog.jsonb_object_agg(n.nspname,c.oid::pg_catalog.text) FROM pg_catalog.pg_namespace n
-        LEFT JOIN pg_catalog.pg_class c ON c.relnamespace=n.oid AND c.relname='_prisma_migrations' AND c.relkind='r'
-        WHERE n.nspname=ANY($1::pg_catalog.text[]) AND n.nspname<>'public') AS ledgers,
-      NOT EXISTS (SELECT FROM pg_catalog.pg_index i WHERE i.indrelid=(p.live->>'anchorOid')::pg_catalog.oid
+        LEFT JOIN pg_catalog.pg_class c ON c.relnamespace OPERATOR(pg_catalog.=) n.oid
+          AND c.relname OPERATOR(pg_catalog.=) '_prisma_migrations' AND c.relkind OPERATOR(pg_catalog.=) 'r'
+        WHERE n.nspname OPERATOR(pg_catalog.=) ANY($1::pg_catalog.text[]) AND n.nspname OPERATOR(pg_catalog.<>) 'public') AS ledgers,
+      NOT EXISTS (SELECT FROM pg_catalog.pg_index i WHERE i.indrelid OPERATOR(pg_catalog.=) (p.live OPERATOR(pg_catalog.->>) 'anchorOid')::pg_catalog.oid
         AND NOT i.indisprimary) AS safe FROM (${snapshotSQL(true)}) p`,
     [...args(target), role],
   );
@@ -531,6 +534,7 @@ async function advance(
     throw new RehearsalError(
       initial.state === "invalid" ? initial.check : initial.state,
     );
+  await lockSchemas(db, undefined, ["public"]);
   await db.query(`LOCK TABLE ONLY ${table} IN SHARE ROW EXCLUSIVE MODE`);
   const first = await stepProof(db, step.destination, step.role);
   const state = boundPlacement(recorded(first, db, step.destination));
@@ -566,8 +570,9 @@ async function advance(
     ],
   );
   if (proof.advanced) return "advanced";
-  boundPlacement(await readPlacement(db, step.destination));
-  return "conflict";
+  const after = boundPlacement(await readPlacement(db, step.destination));
+  if (after.record.revision !== revision) return "conflict";
+  throw new RehearsalError("Placement state changed during advance.");
 }
 
 export function checkpoint(
