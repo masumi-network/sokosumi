@@ -12,8 +12,10 @@ import { createMailbox } from "./mailbox.ts";
 // The brief must name the product rather than ask for "[product]", and a
 // Generate that is refused for the slots still left keeps "Undo template".
 // Generating costs credits, so the spec only presses Generate while a slot is
-// unfilled, which is refused before any request. Each size signs up its own
-// disposable mail.tm inbox.
+// unfilled, which the studio refuses before any request. If that guard ever
+// regresses, the generation request is aborted in the browser and counted, so
+// the spec fails without spending. Each size signs up its own disposable
+// mail.tm inbox.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const PRODUCT = "E2E Cold Brew Can";
@@ -23,6 +25,29 @@ const SIZES = [
   { name: "tablet", width: 768, height: 1024 },
   { name: "desktop", width: 1440, height: 900 },
 ];
+
+/**
+ * Aborts and counts every request that would start a paid generation: the
+ * studio's `startImageGeneration` Server Action (a POST carrying a brief and
+ * its settings) or a direct Core job create.
+ */
+async function blockGenerations(page: Page) {
+  const attempts: string[] = [];
+  await page.route("**/*", (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    const body = request.postData() ?? "";
+    const action =
+      request.headers()["next-action"] !== undefined &&
+      body.includes('"prompt"') &&
+      body.includes('"settings"');
+    const coreJob = /\/image-studio\/.*jobs/.test(request.url());
+    if (!action && !coreJob) return route.fallback();
+    attempts.push(request.url());
+    return route.abort();
+  });
+  return attempts;
+}
 
 async function openContentStudio(page: Page) {
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
@@ -55,6 +80,7 @@ for (const { name: size, ...viewport } of SIZES) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(60_000);
+      const generations = await blockGenerations(page);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const shot = (step: string) =>
@@ -114,6 +140,7 @@ for (const { name: size, ...viewport } of SIZES) {
       await page.getByText(/^Fill in \[approved headline\]/).waitFor();
       await page.getByRole("button", { name: "Undo template" }).waitFor();
       await shot("3-refused");
+      assert.deepEqual(generations, [], "a refused brief sent a generation");
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
