@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
-import { SearchCheck } from "lucide-react";
+import { ArrowRight, SearchCheck } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId } from "react";
@@ -52,10 +52,13 @@ export function SeoActionDetail({
   action,
   model,
   severity,
+  onShowInActions,
 }: {
   action: ProjectSeoAction;
   model: SeoWorkspaceModel;
   severity: SeoIssueSeverity | null;
+  /** Optional jump to the Actions tab highlighting this action when opened from the Agent/Chat tab. */
+  onShowInActions?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const locale = useLocale();
@@ -545,6 +548,17 @@ export function SeoActionDetail({
             label={t("actions.copyInstructions")}
           />
         )}
+        {onShowInActions ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onShowInActions}
+          >
+            {t("planMessage.posture.showInActions")}
+            <ArrowRight aria-hidden className="size-3.5" />
+          </Button>
+        ) : null}
       </div>
     </>
   );

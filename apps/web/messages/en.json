@@ -2340,7 +2340,8 @@
           "partial": "Saved {saved} of {total} rows. Press Save as table again to finish.",
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
-        }
+        },
+        "attachingSeoReport": "Finalizing your SEO report and attaching files…"
       },
       "NewTask": {
         "ContextAttachments": {
@@ -14861,6 +14862,8 @@
         "googleUpdateOpen": "{name}: since {from}",
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Google updates known until {day}",
+        "legendSingleDay": "Single day",
+        "legendNoData": "No data (gap)",
         "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} verified {Fix confirmed} other {Event}}",
         "markerCount": "Number of event days close together",
         "markerEvent": "{kind}: {label}",
@@ -15254,6 +15257,7 @@
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
         "dismiss": "Dismiss",
+        "dismissHint": "Hide for now — you can restore it anytime under Dismissed",
         "dismissed": {
           "title": "Dismissed ({count})",
           "chip": "Dismissed",
@@ -15326,6 +15330,13 @@
           "title": "First wave",
           "subtitle": "Priority moves from the strategy brief",
           "progress": "{done} of {total} done"
+        },
+        "focusFilter": {
+          "active": "Filtered by {lever}",
+          "clear": "Clear filter",
+          "emptyTitle": "No open {lever} actions",
+          "emptyBody": "All recommendations in this category are already handled or dismissed.",
+          "showAll": "Show all actions"
         }
       },
       "pages": {
@@ -15764,6 +15775,8 @@
         "impressions": "Search impressions",
         "ctr": "Click-through rate",
         "average_position": "Average position",
+        "average_position_hint": "Lower is better · #1–#10 is page 1",
+        "average_position_tooltip": "Average spot on Google across the searches where your site appeared. Lower is better: #1–#3 is top of page 1, #1–#10 is page 1, #11+ is page 2 or deeper. Read alongside impressions.",
         "position": "Average position"
       },
       "severity": {
@@ -15970,7 +15983,14 @@
         "privateShort": "Only you can read this chat",
         "sharedShort": "Shared in your organization",
         "asked": "Question sent. The SEO agent is working.",
-        "tooLong": "Your question is over {limit, number} characters. Shorten it and send it again."
+        "tooLong": "Your question is over {limit, number} characters. Shorten it and send it again.",
+        "orbAria": "Say hi to the SEO agent",
+        "orbQuips": {
+          "quip0": "Eyes on #1",
+          "quip1": "Spotted a quick win",
+          "quip2": "Crawling for clues",
+          "quip3": "Ready to rank"
+        }
       },
       "connections": {
         "connect": "Connect {provider}",
@@ -16093,7 +16113,7 @@
           "offsite": "Off-site",
           "measure": "Measurement"
         },
-        "insights": "What the plan stands on",
+        "insights": "Key signals",
         "sources": {
           "search_console": "Search Console",
           "analytics": "Analytics",
@@ -16134,7 +16154,6 @@
         "briefLabel": "Strategy brief",
         "skippedForNow": "Skipped for now:",
         "revisitWhen": "Revisit when:",
-        "followUpDiscussion": "Follow-up discussion",
         "evidence": {
           "basedOn": "Based on the {day} full audit",
           "pages": "{count, plural, one {# page} other {# pages}}",
@@ -16142,26 +16161,84 @@
           "competitors": "{count, plural, one {# competitor} other {# competitors}}"
         },
         "demand": {
-          "title": "Where the demand sits",
-          "sample": "Top searches",
-          "volumePerMonth": "{volume}/mo"
+          "title": "Where search demand sits",
+          "sample": "Top tracked searches",
+          "volumePerMonth": "{volume}/mo",
+          "rank": "Rank #{rank}",
+          "notRanked": "Not ranked",
+          "contextRanked": "{volume} monthly searches across your top {count} tracked queries · {ranked, plural, one {# currently ranks} other {# currently rank}}",
+          "contextUnranked": "{volume} monthly searches across your top {count} tracked queries · none ranking yet"
         },
         "posture": {
-          "label": "Strategic posture by lever",
-          "pushNow": "Push now",
-          "hold": "Hold",
-          "firstWaveCount": "{count, plural, one {# first-wave} other {# first-wave}}",
+          "label": "Strategic focus",
+          "introActive": "What to tackle first across {active, plural, one {# focus area} other {# focus areas}} ({steps, plural, one {# priority step} other {# priority steps}}). Open any row for top steps and more actions.",
+          "introMixed": "What to tackle first across {active, plural, one {# focus area} other {# focus areas}} ({held, plural, one {# on hold} other {# on hold}}). Open any row for top steps and more actions.",
+          "pushNow": "Focus now",
+          "hold": "On hold",
+          "holdShort": "Held for later",
+          "stepCount": "{count, plural, one {# priority step} other {# priority steps}}",
+          "moreCount": "{count, number} more",
+          "compareToggle": "Compare with {date}",
+          "compareActive": "Comparing with {date}",
+          "compareSummary": "{added} new · {carried} carried over · {resolved} resolved since {date}",
+          "stepStatusNew": "New",
+          "stepStatusCarried": "Carried over",
+          "moreInCategory": "See {count, plural, one {# more {lever} action} other {# more {lever} actions}}",
+          "openCategory": "Open {lever} in actions",
+          "openInActions": "Open in actions",
+          "viewDetails": "View details",
+          "showInActions": "Show in actions",
+          "askAbout": "Ask about {lever}",
+          "askHold": "Ask why we are holding {lever}",
           "ask": "Ask",
+          "askStepOnPage": "How should we do “{step}” on {page}?",
+          "askStepGeneral": "How should we approach “{step}”?",
+          "askStepQuery": "How much traffic could “{query}” bring if we fix this?",
+          "askStepOrder": "Why does “{step}” come first here?",
+          "askActiveLeverAria": "Ask about {lever}",
+          "askActiveLeverDraft": "Walk me through the {lever} priorities and what to do first.",
           "askLeverAria": "Ask why {lever} is on hold",
-          "askLeverDraft": "Why are we holding {lever} for now?"
+          "askLeverDraft": "Why are we holding {lever} for now?",
+          "questions": {
+            "foundationsFastestPage": "Fastest way to fix {page}?",
+            "foundationsFastest": "Which technical fix is fastest?",
+            "foundationsDraftPage": "Draft the exact fix for {page}",
+            "foundationsDraft": "Draft the exact technical fixes",
+            "foundationsOrder": "Which of these {count} fixes comes first?",
+            "foundationsVerify": "How do we verify these fixes worked?",
+            "contentQuery": "How do we rank for “{query}”?",
+            "contentDraftPage": "Draft the copy update for {page}",
+            "contentDraft": "Draft the main content update",
+            "contentCompetitors": "What do top competitors cover here?",
+            "contentUpside": "Which page has the highest search upside?",
+            "linksFromPage": "Where should we link from {page}?",
+            "linksGeneral": "Which internal links matter most?",
+            "linksAnchor": "What anchor text should we use?",
+            "linksOffer": "Which pages should link to our offer?",
+            "authorityDirectories": "Which lists or directories to pitch first?",
+            "authorityPitch": "Draft a short outreach pitch",
+            "authorityCompare": "How do our backlinks compare?",
+            "measurementTrack": "How should we track these changes?",
+            "measurementMetrics": "Which metrics prove this worked?",
+            "measurementTimeline": "How long until rankings move?"
+          }
         },
         "handoff": {
-          "title": "{firstWave, plural, one {Ready to act? # first-wave move} other {Ready to act? # first-wave moves}}",
-          "titleWithMore": "{firstWave, plural, one {Ready to act? # first-wave move + {more, plural, one {# other recommendation} other {# other recommendations}}} other {Ready to act? # first-wave moves + {more, plural, one {# other recommendation} other {# other recommendations}}}}",
-          "progress": "{done} of {total} first-wave moves done",
-          "waitingOutside": "{breakdown} waiting outside the first wave",
+          "title": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}}",
+          "titleWithMore": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}} · {more, plural, one {# more recommendation} other {# more recommendations}}",
+          "progress": "{done} of {total} priority steps done",
+          "waitingOutside": "{breakdown} in backlog",
           "openActions": "Open actions ({count})"
-        }
+        },
+        "thesisKicker": "Strategy",
+        "strategyOverviewKicker": "Strategy overview",
+        "fallbackHeadlineLevers": "Focus on {levers} first",
+        "fallbackHeadlineLeversMore": "Focus on {levers} and {more, plural, one {# more area} other {# more areas}} first",
+        "fallbackHeadlineSteps": "Focus on {steps, plural, one {# priority step} other {# priority steps}} first",
+        "fallbackSummary": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} to address the strongest audit signals first and turn existing search demand into measurable results.",
+        "fallbackSummaryWithMore": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} ahead of {more, plural, one {# additional recommendation} other {# additional recommendations}} — tackling the highest-impact issues first so search visibility converts into results.",
+        "insightsIntro": "{count, plural, one {The strongest audit signal behind this strategy.} other {The # strongest audit signals behind this strategy.}}",
+        "signalFocusLink": "Focus: {lever}"
       },
       "reportPlan": {
         "changedShort": "Since the previous report, the first step has changed.",
@@ -16242,6 +16319,21 @@
         "searchThrough": "Google Search data through {day}",
         "searchWindow": "Google Search window {from} to {to}",
         "selectMetricHint": "Click a metric to plot it below",
+        "periodWithDays": "{range} · {days, plural, one {# day} other {# days}}",
+        "dailyRangeWithDays": "Daily trend · {range} ({days, plural, one {# day} other {# days}})",
+        "ctrPointRatio": "{clicks} / {impressions} impr.",
+        "ctrPointLowVolume": "{ratio} · low volume",
+        "ctrHiddenLowVolume": "Hidden — low volume",
+        "ctrLowVolumeHidden": "{count, plural, one {# low-volume day} other {# low-volume days}} (<{min} impressions) hidden so small samples don’t skew CTR.",
+        "ctrLowVolumeShowing": "Showing all days, including {count, plural, one {# low-volume day} other {# low-volume days}} (<{min} impressions).",
+        "ctrLowVolumeWarning": "Low-volume data: daily CTR can jump sharply on days with fewer than {min} impressions.",
+        "ctrShowAllDays": "Show all days",
+        "ctrHideLowVolume": "Hide low-volume days",
+        "positionPointImpressions": "{impressions} impr.",
+        "positionPointLowVolume": "{impressions} impr. · low volume",
+        "positionExplainer": "Average spot across every search where your site appeared on Google. Lower is better: #1–#3 gets most clicks, #1–#10 is page 1, and #11+ is page 2 or deeper. Days with fewer than {min} impressions reflect only a handful of searches.",
+        "positionRankingsPrompt": "Check individual target keywords",
+        "positionOpenRankings": "Open rankings",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
@@ -16276,7 +16368,8 @@
           "moreClicks": "Which of these searches could bring more clicks?",
           "whyKeywords": "Why these keywords?",
           "theyDo": "What do they do that my pages do not?",
-          "simpler": "Explain that in simpler words"
+          "simpler": "Explain that in simpler words",
+          "quickWin": "Which quick win can we ship today?"
         },
         "researchCompetitors": "Research competitors",
         "verdict": {
@@ -16347,6 +16440,8 @@
         "next": "Next check",
         "actionsToFix": "{count, plural, one {# to fix} other {# to fix}}",
         "actionsToFixLong": "{count, plural, one {# action to fix} other {# actions to fix}}",
+        "deltaNew": "{count, plural, one {# new} other {# new}}",
+        "deltaFixed": "{count, plural, one {# fixed} other {# fixed}}",
         "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
         "pageCheckClean": "Page check · 0 rule issues",
         "pageCheckIssues": "{count, plural, one {Page check · # rule issue} other {Page check · # rule issues}}",
@@ -16407,6 +16502,7 @@
           "rulebook": "The tests changed between the two checks, so their issues are not compared.",
           "pages": "One of the two checks did not read every selected page, so their issues are not compared."
         },
+        "notComparableBadge": "Not comparable",
         "all": "Comparison details",
         "count": {
           "new": "New",
@@ -17242,7 +17338,11 @@
           "pass": "Within all limits",
           "passOn": "Within all limits on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known"
+          "unknown": "Not known",
+          "veryFast": "Very fast",
+          "veryFastOn": "Very fast on {devices}",
+          "fast": "Fast",
+          "fastOn": "Fast on {devices}"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17308,6 +17408,15 @@
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
+        },
+        "lcpReadout": "· {value} LCP",
+        "unmeasured": {
+          "templateCovered": "Covered by {template} test",
+          "noVisitorData": "No visitor data yet"
+        },
+        "source": {
+          "sharedTemplate": "Shared template",
+          "notMeasured": "Not measured"
         }
       },
       "fixCheck": {

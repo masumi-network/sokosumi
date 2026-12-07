@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
+import { GitCompareArrows } from "lucide-react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
@@ -30,12 +31,33 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   // Test results, not the actions of the headline: the headline counts the list under the card.
   const title = useSeoRunDiffTitle(diff, "runDiff.cardTitle");
   const view = seoRunDiffView(diff);
+  const foldBadge =
+    view.kind === "notComparable" ? t("runDiff.notComparableBadge") : null;
   const fold = (label: string, pageLinks: boolean) => (
-    <details data-testid="seo-agent-run-diff">
-      <SeoFoldSummary className="text-muted-foreground text-sm">
-        <span lang="en">{label}</span>
+    <details
+      data-testid="seo-agent-run-diff"
+      className="bg-senary border-border rounded-lg border px-3.5 py-2.5"
+    >
+      <SeoFoldSummary className="text-foreground flex w-full items-center justify-between gap-2 text-xs font-medium">
+        <span className="flex min-w-0 items-center gap-2">
+          <GitCompareArrows
+            aria-hidden
+            className="text-muted-foreground size-3.5 shrink-0"
+          />
+          <span lang="en" className="truncate">
+            {label}
+          </span>
+        </span>
+        {foldBadge ? (
+          <span
+            lang="en"
+            className="bg-background border-border text-muted-foreground text-2xs ms-auto shrink-0 rounded-full border px-2 py-0.5 font-normal"
+          >
+            {foldBadge}
+          </span>
+        ) : null}
       </SeoFoldSummary>
-      <div className="pt-2">
+      <div className="border-border mt-2.5 border-t pt-2.5">
         {/* The open card shows the link counts itself: its fold leaves them out. */}
         <SeoRunDiff diff={diff} pageLinks={pageLinks} />
       </div>

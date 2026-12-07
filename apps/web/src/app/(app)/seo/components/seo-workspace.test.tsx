@@ -2508,8 +2508,8 @@ describe("SEO workspace integration", () => {
         .map((button) => button.textContent),
     ).toEqual([
       "Oct 287 rule issues",
-      "Nov 106 rule issues-1",
-      "Nov 125 rule issues-1",
+      "Nov 106 rule issues1 fixed",
+      "Nov 125 rule issues1 fixed",
     ]);
     // The timeline holds the one date filter: the header and the filter block have none.
     expect(screen.queryByRole("button", { name: "Filter by date" })).toBeNull();
@@ -2708,7 +2708,7 @@ describe("SEO workspace integration", () => {
         .map((button) => button.textContent),
     ).toEqual([
       "Oct 287 rule issues",
-      "Nov 105 rule issues-2",
+      "Nov 105 rule issues2 fixed",
       "Nov 125 rule issues",
     ]);
   });
@@ -10026,10 +10026,10 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     within(search).getByTestId("seo-agent-graphics").closest("details"),
   ).toBeNull();
   expect(
-    within(screen.getByTestId("seo-agent-graphics")).getByText(
-      "Google Search data through Jan 2, 2026",
+    within(screen.getByTestId("seo-agent-graphics")).getByTestId(
+      "seo-chart-period-label",
     ),
-  ).toBeVisible();
+  ).toHaveTextContent(/Daily trend · Jan 1 – 2, 2026 \(2 days\)/);
   expect(within(search).queryByText(/data through Jan 5/)).toBeNull();
   expect(
     screen
@@ -10255,11 +10255,13 @@ it.each([true, false])(
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
     if (!chatAvailable) {
+      expect(block.queryByRole("button", { name: /Authority/ })).toBeNull();
       expect(
         block.queryByRole("button", { name: "Ask why Authority is on hold" }),
       ).toBeNull();
       return;
     }
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10356,6 +10358,7 @@ describe("an earlier report whose written plan has no supported action left", ()
     expect(block.getByText("A private summary.")).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10378,6 +10381,7 @@ describe("an earlier report whose written plan has no supported action left", ()
       block.getByText("Fix the price first, then widen the content."),
     ).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10473,18 +10477,19 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   // The thesis leads; the facts it stands on sit under it; the posture list shows both active and held levers.
   expect(card.getByText("One price first, then the guides.")).toBeVisible();
   expect(
-    within(
-      card.getByRole("list", { name: "What the plan stands on" }),
-    ).getByText("2 prices on the home page"),
+    within(card.getByRole("list", { name: "Key signals" })).getByText(
+      "2 prices on the home page",
+    ),
   ).toBeVisible();
   const posture = within(card.getByTestId("seo-plan-posture"));
   expect(posture.getByText("Content")).toBeVisible();
-  expect(posture.getByText("Push now")).toBeVisible();
+  expect(posture.getByText("Focus now")).toBeVisible();
   expect(posture.getByText("The guide.")).toBeVisible();
   expect(posture.getByText("Authority")).toBeVisible();
-  expect(posture.getByText("Hold")).toBeVisible();
+  expect(posture.getByText("On hold")).toBeVisible();
   expect(posture.getByText("Fix the page first.")).toBeVisible();
-  // Clicking Ask on a held lever prefills the inline composer without opening a modal sheet.
+  // Expanding a held lever reveals Ask, which prefills the inline composer without opening a modal sheet.
+  await user.click(posture.getByRole("button", { name: /Authority/ }));
   await user.click(
     posture.getByRole("button", { name: "Ask why Authority is on hold" }),
   );
@@ -10560,6 +10565,169 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
       firstWave.getByRole("list", { name: "Steps of the plan" }),
     ).getByText("Read the next audit"),
   ).toBeVisible();
+});
+
+it("previews action details in a popup from both focus pillars and chat replies, then highlights that action on the Actions tab", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  const pageUrl = workspace.pages[0]!.url;
+  const planAction = {
+    id: "act-plan-content",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [],
+    title: "Add FAQ answers to the guide",
+    why: "Adds direct answers for rising searches.",
+    effort: "low" as const,
+    expectedEffect: "Higher relevance for rising queries.",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "opportunity" as const,
+    evidence: [],
+  };
+  const chatAction = {
+    id: "act-chat-worklist",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [],
+    title: "Fix structured price mismatch",
+    why: "Server HTML and loaded page disagree on price.",
+    effort: "low" as const,
+    expectedEffect: "Consistent structured pricing for crawlers.",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "fix" as const,
+    evidence: [],
+  };
+  workspace.actions = [planAction, chatAction];
+  audit.auditPlan = {
+    summary: "Focus on content and pricing clarity.",
+    strategy: "Update the guide first, then fix the pricing markup.",
+    thesis: "Align the guide and pricing first.",
+    levers: [
+      {
+        lever: "content",
+        status: "in_plan",
+        why: "Guide already earns impressions.",
+      },
+    ],
+    steps: [
+      {
+        action: "Add FAQ answers to the guide",
+        pageUrl,
+        kind: "content",
+        priority: "high",
+        why: "Adds direct answers for rising searches.",
+        nextCheck: "Recheck the guide after editing.",
+        actionIds: [planAction.id],
+      },
+    ],
+  };
+  const history = {
+    sharing: "organization",
+    turns: [
+      {
+        id: "turn-action-preview",
+        author: { id: "owner", name: "Sandro" },
+        question: "What else needs fixing?",
+        response: "Fix the structured price mismatch next.",
+        status: "completed",
+        creditsCharged: 1,
+        actions: [
+          {
+            kind: "task",
+            actionId: chatAction.id,
+            observationId: audit.id,
+          },
+        ],
+        scope: { pageIds: workspace.scope.pageIds },
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json(history)
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
+
+  // 1) Focus pillar -> no duplicate "View details" button; 3-4 short context-aware questions appear and clicking the step row opens the action popup.
+  expect(card.getByTestId("seo-plan-chat-title").textContent).toContain(
+    "example.com",
+  );
+  const posture = within(card.getByTestId("seo-plan-posture"));
+  await user.click(posture.getByRole("button", { name: /Content/ }));
+  expect(posture.queryByRole("button", { name: "View details" })).toBeNull();
+  const questionChip = posture.getByRole("button", {
+    name: "Draft the copy update for Home page",
+  });
+  expect(questionChip).toBeVisible();
+  expect(
+    posture.getByRole("button", {
+      name: "What do top competitors cover here?",
+    }),
+  ).toBeVisible();
+  await user.click(questionChip);
+  expect(
+    (await screen.findByLabelText("Your question")).getAttribute("value") ??
+      (screen.getByLabelText("Your question") as HTMLTextAreaElement).value,
+  ).toBe("Draft the copy update for Home page");
+  await user.click(
+    posture.getByRole("button", { name: /^Add FAQ answers to the guide/ }),
+  );
+  const planDialog = await screen.findByRole("dialog", {
+    name: "Add FAQ answers to the guide",
+  });
+  await user.click(
+    within(planDialog).getByRole("button", { name: "Show in actions" }),
+  );
+  const firstWave = await screen.findByTestId("seo-first-wave");
+  const highlightedStep = firstWave.querySelector('[data-highlighted="true"]');
+  expect(highlightedStep).not.toBeNull();
+  expect(highlightedStep?.textContent).toContain(
+    "Add FAQ answers to the guide",
+  );
+
+  // 1b) Floating "Ask the SEO agent" sheet also renders the audit Strategy brief on top.
+  await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
+  const sheet = await screen.findByRole("dialog", {
+    name: "Ask the SEO agent",
+  });
+  expect(within(sheet).getByTestId("seo-sheet-plan-brief")).toBeVisible();
+  await user.keyboard("{Escape}");
+
+  // 2) Chat reply action row -> clicking its title opens the popup and Show in actions highlights its worklist row.
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  const chatRegion = within(await screen.findByTestId("seo-plan-inline-chat"));
+  await user.click(
+    await chatRegion.findByRole("button", {
+      name: "Fix structured price mismatch",
+    }),
+  );
+  const chatDialog = await screen.findByRole("dialog", {
+    name: "Fix structured price mismatch",
+  });
+  await user.click(
+    within(chatDialog).getByRole("button", { name: "Show in actions" }),
+  );
+  const highlightedRow = await waitFor(() => {
+    const el = document.querySelector(
+      'button[data-highlighted="true"]',
+    ) as HTMLElement | null;
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(highlightedRow.textContent).toContain("Fix structured price mismatch");
 });
 
 it("dismisses a finding from its row, names each of its devices to Core, and keeps it once in a fold for its Restore", async () => {
@@ -10756,7 +10924,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   const handoff = await screen.findByTestId("seo-plan-remaining");
   expect(
     within(handoff).getByText(
-      "Ready to act? 1 first-wave move + 48 other recommendations",
+      "1 priority step ready · 48 more recommendations",
     ),
   ).toBeVisible();
   const row = within(handoff).getByRole("button", {
@@ -10795,7 +10963,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   const earlierHandoff = await screen.findByTestId("seo-plan-remaining");
   expect(
     within(earlierHandoff).getByText(
-      "Ready to act? 1 first-wave move + 2 other recommendations",
+      "1 priority step ready · 2 more recommendations",
     ),
   ).toBeVisible();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
@@ -10805,7 +10973,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   expect(
     within(await screen.findByTestId("seo-plan-remaining")).getByText(
-      "Ready to act? 1 first-wave move + 48 other recommendations",
+      "1 priority step ready · 48 more recommendations",
     ),
   ).toBeVisible();
 });
@@ -11339,5 +11507,319 @@ describe("SEO site crawl page links", () => {
     answer();
     await screen.findByRole("tabpanel", { name: /Actions/ });
     expect(tab).toHaveFocus();
+  });
+});
+
+describe("SEO strategy brief follow-up interactions", () => {
+  it("renders insight implications, inline category action counts, and compares priority steps against the previous audit", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestCheckedAudit();
+    const home = workspace.pages[0]!.url;
+    const baseObs = workspace.observations[0]!;
+    const prevObs = {
+      ...baseObs,
+      id: "obs-prev-plan",
+      kind: "audit_full",
+      planCandidates: [],
+      observedAt: new Date("2026-11-20T12:00:00Z"),
+      auditPlan: {
+        thesis: "Fix core mobile access before expanding content.",
+        steps: [
+          {
+            pageUrl: home,
+            kind: "fix" as const,
+            priority: "high" as const,
+            action: "Show the download button on the first phone screen",
+            why: "Phone visitors cannot see the primary button.",
+            nextCheck: "Open the home page on a phone.",
+            actionIds: ["act-carried"],
+          },
+          {
+            pageUrl: home,
+            kind: "content" as const,
+            priority: "medium" as const,
+            action: "Add pricing FAQ to the home page",
+            why: "Visitors search for pricing details.",
+            nextCheck: "Check the FAQ block on the home page.",
+            actionIds: [],
+          },
+        ],
+      },
+    };
+    const currObs = {
+      ...baseObs,
+      id: "obs-curr-plan",
+      kind: "audit_full",
+      planCandidates: [],
+      observedAt: new Date("2026-12-06T12:00:00Z"),
+      auditPlan: {
+        thesis: "Fix mobile CTA visibility and capture high-intent queries.",
+        insights: [
+          {
+            fact: "3 sites link to the start page, and 0 link to inner pages",
+            source: "backlinks" as const,
+            implication:
+              "Build authority via editorial mentions on inner guides.",
+          },
+        ],
+        levers: [
+          {
+            lever: "foundations" as const,
+            status: "in_plan" as const,
+            why: "Mobile CTA is hidden on the start page.",
+          },
+          {
+            lever: "authority" as const,
+            status: "in_plan" as const,
+            why: "Only 3 referring domains point to the site.",
+          },
+        ],
+        steps: [
+          {
+            pageUrl: home,
+            kind: "fix" as const,
+            priority: "high" as const,
+            action: "Show the download button on the first phone screen",
+            why: "Phone visitors still cannot see the primary button.",
+            nextCheck: "Open the home page on a phone.",
+            actionIds: ["act-carried"],
+          },
+          {
+            kind: "offsite" as const,
+            priority: "medium" as const,
+            action: "Pitch 3 macOS utility roundups",
+            why: "High-intent comparison lists omit the product.",
+            nextCheck: "Confirm at least one editorial mention.",
+            actionIds: [],
+          },
+        ],
+      },
+    };
+    workspace.observations = [currObs, prevObs];
+    const baseAction = {
+      observationId: currObs.id,
+      pageUrl: home,
+      findingIds: [],
+      why: "Impacts mobile conversion.",
+      expectedEffect: "Higher conversion rate.",
+      effort: "low" as const,
+      edit: null,
+      taskId: null,
+      status: "recommended" as const,
+      kind: "fix" as const,
+      evidence: [],
+    };
+    workspace.actions = [
+      {
+        ...baseAction,
+        id: "act-carried",
+        title: "Show the download button on the first phone screen",
+      },
+      {
+        ...baseAction,
+        id: "act-extra-1",
+        title: "Fix canonical mismatch on pricing",
+      },
+      {
+        ...baseAction,
+        id: "act-extra-2",
+        title: "Compress hero image on home page",
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : Response.json(workspace),
+      ),
+    );
+    renderWorkspace(workspace);
+    const card = within(
+      await screen.findByRole("region", { name: "Strategy" }),
+    );
+
+    // 1) Insight implication renders directly beneath the signal fact.
+    expect(
+      card.getByText("Build authority via editorial mentions on inner guides."),
+    ).toBeVisible();
+
+    // 2) Inline extra action count shows as a clean pill on the Foundations row without expanding it,
+    // and redundant "Focus now" pills are hidden when all levers are active.
+    const posture = within(card.getByTestId("seo-plan-posture"));
+    expect(posture.getByText("2 more")).toBeVisible();
+    expect(posture.queryByText("Focus now")).toBeNull();
+
+    // 3) Compare toggle highlights 1 new, 1 carried over, 1 resolved step vs Nov 20, 2026.
+    const compareBtn = card.getByTestId("seo-plan-compare-toggle");
+    expect(compareBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(compareBtn);
+    expect(compareBtn).toHaveAttribute("aria-pressed", "true");
+    expect(card.getByTestId("seo-plan-compare-summary")).toHaveTextContent(
+      /1 new · 1 carried over · 1 resolved since Nov 20, 2026/,
+    );
+
+    // Expanding Foundations shows "Carried over"; expanding Authority shows "New".
+    await user.click(posture.getByRole("button", { name: /Foundations/ }));
+    expect(posture.getByTestId("seo-plan-step-diff-carried")).toHaveTextContent(
+      "Carried over",
+    );
+    await user.click(posture.getByRole("button", { name: /Authority/ }));
+    expect(posture.getByTestId("seo-plan-step-diff-new")).toHaveTextContent(
+      "New",
+    );
+  });
+
+  it("moves focus across Checks timeline stops with ArrowLeft, ArrowRight, Home, and End", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    const run = (observedAt: string, issues: number) => ({
+      observationId: crypto.randomUUID(),
+      kind: "audit_full",
+      observedAt: new Date(observedAt),
+      issues,
+      seconds: 600,
+    });
+    workspace.runs = [
+      run("2026-12-06T12:00:00Z", 5),
+      run("2026-12-04T12:00:00Z", 6),
+      run("2026-12-01T12:00:00Z", 7),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    const runs = screen.getByRole("group", { name: "Checks" });
+    const stops = within(within(runs).getByRole("list")).getAllByRole("button");
+    expect(stops.length).toBe(3);
+    stops[2]!.focus();
+    expect(stops[2]).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(stops[1]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(stops[0]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(stops[2]).toHaveFocus();
+    await user.keyboard("{ArrowLeft}{ArrowRight}");
+    expect(stops[2]).toHaveFocus();
+  });
+
+  it("clears a stale focus filter when opening actions from the strategy brief and avoids false step comparisons on disjoint actionIds", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestCheckedAudit();
+    const home = workspace.pages[0]!.url;
+    const baseObs = workspace.observations[0]!;
+    const prevObs = {
+      ...baseObs,
+      id: "obs-prev-disjoint",
+      kind: "audit_full",
+      planCandidates: [],
+      observedAt: new Date("2026-11-20T12:00:00Z"),
+      auditPlan: {
+        thesis: "Fix H1 on the home page.",
+        steps: [
+          {
+            pageUrl: home,
+            kind: "fix" as const,
+            priority: "high" as const,
+            action: "Fix H1 on home page",
+            why: "Missing H1.",
+            nextCheck: "Check H1.",
+            actionIds: ["fix-h1"],
+          },
+        ],
+      },
+    };
+    const currObs = {
+      ...baseObs,
+      id: "obs-curr-disjoint",
+      kind: "audit_full",
+      planCandidates: [],
+      observedAt: new Date("2026-12-06T12:00:00Z"),
+      auditPlan: {
+        thesis: "Fix robots and H1 on the home page.",
+        levers: [
+          {
+            lever: "foundations" as const,
+            status: "in_plan" as const,
+            why: "Two fixes on home page.",
+          },
+        ],
+        steps: [
+          {
+            pageUrl: home,
+            kind: "fix" as const,
+            priority: "high" as const,
+            action: "Fix robots tag on home page",
+            why: "Blocked robots.",
+            nextCheck: "Check robots.",
+            actionIds: ["fix-robots"],
+          },
+          {
+            pageUrl: home,
+            kind: "fix" as const,
+            priority: "medium" as const,
+            action: "Fix H1 on home page",
+            why: "Missing H1.",
+            nextCheck: "Check H1.",
+            actionIds: ["fix-h1"],
+          },
+        ],
+      },
+    };
+    workspace.observations = [currObs, prevObs];
+    const baseAction = {
+      observationId: currObs.id,
+      pageUrl: home,
+      findingIds: [],
+      why: "Affects indexing.",
+      expectedEffect: "Improves crawlability.",
+      effort: "low" as const,
+      edit: null,
+      taskId: null,
+      status: "recommended" as const,
+      kind: "fix" as const,
+      evidence: [],
+    };
+    workspace.actions = [
+      { ...baseAction, id: "fix-robots", title: "Fix robots tag on home page" },
+      { ...baseAction, id: "fix-h1", title: "Fix H1 on home page" },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : Response.json(workspace),
+      ),
+    );
+
+    // Start on Actions with an unrelated focus filter active, open the floating chat sheet,
+    // verify multi-pass step comparison doesn't invert badges, and verify "Open actions" clears focus.
+    renderWorkspace(workspace, "?tab=actions&focus=content");
+    await screen.findByText(/Filtered by Content/);
+    await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
+    const sheet = within(
+      await screen.findByRole("dialog", { name: "Ask the SEO agent" }),
+    );
+    await user.click(sheet.getByTestId("seo-plan-compare-toggle"));
+    expect(sheet.getByTestId("seo-plan-compare-summary")).toHaveTextContent(
+      /1 new · 1 carried over · 0 resolved since Nov 20, 2026/,
+    );
+    await user.click(sheet.getByRole("button", { name: /Foundations/ }));
+    const stepCards = sheet
+      .getByTestId("seo-plan-lever-detail-foundations")
+      .querySelectorAll("ol > li");
+    expect(stepCards[0]?.textContent).toContain("Fix robots tag on home page");
+    expect(stepCards[0]?.textContent).toContain("New");
+    expect(stepCards[1]?.textContent).toContain("Fix H1 on home page");
+    expect(stepCards[1]?.textContent).toContain("Carried over");
+
+    await user.click(sheet.getByRole("button", { name: "Open actions (2)" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Filtered by Content/)).toBeNull(),
+    );
   });
 });

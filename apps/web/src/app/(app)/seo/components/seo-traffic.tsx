@@ -72,7 +72,7 @@ function SeoTrafficContent({
   const t = useTranslations("App.Seo");
   const [choice, setChoice] = useQueryState(
     "trafficScope",
-    parseAsStringLiteral(trafficScopes),
+    parseAsStringLiteral(trafficScopes).withOptions({ history: "push" }),
   );
   const scope =
     choice ??

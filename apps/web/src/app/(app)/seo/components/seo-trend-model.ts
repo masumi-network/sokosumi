@@ -327,6 +327,7 @@ export function seoTrendModel(
         return [
           {
             name: event.name,
+            kind: event.kind,
             first: event.first,
             last: event.last,
             // Still rolling out on the as-of day: last is that day, not the real end.
@@ -403,6 +404,20 @@ export function seoTrendModel(
         : null,
     lines: runs.filter((run) => run.length > 1),
     dots: runs.filter((run) => run.length === 1).map(([index]) => index),
+    /** Pairs of consecutive measured indices separated by unmeasured gaps, for subtle dashed bridge connectors. */
+    gapBridges: (() => {
+      const measuredIndices = plotted.reduce<number[]>((acc, point, index) => {
+        if (point.y !== null && !point.outside) acc.push(index);
+        return acc;
+      }, []);
+      const bridges: [number, number][] = [];
+      for (let i = 1; i < measuredIndices.length; i += 1) {
+        const prevIdx = measuredIndices[i - 1];
+        const nextIdx = measuredIndices[i];
+        if (nextIdx - prevIdx > 1) bridges.push([prevIdx, nextIdx]);
+      }
+      return bridges;
+    })(),
     ticks: ticks.map((value) => ({ value, y: y(value) })),
     bars,
     band,

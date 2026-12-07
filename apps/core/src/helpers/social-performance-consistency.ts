@@ -2,7 +2,7 @@ import { socialPostInteractions } from "@/helpers/social-post-engagement";
 import type { SocialAccountMetric } from "@/schemas/social-account-statistics.schema";
 import type { SocialPostMetrics } from "@/schemas/social-post-statistics.schema";
 
-export const SOCIAL_PERFORMANCE_CONSISTENCY_DAYS = 365;
+const SOCIAL_PERFORMANCE_CONSISTENCY_DAYS = 365;
 const DAY_MS = 86_400_000;
 
 export interface ConsistencyPost {

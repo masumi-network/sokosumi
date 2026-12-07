@@ -1,6 +1,6 @@
 "use client";
 
-import { Play, Plug, Plus } from "lucide-react";
+import { Play, Plug, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -18,7 +18,13 @@ import { SeoIndexStatus } from "./seo-index-status";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPageDetails } from "./seo-page-details";
 import { SeoPlanFirstWave } from "./seo-plan-first-wave";
-import { seoPlanMessage } from "./seo-plan-message-model";
+import {
+  seoActionLever,
+  seoEvidenceLever,
+  seoPlanMessage,
+  seoPlanStepLever,
+  seoStepLeverMap,
+} from "./seo-plan-message-model";
 import { SeoEmpty, SeoFoldSummary, SeoSection } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
@@ -47,19 +53,44 @@ export function SeoActions({
     selectedPlan.report,
     overview.actionSeverity,
   );
+  const activeFocus = model.filters.focus;
+  const stepLeverByActionKey = seoStepLeverMap(planMessage);
+  const matchingFirstWaveSteps =
+    activeFocus && planMessage
+      ? planMessage.steps.filter(
+          (step) => seoPlanStepLever(step.kind) === activeFocus,
+        ).length +
+        (model.data.availableActions.canEdit
+          ? planMessage.dismissedSteps.filter(
+              (step) => seoPlanStepLever(step.kind) === activeFocus,
+            ).length
+          : 0)
+      : 0;
   const hasFirstWave = Boolean(
     planMessage &&
-      (planMessage.steps.length > 0 ||
-        (model.data.availableActions.canEdit &&
-          planMessage.dismissedSteps.length > 0)),
+      (activeFocus
+        ? matchingFirstWaveSteps > 0
+        : planMessage.steps.length > 0 ||
+          (model.data.availableActions.canEdit &&
+            planMessage.dismissedSteps.length > 0)),
   );
   // Deduplicate actions already pinned inside First wave so each move lives in one place on the Actions tab.
-  const remainingActions =
-    hasFirstWave && planMessage
+  const unfilteredRemainingActions =
+    planMessage &&
+    (planMessage.steps.length > 0 ||
+      (model.data.availableActions.canEdit &&
+        planMessage.dismissedSteps.length > 0))
       ? overview.actions.filter(
           (action) => !planMessage.linkedActionKeys.has(seoActionKey(action)),
         )
       : overview.actions;
+  const remainingActions = activeFocus
+    ? unfilteredRemainingActions.filter(
+        (action) =>
+          seoActionLever(action, model.data.findings, stepLeverByActionKey) ===
+          activeFocus,
+      )
+    : unfilteredRemainingActions;
   const result = useSeoResultTranslations("App.Seo");
   const searchLoaded = model.data.searchQueries !== null;
   // The recheck rule matters only once a Task exists for an action.
@@ -69,20 +100,48 @@ export function SeoActions({
     model.data,
     Boolean(model.filters.pageId || model.filters.scopeId),
   );
-  const evidence = seoWorklistEvidence(
+  const allEvidence = seoWorklistEvidence(
     model.data,
     searchResult,
     overview.actions,
     result,
     model.reviewDismissals,
   );
-  const dismissedEvidence = seoDismissedEvidence(
+  const evidence = activeFocus
+    ? allEvidence.filter((item) => seoEvidenceLever(item) === activeFocus)
+    : allEvidence;
+  const allDismissedEvidence = seoDismissedEvidence(
     model.data,
     searchResult,
     overview.actions,
     result,
     model.reviewDismissals,
   );
+  // Actions already represented inside First wave's Dismissed fold stay there so they never appear twice.
+  const dismissedFirstWaveActionKeys = new Set(
+    hasFirstWave && planMessage && model.data.availableActions.canEdit
+      ? planMessage.dismissedSteps.flatMap((step) =>
+          step.review.kind === "action"
+            ? [seoActionKey(step.review.action)]
+            : [],
+        )
+      : [],
+  );
+  const unfilteredDismissedActions = overview.dismissedActions.filter(
+    (action) => !dismissedFirstWaveActionKeys.has(seoActionKey(action)),
+  );
+  const dismissedActions = activeFocus
+    ? unfilteredDismissedActions.filter(
+        (action) =>
+          seoActionLever(action, model.data.findings, stepLeverByActionKey) ===
+          activeFocus,
+      )
+    : unfilteredDismissedActions;
+  const dismissedEvidence = activeFocus
+    ? allDismissedEvidence.filter(
+        (item) => seoEvidenceLever(item) === activeFocus,
+      )
+    : allDismissedEvidence;
   const hasCheckDetails = Boolean(
     model.data.observations.length > 0 ||
       model.data.indexStatus?.pages.length ||
@@ -91,7 +150,7 @@ export function SeoActions({
   const hasWorklistActions = remainingActions.length > 0 || evidence.length > 0;
   // Dismissed actions and recommendations keep their fold under an empty list: nothing shows as lost.
   const hasDismissed =
-    overview.dismissedActions.length > 0 || dismissedEvidence.length > 0;
+    dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const csv = (
     <SeoExportMenu
       name="actions"
@@ -107,19 +166,43 @@ export function SeoActions({
       discovery={searchResult?.discovery}
     />
   );
-  const showWorklistSection =
-    !hasFirstWave ||
-    hasWorklistActions ||
-    hasDismissed ||
-    hasCheckDetails ||
-    overview.diagnostics.length > 0;
+  const showWorklistSection = activeFocus
+    ? hasWorklistActions || hasDismissed || !hasFirstWave
+    : !hasFirstWave ||
+      hasWorklistActions ||
+      hasDismissed ||
+      hasCheckDetails ||
+      overview.diagnostics.length > 0;
   return (
     <div className="space-y-5">
+      {activeFocus ? (
+        <div
+          data-testid="seo-actions-focus-filter"
+          className="bg-senary border-border flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs"
+        >
+          <span className="text-foreground font-medium">
+            {t("actions.focusFilter.active", {
+              lever: t(`planMessage.levers.${activeFocus}`),
+            })}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void model.setFilters({ focus: null })}
+            className="h-7 px-2 text-xs max-sm:min-h-11"
+          >
+            <X aria-hidden className="size-3.5" />
+            {t("actions.focusFilter.clear")}
+          </Button>
+        </div>
+      ) : null}
       {hasFirstWave && planMessage ? (
         <SeoPlanFirstWave
           model={model}
           message={planMessage}
           reportId={selectedPlan.report?.id}
+          focusLever={activeFocus}
           actions={
             !showWorklistSection && overview.actions.length ? csv : undefined
           }
@@ -129,7 +212,7 @@ export function SeoActions({
         <SeoActionWorklist
           actions={[]}
           dialogActions={overview.actions}
-          dismissed={overview.dismissedActions}
+          dismissed={dismissedActions}
           severity={overview.actionSeverity}
           model={model}
         />
@@ -147,21 +230,36 @@ export function SeoActions({
           titleHidden={
             !hasWorklistActions &&
             !hasDismissed &&
-            !hasCheckDetails &&
-            !overview.diagnostics.length
+            (Boolean(activeFocus) ||
+              (!hasCheckDetails && !overview.diagnostics.length))
           }
         >
           {hasWorklistActions || hasDismissed || Boolean(model.shownAction) ? (
             <SeoActionWorklist
               actions={remainingActions}
               dialogActions={overview.actions}
-              dismissed={overview.dismissedActions}
+              dismissed={dismissedActions}
               dismissedEvidence={dismissedEvidence}
               evidence={evidence}
               isExperiment={overview.isExperiment}
               severity={overview.actionSeverity}
               model={model}
             />
+          ) : activeFocus ? (
+            <SeoEmpty
+              title={t("actions.focusFilter.emptyTitle", {
+                lever: t(`planMessage.levers.${activeFocus}`),
+              })}
+              body={t("actions.focusFilter.emptyBody")}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void model.setFilters({ focus: null })}
+              >
+                {t("actions.focusFilter.showAll")}
+              </Button>
+            </SeoEmpty>
           ) : hasFirstWave ? null : (
             <SeoEmpty
               title={t(
@@ -220,7 +318,7 @@ export function SeoActions({
             </SeoEmpty>
           )}
           {/* The page details are what the checks measured on the pages: they close the list of what to do. */}
-          {hasCheckDetails ? (
+          {!activeFocus && hasCheckDetails ? (
             <details className={HOLDER_ITEM_CLASS}>
               <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
                 {t("actions.checkDetails")}
@@ -234,21 +332,27 @@ export function SeoActions({
               </div>
             </details>
           ) : null}
-          <SeoPageDetails model={model} overview={overview} />
+          {!activeFocus ? (
+            <SeoPageDetails model={model} overview={overview} />
+          ) : null}
         </SeoSection>
       ) : null}
-      <SeoSiteCrawl
-        workspace={model.data}
-        openPage={openPage}
-        action={<SeoCrawlNextButton model={model} />}
-      />
-      {research}
-      <SeoStrategicPlanning model={model} />
-      <SeoCurrentDiscoveryActions
-        workspace={model.data}
-        result={searchResult}
-      />
-      <SeoArticleDates workspace={model.data} />
+      {!activeFocus ? (
+        <>
+          <SeoSiteCrawl
+            workspace={model.data}
+            openPage={openPage}
+            action={<SeoCrawlNextButton model={model} />}
+          />
+          {research}
+          <SeoStrategicPlanning model={model} />
+          <SeoCurrentDiscoveryActions
+            workspace={model.data}
+            result={searchResult}
+          />
+          <SeoArticleDates workspace={model.data} />
+        </>
+      ) : null}
     </div>
   );
 }

@@ -10,17 +10,6 @@ import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-social-account";
  * passed through.
  */
 
-export const EVAL_INTEGRATION_PROVIDERS = [
-  "gmail",
-  "googlecalendar",
-  "googledrive",
-  "googlesheets",
-  "github",
-  "notion",
-  "google_search_console",
-  "google_analytics",
-] as const;
-
 /** The account id an eval lane's integration carries: never a Composio one. */
 export function evalIntegrationAccountId(lane: string, provider: string) {
   return `${EVAL_CONNECTED_ACCOUNT_PREFIX}${lane}:${provider}`;

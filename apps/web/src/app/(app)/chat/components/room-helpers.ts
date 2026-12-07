@@ -112,9 +112,6 @@ export const ROOM_MENTION_ALL_ID = "all" as const;
 /** Slug half of the persist token `@all:all`. */
 export const ROOM_MENTION_ALL_SLUG = "all" as const;
 
-/** Persist form written by the wysiwyg serializer (`@key:slug`). */
-export const ROOM_MENTION_ALL_TOKEN = "@all:all" as const;
-
 export function isRoomMentionAllId(id: string): boolean {
   return id === ROOM_MENTION_ALL_ID;
 }

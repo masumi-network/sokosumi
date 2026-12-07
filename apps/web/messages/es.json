@@ -2340,7 +2340,8 @@
           "partial": "Se guardaron {saved} de {total} filas. Pulsa Guardar como tabla otra vez para terminar.",
           "failed": "No se pudo guardar la tabla. Inténtalo de nuevo.",
           "tooLarge": "Esta tabla es demasiado grande para guardarla. Una tabla admite hasta 100 columnas, nombres de columna de hasta 100 caracteres, celdas de hasta 20.000 caracteres y filas de hasta 1 MB de texto. Acorta las celdas o filas más largas e inténtalo de nuevo."
-        }
+        },
+        "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…"
       },
       "NewTask": {
         "ContextAttachments": {
@@ -14861,6 +14862,8 @@
         "googleUpdateOpen": "{name}: desde el {from}",
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Actualizaciones de Google conocidas hasta el {day}",
+        "legendSingleDay": "Un solo día",
+        "legendNoData": "Sin datos (brecha)",
         "markerKind": "{kind, select, change {Cambio de página} audit {Auditoría} task {Tarea hecha} verified {Corrección confirmada} other {Evento}}",
         "markerCount": "Número de días con eventos muy próximos",
         "markerEvent": "{kind}: {label}",
@@ -15254,6 +15257,7 @@
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
         "dismiss": "Descartar",
+        "dismissHint": "Ocultar por ahora — puedes restaurarla en cualquier momento en Descartadas",
         "dismissed": {
           "title": "Descartadas ({count})",
           "chip": "Descartada",
@@ -15326,6 +15330,13 @@
           "title": "Primera ola",
           "subtitle": "Pasos prioritarios del resumen de estrategia",
           "progress": "{done} de {total} completados"
+        },
+        "focusFilter": {
+          "active": "Filtrado por {lever}",
+          "clear": "Quitar filtro",
+          "emptyTitle": "No hay acciones abiertas en {lever}",
+          "emptyBody": "Todas las recomendaciones de esta categoría ya están resueltas o descartadas.",
+          "showAll": "Ver todas las acciones"
         }
       },
       "pages": {
@@ -15764,6 +15775,8 @@
         "impressions": "Impresiones de búsqueda",
         "ctr": "Porcentaje de clics",
         "average_position": "Posición media",
+        "average_position_hint": "Más bajo es mejor · #1–#10 es página 1",
+        "average_position_tooltip": "Puesto medio en Google entre las búsquedas en las que apareció tu sitio. Más bajo es mejor: #1–#3 es la parte superior de la página 1, #1–#10 es página 1 y #11+ es página 2 o más atrás. Léelo junto con las impresiones.",
         "position": "Posición media"
       },
       "severity": {
@@ -15970,7 +15983,14 @@
         "privateShort": "Solo tú puedes leer este chat",
         "sharedShort": "Compartido en tu organización",
         "asked": "Pregunta enviada. El agente SEO está trabajando.",
-        "tooLong": "Tu pregunta supera los {limit, number} caracteres. Acórtala y envíala de nuevo."
+        "tooLong": "Tu pregunta supera los {limit, number} caracteres. Acórtala y envíala de nuevo.",
+        "orbAria": "Saludar al agente SEO",
+        "orbQuips": {
+          "quip0": "Rumbo al #1",
+          "quip1": "Mejora rápida detectada",
+          "quip2": "Rastreando pistas",
+          "quip3": "Listo para posicionar"
+        }
       },
       "connections": {
         "connect": "Conectar {provider}",
@@ -16093,7 +16113,7 @@
           "offsite": "Fuera del sitio",
           "measure": "Medición"
         },
-        "insights": "En qué se basa el plan",
+        "insights": "Señales clave",
         "sources": {
           "search_console": "Search Console",
           "analytics": "Analítica",
@@ -16134,7 +16154,6 @@
         "briefLabel": "Resumen de estrategia",
         "skippedForNow": "Pospuesto por ahora:",
         "revisitWhen": "Volver a revisar cuando:",
-        "followUpDiscussion": "Conversación de seguimiento",
         "evidence": {
           "basedOn": "Basado en la auditoría completa del {day}",
           "pages": "{count, plural, one {# página} other {# páginas}}",
@@ -16142,26 +16161,84 @@
           "competitors": "{count, plural, one {# competidor} other {# competidores}}"
         },
         "demand": {
-          "title": "Dónde está la demanda",
+          "title": "Dónde está la demanda de búsqueda",
           "sample": "Principales búsquedas",
-          "volumePerMonth": "{volume}/mes"
+          "volumePerMonth": "{volume}/mes",
+          "rank": "Puesto #{rank}",
+          "notRanked": "Sin posición",
+          "contextRanked": "{volume} búsquedas mensuales en tus {count} consultas principales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
+          "contextUnranked": "{volume} búsquedas mensuales en tus {count} consultas principales · ninguna posiciona todavía"
         },
         "posture": {
-          "label": "Enfoque estratégico por palanca",
-          "pushNow": "Impulsar ahora",
+          "label": "Enfoque estratégico",
+          "introActive": "Qué abordar primero en {active, plural, one {# área clave} other {# áreas clave}} ({steps, plural, one {# paso prioritario} other {# pasos prioritarios}}). Abre cualquier fila para ver los pasos principales y más acciones.",
+          "introMixed": "Qué abordar primero en {active, plural, one {# área clave} other {# áreas clave}} ({held, plural, one {# en espera} other {# en espera}}). Abre cualquier fila para ver los pasos principales y más acciones.",
+          "pushNow": "Prioritario",
           "hold": "En espera",
-          "firstWaveCount": "{count, plural, one {# primera ola} other {# primera ola}}",
+          "holdShort": "Para después",
+          "stepCount": "{count, plural, one {# paso prioritario} other {# pasos prioritarios}}",
+          "moreCount": "{count, number} más",
+          "compareToggle": "Comparar con {date}",
+          "compareActive": "Comparando con {date}",
+          "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} resueltas desde {date}",
+          "stepStatusNew": "Nueva",
+          "stepStatusCarried": "Pendiente",
+          "moreInCategory": "Ver {count, plural, one {# acción más} other {# acciones más}} de {lever}",
+          "openCategory": "Abrir {lever} en acciones",
+          "openInActions": "Abrir en acciones",
+          "viewDetails": "Ver detalles",
+          "showInActions": "Mostrar en acciones",
+          "askAbout": "Preguntar sobre {lever}",
+          "askHold": "Preguntar por qué {lever} está en espera",
           "ask": "Preguntar",
+          "askStepOnPage": "¿Cómo aplicamos «{step}» en {page}?",
+          "askStepGeneral": "¿Cómo deberíamos abordar «{step}»?",
+          "askStepQuery": "¿Cuánto tráfico podría traer «{query}» si arreglamos esto?",
+          "askStepOrder": "¿Por qué va primero «{step}» aquí?",
+          "askActiveLeverAria": "Preguntar sobre {lever}",
+          "askActiveLeverDraft": "Explícame las prioridades de {lever} y por dónde empezar.",
           "askLeverAria": "Preguntar por qué {lever} está en espera",
-          "askLeverDraft": "¿Por qué dejamos {lever} en espera por ahora?"
+          "askLeverDraft": "¿Por qué dejamos {lever} en espera por ahora?",
+          "questions": {
+            "foundationsFastestPage": "¿Cómo arreglamos {page} más rápido?",
+            "foundationsFastest": "¿Qué arreglo técnico es más rápido?",
+            "foundationsDraftPage": "Redacta el arreglo exacto para {page}",
+            "foundationsDraft": "Redacta los arreglos técnicos exactos",
+            "foundationsOrder": "¿Cuál de estos {count} arreglos va primero?",
+            "foundationsVerify": "¿Cómo comprobamos que estos arreglos funcionaron?",
+            "contentQuery": "¿Cómo posicionamos para «{query}»?",
+            "contentDraftPage": "Redacta la mejora de contenido para {page}",
+            "contentDraft": "Redacta la actualización principal de contenido",
+            "contentCompetitors": "¿Qué cubren los principales competidores aquí?",
+            "contentUpside": "¿Qué página tiene mayor potencial de búsqueda?",
+            "linksFromPage": "¿Desde dónde debemos enlazar en {page}?",
+            "linksGeneral": "¿Qué enlaces internos importan más?",
+            "linksAnchor": "¿Qué texto ancla deberíamos usar?",
+            "linksOffer": "¿Qué páginas deberían enlazar a nuestra oferta?",
+            "authorityDirectories": "¿Qué directorios o listas contactar primero?",
+            "authorityPitch": "Redacta un breve mensaje de contacto",
+            "authorityCompare": "¿Cómo se comparan nuestros backlinks?",
+            "measurementTrack": "¿Cómo deberíamos medir estos cambios?",
+            "measurementMetrics": "¿Qué métricas demuestran que funcionó?",
+            "measurementTimeline": "¿Cuánto tardarán en moverse los rankings?"
+          }
         },
         "handoff": {
-          "title": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola} other {¿Listo para actuar? # pasos de la primera ola}}",
-          "titleWithMore": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}} other {¿Listo para actuar? # pasos de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}}}",
-          "progress": "{done} de {total} pasos de la primera ola completados",
-          "waitingOutside": "{breakdown} pendientes fuera de la primera ola",
+          "title": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}}",
+          "titleWithMore": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}} · {more, plural, one {# recomendación más} other {# recomendaciones más}}",
+          "progress": "{done} de {total} pasos prioritarios completados",
+          "waitingOutside": "{breakdown} en pendientes",
           "openActions": "Abrir acciones ({count})"
-        }
+        },
+        "thesisKicker": "Estrategia",
+        "strategyOverviewKicker": "Resumen estratégico",
+        "fallbackHeadlineLevers": "Empieza por {levers}",
+        "fallbackHeadlineLeversMore": "Empieza por {levers} y {more, plural, one {# área más} other {# áreas más}}",
+        "fallbackHeadlineSteps": "Empieza por {steps, plural, one {# paso prioritario} other {# pasos prioritarios}}",
+        "fallbackSummary": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} para atender primero las señales más fuertes de la auditoría y convertir la demanda de búsqueda en resultados medibles.",
+        "fallbackSummaryWithMore": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} antes de {more, plural, one {# recomendación adicional} other {# recomendaciones adicionales}}, resolviendo primero los puntos de mayor impacto para que la visibilidad se traduzca en resultados.",
+        "insightsIntro": "{count, plural, one {La señal de auditoría más fuerte detrás de esta estrategia.} other {Las # señales de auditoría más fuertes detrás de esta estrategia.}}",
+        "signalFocusLink": "Foco: {lever}"
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",
@@ -16242,6 +16319,21 @@
         "searchThrough": "Datos de búsqueda de Google hasta {day}",
         "searchWindow": "Periodo de búsqueda de Google del {from} al {to}",
         "selectMetricHint": "Haz clic en una métrica para ver su gráfico",
+        "periodWithDays": "{range} · {days, plural, one {# día} other {# días}}",
+        "dailyRangeWithDays": "Tendencia diaria · {range} ({days, plural, one {# día} other {# días}})",
+        "ctrPointRatio": "{clicks} / {impressions} impr.",
+        "ctrPointLowVolume": "{ratio} · volumen bajo",
+        "ctrHiddenLowVolume": "Oculto — volumen bajo",
+        "ctrLowVolumeHidden": "{count, plural, one {# día con volumen bajo (<{min} impresiones) oculto} other {# días con volumen bajo (<{min} impresiones) ocultos}} para que muestras pequeñas no distorsionen el CTR.",
+        "ctrLowVolumeShowing": "Mostrando todos los días, {count, plural, one {incluido # día con volumen bajo} other {incluidos # días con volumen bajo}} (<{min} impresiones).",
+        "ctrLowVolumeWarning": "Datos de volumen bajo: el CTR diario puede variar bruscamente en días con menos de {min} impresiones.",
+        "ctrShowAllDays": "Mostrar todos los días",
+        "ctrHideLowVolume": "Ocultar volumen bajo",
+        "positionPointImpressions": "{impressions} impr.",
+        "positionPointLowVolume": "{impressions} impr. · volumen bajo",
+        "positionExplainer": "Puesto medio entre todas las búsquedas en las que tu sitio apareció en Google. Más bajo es mejor: #1–#3 concentra más clics, #1–#10 es página 1 y #11+ es página 2 o más atrás. Los días con menos de {min} impresiones reflejan solo un puñado de búsquedas.",
+        "positionRankingsPrompt": "Revisa palabras clave objetivo",
+        "positionOpenRankings": "Abrir rankings",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {
@@ -16276,7 +16368,8 @@
           "moreClicks": "¿Cuáles de estas búsquedas podrían traer más clics?",
           "whyKeywords": "¿Por qué estas palabras clave?",
           "theyDo": "¿Qué hacen ellos que mis páginas no hacen?",
-          "simpler": "Explícalo con palabras más sencillas"
+          "simpler": "Explícalo con palabras más sencillas",
+          "quickWin": "¿Qué mejora rápida podemos aplicar hoy?"
         },
         "researchCompetitors": "Investigar competidores",
         "verdict": {
@@ -16347,6 +16440,8 @@
         "next": "Próxima comprobación",
         "actionsToFix": "{count, plural, one {# por corregir} other {# por corregir}}",
         "actionsToFixLong": "{count, plural, one {# acción por corregir} other {# acciones por corregir}}",
+        "deltaNew": "{count, plural, one {# nuevo} other {# nuevos}}",
+        "deltaFixed": "{count, plural, one {# resuelto} other {# resueltos}}",
         "ruleIssues": "{count, plural, one {# problema de regla} other {# problemas de regla}}",
         "pageCheckClean": "Revisión de páginas · 0 problemas",
         "pageCheckIssues": "{count, plural, one {Revisión de páginas · # problema} other {Revisión de páginas · # problemas}}",
@@ -16407,6 +16502,7 @@
           "rulebook": "Las pruebas cambiaron entre las dos comprobaciones, así que sus problemas no se comparan.",
           "pages": "Una de las dos comprobaciones no leyó todas las páginas seleccionadas, así que sus problemas no se comparan."
         },
+        "notComparableBadge": "No comparable",
         "all": "Detalles de la comparación",
         "count": {
           "new": "Nuevos",
@@ -17242,7 +17338,11 @@
           "pass": "Within all limits",
           "passOn": "Within all limits on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known"
+          "unknown": "Not known",
+          "veryFast": "Very fast",
+          "veryFastOn": "Very fast on {devices}",
+          "fast": "Fast",
+          "fastOn": "Fast on {devices}"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17308,6 +17408,15 @@
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
+        },
+        "lcpReadout": "· {value} LCP",
+        "unmeasured": {
+          "templateCovered": "Covered by {template} test",
+          "noVisitorData": "No visitor data yet"
+        },
+        "source": {
+          "sharedTemplate": "Shared template",
+          "notMeasured": "Not measured"
         }
       },
       "fixCheck": {
