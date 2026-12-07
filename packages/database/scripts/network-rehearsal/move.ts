@@ -30,12 +30,14 @@ import {
   orphanGate,
   type Summary,
   sokoBotCatchUpGate,
+  sokoBotDelegationTagsGate,
   sokoBotScheduleTagsGate,
   summarizeTable,
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+import { assertSplitCrossingKeys } from "./crossing-keys.js";
 import { renameCounts, renameCursorKeys, restoreCursorKeys } from "./keys.js";
 
 import { checkOutcome } from "./outcome.js";
@@ -373,9 +375,24 @@ export const crossingKeys = (catalog: CatalogObject[]) =>
         (networkTables.has(row.details.reference.table) ? "mainnet" : "shared"),
   );
 
-// Ticket 54 will fill these steps after the owner has decided the policy.
-async function applyCrossingKeyDecision(): Promise<void> {}
-async function reverseCrossingKeyDecision(): Promise<void> {}
+// Ticket 54: assert the crossing-key manifest and retired columns in the move, and Preprod tags before reversal.
+function applyCrossingKeyDecision(split: CatalogObject[]) {
+  assertSplitCrossingKeys(split);
+}
+
+async function reverseCrossingKeyDecision(db: Client) {
+  const gates = [
+    await taskEventTagsGate(db, layouts.split),
+    await sokoBotDelegationTagsGate(db, layouts.split),
+    await sokoBotScheduleTagsGate(db, layouts.split),
+  ];
+  const failures = gates.filter(({ pass }) => !pass);
+  if (failures.length) {
+    throw new RehearsalError(
+      failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
+    );
+  }
+}
 
 async function refuseEnabledEventTrigger(db: Client) {
   const { rows } = await db.query<{ evtname: string }>(
@@ -735,7 +752,9 @@ export async function move(
         step(`Drop schema ${schema}`, () =>
           db.query(`DROP SCHEMA ${schema} RESTRICT`),
         );
-      await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
+      await time("Assert Ticket 54 reversal gates", () =>
+        reverseCrossingKeyDecision(db),
+      );
       await time("Remove empty Preprod", async () => {
         const preprod = split.filter((row) => row.schema === "preprod");
         const tables = preprod.filter(({ kind }) => kind === "table");
@@ -905,16 +924,6 @@ export async function move(
       }
     });
 
-    for (const row of crossingKeys(catalog)) {
-      const ref = row.details.reference;
-      log(
-        `${destination(row)}.${row.table}.${row.name} → ${ref && (networkTables.has(ref.table) ? "mainnet" : "shared")}.${ref?.table} (undecided, native in rehearsal, DELETE ${ref?.onDelete}, UPDATE ${ref?.onUpdate})`,
-      );
-    }
-    await time(
-      "Ticket 54 crossing-key decision (pending)",
-      applyCrossingKeyDecision,
-    );
     const placementStage = "Assert placement and gates before commit";
     const written = await time(placementStage, async () => {
       const split = await readSplitCatalog(db);
@@ -958,6 +967,7 @@ export async function move(
       const gates = [
         await taskPaymentClaimsGate(db, layouts.split),
         await taskEventTagsGate(db, layouts.split),
+        await sokoBotDelegationTagsGate(db, layouts.split),
         await sokoBotScheduleTagsGate(db, layouts.split),
         await historyJobTagsGate(db, layouts.split),
         await sokoBotCatchUpGate(db, layouts.split),
@@ -992,6 +1002,9 @@ export async function move(
       if (mode === "dry-run") log(renameCounts(keys.length));
       const final = await time("Read final split catalog", () =>
         readSplitCatalog(db),
+      );
+      await time("Assert Ticket 54 crossing keys", async () =>
+        applyCrossingKeyDecision(final),
       );
       const marker = `network-rehearsal-v1:${runId}:${markerChecksum(final)}`;
       // This value contains only an opaque hash and a generated UUID.
