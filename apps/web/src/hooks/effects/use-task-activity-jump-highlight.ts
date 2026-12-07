@@ -16,6 +16,7 @@ export function useTaskActivityJumpHighlight(
 ): (eventId: string) => void {
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: localEvents, commentsExpanded, and feedItems intentionally retry DOM highlight after feed updates
   useEffect(() => {
     if (!pendingJumpId) {
       return;

@@ -36,9 +36,10 @@ export function useTaskTitleHeadingFocus(
 ): void {
   // Once per task, not on every re-render: a rename or a status change must
   // not pull focus away from the control someone is using.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focusKey intentionally re-runs heading focus once per navigated task
   useEffect(() => {
     if (isFreshTaskPageLoad()) return;
     if (document.activeElement?.closest(KEEP_FOCUS_SELECTOR)) return;
     heading.current?.focus({ preventScroll: true });
-  }, [focusKey]);
+  }, [focusKey, heading]);
 }

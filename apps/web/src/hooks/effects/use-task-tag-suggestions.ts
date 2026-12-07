@@ -69,6 +69,7 @@ export function useTaskTagSuggestions({
     name.length <= 300 &&
     description.length <= 8000;
   const generation = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: wordKey and eligible intentionally bump generation to invalidate in-flight requests
   useLayoutEffect(() => {
     generation.current += 1;
   }, [wordKey, eligible]);
@@ -107,6 +108,7 @@ export function useTaskTagSuggestions({
   const shouldRequest = eligible && !current && request?.key !== wordKey;
   const tags = [...new Set(current?.tags ?? [])].slice(0, 5);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: settled intentionally re-runs the scheduler once the single in-flight request finishes
   useEffect(() => {
     if (!shouldRequest || controller.current) return;
     const requestGeneration = generation.current;

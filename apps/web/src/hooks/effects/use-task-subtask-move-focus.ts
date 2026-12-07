@@ -12,9 +12,10 @@ export function useTaskSubtaskMoveFocus(
   order: string,
 ): void {
   // Runs when the order changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: order intentionally re-runs focus restoration after a reorder commits
   useEffect(() => {
     // React moves the row's node, which can drop focus on the way.
     if (movedId.current) handles.current.get(movedId.current)?.focus();
     movedId.current = null;
-  }, [order]);
+  }, [order, handles, movedId]);
 }
