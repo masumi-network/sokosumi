@@ -103,7 +103,10 @@ for (const { name: size, ...viewport } of PROJECTS) {
       const rows = page.getByTestId("calendar-list-rows").getByRole("listitem");
       assert.equal(await rows.count(), 3);
       await rows.nth(1).getByText("All day").waitFor();
-      await rows.nth(2).getByText("No date found").waitFor();
+      await rows
+        .nth(2)
+        .getByText("No date we can read", { exact: false })
+        .waitFor();
       await shot("1-preview");
 
       await page.getByRole("button", { name: "Add 2 events" }).click();
