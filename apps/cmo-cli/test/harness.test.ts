@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCmoCli } from "../src/cli/run.js";
 import { expandFileMentions } from "../src/context/attachments.js";
-import { CmoHarness } from "../src/harness/engine.js";
+import { CmoHarness, redactInput } from "../src/harness/engine.js";
 
 const PROJECT_ID = "019a0000-0000-7000-8000-000000000001";
 
@@ -355,5 +355,23 @@ describe("CmoHarness & CLI runner", () => {
     expect(registerArgs).toEqual([
       { websiteUrl: "https://acme.example", businessName: "Acme" },
     ]);
+  });
+});
+
+describe("redactInput", () => {
+  it("hides the token of /login --token before the TUI shows or keeps it", () => {
+    expect(redactInput("/login --token secret-value")).toBe(
+      "/login --token [redacted]",
+    );
+    expect(redactInput("/LOGIN   --token  a b")).toBe(
+      "/LOGIN   --token  [redacted]",
+    );
+  });
+
+  it("leaves other input as typed", () => {
+    expect(redactInput("/login")).toBe("/login");
+    expect(redactInput("what is my --token count?")).toBe(
+      "what is my --token count?",
+    );
   });
 });

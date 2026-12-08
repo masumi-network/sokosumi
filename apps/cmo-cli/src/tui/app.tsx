@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   type CmoHarness,
+  redactInput,
   SLASH_COMMANDS,
   type SlashCommandSpec,
 } from "../harness/engine.js";
@@ -173,9 +174,10 @@ export function CmoTuiApp({
       if (!trimmed || busy) return;
 
       setInput("");
-      setHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
+      const shown = redactInput(trimmed);
+      setHistory((prev) => [shown, ...prev.slice(0, 49)]);
       setHistoryIdx(-1);
-      pushEntry({ role: "user", text: trimmed });
+      pushEntry({ role: "user", text: shown });
       setBusy(true);
       setStatusText(
         trimmed.startsWith("/")

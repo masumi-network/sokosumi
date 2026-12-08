@@ -179,6 +179,13 @@ export interface CmoHarnessOptions {
   maxChatWaitRounds?: number;
 }
 
+const LOGIN_TOKEN = /^(\/login\s+--token\s+).+$/i;
+
+/** The line as the TUI shows and keeps it. A command that takes a secret adds its pattern here, so the value never reaches the transcript or input history. */
+export function redactInput(line: string): string {
+  return line.replace(LOGIN_TOKEN, "$1[redacted]");
+}
+
 export function formatHelpText(): string {
   const rows = SLASH_COMMANDS.map(
     (cmd) => `  ${cmd.usage.padEnd(28)} ${cmd.description}`,

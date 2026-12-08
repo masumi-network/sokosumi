@@ -45,33 +45,45 @@ function lockedRoute(route: string) {
   return cusoLockedBotId(method, `/v1/soko-bots${concrete}`) !== null;
 }
 
+/**
+ * Every by-id write is listed in exactly one of these, so a new write route
+ * fails here until someone decides whether it changes Cuso (ADR 0066).
+ */
+const LOCKED = [
+  "DELETE /:sokoBotId",
+  "POST /:sokoBotId",
+  "PUT /:sokoBotId/name",
+  "PUT /:sokoBotId/avatar-code",
+  "PUT /:sokoBotId/version",
+  "POST /:sokoBotId/integrations/:provider/connect",
+  "DELETE /:sokoBotId/integrations/:provider",
+  "POST /:sokoBotId/memory/reset",
+  "DELETE /:sokoBotId/permanent",
+  "PUT /:sokoBotId/proactive",
+  "PUT /:sokoBotId/board-following",
+  "PUT /:sokoBotId/team-standup",
+  "POST /:sokoBotId/schedules",
+  "PATCH /:sokoBotId/schedules/:scheduleId",
+  "DELETE /:sokoBotId/schedules/:scheduleId",
+];
+
+/** Writes that stay open on Cuso: chat, decisions and integration completion. */
+const OPEN = [
+  "POST /:sokoBotId/integrations/complete-auth",
+  "POST /:sokoBotId/turns",
+  "POST /:sokoBotId/turns/:turnId/cancel",
+  "POST /:sokoBotId/decisions/:decisionId",
+];
+
 describe("cusoLockedBotId on the Soko Bots router", () => {
   it("locks the writes that change Cuso", () => {
-    expect(byIdWrites.filter(lockedRoute).sort()).toEqual(
-      [
-        "DELETE /:sokoBotId",
-        "POST /:sokoBotId",
-        "PUT /:sokoBotId/name",
-        "PUT /:sokoBotId/version",
-        "POST /:sokoBotId/integrations/:provider/connect",
-        "DELETE /:sokoBotId/integrations/:provider",
-        "POST /:sokoBotId/memory/reset",
-        "DELETE /:sokoBotId/permanent",
-        "PUT /:sokoBotId/proactive",
-        "PUT /:sokoBotId/board-following",
-        "PUT /:sokoBotId/team-standup",
-        "POST /:sokoBotId/schedules",
-        "PATCH /:sokoBotId/schedules/:scheduleId",
-        "DELETE /:sokoBotId/schedules/:scheduleId",
-      ].sort(),
-    );
+    expect(byIdWrites.filter(lockedRoute).sort()).toEqual([...LOCKED].sort());
   });
 
   it("leaves chat, decisions and integration completion open", () => {
-    const open = byIdWrites.filter((route) => !lockedRoute(route));
-    expect(open).toContain("POST /:sokoBotId/integrations/complete-auth");
-    expect(open).toContain("POST /:sokoBotId/turns");
-    expect(open).toContain("POST /:sokoBotId/decisions/:decisionId");
+    expect(byIdWrites.filter((route) => !lockedRoute(route)).sort()).toEqual(
+      [...OPEN].sort(),
+    );
   });
 });
 
