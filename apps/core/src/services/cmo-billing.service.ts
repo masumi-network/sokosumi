@@ -507,6 +507,8 @@ async function cmoPlanTier(productId: string): Promise<string | null> {
 
 export interface CmoBillingOverviewRead {
   billing: CmoBilling;
+  /** Start of the active subscription's current billing period, when known. */
+  periodStart: Date | null;
   paid: {
     subscribed: boolean;
     tier: string | null;
@@ -533,6 +535,7 @@ export async function readCmoBillingAndPaid(
         tier: true,
         interval: true,
         status: true,
+        currentPeriodStart: true,
         currentPeriodEnd: true,
         cancelAtPeriodEnd: true,
         pendingPolarProductId: true,
@@ -594,6 +597,9 @@ export async function readCmoBillingAndPaid(
   };
   return {
     billing,
+    periodStart: activeSubscription
+      ? (subscription.currentPeriodStart ?? null)
+      : null,
     paid,
     level: cmoVolumeLevelForTier(paid.testerCreditsLeft ? null : paid.tier),
     hasLiveSubscriptionRow: subscription !== null,

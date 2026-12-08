@@ -828,6 +828,71 @@ export const cmoRoutineSchema = z
   })
   .openapi("CmoRoutine");
 
+export const cmoCreditUsageSchema = z
+  .object({
+    since: dateTimeSchema.describe(
+      "Start of the usage window: the active subscription's current period start, or 30 days ago.",
+    ),
+    period: z
+      .enum(["billing_period", "last_30_days"])
+      .describe(
+        "Whether usage covers the active billing period or the last 30 days.",
+      ),
+    allowanceCredits: z
+      .union([z.number(), z.null()])
+      .describe(
+        "Monthly credits included in the active CMO plan, or null when there is no active plan.",
+      ),
+    usedCredits: z
+      .number()
+      .describe(
+        "Total credits charged on this Cuso's Project during the window.",
+      ),
+    writingCredits: z
+      .number()
+      .describe(
+        "Credits charged for Cuso's turns: strategy, writing, reviews, and chat.",
+      ),
+    picturesCredits: z
+      .number()
+      .describe("Credits charged for generated or edited pictures."),
+    picturesCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged pictures made during the window."),
+    shortVideosCredits: z
+      .number()
+      .describe("Credits charged for short videos."),
+    shortVideosCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged short videos made during the window."),
+    talkingVideosCredits: z
+      .number()
+      .describe("Credits charged for talking presenter videos."),
+    talkingVideosCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged talking videos made during the window."),
+    seoCredits: z
+      .number()
+      .describe("Credits charged for completed SEO audits and search checks."),
+    seoCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged SEO audits and checks during the window."),
+    otherCredits: z
+      .number()
+      .describe(
+        "Credits charged for other helper tasks or agents on this Project.",
+      ),
+  })
+  .openapi("CmoCreditUsage");
+
 export const cmoOverviewSchema = z
   .object({
     businessName: z.string(),
@@ -1026,6 +1091,11 @@ export const cmoOverviewSchema = z
           .optional()
           .describe(
             "The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.",
+          ),
+        usage: cmoCreditUsageSchema
+          .optional()
+          .describe(
+            "Credit spend on this Cuso's Project during the current billing period or last 30 days, split by category.",
           ),
       })
       .describe(

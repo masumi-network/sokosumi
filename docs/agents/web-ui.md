@@ -50,7 +50,7 @@ Use an effect only when React must keep an external system in sync, such as a br
 
 - Compute derived values during render. Use `useMemo` for expensive calculations when needed.
 - Run work triggered by a user action in its event handler.
-- Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109).
+- Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109), and breaks screen-reader announcements on a persistent live region (`role="status"`).
 - Load data with React Query, a Server Component, or a loader.
 - Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription.
 
@@ -58,7 +58,9 @@ If an effect is necessary, reuse a shared primitive with matching timing, callba
 
 Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
 
-When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
+Return the cleanup from the setup that opened an external request or registered a reader. Activity hide or unmount must release that same request or reader even after props change.
+
+When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use `biome-ignore lint/correctness/useExhaustiveDependencies(dependency)` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Name the dependency and give the reason in the directive. Never accept Biome's `.current` unsafe fix or silence an intentional trigger with a dead `void dep;` statement.
 
 When moving a timer to a primitive, preserve its first tick and what restarts it. Use a `resetKey` when the previous effect opened a new timer on an input change. Read absolute deadlines and browser values in timer setup so Activity reveal samples them again. Document visibility and Activity visibility are separate. A hidden tab can still poll, while a hidden Activity tree runs its effect cleanup.
 
