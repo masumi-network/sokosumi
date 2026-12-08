@@ -489,6 +489,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       "unrecorded-split",
       "invalid",
       "ready",
+      "ready empty",
       "open checkpoint (ready)",
       "open checkpoint (step)",
       "pending move",
@@ -503,7 +504,10 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             "ALTER SCHEMA mainnet RENAME TO tmp_m; ALTER SCHEMA preprod RENAME TO mainnet; ALTER SCHEMA tmp_m RENAME TO preprod",
           );
         } else if (kind === "ready") await setupMoveLayout("ready");
-        else if (kind === "open checkpoint (ready)") {
+        else if (kind === "ready empty") {
+          expect(await run()).toBe(0);
+          lines = [];
+        } else if (kind === "open checkpoint (ready)") {
           await setupMoveLayout("ready");
           await openCheckpoint("mainnet");
         } else if (kind === "open checkpoint (step)") {
@@ -526,14 +530,15 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           "unrecorded-split": "refused unrecorded-split",
           invalid: "refused invalid",
           ready: "refused ready",
+          "ready empty": "refused ready",
           "open checkpoint (ready)": "refused open checkpoint",
           "open checkpoint (step)": "refused open checkpoint",
           "pending move": "refused move origin",
-          "pending empty": "refused discard the database and bootstrap again",
+          "pending empty": "refused unfinished bootstrap",
         };
         const before = await takeSnapshot();
         expect(await run()).toBe(2);
-        expect(lines.join("\n")).toContain(expectedReason[kind]);
+        expect(lines).toContain(`step=shared status=${expectedReason[kind]}`);
         expect(await takeSnapshot()).toBe(before);
         if (kind === "pending move") {
           expect(
@@ -549,7 +554,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       async () => {
         await setBaselineSql(vendorTableSql, "SELECT 1 / 0;");
         expect(await run()).toBe(1);
-        expect(lines.join("\n")).toContain("discard the database");
+        expect(lines.join("\n")).toContain("bootstrap not finished");
         expect(lines).toContain("step=preprod status=not-run");
         const state = await readFreshPlacement();
         expect(state.state).toBe("step");
@@ -574,9 +579,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         const beforeSecond = await takeSnapshot();
         lines = [];
         expect(await run()).toBe(2);
-        expect(lines.join("\n")).toContain(
-          "discard the database and bootstrap again",
-        );
+        expect(lines.join("\n")).toContain("refused unfinished bootstrap");
         expect(await takeSnapshot()).toBe(beforeSecond);
       },
       deadline,
@@ -595,7 +598,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
               `INSERT INTO "vendor" (id, name, slug, "updatedAt") VALUES ('01960001-0001-7001-8001-000000000099', 'Other', 'masumi', CURRENT_TIMESTAMP);`,
           );
         expect(await run()).toBe(1);
-        expect(lines.join("\n")).toContain("discard the database");
+        expect(lines.join("\n")).toContain("bootstrap not finished");
         const state = await readFreshPlacement();
         expect(state.state).toBe("step");
         if (state.state !== "step") return;
@@ -725,7 +728,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           pg.types.setTypeParser(pg.types.builtins.VARCHAR, decode);
         }
         expect(lines.join("\n")).toContain(
-          "deployment outcome unknown; discard the database",
+          "deployment outcome unknown; bootstrap not finished",
         );
         const state = await readFreshPlacement();
         expect(state.state).toBe("step");

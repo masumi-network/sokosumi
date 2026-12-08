@@ -25,8 +25,8 @@ export async function runBootstrapDeploy(options: Options = {}) {
   let reason = "deployment destination refused";
   let started = false;
   const refuse = (why: string) => (summary.set("shared", `refused ${why}`), 2);
-  const fail = (r: Role) => (summary.set(r, "failed discard the database"), 1);
-  const tail = () => (started ? "; discard the database" : "");
+  const tail = (sep = "; ") => (started ? `${sep}bootstrap not finished` : "");
+  const fail = (r: Role) => (summary.set(r, `failed${tail(" ")}`), 1);
   try {
     if (!input) throw new Error("no release artifact");
     if (roles.some((r) => !input.roles[r].migrations.length))
@@ -51,8 +51,9 @@ export async function runBootstrapDeploy(options: Options = {}) {
       if (state.state !== "old-public") {
         const rec = "record" in state ? state.record : null;
         return refuse(
-          rec?.origin === "empty"
-            ? "discard the database and bootstrap again"
+          rec?.origin === "empty" &&
+            roles.some((r) => rec.receipts[r] === "pending")
+            ? "unfinished bootstrap"
             : state.state === "step" || rec?.checkpoint
               ? "open checkpoint"
               : state.state === "pending"

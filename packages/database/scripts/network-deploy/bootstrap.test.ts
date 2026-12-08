@@ -110,6 +110,14 @@ it("refuses before connecting and reports only the admission decision", async ({
           "?sslmode=disable",
       },
       {
+        DATABASE_URL_UNPOOLED:
+          direct.replace(canary + ".invalid", "127.0.0.1") +
+          "?sslmode=verify-full",
+        NETWORK_BOOTSTRAP_TEMPLATE_URL:
+          template.replace(canary + ".invalid", "127.0.0.1") +
+          "?sslmode=disable",
+      },
+      {
         NETWORK_BOOTSTRAP_TEMPLATE_URL: template.replace(
           ".invalid",
           "-other.invalid",
