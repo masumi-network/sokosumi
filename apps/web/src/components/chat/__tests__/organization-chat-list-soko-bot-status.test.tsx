@@ -306,7 +306,8 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     // The same poll asks again and the bot has failed: every view follows,
     // folded and filtered alike.
     await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange"));
+      // Bubbles to window, as in browsers; React Query listens there.
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
     });
     await waitFor(() => expect(botRow()).toHaveTextContent(FAILED));
     expect(face()).toHaveClass("bg-semantic-destructive");
