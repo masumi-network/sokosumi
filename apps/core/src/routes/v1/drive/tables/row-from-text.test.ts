@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { conflict, notFound } from "@/helpers/error";
+import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mount from "./row-from-text";
 
@@ -39,6 +40,7 @@ function app(authenticationMethod: string) {
     await next();
   });
   mount(app);
+  app.onError(errorHandler);
   return app;
 }
 
@@ -111,4 +113,36 @@ it("passes an archived table's 409 through", async () => {
     conflict("Restore this table before editing"),
   );
   expect((await post(app("session"))).status).toBe(409);
+});
+
+it("answers a retryable 503 and calls no model when the limiter cannot count", async () => {
+  vi.useFakeTimers();
+  try {
+    consumeRollingRedisRateLimit.mockResolvedValue(undefined);
+    const response = post(app("session"));
+    await vi.runAllTimersAsync();
+    const result = await response;
+
+    expect(result.status).toBe(503);
+    expect(result.headers.get("retry-after")).toBe("5");
+    expect(draftTableRowFromText).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("waits once for a limiter that is still connecting", async () => {
+  vi.useFakeTimers();
+  try {
+    consumeRollingRedisRateLimit
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue(0);
+    const response = post(app("session"));
+    await vi.runAllTimersAsync();
+
+    expect((await response).status).toBe(200);
+    expect(draftTableRowFromText).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   lastUpdatedFormat,
+  localeNumberText,
+  parseLocaleNumber,
   parseTableInput,
   tableError,
   tableHistoryText,
@@ -94,4 +96,18 @@ it("names the year of a Last updated time only outside this year", () => {
   expect(lastUpdatedFormat(new Date("2025-06-02T12:00:00Z"), now)).toBe(
     "dateTimeWithYear",
   );
+});
+
+describe("locale numbers", () => {
+  it("writes a number with the locale's decimal mark and no grouping", () => {
+    expect(localeNumberText(1250.5, "de")).toBe("1250,5");
+    expect(localeNumberText(1250.5, "en")).toBe("1250.5");
+  });
+
+  it("reads a number typed the locale's way", () => {
+    expect(parseLocaleNumber("1.300,25", "de")).toBe("1300.25");
+    expect(parseLocaleNumber("1,300.25", "en")).toBe("1300.25");
+    expect(parseLocaleNumber("1 300,25", "fr")).toBe("1300.25");
+    expect(parseLocaleNumber("12,5", "es")).toBe("12.5");
+  });
 });

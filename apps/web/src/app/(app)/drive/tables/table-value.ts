@@ -51,6 +51,25 @@ export function tableUrlLabel(text: string): string {
     return text;
   }
 }
+/** A number as people of this locale type it: their decimal mark, no grouping. */
+export function localeNumberText(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    useGrouping: false,
+    maximumFractionDigits: 20,
+  }).format(value);
+}
+
+/** A number typed the locale's way, rewritten as `parseTableInput` reads it. */
+export function parseLocaleNumber(text: string, locale: string): string {
+  const parts = new Intl.NumberFormat(locale).formatToParts(12345.6);
+  const mark = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  const group = mark("group");
+  return (group ? text.replaceAll(group, "") : text)
+    .replace(/\s/g, "")
+    .replace(mark("decimal"), ".");
+}
+
 export function parseTableInput(
   column: Pick<TableColumn, "type" | "options">,
   text: string,
