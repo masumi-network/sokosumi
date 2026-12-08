@@ -590,6 +590,13 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     ]);
   });
 
+  const unloadedReactionRow: ChatRoomMessage = {
+    ...message("m0", 0),
+    reactions: [
+      { emoji: "👍", count: 1, reactedByCurrentUser: false, reactors: [] },
+    ],
+  };
+
   it.each([
     {
       event: "a delete of an unloaded row",
@@ -605,6 +612,35 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
           ),
         ),
       freshMessages: messages,
+      expectedReads: 2,
+    },
+    {
+      event: "an id-envelope delete of an unloaded row",
+      deliver: () =>
+        realtime().onMessage?.(
+          chatRoomMessageEventDataSchema.parse({
+            eventType: "delete",
+            roomId: "room-channel",
+            messageId: "m0",
+            parentMessageId: null,
+          }),
+        ),
+      freshMessages: messages,
+      expectedReads: 2,
+    },
+    {
+      event: "a reaction patch on an unloaded row",
+      deliver: () =>
+        realtime().onMessage?.(
+          chatRoomMessageEventDataSchema.parse({
+            eventType: "reaction",
+            roomId: "room-channel",
+            messageId: unloadedReactionRow.id,
+            parentMessageId: null,
+            patch: { reactions: unloadedReactionRow.reactions },
+          }),
+        ),
+      freshMessages: [unloadedReactionRow, ...messages],
       expectedReads: 2,
     },
     {

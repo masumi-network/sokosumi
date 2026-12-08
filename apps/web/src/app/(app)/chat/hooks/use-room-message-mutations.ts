@@ -499,5 +499,6 @@ export function useRoomMessageMutations({
     handleRemoveUnfurl,
     handleDeleteMessage,
     mergeUpdatedMessage,
+    patchMessage,
   };
 }
