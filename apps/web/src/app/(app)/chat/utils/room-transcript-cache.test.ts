@@ -175,9 +175,10 @@ describe("authoritative retained history reconciliation", () => {
     cache.clear();
   });
 
-  it("replaces transcript identity when reconciliation writes", async () => {
+  it("advances the transcript revision when reconciliation writes", async () => {
     const { cache, lifetime } = retained();
     const before = cache.get("room")?.transcript;
+    const revision = cache.get("room")!.revision;
     const position = cache.getPosition("room");
     vi.mocked(fetchRoomMessages).mockResolvedValueOnce({
       messages: [message(90)],
@@ -185,6 +186,7 @@ describe("authoritative retained history reconciliation", () => {
     });
     await cache.refresh("room", lifetime, () => true);
     expect(cache.get("room")?.transcript).not.toBe(before);
+    expect(cache.get("room")?.revision).toBeGreaterThan(revision);
     expect(cache.getPosition("room")).toBe(position);
     cache.clear();
   });

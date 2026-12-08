@@ -67,6 +67,8 @@ A `useCallback` with a short dependency list keeps the first render's closures f
 
 For transcript effects, keep scroller and virtualizer identity as the listener lifetime. A render that updates a callback must leave any pending scroll-idle timer running. When proving read triggers, first make a read fail so the duplicate-read guard cannot hide an extra retry on an unrelated render.
 
+For action reads that merge into a retained room transcript, use `RoomTranscriptCache.readThenMerge`. Capture the room lifetime and transcript revision before the read and check both at the merge. Every transcript write, including background reconciliation, advances that revision. To test the race, hold the old page, apply a newer change, then release the old page and assert that the newer change survives.
+
 An effect may need to react to a successful fetch even when React Query's structural sharing keeps the data reference stable. Keep `dataUpdatedAt` as the trigger when a refresh must retry a side effect, and test two fetch results that share the same data reference.
 
 When moving a timer to a primitive, preserve its first tick and what restarts it. Use a `resetKey` when the previous effect opened a new timer on an input change. Read absolute deadlines and browser values in timer setup so Activity reveal samples them again. Document visibility and Activity visibility are separate. A hidden tab can still poll, while a hidden Activity tree runs its effect cleanup.

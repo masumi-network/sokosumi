@@ -349,6 +349,45 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     expect(rowIds()).toEqual(["m1", "m2", "m3", "m4"]);
   });
 
+  it("keeps an edit received while the settled stream reads the transcript", async () => {
+    await mountAndSwitchWorkspace();
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof listRoomMessagesAction>>
+      >();
+    const edited = { ...message("m2", 2), content: "edited m2" };
+    const savedReply = message("m4", 4);
+    listRoomMessagesAction
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({
+        ok: true,
+        value: {
+          messages: [messages[0], edited, messages[2], savedReply],
+          nextCursor: null,
+        },
+      });
+    const settling = stream().onStreamSettled("room-channel");
+    const event = chatRoomMessageEventDataSchema.parse(
+      JSON.parse(JSON.stringify({ eventType: "update", message: edited })),
+    );
+    await act(async () => {
+      realtime().onMessage?.(event);
+    });
+    expect(screen.getByText("edited m2")).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        value: { messages: [...messages, savedReply], nextCursor: null },
+      });
+      expect(await settling).toBe(true);
+    });
+
+    expect(screen.queryByText("body m2")).toBeNull();
+    expect(screen.getByText("edited m2")).toBeTruthy();
+    expect(screen.getByText("body m4")).toBeTruthy();
+  });
+
   it("merges a notification's jump window into the cache the room moved to", async () => {
     const view = await mountAndSwitchWorkspace();
     vi.mocked(getRoomMessageAction).mockResolvedValue({
