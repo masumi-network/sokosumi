@@ -795,6 +795,14 @@ async function observe(
   act: () => Promise<unknown>,
 ) {
   const before = await world.rows();
+  // The call window starts strictly after every earlier row.
+  const latestBefore = Math.max(
+    0,
+    ...before.transactions.map((row) => row.createdAt.getTime()),
+  );
+  while (Date.now() <= latestBefore) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
   const call = { start: new Date(), end: new Date() };
   const { outcome, log: sentWithProbe } = await loaded.observing(async () => {
     call.start = new Date();
