@@ -10535,6 +10535,9 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -10733,6 +10736,9 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                trendFormat?: string;
+                sourceIds?: Array<string>;
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
@@ -11013,6 +11019,9 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -11211,6 +11220,9 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                trendFormat?: string;
+                sourceIds?: Array<string>;
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
@@ -16606,6 +16618,9 @@ export type CmoPlan = {
         taskId?: string;
         campaignId?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+        trendFormat?: string;
+        sourceIds?: Array<string>;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
@@ -16804,6 +16819,9 @@ export type CmoPlan = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;

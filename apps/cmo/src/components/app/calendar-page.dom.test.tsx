@@ -287,3 +287,46 @@ it("shows the live creation banner at the top during planning and active product
   );
   expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
 });
+
+it("strips legacy internal research and slot ids from brief previews on unconnected calendar cards", async () => {
+  const patchCalendar = (
+    calendar: NonNullable<typeof overview.strategy>["calendar"],
+  ) =>
+    calendar.map((entry) =>
+      entry.title === "Why launches slip"
+        ? {
+            ...entry,
+            brief:
+              "To camera, explain how i112 found fragile off-chain storage in a study of over 16 million NFTs.",
+          }
+        : entry,
+    );
+  const parkedOverview = {
+    ...overview,
+    strategy: {
+      ...overview.strategy!,
+      calendar: patchCalendar(overview.strategy!.calendar),
+    },
+    ...(overview.approvedStrategy
+      ? {
+          approvedStrategy: {
+            ...overview.approvedStrategy,
+            calendar: patchCalendar(overview.approvedStrategy.calendar),
+          },
+        }
+      : {}),
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={parkedOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  const rendered = container.textContent ?? "";
+  expect(rendered).toContain("Why launches slip");
+  expect(rendered).not.toContain("i112");
+  expect(rendered).toContain("recent research found fragile off-chain storage");
+});

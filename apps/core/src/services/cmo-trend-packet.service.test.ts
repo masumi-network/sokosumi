@@ -16,6 +16,7 @@ import {
   buildChannelTrendFormatMap,
   buildDailyTrendPacket,
   buildMonthlyTrendPacket,
+  buildMonthSlotTrendFormats,
   buildWeeklyTrendPacket,
   CHANNEL_WRITER_TREND_MAX_CHARS,
   DAILY_TREND_PACKET_MAX_CHARS,
@@ -324,5 +325,31 @@ describe("cmo-trend-packet.service", () => {
         risingFormats: [],
       }),
     ).toBe("");
+  });
+
+  it("extracts compact live Trend Radar slot format labels per platform via buildMonthSlotTrendFormats", async () => {
+    queryMocks.listProjectBreakouts.mockResolvedValue([
+      makeBreakout(1, { platform: "tiktok" }),
+      makeBreakout(2, { platform: "x" }),
+    ]);
+    queryMocks.listProjectRisingFormats.mockResolvedValue([
+      { ...makeRising(1), platform: "tiktok" },
+    ]);
+
+    const formats = await buildMonthSlotTrendFormats({
+      projectId: "proj-1",
+      channels: ["TikTok", "X", "newsletter"],
+      now: AT,
+    });
+
+    expect(formats.some((f) => f.platform === "tiktok")).toBe(true);
+    expect(formats.some((f) => f.platform === "x")).toBe(true);
+    expect(formats.some((f) => f.platform === "newsletter")).toBe(false);
+    expect(
+      formats.every((f) => f.label.length > 0 && f.label.length <= 160),
+    ).toBe(true);
+    expect(
+      formats.every((f) => !f.label.includes("RAW_UNTRUSTED_CAPTION")),
+    ).toBe(true);
   });
 });

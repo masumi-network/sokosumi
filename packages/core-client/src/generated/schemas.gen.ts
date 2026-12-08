@@ -40397,6 +40397,33 @@ export const MarketingStrategySchema = {
                                             'promotional'
                                         ]
                                     },
+                                    angle: {
+                                        type: 'string',
+                                        enum: [
+                                            'contrarian',
+                                            'teardown',
+                                            'myth_buster',
+                                            'receipt',
+                                            'founder_pov',
+                                            'relatable_hook',
+                                            'walkthrough',
+                                            'trend_adapted'
+                                        ]
+                                    },
+                                    trendFormat: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 160
+                                    },
+                                    sourceIds: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 24
+                                        },
+                                        maxItems: 6
+                                    },
                                     pillar: {
                                         type: 'string',
                                         minLength: 1,
@@ -41562,6 +41589,33 @@ export const MarketingStrategySchema = {
                                                     'research-led',
                                                     'promotional'
                                                 ]
+                                            },
+                                            angle: {
+                                                type: 'string',
+                                                enum: [
+                                                    'contrarian',
+                                                    'teardown',
+                                                    'myth_buster',
+                                                    'receipt',
+                                                    'founder_pov',
+                                                    'relatable_hook',
+                                                    'walkthrough',
+                                                    'trend_adapted'
+                                                ]
+                                            },
+                                            trendFormat: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 160
+                                            },
+                                            sourceIds: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 24
+                                                },
+                                                maxItems: 6
                                             },
                                             pillar: {
                                                 type: 'string',
@@ -43175,6 +43229,33 @@ export const MarketingStrategyRequestSchema = {
                                     'promotional'
                                 ]
                             },
+                            angle: {
+                                type: 'string',
+                                enum: [
+                                    'contrarian',
+                                    'teardown',
+                                    'myth_buster',
+                                    'receipt',
+                                    'founder_pov',
+                                    'relatable_hook',
+                                    'walkthrough',
+                                    'trend_adapted'
+                                ]
+                            },
+                            trendFormat: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 160
+                            },
+                            sourceIds: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 24
+                                },
+                                maxItems: 6
+                            },
                             pillar: {
                                 type: 'string',
                                 minLength: 1,
@@ -44340,6 +44421,33 @@ export const MarketingStrategyRequestSchema = {
                                             'research-led',
                                             'promotional'
                                         ]
+                                    },
+                                    angle: {
+                                        type: 'string',
+                                        enum: [
+                                            'contrarian',
+                                            'teardown',
+                                            'myth_buster',
+                                            'receipt',
+                                            'founder_pov',
+                                            'relatable_hook',
+                                            'walkthrough',
+                                            'trend_adapted'
+                                        ]
+                                    },
+                                    trendFormat: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 160
+                                    },
+                                    sourceIds: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 24
+                                        },
+                                        maxItems: 6
                                     },
                                     pillar: {
                                         type: 'string',
@@ -69248,6 +69356,33 @@ export const CmoPlanSchema = {
                             'promotional'
                         ]
                     },
+                    angle: {
+                        type: 'string',
+                        enum: [
+                            'contrarian',
+                            'teardown',
+                            'myth_buster',
+                            'receipt',
+                            'founder_pov',
+                            'relatable_hook',
+                            'walkthrough',
+                            'trend_adapted'
+                        ]
+                    },
+                    trendFormat: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 160
+                    },
+                    sourceIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 24
+                        },
+                        maxItems: 6
+                    },
                     pillar: {
                         type: 'string',
                         minLength: 1,
@@ -70413,6 +70548,33 @@ export const CmoPlanSchema = {
                                     'research-led',
                                     'promotional'
                                 ]
+                            },
+                            angle: {
+                                type: 'string',
+                                enum: [
+                                    'contrarian',
+                                    'teardown',
+                                    'myth_buster',
+                                    'receipt',
+                                    'founder_pov',
+                                    'relatable_hook',
+                                    'walkthrough',
+                                    'trend_adapted'
+                                ]
+                            },
+                            trendFormat: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 160
+                            },
+                            sourceIds: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 24
+                                },
+                                maxItems: 6
                             },
                             pillar: {
                                 type: 'string',

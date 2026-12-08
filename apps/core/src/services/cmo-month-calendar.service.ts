@@ -11,6 +11,8 @@ import {
   type CmoVolumeLevel,
   cmoMonthFloor,
   cmoVolumeLevelForTier,
+  extractCmoResearchIds,
+  stripCmoInternalIds,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { generateText, Output } from "ai";
@@ -61,6 +63,7 @@ import {
   mixProblems,
   pillarProblems,
 } from "@/services/cmo-plan-review.service";
+import { buildMonthSlotTrendFormats } from "@/services/cmo-trend-packet.service";
 import {
   parseMarketingPlan,
   planMarketingStrategyPosts,
@@ -107,7 +110,7 @@ export const CMO_MONTH_CALENDAR_MAX_ATTEMPTS = CMO_MONTH_CALENDAR_ATTEMPTS + 8;
 
 const DAY_MS = 86_400_000;
 
-const writtenSchema = z.object({
+export const cmoMonthWrittenSchema = z.object({
   posts: z.array(
     z.object({
       id: z.string(),
@@ -116,10 +119,17 @@ const writtenSchema = z.object({
       why: z.string(),
       claim: z.string(),
       story: z.string().nullable(),
+      sourceIds: z.array(z.string()),
     }),
   ),
 });
-type Written = z.infer<typeof writtenSchema>["posts"][number];
+const writtenSchema = cmoMonthWrittenSchema;
+type Written = Omit<
+  z.infer<typeof writtenSchema>["posts"][number],
+  "sourceIds"
+> & {
+  sourceIds?: string[];
+};
 
 const DASH = /\s*[—–]\s*/g;
 const clean = (text: string, max: number) =>
@@ -382,12 +392,14 @@ export function cmoMonthCalendarSystem(input: {
     "Rules:",
     `- Titles, briefs, claims and stories are in ${plan.contentLanguage ?? "the language of the website"}; why is in English, plain words for an owner who is not a marketer.`,
     '- title: at most eight words, saying the post\'s own point ("The fee calculator in three clicks", never "Fees explained"). No two posts say one thing in other words, in this call or against the titles listed below.',
-    '- brief: one or two lines on what the post says and shows, specific to this business, naming its material: the research item\'s id ("i4") when it rests on one, a product, price, customer or step from the Brand Brain otherwise.',
+    '- brief: one or two plain founder-facing sentences on what the post says and shows, specific to this business (a product, price, customer, real scenario, or verified stat in plain words). NEVER put internal research item ids ("i4", "i62", "i112") or internal slot ids ("tt1209", "m-x-20261209-1") inside title, brief, why, claim, or story.',
+    '- sourceIds: array of the industry research ids (e.g. ["i4"]) this post rests on, or [] when it rests only on the Brand Brain. Put research ids ONLY here, never inside brief.',
     "- why: one line, which goal or pillar it serves.",
     "- claim: the one sentence the post argues, a point a reader can agree or disagree with, never a topic or the title again.",
     "- story: only for a social-proof post, the one real moment it tells from the proof below, with names and numbers; null otherwise. Never invent a customer, a number, a result or a quote.",
-    "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below, by its id. Product facts (features, prices, plans, customers) come only from the Brand Brain.",
+    "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds). Product facts (features, prices, plans, customers) come only from the Brand Brain.",
     "- The pillar decides what the post is about, the approach how it helps (educational helps buyers with their own work; product-led shows the product doing one job; social-proof tells a customer's result; promotional sends people to the offer's action), the stage what it does for the business (awareness: the right people find out it exists; interest: they look at what it does; desire: they want it from proof; action: they take the offer).",
+    "- Editorial angle (every slot names `angle:`; commit fully to that framing instead of generic 'check X before you launch' advice): contrarian = open with a crisp, unhedged stance against a common bad default (never weak hedging like 'isn't necessarily'); teardown = dissect one concrete pricing math trap, failure mode, or workflow step-by-step with real numbers; myth_buster = name the exact wrong assumption buyers make in line 1 and flip it with grounded reality; receipt = open cold on one raw number, live screen, or side-by-side comparison and let the evidence carry it; founder_pov = first-person operator observation from building/running the product ('Every launch week we see...', never third-person textbook tips); relatable_hook = open on the exact uncomfortable buyer message, Slack ping, or Tuesday-afternoon frustration ('I paid gas. Where is my token?') before naming the fix; walkthrough = show the product doing one real job or offer step cleanly; trend_adapted = apply the slot's named `live trend format` hook, pacing, and visual mechanic to this brand's real facts without copying anyone's phrasing.",
     '- A post named "Build on" in its line rests on that material.',
     "- A short video (tiktok video, instagram reel, youtube short) shows something that moves: a product in use, a before and after, a screen changing, one step of a how-to. A talking video is a person explaining one idea to camera.",
     "- A side network's posts are for its buyer.",
@@ -451,7 +463,7 @@ export function cmoMonthChunkPrompt(
     `Write these ${slots.length} posts. Answer every id, in this order.`,
     ...slots.map(
       (slot) =>
-        `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${slot.seed ? ` · Build on ${slot.seed}` : ""}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`,
+        `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.angle ? ` · angle: ${slot.angle}` : ""}${slot.trendFormat ? ` · live trend format: ${slot.trendFormat}` : ""}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${slot.seed ? ` · Build on ${slot.seed}` : ""}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`,
     ),
     avoid.length > 0
       ? [
@@ -475,13 +487,27 @@ export function cmoSlotEntry(
   slot: CmoMonthSlot,
   written: Written | undefined,
 ): CmoCalendarEntry | null {
-  const title = clean(written?.title ?? "", 120);
-  const brief = clean(written?.brief ?? "", 1_200);
+  const title = clean(stripCmoInternalIds(written?.title ?? ""), 120);
+  const rawBrief = written?.brief ?? "";
+  const brief = clean(stripCmoInternalIds(rawBrief), 1_200);
   if (!title || !brief) return null;
-  const why = clean(written?.why ?? "", 300);
-  const claim = clean(written?.claim ?? "", 300);
+  const why = clean(stripCmoInternalIds(written?.why ?? ""), 300);
+  const claim = clean(stripCmoInternalIds(written?.claim ?? ""), 300);
   const story =
-    slot.approach === "social-proof" ? clean(written?.story ?? "", 300) : "";
+    slot.approach === "social-proof"
+      ? clean(stripCmoInternalIds(written?.story ?? ""), 300)
+      : "";
+  const sourceIdSet = new Set<string>();
+  const addId = (candidate: string | null | undefined) => {
+    const trimmed = candidate?.trim();
+    if (trimmed && /^i\d{1,4}$/.test(trimmed) && sourceIdSet.size < 6) {
+      sourceIdSet.add(trimmed);
+    }
+  };
+  addId(slot.seedId ?? cmoSeedItemId(slot.seed));
+  for (const id of written?.sourceIds ?? []) addId(id);
+  for (const id of extractCmoResearchIds(rawBrief)) addId(id);
+  const sourceIds = [...sourceIdSet];
   const entry = cmoCalendarEntrySchema.safeParse({
     id: slot.id,
     date: slot.date,
@@ -496,6 +522,9 @@ export function cmoSlotEntry(
     ...(story ? { story } : {}),
     pillar: slot.pillar,
     approach: slot.approach,
+    ...(slot.angle ? { angle: slot.angle } : {}),
+    ...(slot.trendFormat ? { trendFormat: slot.trendFormat } : {}),
+    ...(sourceIds.length > 0 ? { sourceIds } : {}),
     stage: slot.stage,
     ...(slot.campaignId ? { campaignId: slot.campaignId } : {}),
     ...(slot.alsoOn?.length ? { alsoOn: slot.alsoOn } : {}),
@@ -724,9 +753,13 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
 }> {
   const { cuso, plan } = context;
   const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
-  const [industry, production] = await Promise.all([
+  const [industry, production, trendFormats] = await Promise.all([
     readCmoIndustry(cuso.projectId).catch(() => null),
     import("@/services/cmo-production.service"),
+    buildMonthSlotTrendFormats({
+      projectId: cuso.projectId,
+      channels: plan.channels.map((c) => c.channel),
+    }).catch(() => []),
   ]);
   const praise = await production.cmoPraiseOnly(
     production.cmoProofPoints(brain),
@@ -739,6 +772,8 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     seeds: cmoPillarSeeds(plan, industry),
     ...(industryPool.length > 0 ? { industryPool } : {}),
     proof: praise.points,
+    voice: brain?.voice,
+    ...(trendFormats.length > 0 ? { trendFormats } : {}),
   });
   if (slots.length === 0)
     return { entries: [], missing: 0, repeats: 0, costUsd: 0 };
@@ -800,7 +835,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       if (!fresh) return slot;
       tried.add(fresh.id);
       spentSeedIdsBySlot.set(slot.id, tried);
-      return { ...slot, seed: fresh.seed };
+      return { ...slot, seed: fresh.seed, seedId: fresh.id };
     });
     const rewrite = await writeSlots(
       context,
@@ -844,11 +879,16 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       for (const [id, moved] of spread.pieces) {
         const current = written.get(id);
         if (!current) continue;
+        const movedIds = extractCmoResearchIds(moved.brief);
+        const mergedSourceIds = [
+          ...new Set([...(current.sourceIds ?? []), ...movedIds]),
+        ].slice(0, 6);
         written.set(id, {
           ...current,
-          title: moved.title,
-          brief: moved.brief,
-          claim: moved.claim,
+          title: clean(stripCmoInternalIds(moved.title), 120),
+          brief: clean(stripCmoInternalIds(moved.brief), 1_200),
+          claim: clean(stripCmoInternalIds(moved.claim), 300),
+          ...(mergedSourceIds.length > 0 ? { sourceIds: mergedSourceIds } : {}),
         });
       }
     }

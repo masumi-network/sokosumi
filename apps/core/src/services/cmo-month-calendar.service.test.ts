@@ -64,6 +64,7 @@ import {
   cmoMonthChunkPrompt,
   cmoMonthRepeats,
   cmoMonthStart,
+  cmoMonthWrittenSchema,
   cmoPillarSeeds,
   cmoSlotEntry,
   writeCmoMonthCalendar,
@@ -147,6 +148,7 @@ function answerEvery(title = (id: string) => `Post ${id}`) {
           why: "Serves the launch pillar",
           claim: `Claim of ${id}`,
           story: null,
+          sourceIds: [],
         })),
       },
       usage: { inputTokens: 1000, outputTokens: 500 },
@@ -722,5 +724,62 @@ describe("the brief", () => {
       story: null,
     });
     expect(entry?.campaignId).toBe("winter-buffet");
+  });
+
+  it("passes editorial angle and live trend format into prompts, strips leaked ids from briefs, and preserves structured sourceIds", () => {
+    const system = cmoMonthCalendarSystem({
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      plan: plan(),
+      brain: null,
+      proof: [],
+      industry: [],
+    });
+    expect(system).toContain("NEVER put internal research item ids");
+    expect(system).toContain("contrarian =");
+    expect(system).toContain("trend_adapted =");
+
+    const angledSlot = slot("m-x-20261209-1", {
+      angle: "trend_adapted",
+      trendFormat: "Side-by-side latency receipt (hook: Before vs after)",
+      seedId: "i112",
+      seed: "i112 · study · 16M NFTs had fragile off-chain storage",
+    });
+    const prompt = cmoMonthChunkPrompt([angledSlot], []);
+    expect(prompt).toContain("angle: trend_adapted");
+    expect(prompt).toContain(
+      "live trend format: Side-by-side latency receipt (hook: Before vs after)",
+    );
+
+    const entry = cmoSlotEntry(angledSlot, {
+      id: "m-x-20261209-1",
+      title: "Why off-chain artwork disappears after launch",
+      brief:
+        "Use i112 to show how fragile off-chain hosts break NFT artwork after minting (i42).",
+      why: "Shows chain storage tradeoff",
+      claim: "On-chain tokens fail buyers when artwork sits on fragile hosts.",
+      story: null,
+      sourceIds: ["i112"],
+    });
+    expect(entry).not.toBeNull();
+    expect(entry?.angle).toBe("trend_adapted");
+    expect(entry?.trendFormat).toBe(
+      "Side-by-side latency receipt (hook: Before vs after)",
+    );
+    expect(entry?.brief).not.toMatch(/\bi\d+\b/);
+    expect(entry?.brief).toBe(
+      "Show how fragile off-chain hosts break NFT artwork after minting.",
+    );
+    expect(entry?.sourceIds).toEqual(["i112", "i42"]);
+  });
+
+  it("keeps every writtenSchema item property required for OpenAI strict structured output", () => {
+    const itemShape = cmoMonthWrittenSchema.shape.posts.element.shape;
+    for (const [key, field] of Object.entries(itemShape)) {
+      expect(
+        field.isOptional(),
+        `writtenSchema.posts[].${key} must not be optional (OpenAI strict JSON Schema requires every key in required[])`,
+      ).toBe(false);
+    }
   });
 });
