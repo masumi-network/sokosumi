@@ -6,9 +6,7 @@ import {
   cmoUsesTrendRadar,
   getSokoBotVersion,
   isSokoBotCmoTrendCapability,
-  listTrendWhatsNewInputSchema,
   MAX_PROJECT_TREND_SOURCES,
-  readTrendAccountInputSchema,
   readTrendBreakoutsInputSchema,
   readTrendPostInputSchema,
   SOKO_BOT_CAPABILITIES,
@@ -16,7 +14,6 @@ import {
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_VERSIONS,
-  searchTrendPatternsInputSchema,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
   TREND_FORMAT_ARCHETYPES,
@@ -173,28 +170,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       }),
     ).toEqual({ action: "remove", platform: "x", handle: "example_handle" });
 
-    expect(searchTrendPatternsInputSchema.parse({})).toEqual({
-      days: 30,
-      includeNoise: false,
-      limit: 10,
-    });
-    expect(listTrendWhatsNewInputSchema.parse({})).toEqual({
-      days: 14,
-      includeWatchlist: true,
-      includeNiche: true,
-      limit: 10,
-    });
-    expect(readTrendAccountInputSchema.safeParse({}).success).toBe(false);
-    expect(
-      readTrendAccountInputSchema.parse({
-        platform: "youtube",
-        handle: "channel-one",
-      }),
-    ).toEqual({
-      platform: "youtube",
-      handle: "channel-one",
-      recentLimit: 10,
-    });
     expect(readTrendBreakoutsInputSchema.parse({})).toEqual({
       windowDays: 14,
       includeNichePeers: true,
@@ -213,9 +188,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     for (const schema of [
       trendPatternExtractionSchema,
       trendWatchlistInputSchema,
-      searchTrendPatternsInputSchema,
-      listTrendWhatsNewInputSchema,
-      readTrendAccountInputSchema,
       readTrendBreakoutsInputSchema,
       readTrendPostInputSchema,
     ]) {

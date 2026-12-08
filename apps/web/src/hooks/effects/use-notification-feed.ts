@@ -232,7 +232,7 @@ export function useNotificationFeed(organizationId: string | null) {
         setIsLoading(false);
       }
     }
-  }, [dispatch]);
+  }, [dispatch, viewRef]);
 
   /**
    * Switch the list between views. The rows loaded under one view
@@ -326,7 +326,7 @@ export function useNotificationFeed(organizationId: string | null) {
         olderInFlight.current = false;
       }
     })();
-  }, [dispatch]);
+  }, [dispatch, viewRef]);
 
   const markAllRead = useCallback(async () => {
     // Paint read state immediately so mark-all-read clicks stay within good INP.
@@ -479,6 +479,7 @@ export function useNotificationFeed(organizationId: string | null) {
   // Again on a workspace switch: Core's Needs you rows and count leave out
   // the Tasks the new workspace lists. A response for the old workspace that
   // lands later is an older generation, so it is dropped.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(organizationId): A workspace switch refetches the feed for the new workspace.
   useEffect(() => {
     void fetchNotifications();
   }, [fetchNotifications, organizationId]);

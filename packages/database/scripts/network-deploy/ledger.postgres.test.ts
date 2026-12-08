@@ -239,8 +239,18 @@ describe.skipIf(!base)("bound migration ledger", () => {
     await db.query(`ALTER TABLE ${ledger("mainnet")} ${alter}`);
     expect((await inspect()).state).toBe("L-BAD");
   });
+  async function expectReleasedSavepoint() {
+    await db.query("SAVEPOINT probe");
+    await expect(
+      db.query("RELEASE SAVEPOINT ledger_read"),
+    ).rejects.toMatchObject({
+      code: "3B001",
+    });
+    await db.query("ROLLBACK TO SAVEPOINT probe; RELEASE SAVEPOINT probe");
+  }
   async function expectUsableRefusal() {
     expect((await inspect()).state).toBe("L-BAD");
+    await expectReleasedSavepoint();
     expect(db.getTransactionStatus()).toBe("T");
     expect((await db.query("SELECT 1")).rowCount).toBe(1);
     const after = await readLocks();
@@ -269,6 +279,17 @@ describe.skipIf(!base)("bound migration ledger", () => {
     await db.query("SET LOCAL client_encoding='LATIN1'");
     await expectUsableRefusal();
   });
+  it("rejects a row decoding error on a live session", async () => {
+    await insert("mainnet", 0, "a");
+    db.setTypeParser(pg.types.builtins.VARCHAR, () => {
+      throw new Error("Row decoding failed.");
+    });
+    await expect(inspect()).rejects.toThrow(
+      "Migration ledger inspection failed.",
+    );
+    await expectReleasedSavepoint();
+    expect((await db.query("SELECT 1")).rowCount).toBe(1);
+  });
   it("rejects with the inspection error when the waiting reader session ends", async () => {
     const { pid } = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0];
     await peer.query(
@@ -286,6 +307,7 @@ describe.skipIf(!base)("bound migration ledger", () => {
                 [pid, record.splitLedgerOids?.mainnet],
               )
             ).rowCount,
+          { timeout: deadline },
         )
         .toBe(1);
       expect(
@@ -308,6 +330,7 @@ describe.skipIf(!base)("bound migration ledger", () => {
   });
   it("holds the recorded schema and table locks until transaction end", async () => {
     expect((await inspect()).state).toBe("L-EMPTY");
+    await expectReleasedSavepoint();
     expect(await readLocks()).toMatchObject({
       relation: true,
       namespace: true,

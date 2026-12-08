@@ -114,7 +114,9 @@ export function createX402DemandFingerprint(
  * `POST /x402/pay` receives the whole payload and the NODE decides which entry
  * it signs; nothing node-side constrains `payTo`. Two Soko-side fences narrow
  * that already — `verifyX402DemandAgainstAgentSources` refuses a 402 whose
- * same-(network, asset) entries disagree, and the call sends
+ * same-(network, asset) entries disagree (the Job hire ignores entries for
+ * another payTo and relies on this narrowing alone for them), and the call
+ * sends
  * `preferredNetwork`/`preferredAsset` — but an entry for a DIFFERENT asset on
  * the same chain meets neither, so it is filtered only if the node honours
  * `preferredAsset`: a fail-open-on-version-skew dependency on a node this repo

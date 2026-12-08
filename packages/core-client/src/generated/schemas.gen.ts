@@ -38610,7 +38610,8 @@ export const ProjectTrendBreakoutSchema = {
             type: 'string',
             enum: [
                 'watchlist',
-                'niche_peer'
+                'niche_peer',
+                'global_platform'
             ]
         },
         account: {
@@ -67894,6 +67895,2854 @@ export const AskDataRoomQuestionRequestSchema = {
     ]
 } as const;
 
+export const SharedCmoStrategySchema = {
+    type: 'object',
+    properties: {
+        businessName: {
+            type: 'string'
+        },
+        websiteUrl: {
+            type: 'string'
+        },
+        brandSummary: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        gtmModel: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'b2b_sales',
+                        'plg_saas',
+                        'devtool',
+                        'd2c_ecom',
+                        'local_service',
+                        'creator_media'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        alternatives: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    name: {
+                        type: 'string'
+                    },
+                    url: {
+                        type: 'string'
+                    },
+                    note: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'name'
+                ]
+            }
+        },
+        approved: {
+            type: 'boolean'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        strategy: {
+            $ref: '#/components/schemas/CmoPlan'
+        }
+    },
+    required: [
+        'businessName',
+        'websiteUrl',
+        'brandSummary',
+        'gtmModel',
+        'alternatives',
+        'approved',
+        'createdAt',
+        'strategy'
+    ]
+} as const;
+
+export const CmoPlanSchema = {
+    type: 'object',
+    properties: {
+        month: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}$'
+        },
+        summary: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        },
+        why: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        },
+        goals: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 400
+            },
+            minItems: 1,
+            maxItems: 6
+        },
+        audience: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 400
+        },
+        contentLanguage: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 400
+        },
+        positioning: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000
+        },
+        pillars: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    name: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    share: {
+                        type: 'integer',
+                        minimum: 5,
+                        maximum: 100
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'name',
+                    'share'
+                ]
+            },
+            maxItems: 6
+        },
+        channels: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    channel: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    cadence: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    role: {
+                        type: 'string',
+                        enum: [
+                            'main',
+                            'side',
+                            'primary',
+                            'supporting',
+                            'syndicated'
+                        ]
+                    },
+                    buyer: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    setByOwner: {
+                        type: 'boolean'
+                    }
+                },
+                required: [
+                    'channel',
+                    'cadence'
+                ]
+            },
+            maxItems: 10
+        },
+        idea: {
+            type: 'object',
+            properties: {
+                who: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                position: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                attract: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                offer: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                sentence: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 2000
+                }
+            },
+            required: [
+                'who',
+                'position',
+                'attract',
+                'offer',
+                'sentence'
+            ]
+        },
+        alternatives: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    sentence: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2000
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'sentence',
+                    'why'
+                ]
+            },
+            maxItems: 2,
+            default: []
+        },
+        ladder: {
+            type: 'object',
+            properties: {
+                entry: {
+                    type: 'object',
+                    properties: {
+                        what: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        why: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        }
+                    },
+                    required: [
+                        'what'
+                    ]
+                },
+                core: {
+                    type: 'object',
+                    properties: {
+                        what: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        why: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        }
+                    },
+                    required: [
+                        'what'
+                    ]
+                },
+                next: {
+                    type: 'object',
+                    properties: {
+                        what: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        why: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        }
+                    },
+                    required: [
+                        'what'
+                    ]
+                }
+            },
+            required: [
+                'core'
+            ]
+        },
+        pace: {
+            type: 'object',
+            properties: {
+                level: {
+                    type: 'string',
+                    enum: [
+                        'steady',
+                        'active',
+                        'all_in'
+                    ]
+                },
+                why: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                perWeek: {
+                    type: 'integer',
+                    minimum: 1,
+                    maximum: 200
+                },
+                setByOwner: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'level',
+                'why',
+                'perWeek'
+            ]
+        },
+        ads: {
+            type: 'object',
+            properties: {
+                monthly: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 10000000
+                },
+                currency: {
+                    type: 'string',
+                    minLength: 3,
+                    maxLength: 3
+                },
+                expect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                without: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                setByOwner: {
+                    type: 'boolean',
+                    default: false
+                },
+                suggest: {
+                    type: 'object',
+                    properties: {
+                        channel: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 40
+                        },
+                        monthly: {
+                            type: 'number',
+                            minimum: 0,
+                            maximum: 10000000
+                        }
+                    },
+                    required: [
+                        'channel',
+                        'monthly'
+                    ]
+                }
+            },
+            required: [
+                'monthly',
+                'currency',
+                'expect',
+                'without'
+            ]
+        },
+        beforeAfter: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    channel: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    before: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    after: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'channel',
+                    'before',
+                    'after'
+                ]
+            },
+            maxItems: 8,
+            default: []
+        },
+        improvements: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    area: {
+                        type: 'string',
+                        enum: [
+                            'landing',
+                            'pricing',
+                            'checkout',
+                            'site',
+                            'seo',
+                            'product'
+                        ]
+                    },
+                    now: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    idea: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    url: {
+                        type: 'string',
+                        maxLength: 500,
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'area',
+                    'idea',
+                    'why'
+                ]
+            },
+            maxItems: 6,
+            default: []
+        },
+        start: {
+            type: 'object',
+            properties: {
+                working: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            text: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            basis: {
+                                type: 'string',
+                                enum: [
+                                    'fact',
+                                    'assumption'
+                                ],
+                                default: 'fact'
+                            }
+                        },
+                        required: [
+                            'text'
+                        ]
+                    },
+                    maxItems: 4,
+                    default: []
+                },
+                gaps: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            text: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            basis: {
+                                type: 'string',
+                                enum: [
+                                    'fact',
+                                    'assumption'
+                                ],
+                                default: 'fact'
+                            }
+                        },
+                        required: [
+                            'text'
+                        ]
+                    },
+                    maxItems: 4,
+                    default: []
+                },
+                resources: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            text: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            basis: {
+                                type: 'string',
+                                enum: [
+                                    'fact',
+                                    'assumption'
+                                ],
+                                default: 'fact'
+                            }
+                        },
+                        required: [
+                            'text'
+                        ]
+                    },
+                    maxItems: 4,
+                    default: []
+                }
+            }
+        },
+        objective: {
+            type: 'object',
+            properties: {
+                outcome: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                metric: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                baseline: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                baselineBasis: {
+                    type: 'string',
+                    enum: [
+                        'fact',
+                        'assumption'
+                    ]
+                },
+                target: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                why: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                }
+            }
+        },
+        barrier: {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'awareness',
+                        'understanding',
+                        'trust',
+                        'switching'
+                    ]
+                },
+                text: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                }
+            },
+            required: [
+                'kind',
+                'text'
+            ]
+        },
+        mix: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    approach: {
+                        type: 'string',
+                        enum: [
+                            'educational',
+                            'thought-leadership',
+                            'problem-solution',
+                            'product-led',
+                            'social-proof',
+                            'people-led',
+                            'community-led',
+                            'entertainment',
+                            'research-led',
+                            'promotional'
+                        ]
+                    },
+                    share: {
+                        type: 'integer',
+                        minimum: 5,
+                        maximum: 100
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'approach',
+                    'share',
+                    'why'
+                ]
+            },
+            maxItems: 4,
+            default: []
+        },
+        focus: {
+            type: 'object',
+            properties: {
+                segment: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                problem: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                trigger: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                objections: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    maxItems: 3,
+                    default: []
+                },
+                where: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    maxItems: 4,
+                    default: []
+                }
+            },
+            required: [
+                'segment',
+                'problem'
+            ]
+        },
+        offer: {
+            type: 'object',
+            properties: {
+                what: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                why: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                proof: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    maxItems: 3,
+                    default: []
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                }
+            },
+            required: [
+                'what',
+                'why',
+                'action'
+            ]
+        },
+        campaigns: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 64
+                    },
+                    name: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    message: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    audience: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    offer: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    channels: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 40
+                        },
+                        maxItems: 4,
+                        default: []
+                    },
+                    assets: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        maxItems: 6,
+                        default: []
+                    },
+                    start: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    end: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    budget: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    metric: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'id',
+                    'name',
+                    'message',
+                    'start',
+                    'end',
+                    'metric'
+                ]
+            },
+            maxItems: 4,
+            default: []
+        },
+        funnel: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    stage: {
+                        type: 'string',
+                        enum: [
+                            'awareness',
+                            'interest',
+                            'desire',
+                            'action',
+                            'consideration',
+                            'conversion',
+                            'loyalty'
+                        ]
+                    },
+                    name: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    goal: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    cusoDoes: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    youDo: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    channels: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 40
+                        },
+                        maxItems: 6,
+                        default: []
+                    },
+                    metric: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    target: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    owner: {
+                        type: 'string',
+                        enum: [
+                            'cuso',
+                            'you',
+                            'shared'
+                        ]
+                    },
+                    plays: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                channel: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 40
+                                },
+                                what: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                cadence: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                }
+                            },
+                            required: [
+                                'channel',
+                                'what'
+                            ]
+                        },
+                        maxItems: 6,
+                        default: []
+                    },
+                    measure: {
+                        type: 'object',
+                        properties: {
+                            value: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            basis: {
+                                type: 'string',
+                                enum: [
+                                    'measured',
+                                    'estimated',
+                                    'unknown'
+                                ]
+                            },
+                            source: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
+                        required: [
+                            'basis'
+                        ]
+                    }
+                },
+                required: [
+                    'stage',
+                    'goal',
+                    'metric'
+                ]
+            },
+            maxItems: 4,
+            default: []
+        },
+        leftOut: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    channel: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'channel',
+                    'why'
+                ]
+            },
+            maxItems: 6,
+            default: []
+        },
+        proposals: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    channel: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    what: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    perMonth: {
+                        type: 'integer',
+                        minimum: 1,
+                        maximum: 40
+                    }
+                },
+                required: [
+                    'channel',
+                    'why',
+                    'what',
+                    'perMonth'
+                ]
+            },
+            maxItems: 3,
+            default: []
+        },
+        journey: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    step: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    fix: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'step'
+                ]
+            },
+            maxItems: 6,
+            default: []
+        },
+        weeks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    focus: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    tasks: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                task: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                owner: {
+                                    type: 'string',
+                                    enum: [
+                                        'cuso',
+                                        'you'
+                                    ]
+                                },
+                                due: {
+                                    type: 'string',
+                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                },
+                                approval: {
+                                    type: 'boolean',
+                                    default: false
+                                }
+                            },
+                            required: [
+                                'task',
+                                'owner'
+                            ]
+                        },
+                        maxItems: 6,
+                        default: []
+                    }
+                },
+                required: [
+                    'focus'
+                ]
+            },
+            maxItems: 5,
+            default: []
+        },
+        budget: {
+            type: 'object',
+            properties: {
+                total: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                basis: {
+                    type: 'string',
+                    enum: [
+                        'fact',
+                        'assumption'
+                    ],
+                    default: 'fact'
+                },
+                lines: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            item: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            amount: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
+                        required: [
+                            'item',
+                            'amount'
+                        ]
+                    },
+                    maxItems: 6,
+                    default: []
+                }
+            },
+            required: [
+                'total'
+            ]
+        },
+        measurement: {
+            type: 'object',
+            properties: {
+                primary: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                supporting: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    maxItems: 8,
+                    default: []
+                },
+                tracking: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    maxItems: 8,
+                    default: []
+                },
+                rules: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            when: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            then: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
+                        required: [
+                            'when',
+                            'then'
+                        ]
+                    },
+                    maxItems: 8,
+                    default: []
+                },
+                sourceOfTruth: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                experiment: {
+                    type: 'object',
+                    properties: {
+                        change: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        expect: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        judge: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        }
+                    },
+                    required: [
+                        'change',
+                        'expect',
+                        'judge'
+                    ]
+                },
+                experiments: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            change: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            expect: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            judge: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
+                        required: [
+                            'change',
+                            'expect',
+                            'judge'
+                        ]
+                    },
+                    maxItems: 4
+                }
+            },
+            required: [
+                'primary'
+            ]
+        },
+        openQuestions: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 400
+            },
+            maxItems: 5,
+            default: []
+        },
+        questions: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    question: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 160
+                    },
+                    statement: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    answer: {
+                        type: 'string',
+                        enum: [
+                            'yes',
+                            'no',
+                            'unsure'
+                        ]
+                    },
+                    note: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'id',
+                    'question',
+                    'statement'
+                ]
+            },
+            maxItems: 5,
+            default: []
+        },
+        calendar: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 64
+                    },
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    time: {
+                        type: 'string',
+                        pattern: '^\\d{2}:\\d{2}$'
+                    },
+                    channel: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    title: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    format: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'idea',
+                            'draft',
+                            'scheduled',
+                            'published',
+                            'skipped'
+                        ]
+                    },
+                    hook: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    brief: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2000
+                    },
+                    draft: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 4000
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    socialPostId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    notSent: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 300
+                    },
+                    visual: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2000
+                    },
+                    visualFileIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 100
+                        },
+                        maxItems: 3
+                    },
+                    styleReferenceId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    pictureKind: {
+                        type: 'string',
+                        enum: [
+                            'flat illustration',
+                            'bold graphic',
+                            'photographic scene',
+                            'isometric illustration'
+                        ]
+                    },
+                    headline: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 60
+                    },
+                    slides: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 400
+                        },
+                        maxItems: 10
+                    },
+                    slideHeadlines: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 60
+                        },
+                        maxItems: 10
+                    },
+                    script: {
+                        type: 'string',
+                        minLength: 20,
+                        maxLength: 600
+                    },
+                    presenter: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    voice: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    shortFormat: {
+                        type: 'string',
+                        enum: [
+                            'voiceover',
+                            'site_tour',
+                            'top_three',
+                            'slideshow'
+                        ]
+                    },
+                    hookLine: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 48
+                    },
+                    languageCode: {
+                        type: 'string',
+                        minLength: 2,
+                        maxLength: 2
+                    },
+                    alsoOn: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 40
+                        },
+                        maxItems: 4
+                    },
+                    videoOf: {
+                        type: 'string',
+                        maxLength: 64
+                    },
+                    videoOfTalking: {
+                        type: 'boolean'
+                    },
+                    story: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    claim: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    imageFileId: {
+                        type: 'string',
+                        maxLength: 100
+                    },
+                    slideFileIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 100
+                        },
+                        maxItems: 10
+                    },
+                    fileId: {
+                        type: 'string',
+                        maxLength: 100
+                    },
+                    searchAd: {
+                        type: 'object',
+                        properties: {
+                            keywords: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                minItems: 1,
+                                maxItems: 20
+                            },
+                            headlines: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 30
+                                },
+                                minItems: 3,
+                                maxItems: 15
+                            },
+                            descriptions: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 90
+                                },
+                                minItems: 2,
+                                maxItems: 4
+                            },
+                            negativeKeywords: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                maxItems: 30
+                            },
+                            maxCpc: {
+                                type: 'number',
+                                exclusiveMinimum: 0,
+                                maximum: 1000
+                            },
+                            finalUrl: {
+                                type: 'string',
+                                maxLength: 2048,
+                                format: 'uri'
+                            },
+                            path1: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 15
+                            },
+                            path2: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 15
+                            },
+                            location: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 80
+                            },
+                            language: {
+                                type: 'string',
+                                pattern: '^[a-z]{2}$'
+                            },
+                            callouts: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 25
+                                },
+                                maxItems: 10
+                            }
+                        },
+                        required: [
+                            'keywords',
+                            'headlines',
+                            'descriptions',
+                            'finalUrl'
+                        ]
+                    },
+                    adCampaign: {
+                        type: 'object',
+                        properties: {
+                            accountId: {
+                                type: 'string',
+                                format: 'uuid'
+                            },
+                            campaignId: {
+                                type: 'string',
+                                maxLength: 64
+                            }
+                        },
+                        required: [
+                            'accountId',
+                            'campaignId'
+                        ]
+                    },
+                    taskId: {
+                        type: 'string',
+                        maxLength: 100
+                    },
+                    campaignId: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 64
+                    },
+                    approach: {
+                        type: 'string',
+                        enum: [
+                            'educational',
+                            'thought-leadership',
+                            'problem-solution',
+                            'product-led',
+                            'social-proof',
+                            'people-led',
+                            'community-led',
+                            'entertainment',
+                            'research-led',
+                            'promotional'
+                        ]
+                    },
+                    pillar: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    stage: {
+                        type: 'string',
+                        enum: [
+                            'awareness',
+                            'interest',
+                            'desire',
+                            'action'
+                        ]
+                    },
+                    mediaRegenVersion: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 20
+                    },
+                    mediaRegenNote: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    }
+                },
+                required: [
+                    'id',
+                    'date',
+                    'channel',
+                    'title',
+                    'format',
+                    'status'
+                ]
+            }
+        },
+        previews: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'post',
+                            'ad',
+                            'seo',
+                            'newsletter'
+                        ]
+                    },
+                    channel: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    title: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
+                    },
+                    body: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2000
+                    }
+                },
+                required: [
+                    'kind',
+                    'channel',
+                    'title',
+                    'body'
+                ]
+            },
+            maxItems: 4,
+            default: []
+        },
+        changes: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 400
+            },
+            maxItems: 10,
+            default: []
+        },
+        fitted: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 400
+            },
+            maxItems: 12
+        },
+        monthWriter: {
+            type: 'object',
+            properties: {
+                state: {
+                    type: 'string',
+                    enum: [
+                        'examples',
+                        'writing',
+                        'written',
+                        'stopped'
+                    ]
+                },
+                level: {
+                    type: 'string',
+                    enum: [
+                        'steady',
+                        'active',
+                        'all_in'
+                    ]
+                },
+                start: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                attempts: {
+                    type: 'integer',
+                    minimum: 0,
+                    maximum: 1000,
+                    default: 0
+                },
+                startedAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                endedAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                error: {
+                    type: 'string',
+                    maxLength: 300
+                },
+                costUsd: {
+                    type: 'number',
+                    minimum: 0
+                },
+                floorAlertAt: {
+                    type: 'string',
+                    maxLength: 40
+                }
+            },
+            required: [
+                'state'
+            ]
+        },
+        applyLog: {
+            type: 'object',
+            properties: {
+                baseVersionId: {
+                    type: 'string',
+                    maxLength: 64
+                },
+                baseUpdatedAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                candidateDigest: {
+                    type: 'string',
+                    maxLength: 64
+                },
+                actorUserId: {
+                    type: 'string',
+                    maxLength: 64
+                },
+                state: {
+                    type: 'string',
+                    enum: [
+                        'applying',
+                        'applied',
+                        'undoing',
+                        'undone',
+                        'left'
+                    ]
+                },
+                startedAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                updatedAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                endedAt: {
+                    type: 'string',
+                    maxLength: 40
+                },
+                ops: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            opId: {
+                                type: 'string',
+                                maxLength: 64
+                            },
+                            entryId: {
+                                type: 'string',
+                                maxLength: 64
+                            },
+                            kind: {
+                                type: 'string',
+                                enum: [
+                                    'move',
+                                    'update',
+                                    'cancel',
+                                    'create',
+                                    'swap'
+                                ]
+                            },
+                            postId: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 64
+                            },
+                            prior: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    status: {
+                                        type: 'string',
+                                        maxLength: 40
+                                    },
+                                    scheduledAt: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 40
+                                    },
+                                    timezone: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 80
+                                    },
+                                    text: {
+                                        type: 'string',
+                                        maxLength: 10000
+                                    },
+                                    media: {
+                                        type: 'string',
+                                        maxLength: 40000
+                                    },
+                                    planning: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 20000
+                                    },
+                                    socialConnectionId: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 64
+                                    },
+                                    scheduledByUserId: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 64
+                                    },
+                                    scheduledByCoworkerId: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 64
+                                    },
+                                    nextAttemptAt: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 40
+                                    },
+                                    revision: {
+                                        type: 'integer'
+                                    }
+                                },
+                                required: [
+                                    'status',
+                                    'scheduledAt',
+                                    'text',
+                                    'planning',
+                                    'socialConnectionId',
+                                    'revision'
+                                ]
+                            },
+                            targetScheduledAt: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 40
+                            },
+                            copyPriors: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        postId: {
+                                            type: 'string',
+                                            maxLength: 64
+                                        },
+                                        status: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        media: {
+                                            type: 'string',
+                                            maxLength: 40000
+                                        },
+                                        planning: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 20000
+                                        },
+                                        scheduledByUserId: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 64
+                                        },
+                                        scheduledByCoworkerId: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 64
+                                        },
+                                        nextAttemptAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        lastError: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 4000
+                                        },
+                                        needsAttentionReason: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 400
+                                        },
+                                        revision: {
+                                            type: 'integer'
+                                        }
+                                    },
+                                    required: [
+                                        'postId',
+                                        'status',
+                                        'media',
+                                        'planning',
+                                        'scheduledByUserId',
+                                        'scheduledByCoworkerId',
+                                        'nextAttemptAt',
+                                        'revision'
+                                    ]
+                                },
+                                maxItems: 20
+                            },
+                            quotePriors: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        postId: {
+                                            type: 'string',
+                                            maxLength: 64
+                                        },
+                                        scheduledAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        targetScheduledAt: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        nextAttemptAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        revision: {
+                                            type: 'integer'
+                                        }
+                                    },
+                                    required: [
+                                        'postId',
+                                        'scheduledAt',
+                                        'targetScheduledAt',
+                                        'nextAttemptAt',
+                                        'revision'
+                                    ]
+                                },
+                                maxItems: 50
+                            },
+                            flaggedQuotePriors: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        postId: {
+                                            type: 'string',
+                                            maxLength: 64
+                                        },
+                                        status: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        nextAttemptAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        lastError: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 4000
+                                        },
+                                        needsAttentionReason: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 400
+                                        },
+                                        revision: {
+                                            type: 'integer'
+                                        }
+                                    },
+                                    required: [
+                                        'postId',
+                                        'status',
+                                        'nextAttemptAt',
+                                        'lastError',
+                                        'needsAttentionReason',
+                                        'revision'
+                                    ]
+                                },
+                                maxItems: 50
+                            },
+                            state: {
+                                type: 'string',
+                                enum: [
+                                    'intent',
+                                    'done',
+                                    'refused'
+                                ]
+                            },
+                            reason: {
+                                type: 'string',
+                                maxLength: 400
+                            },
+                            after: {
+                                type: 'object',
+                                properties: {
+                                    revision: {
+                                        type: [
+                                            'integer',
+                                            'null'
+                                        ]
+                                    },
+                                    postId: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 64
+                                    },
+                                    createdRevision: {
+                                        type: [
+                                            'integer',
+                                            'null'
+                                        ]
+                                    },
+                                    copies: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                prior: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        status: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        media: {
+                                                            type: 'string',
+                                                            maxLength: 40000
+                                                        },
+                                                        planning: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 20000
+                                                        },
+                                                        scheduledByUserId: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 64
+                                                        },
+                                                        scheduledByCoworkerId: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 64
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        lastError: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 4000
+                                                        },
+                                                        needsAttentionReason: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 400
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'status',
+                                                        'media',
+                                                        'planning',
+                                                        'scheduledByUserId',
+                                                        'scheduledByCoworkerId',
+                                                        'nextAttemptAt',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'prior',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 20
+                                    },
+                                    quotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                prior: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        scheduledAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        targetScheduledAt: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'scheduledAt',
+                                                        'targetScheduledAt',
+                                                        'nextAttemptAt',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'prior',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    flaggedQuotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                prior: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        status: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        lastError: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 4000
+                                                        },
+                                                        needsAttentionReason: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 400
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'status',
+                                                        'nextAttemptAt',
+                                                        'lastError',
+                                                        'needsAttentionReason',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'prior',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    }
+                                },
+                                required: [
+                                    'revision',
+                                    'postId'
+                                ]
+                            },
+                            undone: {
+                                type: 'object',
+                                properties: {
+                                    revision: {
+                                        type: [
+                                            'integer',
+                                            'null'
+                                        ]
+                                    },
+                                    copies: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 20
+                                    },
+                                    quotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    flaggedQuotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    }
+                                },
+                                required: [
+                                    'revision'
+                                ]
+                            }
+                        },
+                        required: [
+                            'opId',
+                            'entryId',
+                            'kind',
+                            'postId',
+                            'prior',
+                            'state'
+                        ]
+                    },
+                    maxItems: 2000,
+                    default: []
+                }
+            },
+            required: [
+                'baseVersionId',
+                'baseUpdatedAt',
+                'state',
+                'startedAt',
+                'updatedAt'
+            ]
+        },
+        manualChannels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 40
+            },
+            maxItems: 10
+        },
+        dismissedChannels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 40
+            },
+            maxItems: 10
+        },
+        patched: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 64
+                    },
+                    was: {
+                        type: [
+                            'object',
+                            'null'
+                        ],
+                        properties: {
+                            id: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 64
+                            },
+                            date: {
+                                type: 'string',
+                                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                            },
+                            time: {
+                                type: 'string',
+                                pattern: '^\\d{2}:\\d{2}$'
+                            },
+                            channel: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            title: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            format: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            status: {
+                                type: 'string',
+                                enum: [
+                                    'idea',
+                                    'draft',
+                                    'scheduled',
+                                    'published',
+                                    'skipped'
+                                ]
+                            },
+                            hook: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            brief: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 2000
+                            },
+                            draft: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 4000
+                            },
+                            why: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            socialPostId: {
+                                type: 'string',
+                                format: 'uuid'
+                            },
+                            notSent: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 300
+                            },
+                            visual: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 2000
+                            },
+                            visualFileIds: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 100
+                                },
+                                maxItems: 3
+                            },
+                            styleReferenceId: {
+                                type: 'string',
+                                format: 'uuid'
+                            },
+                            pictureKind: {
+                                type: 'string',
+                                enum: [
+                                    'flat illustration',
+                                    'bold graphic',
+                                    'photographic scene',
+                                    'isometric illustration'
+                                ]
+                            },
+                            headline: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 60
+                            },
+                            slides: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                maxItems: 10
+                            },
+                            slideHeadlines: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 60
+                                },
+                                maxItems: 10
+                            },
+                            script: {
+                                type: 'string',
+                                minLength: 20,
+                                maxLength: 600
+                            },
+                            presenter: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            voice: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            shortFormat: {
+                                type: 'string',
+                                enum: [
+                                    'voiceover',
+                                    'site_tour',
+                                    'top_three',
+                                    'slideshow'
+                                ]
+                            },
+                            hookLine: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 48
+                            },
+                            languageCode: {
+                                type: 'string',
+                                minLength: 2,
+                                maxLength: 2
+                            },
+                            alsoOn: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 40
+                                },
+                                maxItems: 4
+                            },
+                            videoOf: {
+                                type: 'string',
+                                maxLength: 64
+                            },
+                            videoOfTalking: {
+                                type: 'boolean'
+                            },
+                            story: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            claim: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            imageFileId: {
+                                type: 'string',
+                                maxLength: 100
+                            },
+                            slideFileIds: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 100
+                                },
+                                maxItems: 10
+                            },
+                            fileId: {
+                                type: 'string',
+                                maxLength: 100
+                            },
+                            searchAd: {
+                                type: 'object',
+                                properties: {
+                                    keywords: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        minItems: 1,
+                                        maxItems: 20
+                                    },
+                                    headlines: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 30
+                                        },
+                                        minItems: 3,
+                                        maxItems: 15
+                                    },
+                                    descriptions: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 90
+                                        },
+                                        minItems: 2,
+                                        maxItems: 4
+                                    },
+                                    negativeKeywords: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        maxItems: 30
+                                    },
+                                    maxCpc: {
+                                        type: 'number',
+                                        exclusiveMinimum: 0,
+                                        maximum: 1000
+                                    },
+                                    finalUrl: {
+                                        type: 'string',
+                                        maxLength: 2048,
+                                        format: 'uri'
+                                    },
+                                    path1: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 15
+                                    },
+                                    path2: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 15
+                                    },
+                                    location: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 80
+                                    },
+                                    language: {
+                                        type: 'string',
+                                        pattern: '^[a-z]{2}$'
+                                    },
+                                    callouts: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 25
+                                        },
+                                        maxItems: 10
+                                    }
+                                },
+                                required: [
+                                    'keywords',
+                                    'headlines',
+                                    'descriptions',
+                                    'finalUrl'
+                                ]
+                            },
+                            adCampaign: {
+                                type: 'object',
+                                properties: {
+                                    accountId: {
+                                        type: 'string',
+                                        format: 'uuid'
+                                    },
+                                    campaignId: {
+                                        type: 'string',
+                                        maxLength: 64
+                                    }
+                                },
+                                required: [
+                                    'accountId',
+                                    'campaignId'
+                                ]
+                            },
+                            taskId: {
+                                type: 'string',
+                                maxLength: 100
+                            },
+                            campaignId: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 64
+                            },
+                            approach: {
+                                type: 'string',
+                                enum: [
+                                    'educational',
+                                    'thought-leadership',
+                                    'problem-solution',
+                                    'product-led',
+                                    'social-proof',
+                                    'people-led',
+                                    'community-led',
+                                    'entertainment',
+                                    'research-led',
+                                    'promotional'
+                                ]
+                            },
+                            pillar: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            },
+                            stage: {
+                                type: 'string',
+                                enum: [
+                                    'awareness',
+                                    'interest',
+                                    'desire',
+                                    'action'
+                                ]
+                            },
+                            mediaRegenVersion: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 20
+                            },
+                            mediaRegenNote: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
+                            }
+                        },
+                        required: [
+                            'id',
+                            'date',
+                            'channel',
+                            'title',
+                            'format',
+                            'status'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'was'
+                ]
+            },
+            default: []
+        }
+    },
+    required: [
+        'month',
+        'summary',
+        'goals',
+        'pillars',
+        'channels',
+        'calendar'
+    ]
+} as const;
+
 export const PublicSharedResourceResponseSchema = {
     oneOf: [
         {
@@ -72067,2773 +74916,6 @@ export const CmoBrandMediaSchema = {
     ]
 } as const;
 
-export const CmoPlanSchema = {
-    type: 'object',
-    properties: {
-        month: {
-            type: 'string',
-            pattern: '^\\d{4}-\\d{2}$'
-        },
-        summary: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 2000
-        },
-        why: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 2000
-        },
-        goals: {
-            type: 'array',
-            items: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 400
-            },
-            minItems: 1,
-            maxItems: 6
-        },
-        audience: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 400
-        },
-        contentLanguage: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 400
-        },
-        positioning: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 2000
-        },
-        pillars: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    name: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    share: {
-                        type: 'integer',
-                        minimum: 5,
-                        maximum: 100
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'name',
-                    'share'
-                ]
-            },
-            maxItems: 6
-        },
-        channels: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    channel: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    cadence: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    role: {
-                        type: 'string',
-                        enum: [
-                            'main',
-                            'side',
-                            'primary',
-                            'supporting',
-                            'syndicated'
-                        ]
-                    },
-                    buyer: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    setByOwner: {
-                        type: 'boolean'
-                    }
-                },
-                required: [
-                    'channel',
-                    'cadence'
-                ]
-            },
-            maxItems: 10
-        },
-        idea: {
-            type: 'object',
-            properties: {
-                who: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                position: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                attract: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                offer: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                sentence: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 2000
-                }
-            },
-            required: [
-                'who',
-                'position',
-                'attract',
-                'offer',
-                'sentence'
-            ]
-        },
-        alternatives: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    sentence: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 2000
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'sentence',
-                    'why'
-                ]
-            },
-            maxItems: 2,
-            default: []
-        },
-        ladder: {
-            type: 'object',
-            properties: {
-                entry: {
-                    type: 'object',
-                    properties: {
-                        what: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        why: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        }
-                    },
-                    required: [
-                        'what'
-                    ]
-                },
-                core: {
-                    type: 'object',
-                    properties: {
-                        what: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        why: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        }
-                    },
-                    required: [
-                        'what'
-                    ]
-                },
-                next: {
-                    type: 'object',
-                    properties: {
-                        what: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        why: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        }
-                    },
-                    required: [
-                        'what'
-                    ]
-                }
-            },
-            required: [
-                'core'
-            ]
-        },
-        pace: {
-            type: 'object',
-            properties: {
-                level: {
-                    type: 'string',
-                    enum: [
-                        'steady',
-                        'active',
-                        'all_in'
-                    ]
-                },
-                why: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                perWeek: {
-                    type: 'integer',
-                    minimum: 1,
-                    maximum: 200
-                },
-                setByOwner: {
-                    type: 'boolean'
-                }
-            },
-            required: [
-                'level',
-                'why',
-                'perWeek'
-            ]
-        },
-        ads: {
-            type: 'object',
-            properties: {
-                monthly: {
-                    type: 'number',
-                    minimum: 0,
-                    maximum: 10000000
-                },
-                currency: {
-                    type: 'string',
-                    minLength: 3,
-                    maxLength: 3
-                },
-                expect: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                without: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                setByOwner: {
-                    type: 'boolean',
-                    default: false
-                },
-                suggest: {
-                    type: 'object',
-                    properties: {
-                        channel: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 40
-                        },
-                        monthly: {
-                            type: 'number',
-                            minimum: 0,
-                            maximum: 10000000
-                        }
-                    },
-                    required: [
-                        'channel',
-                        'monthly'
-                    ]
-                }
-            },
-            required: [
-                'monthly',
-                'currency',
-                'expect',
-                'without'
-            ]
-        },
-        beforeAfter: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    channel: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    before: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    after: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'channel',
-                    'before',
-                    'after'
-                ]
-            },
-            maxItems: 8,
-            default: []
-        },
-        improvements: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    area: {
-                        type: 'string',
-                        enum: [
-                            'landing',
-                            'pricing',
-                            'checkout',
-                            'site',
-                            'seo',
-                            'product'
-                        ]
-                    },
-                    now: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    idea: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    url: {
-                        type: 'string',
-                        maxLength: 500,
-                        format: 'uri'
-                    }
-                },
-                required: [
-                    'area',
-                    'idea',
-                    'why'
-                ]
-            },
-            maxItems: 6,
-            default: []
-        },
-        start: {
-            type: 'object',
-            properties: {
-                working: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            text: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            basis: {
-                                type: 'string',
-                                enum: [
-                                    'fact',
-                                    'assumption'
-                                ],
-                                default: 'fact'
-                            }
-                        },
-                        required: [
-                            'text'
-                        ]
-                    },
-                    maxItems: 4,
-                    default: []
-                },
-                gaps: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            text: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            basis: {
-                                type: 'string',
-                                enum: [
-                                    'fact',
-                                    'assumption'
-                                ],
-                                default: 'fact'
-                            }
-                        },
-                        required: [
-                            'text'
-                        ]
-                    },
-                    maxItems: 4,
-                    default: []
-                },
-                resources: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            text: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            basis: {
-                                type: 'string',
-                                enum: [
-                                    'fact',
-                                    'assumption'
-                                ],
-                                default: 'fact'
-                            }
-                        },
-                        required: [
-                            'text'
-                        ]
-                    },
-                    maxItems: 4,
-                    default: []
-                }
-            }
-        },
-        objective: {
-            type: 'object',
-            properties: {
-                outcome: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                metric: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                baseline: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                baselineBasis: {
-                    type: 'string',
-                    enum: [
-                        'fact',
-                        'assumption'
-                    ]
-                },
-                target: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                why: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                }
-            }
-        },
-        barrier: {
-            type: 'object',
-            properties: {
-                kind: {
-                    type: 'string',
-                    enum: [
-                        'awareness',
-                        'understanding',
-                        'trust',
-                        'switching'
-                    ]
-                },
-                text: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                }
-            },
-            required: [
-                'kind',
-                'text'
-            ]
-        },
-        mix: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    approach: {
-                        type: 'string',
-                        enum: [
-                            'educational',
-                            'thought-leadership',
-                            'problem-solution',
-                            'product-led',
-                            'social-proof',
-                            'people-led',
-                            'community-led',
-                            'entertainment',
-                            'research-led',
-                            'promotional'
-                        ]
-                    },
-                    share: {
-                        type: 'integer',
-                        minimum: 5,
-                        maximum: 100
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'approach',
-                    'share',
-                    'why'
-                ]
-            },
-            maxItems: 4,
-            default: []
-        },
-        focus: {
-            type: 'object',
-            properties: {
-                segment: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                problem: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                trigger: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                objections: {
-                    type: 'array',
-                    items: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    maxItems: 3,
-                    default: []
-                },
-                where: {
-                    type: 'array',
-                    items: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    maxItems: 4,
-                    default: []
-                }
-            },
-            required: [
-                'segment',
-                'problem'
-            ]
-        },
-        offer: {
-            type: 'object',
-            properties: {
-                what: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                why: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                proof: {
-                    type: 'array',
-                    items: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    maxItems: 3,
-                    default: []
-                },
-                action: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                }
-            },
-            required: [
-                'what',
-                'why',
-                'action'
-            ]
-        },
-        campaigns: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 64
-                    },
-                    name: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    message: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    audience: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    offer: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    channels: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 40
-                        },
-                        maxItems: 4,
-                        default: []
-                    },
-                    assets: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        maxItems: 6,
-                        default: []
-                    },
-                    start: {
-                        type: 'string',
-                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                    },
-                    end: {
-                        type: 'string',
-                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                    },
-                    budget: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    metric: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'id',
-                    'name',
-                    'message',
-                    'start',
-                    'end',
-                    'metric'
-                ]
-            },
-            maxItems: 4,
-            default: []
-        },
-        funnel: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    stage: {
-                        type: 'string',
-                        enum: [
-                            'awareness',
-                            'interest',
-                            'desire',
-                            'action',
-                            'consideration',
-                            'conversion',
-                            'loyalty'
-                        ]
-                    },
-                    name: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    goal: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    cusoDoes: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    youDo: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    channels: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 40
-                        },
-                        maxItems: 6,
-                        default: []
-                    },
-                    metric: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    target: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    owner: {
-                        type: 'string',
-                        enum: [
-                            'cuso',
-                            'you',
-                            'shared'
-                        ]
-                    },
-                    plays: {
-                        type: 'array',
-                        items: {
-                            type: 'object',
-                            properties: {
-                                channel: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 40
-                                },
-                                what: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 400
-                                },
-                                cadence: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 400
-                                }
-                            },
-                            required: [
-                                'channel',
-                                'what'
-                            ]
-                        },
-                        maxItems: 6,
-                        default: []
-                    },
-                    measure: {
-                        type: 'object',
-                        properties: {
-                            value: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            basis: {
-                                type: 'string',
-                                enum: [
-                                    'measured',
-                                    'estimated',
-                                    'unknown'
-                                ]
-                            },
-                            source: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            }
-                        },
-                        required: [
-                            'basis'
-                        ]
-                    }
-                },
-                required: [
-                    'stage',
-                    'goal',
-                    'metric'
-                ]
-            },
-            maxItems: 4,
-            default: []
-        },
-        leftOut: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    channel: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'channel',
-                    'why'
-                ]
-            },
-            maxItems: 6,
-            default: []
-        },
-        proposals: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    channel: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    what: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    perMonth: {
-                        type: 'integer',
-                        minimum: 1,
-                        maximum: 40
-                    }
-                },
-                required: [
-                    'channel',
-                    'why',
-                    'what',
-                    'perMonth'
-                ]
-            },
-            maxItems: 3,
-            default: []
-        },
-        journey: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    step: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    fix: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'step'
-                ]
-            },
-            maxItems: 6,
-            default: []
-        },
-        weeks: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    focus: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    tasks: {
-                        type: 'array',
-                        items: {
-                            type: 'object',
-                            properties: {
-                                task: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 400
-                                },
-                                owner: {
-                                    type: 'string',
-                                    enum: [
-                                        'cuso',
-                                        'you'
-                                    ]
-                                },
-                                due: {
-                                    type: 'string',
-                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                                },
-                                approval: {
-                                    type: 'boolean',
-                                    default: false
-                                }
-                            },
-                            required: [
-                                'task',
-                                'owner'
-                            ]
-                        },
-                        maxItems: 6,
-                        default: []
-                    }
-                },
-                required: [
-                    'focus'
-                ]
-            },
-            maxItems: 5,
-            default: []
-        },
-        budget: {
-            type: 'object',
-            properties: {
-                total: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                basis: {
-                    type: 'string',
-                    enum: [
-                        'fact',
-                        'assumption'
-                    ],
-                    default: 'fact'
-                },
-                lines: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            item: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            amount: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            }
-                        },
-                        required: [
-                            'item',
-                            'amount'
-                        ]
-                    },
-                    maxItems: 6,
-                    default: []
-                }
-            },
-            required: [
-                'total'
-            ]
-        },
-        measurement: {
-            type: 'object',
-            properties: {
-                primary: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                supporting: {
-                    type: 'array',
-                    items: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    maxItems: 8,
-                    default: []
-                },
-                tracking: {
-                    type: 'array',
-                    items: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    maxItems: 8,
-                    default: []
-                },
-                rules: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            when: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            then: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            }
-                        },
-                        required: [
-                            'when',
-                            'then'
-                        ]
-                    },
-                    maxItems: 8,
-                    default: []
-                },
-                sourceOfTruth: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 400
-                },
-                experiment: {
-                    type: 'object',
-                    properties: {
-                        change: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        expect: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        judge: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        }
-                    },
-                    required: [
-                        'change',
-                        'expect',
-                        'judge'
-                    ]
-                },
-                experiments: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            change: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            expect: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            judge: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            }
-                        },
-                        required: [
-                            'change',
-                            'expect',
-                            'judge'
-                        ]
-                    },
-                    maxItems: 4
-                }
-            },
-            required: [
-                'primary'
-            ]
-        },
-        openQuestions: {
-            type: 'array',
-            items: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 400
-            },
-            maxItems: 5,
-            default: []
-        },
-        questions: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    question: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 160
-                    },
-                    statement: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    answer: {
-                        type: 'string',
-                        enum: [
-                            'yes',
-                            'no',
-                            'unsure'
-                        ]
-                    },
-                    note: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'id',
-                    'question',
-                    'statement'
-                ]
-            },
-            maxItems: 5,
-            default: []
-        },
-        calendar: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 64
-                    },
-                    date: {
-                        type: 'string',
-                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                    },
-                    time: {
-                        type: 'string',
-                        pattern: '^\\d{2}:\\d{2}$'
-                    },
-                    channel: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    title: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    format: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    status: {
-                        type: 'string',
-                        enum: [
-                            'idea',
-                            'draft',
-                            'scheduled',
-                            'published',
-                            'skipped'
-                        ]
-                    },
-                    hook: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    brief: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 2000
-                    },
-                    draft: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 4000
-                    },
-                    why: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    socialPostId: {
-                        type: 'string',
-                        format: 'uuid'
-                    },
-                    notSent: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 300
-                    },
-                    visual: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 2000
-                    },
-                    visualFileIds: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            maxLength: 100
-                        },
-                        maxItems: 3
-                    },
-                    styleReferenceId: {
-                        type: 'string',
-                        format: 'uuid'
-                    },
-                    pictureKind: {
-                        type: 'string',
-                        enum: [
-                            'flat illustration',
-                            'bold graphic',
-                            'photographic scene',
-                            'isometric illustration'
-                        ]
-                    },
-                    headline: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 60
-                    },
-                    slides: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 400
-                        },
-                        maxItems: 10
-                    },
-                    slideHeadlines: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 60
-                        },
-                        maxItems: 10
-                    },
-                    script: {
-                        type: 'string',
-                        minLength: 20,
-                        maxLength: 600
-                    },
-                    presenter: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    voice: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    shortFormat: {
-                        type: 'string',
-                        enum: [
-                            'voiceover',
-                            'site_tour',
-                            'top_three',
-                            'slideshow'
-                        ]
-                    },
-                    hookLine: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 48
-                    },
-                    languageCode: {
-                        type: 'string',
-                        minLength: 2,
-                        maxLength: 2
-                    },
-                    alsoOn: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 40
-                        },
-                        maxItems: 4
-                    },
-                    videoOf: {
-                        type: 'string',
-                        maxLength: 64
-                    },
-                    videoOfTalking: {
-                        type: 'boolean'
-                    },
-                    story: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    claim: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    imageFileId: {
-                        type: 'string',
-                        maxLength: 100
-                    },
-                    slideFileIds: {
-                        type: 'array',
-                        items: {
-                            type: 'string',
-                            maxLength: 100
-                        },
-                        maxItems: 10
-                    },
-                    fileId: {
-                        type: 'string',
-                        maxLength: 100
-                    },
-                    searchAd: {
-                        type: 'object',
-                        properties: {
-                            keywords: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 80
-                                },
-                                minItems: 1,
-                                maxItems: 20
-                            },
-                            headlines: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 30
-                                },
-                                minItems: 3,
-                                maxItems: 15
-                            },
-                            descriptions: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 90
-                                },
-                                minItems: 2,
-                                maxItems: 4
-                            },
-                            negativeKeywords: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 80
-                                },
-                                maxItems: 30
-                            },
-                            maxCpc: {
-                                type: 'number',
-                                exclusiveMinimum: 0,
-                                maximum: 1000
-                            },
-                            finalUrl: {
-                                type: 'string',
-                                maxLength: 2048,
-                                format: 'uri'
-                            },
-                            path1: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 15
-                            },
-                            path2: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 15
-                            },
-                            location: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 80
-                            },
-                            language: {
-                                type: 'string',
-                                pattern: '^[a-z]{2}$'
-                            },
-                            callouts: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 25
-                                },
-                                maxItems: 10
-                            }
-                        },
-                        required: [
-                            'keywords',
-                            'headlines',
-                            'descriptions',
-                            'finalUrl'
-                        ]
-                    },
-                    adCampaign: {
-                        type: 'object',
-                        properties: {
-                            accountId: {
-                                type: 'string',
-                                format: 'uuid'
-                            },
-                            campaignId: {
-                                type: 'string',
-                                maxLength: 64
-                            }
-                        },
-                        required: [
-                            'accountId',
-                            'campaignId'
-                        ]
-                    },
-                    taskId: {
-                        type: 'string',
-                        maxLength: 100
-                    },
-                    campaignId: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 64
-                    },
-                    approach: {
-                        type: 'string',
-                        enum: [
-                            'educational',
-                            'thought-leadership',
-                            'problem-solution',
-                            'product-led',
-                            'social-proof',
-                            'people-led',
-                            'community-led',
-                            'entertainment',
-                            'research-led',
-                            'promotional'
-                        ]
-                    },
-                    pillar: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    stage: {
-                        type: 'string',
-                        enum: [
-                            'awareness',
-                            'interest',
-                            'desire',
-                            'action'
-                        ]
-                    },
-                    mediaRegenVersion: {
-                        type: 'integer',
-                        minimum: 0,
-                        maximum: 20
-                    },
-                    mediaRegenNote: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    }
-                },
-                required: [
-                    'id',
-                    'date',
-                    'channel',
-                    'title',
-                    'format',
-                    'status'
-                ]
-            }
-        },
-        previews: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    kind: {
-                        type: 'string',
-                        enum: [
-                            'post',
-                            'ad',
-                            'seo',
-                            'newsletter'
-                        ]
-                    },
-                    channel: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 40
-                    },
-                    title: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 400
-                    },
-                    body: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 2000
-                    }
-                },
-                required: [
-                    'kind',
-                    'channel',
-                    'title',
-                    'body'
-                ]
-            },
-            maxItems: 4,
-            default: []
-        },
-        changes: {
-            type: 'array',
-            items: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 400
-            },
-            maxItems: 10,
-            default: []
-        },
-        fitted: {
-            type: 'array',
-            items: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 400
-            },
-            maxItems: 12
-        },
-        monthWriter: {
-            type: 'object',
-            properties: {
-                state: {
-                    type: 'string',
-                    enum: [
-                        'examples',
-                        'writing',
-                        'written',
-                        'stopped'
-                    ]
-                },
-                level: {
-                    type: 'string',
-                    enum: [
-                        'steady',
-                        'active',
-                        'all_in'
-                    ]
-                },
-                start: {
-                    type: 'string',
-                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                },
-                attempts: {
-                    type: 'integer',
-                    minimum: 0,
-                    maximum: 1000,
-                    default: 0
-                },
-                startedAt: {
-                    type: 'string',
-                    maxLength: 40
-                },
-                endedAt: {
-                    type: 'string',
-                    maxLength: 40
-                },
-                error: {
-                    type: 'string',
-                    maxLength: 300
-                },
-                costUsd: {
-                    type: 'number',
-                    minimum: 0
-                },
-                floorAlertAt: {
-                    type: 'string',
-                    maxLength: 40
-                }
-            },
-            required: [
-                'state'
-            ]
-        },
-        applyLog: {
-            type: 'object',
-            properties: {
-                baseVersionId: {
-                    type: 'string',
-                    maxLength: 64
-                },
-                baseUpdatedAt: {
-                    type: 'string',
-                    maxLength: 40
-                },
-                candidateDigest: {
-                    type: 'string',
-                    maxLength: 64
-                },
-                actorUserId: {
-                    type: 'string',
-                    maxLength: 64
-                },
-                state: {
-                    type: 'string',
-                    enum: [
-                        'applying',
-                        'applied',
-                        'undoing',
-                        'undone',
-                        'left'
-                    ]
-                },
-                startedAt: {
-                    type: 'string',
-                    maxLength: 40
-                },
-                updatedAt: {
-                    type: 'string',
-                    maxLength: 40
-                },
-                endedAt: {
-                    type: 'string',
-                    maxLength: 40
-                },
-                ops: {
-                    type: 'array',
-                    items: {
-                        type: 'object',
-                        properties: {
-                            opId: {
-                                type: 'string',
-                                maxLength: 64
-                            },
-                            entryId: {
-                                type: 'string',
-                                maxLength: 64
-                            },
-                            kind: {
-                                type: 'string',
-                                enum: [
-                                    'move',
-                                    'update',
-                                    'cancel',
-                                    'create',
-                                    'swap'
-                                ]
-                            },
-                            postId: {
-                                type: [
-                                    'string',
-                                    'null'
-                                ],
-                                maxLength: 64
-                            },
-                            prior: {
-                                type: [
-                                    'object',
-                                    'null'
-                                ],
-                                properties: {
-                                    status: {
-                                        type: 'string',
-                                        maxLength: 40
-                                    },
-                                    scheduledAt: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 40
-                                    },
-                                    timezone: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 80
-                                    },
-                                    text: {
-                                        type: 'string',
-                                        maxLength: 10000
-                                    },
-                                    media: {
-                                        type: 'string',
-                                        maxLength: 40000
-                                    },
-                                    planning: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 20000
-                                    },
-                                    socialConnectionId: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 64
-                                    },
-                                    scheduledByUserId: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 64
-                                    },
-                                    scheduledByCoworkerId: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 64
-                                    },
-                                    nextAttemptAt: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 40
-                                    },
-                                    revision: {
-                                        type: 'integer'
-                                    }
-                                },
-                                required: [
-                                    'status',
-                                    'scheduledAt',
-                                    'text',
-                                    'planning',
-                                    'socialConnectionId',
-                                    'revision'
-                                ]
-                            },
-                            targetScheduledAt: {
-                                type: [
-                                    'string',
-                                    'null'
-                                ],
-                                maxLength: 40
-                            },
-                            copyPriors: {
-                                type: 'array',
-                                items: {
-                                    type: 'object',
-                                    properties: {
-                                        postId: {
-                                            type: 'string',
-                                            maxLength: 64
-                                        },
-                                        status: {
-                                            type: 'string',
-                                            maxLength: 40
-                                        },
-                                        media: {
-                                            type: 'string',
-                                            maxLength: 40000
-                                        },
-                                        planning: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 20000
-                                        },
-                                        scheduledByUserId: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 64
-                                        },
-                                        scheduledByCoworkerId: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 64
-                                        },
-                                        nextAttemptAt: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 40
-                                        },
-                                        lastError: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 4000
-                                        },
-                                        needsAttentionReason: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 400
-                                        },
-                                        revision: {
-                                            type: 'integer'
-                                        }
-                                    },
-                                    required: [
-                                        'postId',
-                                        'status',
-                                        'media',
-                                        'planning',
-                                        'scheduledByUserId',
-                                        'scheduledByCoworkerId',
-                                        'nextAttemptAt',
-                                        'revision'
-                                    ]
-                                },
-                                maxItems: 20
-                            },
-                            quotePriors: {
-                                type: 'array',
-                                items: {
-                                    type: 'object',
-                                    properties: {
-                                        postId: {
-                                            type: 'string',
-                                            maxLength: 64
-                                        },
-                                        scheduledAt: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 40
-                                        },
-                                        targetScheduledAt: {
-                                            type: 'string',
-                                            maxLength: 40
-                                        },
-                                        nextAttemptAt: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 40
-                                        },
-                                        revision: {
-                                            type: 'integer'
-                                        }
-                                    },
-                                    required: [
-                                        'postId',
-                                        'scheduledAt',
-                                        'targetScheduledAt',
-                                        'nextAttemptAt',
-                                        'revision'
-                                    ]
-                                },
-                                maxItems: 50
-                            },
-                            flaggedQuotePriors: {
-                                type: 'array',
-                                items: {
-                                    type: 'object',
-                                    properties: {
-                                        postId: {
-                                            type: 'string',
-                                            maxLength: 64
-                                        },
-                                        status: {
-                                            type: 'string',
-                                            maxLength: 40
-                                        },
-                                        nextAttemptAt: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 40
-                                        },
-                                        lastError: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 4000
-                                        },
-                                        needsAttentionReason: {
-                                            type: [
-                                                'string',
-                                                'null'
-                                            ],
-                                            maxLength: 400
-                                        },
-                                        revision: {
-                                            type: 'integer'
-                                        }
-                                    },
-                                    required: [
-                                        'postId',
-                                        'status',
-                                        'nextAttemptAt',
-                                        'lastError',
-                                        'needsAttentionReason',
-                                        'revision'
-                                    ]
-                                },
-                                maxItems: 50
-                            },
-                            state: {
-                                type: 'string',
-                                enum: [
-                                    'intent',
-                                    'done',
-                                    'refused'
-                                ]
-                            },
-                            reason: {
-                                type: 'string',
-                                maxLength: 400
-                            },
-                            after: {
-                                type: 'object',
-                                properties: {
-                                    revision: {
-                                        type: [
-                                            'integer',
-                                            'null'
-                                        ]
-                                    },
-                                    postId: {
-                                        type: [
-                                            'string',
-                                            'null'
-                                        ],
-                                        maxLength: 64
-                                    },
-                                    createdRevision: {
-                                        type: [
-                                            'integer',
-                                            'null'
-                                        ]
-                                    },
-                                    copies: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'object',
-                                            properties: {
-                                                postId: {
-                                                    type: 'string',
-                                                    maxLength: 64
-                                                },
-                                                prior: {
-                                                    type: 'object',
-                                                    properties: {
-                                                        status: {
-                                                            type: 'string',
-                                                            maxLength: 40
-                                                        },
-                                                        media: {
-                                                            type: 'string',
-                                                            maxLength: 40000
-                                                        },
-                                                        planning: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 20000
-                                                        },
-                                                        scheduledByUserId: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 64
-                                                        },
-                                                        scheduledByCoworkerId: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 64
-                                                        },
-                                                        nextAttemptAt: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 40
-                                                        },
-                                                        lastError: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 4000
-                                                        },
-                                                        needsAttentionReason: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 400
-                                                        },
-                                                        revision: {
-                                                            type: 'integer'
-                                                        }
-                                                    },
-                                                    required: [
-                                                        'status',
-                                                        'media',
-                                                        'planning',
-                                                        'scheduledByUserId',
-                                                        'scheduledByCoworkerId',
-                                                        'nextAttemptAt',
-                                                        'revision'
-                                                    ]
-                                                },
-                                                revision: {
-                                                    type: 'integer'
-                                                }
-                                            },
-                                            required: [
-                                                'postId',
-                                                'prior',
-                                                'revision'
-                                            ]
-                                        },
-                                        maxItems: 20
-                                    },
-                                    quotes: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'object',
-                                            properties: {
-                                                postId: {
-                                                    type: 'string',
-                                                    maxLength: 64
-                                                },
-                                                prior: {
-                                                    type: 'object',
-                                                    properties: {
-                                                        scheduledAt: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 40
-                                                        },
-                                                        targetScheduledAt: {
-                                                            type: 'string',
-                                                            maxLength: 40
-                                                        },
-                                                        nextAttemptAt: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 40
-                                                        },
-                                                        revision: {
-                                                            type: 'integer'
-                                                        }
-                                                    },
-                                                    required: [
-                                                        'scheduledAt',
-                                                        'targetScheduledAt',
-                                                        'nextAttemptAt',
-                                                        'revision'
-                                                    ]
-                                                },
-                                                revision: {
-                                                    type: 'integer'
-                                                }
-                                            },
-                                            required: [
-                                                'postId',
-                                                'prior',
-                                                'revision'
-                                            ]
-                                        },
-                                        maxItems: 50
-                                    },
-                                    flaggedQuotes: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'object',
-                                            properties: {
-                                                postId: {
-                                                    type: 'string',
-                                                    maxLength: 64
-                                                },
-                                                prior: {
-                                                    type: 'object',
-                                                    properties: {
-                                                        status: {
-                                                            type: 'string',
-                                                            maxLength: 40
-                                                        },
-                                                        nextAttemptAt: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 40
-                                                        },
-                                                        lastError: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 4000
-                                                        },
-                                                        needsAttentionReason: {
-                                                            type: [
-                                                                'string',
-                                                                'null'
-                                                            ],
-                                                            maxLength: 400
-                                                        },
-                                                        revision: {
-                                                            type: 'integer'
-                                                        }
-                                                    },
-                                                    required: [
-                                                        'status',
-                                                        'nextAttemptAt',
-                                                        'lastError',
-                                                        'needsAttentionReason',
-                                                        'revision'
-                                                    ]
-                                                },
-                                                revision: {
-                                                    type: 'integer'
-                                                }
-                                            },
-                                            required: [
-                                                'postId',
-                                                'prior',
-                                                'revision'
-                                            ]
-                                        },
-                                        maxItems: 50
-                                    }
-                                },
-                                required: [
-                                    'revision',
-                                    'postId'
-                                ]
-                            },
-                            undone: {
-                                type: 'object',
-                                properties: {
-                                    revision: {
-                                        type: [
-                                            'integer',
-                                            'null'
-                                        ]
-                                    },
-                                    copies: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'object',
-                                            properties: {
-                                                postId: {
-                                                    type: 'string',
-                                                    maxLength: 64
-                                                },
-                                                revision: {
-                                                    type: 'integer'
-                                                }
-                                            },
-                                            required: [
-                                                'postId',
-                                                'revision'
-                                            ]
-                                        },
-                                        maxItems: 20
-                                    },
-                                    quotes: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'object',
-                                            properties: {
-                                                postId: {
-                                                    type: 'string',
-                                                    maxLength: 64
-                                                },
-                                                revision: {
-                                                    type: 'integer'
-                                                }
-                                            },
-                                            required: [
-                                                'postId',
-                                                'revision'
-                                            ]
-                                        },
-                                        maxItems: 50
-                                    },
-                                    flaggedQuotes: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'object',
-                                            properties: {
-                                                postId: {
-                                                    type: 'string',
-                                                    maxLength: 64
-                                                },
-                                                revision: {
-                                                    type: 'integer'
-                                                }
-                                            },
-                                            required: [
-                                                'postId',
-                                                'revision'
-                                            ]
-                                        },
-                                        maxItems: 50
-                                    }
-                                },
-                                required: [
-                                    'revision'
-                                ]
-                            }
-                        },
-                        required: [
-                            'opId',
-                            'entryId',
-                            'kind',
-                            'postId',
-                            'prior',
-                            'state'
-                        ]
-                    },
-                    maxItems: 2000,
-                    default: []
-                }
-            },
-            required: [
-                'baseVersionId',
-                'baseUpdatedAt',
-                'state',
-                'startedAt',
-                'updatedAt'
-            ]
-        },
-        manualChannels: {
-            type: 'array',
-            items: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 40
-            },
-            maxItems: 10
-        },
-        dismissedChannels: {
-            type: 'array',
-            items: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 40
-            },
-            maxItems: 10
-        },
-        patched: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string',
-                        minLength: 1,
-                        maxLength: 64
-                    },
-                    was: {
-                        type: [
-                            'object',
-                            'null'
-                        ],
-                        properties: {
-                            id: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 64
-                            },
-                            date: {
-                                type: 'string',
-                                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                            },
-                            time: {
-                                type: 'string',
-                                pattern: '^\\d{2}:\\d{2}$'
-                            },
-                            channel: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 40
-                            },
-                            title: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            format: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 40
-                            },
-                            status: {
-                                type: 'string',
-                                enum: [
-                                    'idea',
-                                    'draft',
-                                    'scheduled',
-                                    'published',
-                                    'skipped'
-                                ]
-                            },
-                            hook: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            brief: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 2000
-                            },
-                            draft: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 4000
-                            },
-                            why: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            socialPostId: {
-                                type: 'string',
-                                format: 'uuid'
-                            },
-                            notSent: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 300
-                            },
-                            visual: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 2000
-                            },
-                            visualFileIds: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    maxLength: 100
-                                },
-                                maxItems: 3
-                            },
-                            styleReferenceId: {
-                                type: 'string',
-                                format: 'uuid'
-                            },
-                            pictureKind: {
-                                type: 'string',
-                                enum: [
-                                    'flat illustration',
-                                    'bold graphic',
-                                    'photographic scene',
-                                    'isometric illustration'
-                                ]
-                            },
-                            headline: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 60
-                            },
-                            slides: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 400
-                                },
-                                maxItems: 10
-                            },
-                            slideHeadlines: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 60
-                                },
-                                maxItems: 10
-                            },
-                            script: {
-                                type: 'string',
-                                minLength: 20,
-                                maxLength: 600
-                            },
-                            presenter: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 40
-                            },
-                            voice: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 40
-                            },
-                            shortFormat: {
-                                type: 'string',
-                                enum: [
-                                    'voiceover',
-                                    'site_tour',
-                                    'top_three',
-                                    'slideshow'
-                                ]
-                            },
-                            hookLine: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 48
-                            },
-                            languageCode: {
-                                type: 'string',
-                                minLength: 2,
-                                maxLength: 2
-                            },
-                            alsoOn: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    minLength: 1,
-                                    maxLength: 40
-                                },
-                                maxItems: 4
-                            },
-                            videoOf: {
-                                type: 'string',
-                                maxLength: 64
-                            },
-                            videoOfTalking: {
-                                type: 'boolean'
-                            },
-                            story: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            claim: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            imageFileId: {
-                                type: 'string',
-                                maxLength: 100
-                            },
-                            slideFileIds: {
-                                type: 'array',
-                                items: {
-                                    type: 'string',
-                                    maxLength: 100
-                                },
-                                maxItems: 10
-                            },
-                            fileId: {
-                                type: 'string',
-                                maxLength: 100
-                            },
-                            searchAd: {
-                                type: 'object',
-                                properties: {
-                                    keywords: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'string',
-                                            minLength: 1,
-                                            maxLength: 80
-                                        },
-                                        minItems: 1,
-                                        maxItems: 20
-                                    },
-                                    headlines: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'string',
-                                            minLength: 1,
-                                            maxLength: 30
-                                        },
-                                        minItems: 3,
-                                        maxItems: 15
-                                    },
-                                    descriptions: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'string',
-                                            minLength: 1,
-                                            maxLength: 90
-                                        },
-                                        minItems: 2,
-                                        maxItems: 4
-                                    },
-                                    negativeKeywords: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'string',
-                                            minLength: 1,
-                                            maxLength: 80
-                                        },
-                                        maxItems: 30
-                                    },
-                                    maxCpc: {
-                                        type: 'number',
-                                        exclusiveMinimum: 0,
-                                        maximum: 1000
-                                    },
-                                    finalUrl: {
-                                        type: 'string',
-                                        maxLength: 2048,
-                                        format: 'uri'
-                                    },
-                                    path1: {
-                                        type: 'string',
-                                        minLength: 1,
-                                        maxLength: 15
-                                    },
-                                    path2: {
-                                        type: 'string',
-                                        minLength: 1,
-                                        maxLength: 15
-                                    },
-                                    location: {
-                                        type: 'string',
-                                        minLength: 1,
-                                        maxLength: 80
-                                    },
-                                    language: {
-                                        type: 'string',
-                                        pattern: '^[a-z]{2}$'
-                                    },
-                                    callouts: {
-                                        type: 'array',
-                                        items: {
-                                            type: 'string',
-                                            minLength: 1,
-                                            maxLength: 25
-                                        },
-                                        maxItems: 10
-                                    }
-                                },
-                                required: [
-                                    'keywords',
-                                    'headlines',
-                                    'descriptions',
-                                    'finalUrl'
-                                ]
-                            },
-                            adCampaign: {
-                                type: 'object',
-                                properties: {
-                                    accountId: {
-                                        type: 'string',
-                                        format: 'uuid'
-                                    },
-                                    campaignId: {
-                                        type: 'string',
-                                        maxLength: 64
-                                    }
-                                },
-                                required: [
-                                    'accountId',
-                                    'campaignId'
-                                ]
-                            },
-                            taskId: {
-                                type: 'string',
-                                maxLength: 100
-                            },
-                            campaignId: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 64
-                            },
-                            approach: {
-                                type: 'string',
-                                enum: [
-                                    'educational',
-                                    'thought-leadership',
-                                    'problem-solution',
-                                    'product-led',
-                                    'social-proof',
-                                    'people-led',
-                                    'community-led',
-                                    'entertainment',
-                                    'research-led',
-                                    'promotional'
-                                ]
-                            },
-                            pillar: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            },
-                            stage: {
-                                type: 'string',
-                                enum: [
-                                    'awareness',
-                                    'interest',
-                                    'desire',
-                                    'action'
-                                ]
-                            },
-                            mediaRegenVersion: {
-                                type: 'integer',
-                                minimum: 0,
-                                maximum: 20
-                            },
-                            mediaRegenNote: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 400
-                            }
-                        },
-                        required: [
-                            'id',
-                            'date',
-                            'channel',
-                            'title',
-                            'format',
-                            'status'
-                        ]
-                    }
-                },
-                required: [
-                    'id',
-                    'was'
-                ]
-            },
-            default: []
-        }
-    },
-    required: [
-        'month',
-        'summary',
-        'goals',
-        'pillars',
-        'channels',
-        'calendar'
-    ]
-} as const;
-
 export const CmoUpdateSchema = {
     type: 'object',
     properties: {
@@ -78329,6 +78411,23 @@ export const CmoStrategyRequestSchema = {
             maxLength: 1000
         }
     }
+} as const;
+
+export const CmoStrategyShareSchema = {
+    type: 'object',
+    properties: {
+        token: {
+            type: 'string'
+        },
+        shareUrl: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'token',
+        'shareUrl'
+    ]
 } as const;
 
 export const CmoTopUpCheckoutSchema = {

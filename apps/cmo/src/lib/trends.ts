@@ -21,6 +21,18 @@ export type TrendAccountStatus = ProjectTrendAccount["status"];
 export type TrendHookType = ProjectTrendPattern["hookType"];
 export type TrendFormatArchetype = ProjectTrendPattern["formatArchetype"];
 export type TrendWindowDays = 7 | 14 | 30;
+export type TrendScopeFilter = "all" | "global" | "market";
+
+export const GLOBAL_TREND_NICHE_KEY = "global_platform";
+
+export const TREND_SCOPES: readonly {
+  readonly key: TrendScopeFilter;
+  readonly label: string;
+}[] = [
+  { key: "all", label: "All trends" },
+  { key: "global", label: "Across networks" },
+  { key: "market", label: "In your market" },
+] as const;
 
 export const MAX_TREND_SOURCES = 15;
 
@@ -119,6 +131,7 @@ const COMPACT = new Intl.NumberFormat("en-US", {
 export interface TrendBreakoutFilters {
   platform?: TrendPlatform;
   windowDays?: TrendWindowDays;
+  scope?: TrendScopeFilter;
 }
 
 export interface TrendWatchlistResult {
@@ -196,6 +209,25 @@ export function trendHookLabel(hookType: TrendHookType): string {
 
 export function trendFormatLabel(format: TrendFormatArchetype): string {
   return FORMAT_LABELS[format];
+}
+
+export function trendSourceScopeLabel(
+  scope: ProjectTrendBreakout["sourceScope"],
+  platform: TrendPlatform,
+): string | null {
+  if (scope === "global_platform") {
+    return `Across ${trendPlatformLabel(platform)}`;
+  }
+  if (scope === "niche_peer") {
+    return "In your market";
+  }
+  return null;
+}
+
+export function trendRisingScopeLabel(nicheKey: string): string {
+  return nicheKey === GLOBAL_TREND_NICHE_KEY
+    ? "Across networks"
+    : "In your market";
 }
 
 export function trendMomentumLabel(

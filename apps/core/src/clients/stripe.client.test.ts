@@ -14,7 +14,6 @@ const {
   stripeInvoicesCreatePreviewMock,
   stripeInvoicesFinalizeMock,
   stripePricesListMock,
-  stripeProductsRetrieveMock,
   stripeSubscriptionsUpdateMock,
 } = vi.hoisted(() => ({
   stripeConstructorMock: vi.fn(),
@@ -29,7 +28,6 @@ const {
   stripeInvoicesCreatePreviewMock: vi.fn(),
   stripeInvoicesFinalizeMock: vi.fn(),
   stripePricesListMock: vi.fn(),
-  stripeProductsRetrieveMock: vi.fn(),
   stripeSubscriptionsUpdateMock: vi.fn(),
 }));
 
@@ -52,10 +50,6 @@ vi.mock("stripe", () => ({
         retrieve: (...args: unknown[]) =>
           stripeCheckoutSessionsRetrieveMock(...args),
       },
-    };
-
-    products = {
-      retrieve: (...args: unknown[]) => stripeProductsRetrieveMock(...args),
     };
 
     prices = {
@@ -289,15 +283,7 @@ describe("stripeClient", () => {
     );
   });
 
-  it("falls back to listed prices when the default price is not a valid credit price", async () => {
-    stripeProductsRetrieveMock.mockResolvedValue({
-      default_price: {
-        id: "price_bad",
-        currency: "gbp",
-        unit_amount: 120,
-        unit_amount_decimal: "120",
-      },
-    });
+  it("prefers a eur credit price over usd regardless of list order", async () => {
     stripePricesListMock.mockResolvedValue({
       data: [
         {
@@ -316,9 +302,10 @@ describe("stripeClient", () => {
     });
     const { stripeClient } = await import("./stripe.client");
 
-    const price = await stripeClient.getPriceByProductId("prod_credit");
+    const price = await stripeClient.getPriceByLookupKey(
+      "credits_100" as never,
+    );
 
-    // eur is preferred over usd regardless of list order
     expect(price).toEqual({
       id: "price_eur",
       amountPerCredit: 120,
@@ -326,43 +313,30 @@ describe("stripeClient", () => {
     });
   });
 
-  it.each([
-    [
-      "product id",
-      "Stripe did not return a credit price",
-      "Reading the credit product's price from Stripe failed",
-    ],
-    [
-      "lookup key",
+  it("keeps Stripe's answer out of the log for a price by lookup key", async () => {
+    const errors = expectCoreLogWhys(
+      "error",
       "Stripe did not return a credit price for a lookup key",
-      "Reading the credit price for a lookup key from Stripe failed",
-    ],
-  ])(
-    "keeps Stripe's answer out of the log for a price by %s",
-    async (by, message, why) => {
-      const errors = expectCoreLogWhys("error", message, [why]);
-      const stripeError = Object.assign(
-        new Error("No such price: 'Ada private pricing note'"),
-        { statusCode: 404 },
-      );
-      stripeProductsRetrieveMock.mockRejectedValue(stripeError);
-      stripePricesListMock.mockRejectedValue(stripeError);
-      const { stripeClient } = await import("./stripe.client");
+      ["Reading the credit price for a lookup key from Stripe failed"],
+    );
+    const stripeError = Object.assign(
+      new Error("No such price: 'Ada private pricing note'"),
+      { statusCode: 404 },
+    );
+    stripePricesListMock.mockRejectedValue(stripeError);
+    const { stripeClient } = await import("./stripe.client");
 
-      await expect(
-        by === "product id"
-          ? stripeClient.getPriceByProductId("prod_credit")
-          : stripeClient.getPriceByLookupKey("credits_100" as never),
-      ).rejects.toBe(stripeError);
+    await expect(
+      stripeClient.getPriceByLookupKey("credits_100" as never),
+    ).rejects.toBe(stripeError);
 
-      expect(errors[0]?.cause).toBeUndefined();
-      expect(errors[0]?.event).toMatchObject({
-        provider: "stripe",
-        failure: { errorName: "Error", status: 404 },
-      });
-      expect(JSON.stringify(coreLogEvents())).not.toContain("Ada private");
-    },
-  );
+    expect(errors[0]?.cause).toBeUndefined();
+    expect(errors[0]?.event).toMatchObject({
+      provider: "stripe",
+      failure: { errorName: "Error", status: 404 },
+    });
+    expect(JSON.stringify(coreLogEvents())).not.toContain("Ada private");
+  });
 
   it("creates credit checkout sessions with the configured web origin only", async () => {
     stripeCheckoutSessionsCreateMock.mockResolvedValue({

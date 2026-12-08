@@ -1,6 +1,19 @@
 import type { Client } from "pg";
-import { mainnetCatalogPath, qualified, RehearsalError } from "./catalog.js";
+import {
+  mainnetCatalogPath,
+  qualified,
+  quote,
+  RehearsalError,
+  sqlState,
+} from "./catalog.js";
 import type { Destination } from "./destination.js";
+import {
+  compareEmptyCatalog,
+  listCatalogs,
+  readCatalogSnapshot,
+  readTemplateCatalog,
+  serverEndpoint,
+} from "./empty-catalog.js";
 import { type CursorRename, networkCursorKeys } from "./keys.js";
 import {
   lockSchemas,
@@ -36,7 +49,7 @@ export interface Bindings {
   endpointDigest: string;
   namespaces: Namespaces;
   anchorOid: string;
-  ledgerOid: string;
+  ledgerOid: string | null;
   membership: Namespaces;
 }
 export interface MoveDelta {
@@ -51,22 +64,36 @@ export interface MoveDelta {
     definition: string;
   }[];
 }
-interface Format1 {
+interface Format1Base {
   format: 1;
   revision: string;
-  origin: "move" | "empty";
   runId: string;
-  bindings: Bindings;
   receipts: Record<Role, Receipt>;
-  delta: MoveDelta;
   checkpoint: Checkpoint | null;
   splitLedgerOids?: LedgerOids;
 }
+export type Format1 =
+  | (Format1Base & {
+      origin: "move";
+      bindings: Bindings & { ledgerOid: string };
+      delta: MoveDelta;
+    })
+  | (Format1Base & {
+      origin: "empty";
+      bindings: Bindings & { ledgerOid: null };
+      delta: null;
+    });
+type Format1Fields = Omit<Format1Base, "splitLedgerOids"> & {
+  origin: "move" | "empty";
+  bindings: Bindings;
+  delta: MoveDelta | null;
+};
 
 type OldPublic = { state: "old-public" };
+type EmptyToken = { state: "empty-bootstrap" };
 const sources = new WeakMap<
-  OldPublic,
-  { db: Client; xid: string; endpoint: string }
+  OldPublic | EmptyToken,
+  { db: Client; xid: string; endpoint: string; origin: "move" | "empty" }
 >();
 export type RecordState =
   | OldPublic
@@ -109,7 +136,7 @@ const bindingChecks: Checks<Bindings> = {
   endpointDigest: hash,
   namespaces: (v) => schemaMap(v, oid),
   anchorOid: oid,
-  ledgerOid: oid,
+  ledgerOid: (v) => v === null || oid(v),
   membership: (v) => schemaMap(v, (h) => h === "" || hash(h)),
 };
 const functionFields: Checks<MoveDelta["functions"][number]> = {
@@ -165,7 +192,7 @@ const checkpointFields: Checks<Checkpoint> = {
     new Set(v.map(([name]) => name)).size === v.length &&
     new Set(v.map(([, id]) => id)).size === v.length,
 };
-const fields: Checks<Omit<Format1, "splitLedgerOids">> = {
+const fields: Checks<Format1Fields> = {
   checkpoint: (v) => v === null || matches(v, checkpointFields),
   format: (v) => v === 1,
   revision: (v) => typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v),
@@ -180,7 +207,7 @@ const fields: Checks<Omit<Format1, "splitLedgerOids">> = {
         (r) => v[k] === r,
       ),
     ),
-  delta: (v) => matches(v, deltaFields),
+  delta: (v) => v === null || matches(v, deltaFields),
 };
 
 // The generated constant and its immediate primary key enforce one row. Deparse
@@ -273,7 +300,12 @@ function layout(
   }
   if (s.xid) {
     const initial: OldPublic = { state: "old-public" };
-    sources.set(initial, { db, xid: s.xid, endpoint: target.endpointDigest });
+    sources.set(initial, {
+      db,
+      xid: s.xid,
+      endpoint: target.endpointDigest,
+      origin: "move",
+    });
     return initial;
   }
   if (roles.every((k) => s.live.namespaces?.[k]))
@@ -343,17 +375,32 @@ export function boundPlacement(state: RecordState) {
   );
 }
 
+function validOrigin(record: Format1Fields): record is Format1 {
+  const empty = record.origin === "empty";
+  return (
+    (record.delta === null) === empty &&
+    (record.bindings.ledgerOid === null) === empty
+  );
+}
+
 // Revision zero has no proved split ledgers. The first transition records their OIDs with membership.
 function validRecord(payload: unknown, revision: string): payload is Format1 {
-  return revision === "0"
-    ? matches(payload, fields) && payload.checkpoint === null
-    : matches<Required<Format1>>(payload, {
-        ...fields,
-        splitLedgerOids: (v) =>
-          object(v) &&
-          Object.keys(v).length === roles.length &&
-          roles.every((k) => v[k] === null || oid(v[k])),
-      });
+  if (revision === "0") {
+    return (
+      matches(payload, fields) &&
+      payload.checkpoint === null &&
+      validOrigin(payload)
+    );
+  }
+  return (
+    matches<Format1Fields & { splitLedgerOids: LedgerOids }>(payload, {
+      ...fields,
+      splitLedgerOids: (v) =>
+        object(v) &&
+        Object.keys(v).length === roles.length &&
+        roles.every((k) => v[k] === null || oid(v[k])),
+    }) && validOrigin(payload)
+  );
 }
 
 function recorded(
@@ -397,17 +444,25 @@ function recorded(
   };
 }
 
-/** The move presents its old-public proof from before placing the schemas in this transaction. */
-export async function createRecord(
+export async function createCanonicalSchemas(db: Client) {
+  for (const schema of roles) {
+    await db.query(
+      `CREATE SCHEMA ${quote(schema)} AUTHORIZATION pg_database_owner`,
+    );
+    await db.query(`GRANT USAGE ON SCHEMA ${quote(schema)} TO PUBLIC`);
+  }
+}
+
+async function insertRecord(
   db: Client,
   target: Target,
-  previous: RecordState,
+  source:
+    | { db: Client; xid: string; endpoint: string; origin: "move" | "empty" }
+    | undefined,
   runId: string,
-  delta: MoveDelta,
-) {
+  delta: MoveDelta | null,
+): Promise<Format1> {
   await settled(db);
-  const source =
-    previous.state === "old-public" ? sources.get(previous) : undefined;
   const before = await snapshot(db, target, false);
   if (
     source?.db !== db ||
@@ -422,17 +477,19 @@ export async function createRecord(
     ).rows[0].same
   )
     throw new RehearsalError(
-      "Placement creation requires the move's old-public transaction.",
+      source?.origin === "empty"
+        ? "Placement creation requires the bootstrap's empty-database transaction."
+        : "Placement creation requires the move's old-public transaction.",
     );
   await db.query("SAVEPOINT placement_create");
   try {
     await db.query(`CREATE TABLE ${table} (
     singleton pg_catalog.bool GENERATED ALWAYS AS (true) STORED PRIMARY KEY,
     revision pg_catalog.int8 NOT NULL, payload pg_catalog.jsonb NOT NULL)`);
-    const row: Omit<Format1, "bindings"> = {
-      format: 1,
+    const row = {
+      format: 1 as const,
       revision: "0",
-      origin: "move",
+      origin: source.origin,
       checkpoint: null,
       runId,
       receipts: { shared: "pending", mainnet: "pending", preprod: "pending" },
@@ -448,7 +505,7 @@ export async function createRecord(
     );
     if (!rows.length)
       throw new RehearsalError("Created placement table has an invalid shape.");
-    if (!matches(rows[0].payload, fields))
+    if (!validRecord(rows[0].payload, "0"))
       throw new RehearsalError(
         "Placement creation requires complete bindings.",
       );
@@ -459,6 +516,82 @@ export async function createRecord(
     await db.query("RELEASE SAVEPOINT placement_create");
     throw error;
   }
+}
+
+/** The move presents its old-public proof from before placing the schemas in this transaction. */
+export async function createRecord(
+  db: Client,
+  target: Target,
+  previous: RecordState,
+  runId: string,
+  delta: MoveDelta,
+) {
+  const source =
+    previous.state === "old-public" ? sources.get(previous) : undefined;
+  return insertRecord(
+    db,
+    target,
+    source?.origin === "move" ? source : undefined,
+    runId,
+    delta,
+  );
+}
+
+/** On the placement session (withPlacement's db), outside a transaction. */
+export async function bootstrapEmpty(
+  db: Client,
+  target: Target,
+  template: Pick<Destination, "pgConfig" | "endpointDigest">,
+  runId: string,
+): Promise<Format1> {
+  await requirePlacementSession(db);
+  if (db.getTransactionStatus() !== "I")
+    throw new RehearsalError("Empty bootstrap requires an idle session.");
+  if (!string(runId))
+    throw new RehearsalError("Empty bootstrap requires a runId.");
+  const targetEndpoint = serverEndpoint(db);
+  if (
+    target.endpointDigest !== template.endpointDigest ||
+    targetEndpoint !== target.endpointDigest ||
+    targetEndpoint !== serverEndpoint(template.pgConfig)
+  )
+    throw new RehearsalError("Template is not a clean twin: endpoint differs.");
+  const reference = await readTemplateCatalog(template);
+  const endpoints = { target: targetEndpoint, template: reference.endpoint };
+  let record: Format1;
+  await db.query("BEGIN");
+  try {
+    await db.query("SET LOCAL row_security = off");
+    // requirePlacementSession verified search_path is pg_catalog before reusing placement.ts/record.ts SQL fragments.
+    await settled(db);
+    await lockSchemas(db, undefined, ["public"]);
+    const catalogs = await listCatalogs(db);
+    const before = await readCatalogSnapshot(db, catalogs, {
+      includeXid: true,
+    });
+    compareEmptyCatalog(before, reference.snapshot, endpoints);
+    if (!before.xid)
+      throw new RehearsalError("Empty bootstrap requires a transaction id.");
+    const token: EmptyToken = { state: "empty-bootstrap" };
+    sources.set(token, {
+      db,
+      xid: before.xid,
+      endpoint: target.endpointDigest,
+      origin: "empty",
+    });
+    await createCanonicalSchemas(db);
+    record = await insertRecord(db, target, sources.get(token), runId, null);
+    const after = await readCatalogSnapshot(db, catalogs, {
+      roots: { schemas: roles, recordOid: record.bindings.anchorOid },
+    });
+    compareEmptyCatalog(after, reference.snapshot, endpoints);
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    if (error instanceof RehearsalError) throw error;
+    throw new RehearsalError(`Empty bootstrap failed: ${sqlState(error)}.`);
+  }
+  await db.query("COMMIT");
+  return record;
 }
 
 export const placementLockWitness = `SELECT FROM pg_catalog.pg_locks

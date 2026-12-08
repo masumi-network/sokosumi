@@ -36,6 +36,7 @@ import {
   connectCmoMeasurementForProject,
   createCmoMetaCampaignForProject,
   createCmoNewsletterIssueForProject,
+  createCmoStrategyShareForProject,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
   discoverCmoTrendWatchlistForProject,
@@ -1988,6 +1989,9 @@ export async function loadTrendBreakouts(
       query: {
         ...(filters.platform ? { platform: filters.platform } : {}),
         ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
+        ...(filters.scope && filters.scope !== "all"
+          ? { scope: filters.scope }
+          : {}),
         limit: 30,
         includeNichePeers: "true",
       },
@@ -2048,6 +2052,32 @@ export async function refreshTrends(
     return {
       summary: null,
       error: describeTrendApiError("refresh", undefined, null),
+    };
+  }
+}
+
+/** Creates or returns a public read-only link for this Cuso's strategy. */
+export async function shareStrategy(
+  projectId: string,
+): Promise<{ shareUrl: string | null; error: string | null }> {
+  try {
+    const core = await requireCore();
+    const { data, response } = await createCmoStrategyShareForProject({
+      ...core,
+      path: { projectId },
+    });
+    if (data) return { shareUrl: data.data.shareUrl, error: null };
+    if (response?.status === 404) {
+      return { shareUrl: null, error: "There is no strategy to share yet." };
+    }
+    return {
+      shareUrl: null,
+      error: "Could not create a share link right now. Try again.",
+    };
+  } catch {
+    return {
+      shareUrl: null,
+      error: "Could not create a share link right now. Try again.",
     };
   }
 }

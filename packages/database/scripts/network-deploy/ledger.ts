@@ -74,7 +74,7 @@ export function classifyLedger(
 
 const bad = { state: "L-BAD", digest: null, rolledBackForeign: 0 } as const;
 
-// The caller rolls back on refusal. Only a bound, readable ledger has a digest.
+// A refusal rolls back to its own savepoint and leaves the caller's transaction usable. Only a bound, readable ledger has a digest.
 export async function inspectLedger(
   db: Client,
   record: Placement,
@@ -87,7 +87,6 @@ export async function inspectLedger(
     try {
       await requirePlacementSession(db);
       if (
-        db.getTransactionStatus() !== "T" ||
         !record.bindings.namespaces?.[role] ||
         !record.splitLedgerOids?.[role]
       )

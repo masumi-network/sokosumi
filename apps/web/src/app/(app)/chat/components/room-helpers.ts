@@ -787,19 +787,6 @@ export function getRoomParticipantPreviews(
   return [...humans, ...coworkers, ...sokoBots];
 }
 
-export function presenceLabel(
-  t: (key: "Presence.online" | "Presence.afk" | "Presence.offline") => string,
-  presence: ChatRoomPresence,
-): string {
-  if (presence === "online") {
-    return t("Presence.online");
-  }
-  if (presence === "afk") {
-    return t("Presence.afk");
-  }
-  return t("Presence.offline");
-}
-
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
