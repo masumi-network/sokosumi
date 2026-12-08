@@ -77,12 +77,16 @@ export async function runX402Hire(
   hire: (request: X402JobRequest) => Promise<X402JobHire>,
   stdout: CommandOutput,
   json: boolean,
+  stderr: CommandOutput = process.stderr,
 ): Promise<void> {
+  // Print the key before the call: an interrupted hire may already be charged.
+  stderr.write(`idempotency key: ${request.idempotencyKey}\n`);
   let result: X402JobHire;
   try {
     result = await hire(request);
   } catch (error) {
-    if (error instanceof Error)
+    // 409 means the key was used for a different hire: a retry with it fails.
+    if (error instanceof Error && (error as { status?: number }).status !== 409)
       error.message += `\nRetry with --idempotency-key ${request.idempotencyKey} so a charged hire is not charged twice.`;
     throw error;
   }

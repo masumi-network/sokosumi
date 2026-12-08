@@ -142,6 +142,59 @@ test("a failed hire names the idempotency key to retry with", async () => {
   assert.ok(error?.message.includes(`--idempotency-key ${key}`));
 });
 
+test("agents x402-hire prints the key before Core answers, so an interrupted hire can be retried", async () => {
+  const stderr: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+    stderr.push(String(value));
+    return true;
+  });
+  let printedBeforeCall = false;
+  const { error } = await run(
+    [...AGENT_HIRE, "--max-credits", "2", "--idempotency-key", "key-early"],
+    () => {
+      printedBeforeCall = stderr.join("").includes("key-early");
+      return Response.json(HIRE, { status: 201 });
+    },
+  );
+  assert.equal(error, undefined);
+  assert.equal(printedBeforeCall, true);
+});
+
+test("agents x402-hire charges the Project given with --project-id", async () => {
+  const projectId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+  const { sent, error } = await run([
+    ...AGENT_HIRE,
+    "--max-credits",
+    "2",
+    "--project-id",
+    projectId,
+  ]);
+  assert.equal(error, undefined);
+  assert.equal(sent[0]?.body?.projectId, projectId);
+  const refused = await run([
+    ...AGENT_HIRE,
+    "--max-credits",
+    "2",
+    "--workspace-id",
+    "ws-1",
+  ]);
+  assert.match(refused.error?.message ?? "", /does not accept --workspace-id/);
+  assert.equal(refused.sent.length, 0);
+});
+
+test("a reused-key 409 does not advise a retry with the same key", async () => {
+  const { error } = await run(
+    [...AGENT_HIRE, "--max-credits", "2", "--idempotency-key", "key-used"],
+    () =>
+      Response.json(
+        { error: { code: "x402_job_key_reused", message: "use a new key" } },
+        { status: 409 },
+      ),
+  );
+  assert.ok(error);
+  assert.doesNotMatch(error.message, /Retry with --idempotency-key/);
+});
+
 test("runtime x402-hire posts the agent id to the Task's x402 jobs as the Coworker", async () => {
   const { sent, error } = await run([
     "runtime",

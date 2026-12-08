@@ -118,7 +118,16 @@ export async function runAgentsCommand({
     const agentId = positionalId;
     if (!agentId)
       throw new Error("AGENT_ID is required for `agents x402-hire`");
-    const request = await readX402JobRequest(options, "`agents x402-hire`");
+    for (const name of ["organization-id", "workspace-id"])
+      if (option(options, name) !== undefined)
+        throw new Error(
+          `agents x402-hire does not accept --${name}; it charges your workspace, or a Project with --project-id`,
+        );
+    const projectId = optionString(options, "project-id")?.trim();
+    const request = {
+      ...(await readX402JobRequest(options, "`agents x402-hire`")),
+      ...(projectId ? { projectId } : {}),
+    };
     await runX402Hire(
       request,
       (body) => createAgentX402Job(client, agentId, body, signal),

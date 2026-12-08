@@ -16,6 +16,8 @@ export interface X402JobRequest {
   maxCredits: number;
   idempotencyKey: string;
   name?: string;
+  /** Agent route only: the Project that owns and pays for the Job. */
+  projectId?: string;
 }
 
 /** Core's `X402JobHire` answer. */
