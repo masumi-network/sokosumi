@@ -94,6 +94,7 @@ export class CmoMcpClient {
   private readonly fetchImpl: typeof fetch;
   private readonly clientVersion: string;
   private nextId = 1;
+  private sentToken: string | null = null;
 
   constructor(options: CmoMcpClientOptions) {
     this.mcpUrl = options.mcpUrl.replace(/\/+$/, "");
@@ -183,10 +184,17 @@ export class CmoMcpClient {
           : null) ||
         text ||
         `Tool ${name} failed`;
-      throw new McpToolError(name, message, data ?? text);
+      throw this.redacted(new McpToolError(name, message, data ?? text));
     }
 
     return { raw: result, isError, text, data };
+  }
+
+  /** The server may echo the credential back; every error this client throws drops it. */
+  private redacted(error: unknown): unknown {
+    if (error instanceof Error && this.sentToken)
+      error.message = error.message.replaceAll(this.sentToken, "[redacted]");
+    return error;
   }
 
   private async request(
@@ -197,8 +205,25 @@ export class CmoMcpClient {
       signal?: AbortSignal;
     } = {},
   ): Promise<Record<string, unknown>> {
-    const id = this.nextId++;
     const token = this.getAccessToken ? await this.getAccessToken() : null;
+    this.sentToken = token;
+    try {
+      return await this.send(method, params, token, options);
+    } catch (error) {
+      throw this.redacted(error);
+    }
+  }
+
+  private async send(
+    method: string,
+    params: Record<string, unknown>,
+    token: string | null,
+    options: {
+      onProgress?: (event: McpProgressEvent) => void;
+      signal?: AbortSignal;
+    },
+  ): Promise<Record<string, unknown>> {
+    const id = this.nextId++;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",

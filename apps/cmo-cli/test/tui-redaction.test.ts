@@ -84,10 +84,12 @@ it("never shows or keeps a /login secret: live input, transcript and history", a
   }
 });
 
-it("keeps the token out of /login errors and rejects unknown arguments", async () => {
+it("keeps the saved token out of errors of /login and later requests, and rejects unknown /login arguments", async () => {
   const dir = await mkdtemp(join(tmpdir(), "cmo-cli-login-"));
-  const fetchImpl: typeof fetch = async () =>
-    new Response(`invalid token ${SECRET}`, { status: 401 });
+  const fetchImpl: typeof fetch = async (_url, init) =>
+    new Response(`bad ${new Headers(init?.headers).get("authorization")}`, {
+      status: 500,
+    });
   try {
     const harness = await CmoHarness.create({
       cwd: dir,
@@ -95,9 +97,10 @@ it("keeps the token out of /login errors and rejects unknown arguments", async (
       fetchImpl,
     });
 
-    const failure = harness.executeInput(`/login --token ${SECRET}`);
-    await expect(failure).rejects.toThrow("[redacted]");
-    await expect(failure).rejects.not.toThrow(SECRET);
+    for (const line of [`/login --token ${SECRET}`, "/plans"]) {
+      const failure = harness.executeInput(line);
+      await expect(failure).rejects.toThrow("bad Bearer [redacted]");
+    }
 
     for (const line of [`/login ${SECRET}`, `/login\t${SECRET}`]) {
       await expect(harness.executeInput(line)).rejects.toThrow(

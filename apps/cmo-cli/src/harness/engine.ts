@@ -311,14 +311,7 @@ export class CmoHarness {
       },
     };
     await saveCmoConfig(this.config, this.configStore);
-    try {
-      return await this.syncProjects();
-    } catch (err) {
-      // A server may echo the credential back; the error is shown to the user.
-      if (err instanceof Error)
-        err.message = err.message.replaceAll(trimmed, "[redacted]");
-      throw err;
-    }
+    return this.syncProjects();
   }
 
   async loginWithBrowser(
