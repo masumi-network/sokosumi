@@ -42,6 +42,7 @@ it("refuses invalid registration inputs before connecting without exposing them"
   const cases: Parameters<typeof registerMoveBaselines>[0][] = [
     { artifact: null },
     { artifact, env },
+    { artifact, dump: {}, env: { ...env, NETWORK_MOVE_REFERENCE_URL: direct } },
     ...[
       undefined,
       "",

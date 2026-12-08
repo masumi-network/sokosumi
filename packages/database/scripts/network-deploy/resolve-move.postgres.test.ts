@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -25,6 +25,7 @@ import {
 } from "../network-rehearsal/catalog.js";
 import { admitDestination } from "../network-rehearsal/destination.js";
 import { readAssetOutcome } from "../network-rehearsal/outcome.js";
+import { lockSchemas, MEMBERS } from "../network-rehearsal/placement.js";
 import { withPlacement } from "../network-rehearsal/placement-session.js";
 import * as record from "../network-rehearsal/record.js";
 import {
@@ -132,20 +133,20 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       return name;
     }
     const destination = () => admitDestination("deploy", "shared", env);
-    async function placement() {
+    async function placement(name = database) {
       const result = await withPlacement(
-        destination(),
+        admitDestination("deploy", "shared", environment(name)),
         async ({ state }) => state,
       );
       if (result.outcome !== "done") throw Error("Placement unavailable.");
       return result.value;
     }
-    async function preserved() {
+    async function preserved(includeLedgers = false) {
       return witness(async (db) => {
         const tables = (
           await db.query<{ oid: string; name: string; schema: string }>(
-            `SELECT c.oid::text,c.relname AS name,n.nspname AS schema FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname IN ('mainnet','public') OR c.oid=ANY($1::oid[])) AND c.relkind IN ('r','p') AND c.relname NOT IN ('_prisma_migrations','sokosumi_network_placement') ORDER BY n.nspname,c.relname`,
-            [originalMainnet.get(database) ?? []],
+            `SELECT c.oid::text,c.relname AS name,n.nspname AS schema FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname IN ('shared','mainnet','preprod','public') OR c.oid=ANY($1::oid[])) AND c.relkind IN ('r','p') AND c.relname <> 'sokosumi_network_placement' AND ($2::boolean OR NOT (n.nspname IN ('shared','mainnet','preprod') AND c.relname='_prisma_migrations')) ORDER BY n.nspname,c.relname`,
+            [originalMainnet.get(database) ?? [], includeLedgers],
           )
         ).rows;
         const rows = [];
@@ -185,6 +186,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       code: number,
       options: Parameters<typeof registerMoveBaselines>[0] = {},
     ) {
+      const tables = await preserved(true);
       const before = await sql(
         "SELECT revision,payload FROM public.sokosumi_network_placement",
       );
@@ -196,35 +198,34 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           )
         ).rows,
       ).toEqual(before.rows);
+      expect(await preserved(true)).toEqual(tables);
     }
-    async function checkpoint(role: Role) {
-      const result = await withPlacement(
-        destination(),
-        async ({ db, state }) => {
-          const placed = record.boundPlacement(state);
-          await db.query("BEGIN; SET LOCAL row_security=off");
-          try {
-            const o = await ledger.inspectLedger(
-              db,
-              placed.record,
-              role,
-              artifact.roles[role].migrations,
-              { allowUnbound: true },
-            );
-            await record.checkpoint(db, placed.record.revision, {
-              destination: destination(),
-              runId: randomUUID(),
-              role,
-              artifact: artifact.digest,
-              ledger: o.digest!,
-            });
-            await db.query("COMMIT");
-          } catch (e) {
-            await db.query("ROLLBACK");
-            throw e;
-          }
-        },
-      );
+    async function checkpoint(role: Role, name = database) {
+      const target = admitDestination("deploy", "shared", environment(name));
+      const result = await withPlacement(target, async ({ db, state }) => {
+        const placed = record.boundPlacement(state);
+        await db.query("BEGIN; SET LOCAL row_security=off");
+        try {
+          const o = await ledger.inspectLedger(
+            db,
+            placed.record,
+            role,
+            artifact.roles[role].migrations,
+            { allowUnbound: true },
+          );
+          await record.checkpoint(db, placed.record.revision, {
+            destination: target,
+            runId: randomUUID(),
+            role,
+            artifact: artifact.digest,
+            ledger: o.digest!,
+          });
+          await db.query("COMMIT");
+        } catch (e) {
+          await db.query("ROLLBACK");
+          throw e;
+        }
+      });
       expect(result.outcome).toBe("done");
     }
     async function ledgerRows(role: Role) {
@@ -330,9 +331,11 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         stdio: ["pipe", "pipe", "pipe"],
       });
       closed = once(server, "close");
-      let container = "";
+      let container = "",
+        stderr = "";
       server.stderr!.on("data", (chunk) => {
-        const match = /CONTAINER ([a-z0-9-]+)/.exec(String(chunk));
+        stderr += String(chunk);
+        const match = /CONTAINER ([a-z0-9-]+)\r?\n/.exec(stderr);
         if (match) container = match[1];
       });
       const output = createInterface({ input: server.stdout! })[
@@ -344,6 +347,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       ca = Buffer.from(first.value.slice(3), "base64");
       const cert = join(root, "ca.pem");
       await writeFile(cert, ca);
+      await chmod(cert, 0o644);
       vi.stubEnv("NETWORK_DEPLOY_CA_FILE", cert);
       server.stdin!.write("match\n");
       if ((await output.next()).value !== "READY")
@@ -530,7 +534,18 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       "refuses a move-origin reference with current ledgers",
       async () => {
         expect(await run()).toBe(0);
+        await sql(
+          "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts}',$1::jsonb)",
+          [
+            JSON.stringify(
+              Object.fromEntries(roles.map((r) => [r, "applied on empty"])),
+            ),
+          ],
+        );
         const movedReference = database;
+        const movedState = record.boundPlacement(await placement());
+        expect(movedState.state).toBe("ready");
+        expect(movedState.record.origin).toBe("move");
         database = await create("register_other_");
         env = {
           ...environment(database),
@@ -602,18 +617,171 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       async () => {
         try {
           await sql(
-            "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{origin}','\"move\"')",
+            "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts,shared}','\"resolved on move\"')",
             undefined,
             reference,
           );
+          const ref = record.boundPlacement(await placement(reference));
+          expect(ref.state).toBe("ready");
+          expect(ref.record.origin).toBe("empty");
+          expect(ref.record.receipts.shared).toBe("resolved on move");
           await unchangedRun(2);
         } finally {
           await sql(
-            "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{origin}','\"empty\"')",
+            "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts,shared}','\"applied on empty\"')",
             undefined,
             reference,
           );
         }
+      },
+      deadline,
+    );
+
+    it.each(["checkpoint", "pending"] as const)(
+      "refuses an empty-origin reference with %s and current ledgers",
+      async (kind) => {
+        const original = (
+          await sql(
+            "SELECT payload FROM public.sokosumi_network_placement",
+            undefined,
+            reference,
+          )
+        ).rows[0].payload;
+        try {
+          if (kind === "checkpoint") await checkpoint("shared", reference);
+          else
+            await sql(
+              "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts,preprod}','\"pending\"')",
+              undefined,
+              reference,
+            );
+          const checked = await withPlacement(
+            admitDestination("deploy", "shared", environment(reference)),
+            async ({ db, state }) => {
+              const ref = record.boundPlacement(state);
+              expect(ref.state).toBe(
+                kind === "checkpoint" ? "ready" : "pending",
+              );
+              expect(ref.record.origin).toBe("empty");
+              expect(Boolean(ref.record.checkpoint)).toBe(
+                kind === "checkpoint",
+              );
+              await db.query("BEGIN; SET LOCAL row_security=off");
+              try {
+                for (const role of roles)
+                  expect(
+                    (
+                      await ledger.inspectLedger(
+                        db,
+                        ref.record,
+                        role,
+                        artifact.roles[role].migrations,
+                      )
+                    ).state,
+                  ).toBe("L-CURRENT");
+              } finally {
+                await db.query("ROLLBACK");
+              }
+              return ref;
+            },
+          );
+          expect(checked.outcome).toBe("done");
+          await unchangedRun(2);
+        } finally {
+          await sql(
+            "UPDATE public.sokosumi_network_placement SET revision=$1,payload=$2::jsonb",
+            [original.revision, JSON.stringify(original)],
+            reference,
+          );
+        }
+      },
+      deadline,
+    );
+
+    it(
+      "fails a later ledger refusal after sealing a reconciled current ledger",
+      async () => {
+        await boundLedger("shared", "current");
+        await boundLedger("mainnet", "mismatch");
+        const before = record.boundPlacement(await placement()).record;
+        const tables = await preserved(true);
+        expect(
+          await run({
+            resolveChild: async () => {
+              throw Error("No child required.");
+            },
+          }),
+        ).toBe(1);
+        const after = record.boundPlacement(await placement());
+        expect(after.state).toBe("pending");
+        expect(BigInt(after.record.revision)).toBeGreaterThan(
+          BigInt(before.revision),
+        );
+        expect(after.record.checkpoint).toBeNull();
+        expect(after.record.receipts).toEqual({
+          shared: "resolved on move",
+          mainnet: "pending",
+          preprod: "pending",
+        });
+        expect(await preserved(true)).toEqual(tables);
+        expect(lines.join("\n")).toContain("L-MISMATCH");
+        expect(lines.join("\n")).toContain("step=preprod status=not-run");
+      },
+      deadline,
+    );
+
+    it(
+      "fails when the final placement is pending after the last child",
+      async () => {
+        expect(
+          await run({
+            resolveChild: async (options) => {
+              const result = await runResolveChild(options);
+              if (options.destination.role === "preprod")
+                await sql(
+                  "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts,shared}','\"pending\"')",
+                );
+              return result;
+            },
+          }),
+        ).toBe(1);
+        const final = record.boundPlacement(await placement());
+        expect(final.state).toBe("pending");
+        expect(final.record.checkpoint).toBeNull();
+        expect(final.record.receipts).toEqual({
+          shared: "pending",
+          mainnet: "resolved on move",
+          preprod: "resolved on move",
+        });
+        for (const role of roles)
+          expect(await ledgerRows(role)).toEqual([
+            {
+              migration_name: artifact.roles[role].migrations[0].name,
+              checksum: artifact.roles[role].migrations[0].checksum,
+              finished: true,
+              active: true,
+            },
+          ]);
+      },
+      deadline,
+    );
+
+    it(
+      "refuses non-prefix sealed receipts without writes",
+      async () => {
+        await boundLedger("preprod", "current");
+        await sql(
+          "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts,preprod}','\"resolved on move\"')",
+        );
+        const before = record.boundPlacement(await placement());
+        expect(before.state).toBe("pending");
+        expect(before.record.receipts).toEqual({
+          shared: "pending",
+          mainnet: "pending",
+          preprod: "resolved on move",
+        });
+        await unchangedRun(2);
+        expect(lines.join("\n")).toContain("non-prefix receipts");
       },
       deadline,
     );
@@ -1008,23 +1176,68 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     it(
       "rolls back sealing if the move origin changes during a child",
       async () => {
+        const before = await preserved();
+        let changed: record.RecordState | undefined;
         expect(
-          await run({
+          await registerMoveBaselines({
+            artifact,
+            env,
+            dump: { pgDump },
+            expectedOutcome,
+            log: (line) => lines.push(line),
             resolveChild: async (options) => {
               const result = await runResolveChild(options);
-              await sql(
-                "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(payload,'{origin}','\"empty\"'),'{delta}','null'),'{bindings,ledgerOid}','null')",
-              );
+              await witness(async (db) => {
+                await db.query(
+                  "BEGIN; ALTER TABLE public._prisma_migrations RENAME TO legacy_hidden",
+                );
+                const hash = (
+                  await db.query(
+                    `SELECT ${MEMBERS("'public'::regnamespace")} AS hash`,
+                  )
+                ).rows[0].hash;
+                await db.query(
+                  "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(payload,'{origin}','\"empty\"'),'{delta}','null'),'{bindings,ledgerOid}','null'),'{bindings,membership,public}',pg_catalog.to_jsonb($1::text))",
+                  [hash],
+                );
+                await db.query("COMMIT");
+              });
+              changed = await witness(async (db) => {
+                await db.query("BEGIN; SET LOCAL row_security=off");
+                try {
+                  await lockSchemas(db);
+                  return await record.readPlacement(db, destination());
+                } finally {
+                  await db.query("ROLLBACK");
+                }
+              });
               return result;
             },
           }),
         ).toBe(1);
+        expect(changed?.state).toBe("step");
+        expect(changed && record.boundPlacement(changed).record.origin).toBe(
+          "empty",
+        );
         const payload = (
           await sql("SELECT payload FROM public.sokosumi_network_placement")
         ).rows[0].payload;
         expect(payload.origin).toBe("empty");
         expect(payload.receipts.shared).toBe("pending");
         expect(payload.checkpoint.role).toBe("shared");
+        expect(await preserved()).toEqual(
+          before
+            .map((table) =>
+              table.schema === "public" && table.name === "_prisma_migrations"
+                ? { ...table, name: "legacy_hidden" }
+                : table,
+            )
+            .sort(
+              (a, b) =>
+                a.schema.localeCompare(b.schema) ||
+                a.name.localeCompare(b.name),
+            ),
+        );
       },
       deadline,
     );

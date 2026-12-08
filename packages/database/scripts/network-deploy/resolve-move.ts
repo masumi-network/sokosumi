@@ -31,6 +31,14 @@ function refusal(state: RecordState) {
   if (state.record.origin !== "move") return "pending origin empty";
   if (roles.some((r) => state.record.receipts[r] === "applied on empty"))
     return "pending contradictory receipt";
+  if (
+    roles.some(
+      (role, i) =>
+        state.record.receipts[role] === "resolved on move" &&
+        roles.slice(0, i).some((r) => state.record.receipts[r] === "pending"),
+    )
+  )
+    return "pending non-prefix receipts";
   return null;
 }
 
@@ -132,14 +140,14 @@ export async function registerMoveBaselines(options: Options = {}) {
         );
         if (checked.outcome !== "done" || !checked.value)
           return refuse("reference invalid or schema drift detected");
-        let childRan = false;
+        let wrote = false;
         for (const role of roles) {
           const ctx = { db, step: { destination, runId, role }, artifact };
           let sealed = false;
           let detail = "ledger refused";
           const fail = () => {
-            summary.set(role, `${childRan ? "failed" : "refused"} ${detail}`);
-            return childRan ? 1 : 2;
+            summary.set(role, `${wrote ? "failed" : "refused"} ${detail}`);
+            return wrote ? 1 : 2;
           };
           summary.set(role, "unknown");
           const before = await sup.openRoleStep(
@@ -169,9 +177,9 @@ export async function registerMoveBaselines(options: Options = {}) {
             summary.set(role, "up-to-date");
             continue;
           }
+          wrote = true;
           if (before.observation.state !== "L-CURRENT") {
             const child = () => {
-              childRan = true;
               return (options.resolveChild ?? runResolveChild)({
                 destination: { ...destination, role },
                 runId,
@@ -212,6 +220,17 @@ export async function registerMoveBaselines(options: Options = {}) {
             return 1;
           }
           summary.set(role, "resolved");
+        }
+        const final = await sup.transaction(db, async () => {
+          await lockSchemas(db);
+          return readPlacement(db, destination);
+        });
+        if (
+          final.state !== "ready" ||
+          roles.some((r) => final.record.receipts[r] !== "resolved on move")
+        ) {
+          summary.set("preprod", "failed final placement verification");
+          return 1;
         }
         return 0;
       },
