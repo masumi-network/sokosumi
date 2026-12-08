@@ -4,6 +4,8 @@ import type { Notice } from "@sokosumi/core-client";
 import { NoticeKind } from "@sokosumi/core-client";
 import {
   createContext,
+  Suspense,
+  use,
   useCallback,
   useContext,
   useMemo,
@@ -23,56 +25,100 @@ interface NoticeDialogContextValue {
   announcementNotices: Notice[];
 }
 
-const NoticeDialogContext = createContext<NoticeDialogContextValue | null>(
-  null,
-);
-const NoticeDialogHydrationContext = createContext<
-  | ((notices: {
-      announcementNotices: Notice[];
-      legalNotices: Notice[];
-    }) => void)
-  | null
->(null);
+interface NoticeDialogInternalContextValue {
+  pendingNotices: Promise<Notice[]>;
+  refreshedNotices: Notice[] | null;
+  dismissedIds: ReadonlySet<string>;
+  openNotice: (notice: Notice) => void;
+  dismissNotice: (notice: Notice) => void;
+}
+
+const NoticeDialogContext =
+  createContext<NoticeDialogInternalContextValue | null>(null);
 
 interface NoticeDialogProviderProps {
   children: React.ReactNode;
-  legalNotices: Notice[];
-  announcementNotices: Notice[];
+  pendingNotices: Promise<Notice[]>;
 }
 
+function PendingLegalNoticeDialog({
+  pendingNotices,
+  refreshedNotices,
+  noticeToShow,
+  onNoticeClose,
+  onNoticeAcknowledged,
+}: {
+  pendingNotices: Promise<Notice[]>;
+  refreshedNotices: Notice[] | null;
+  noticeToShow: Notice | null;
+  onNoticeClose: () => void;
+  onNoticeAcknowledged: () => Promise<void>;
+}) {
+  const initialNotices = use(pendingNotices);
+  const sourceNotices = refreshedNotices ?? initialNotices;
+  const legalNotices = useMemo(
+    () =>
+      sourceNotices.filter((notice) => notice.kind === NoticeKind.LEGAL_TERMS),
+    [sourceNotices],
+  );
+
+  return (
+    <NoticeDialog
+      pendingNotices={legalNotices}
+      noticeToShow={noticeToShow}
+      onNoticeClose={onNoticeClose}
+      onNoticeAcknowledged={onNoticeAcknowledged}
+    />
+  );
+}
+
+/**
+ * Holds pending legal and announcement notices for the app shell.
+ * `pendingNotices` is an unawaited promise from `AuthenticatedAppFrame`, so
+ * shell chrome paints without waiting on Core and only the notice overlays
+ * suspend.
+ */
 export function NoticeDialogProvider({
   children,
-  legalNotices: initialLegalNotices,
-  announcementNotices: initialAnnouncementNotices,
+  pendingNotices,
 }: NoticeDialogProviderProps) {
-  // Hydrate path owns updates after mount — avoid prop→state effects that
-  // wipe notices when layout re-passes fresh empty arrays.
-  const [legalNotices, setLegalNotices] = useState(initialLegalNotices);
-  const [announcementNotices, setAnnouncementNotices] = useState(
-    initialAnnouncementNotices,
+  const [prevPendingNotices, setPrevPendingNotices] = useState(pendingNotices);
+  const [refreshedNotices, setRefreshedNotices] = useState<Notice[] | null>(
+    null,
+  );
+  const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
   const [noticeToShow, setNoticeToShow] = useState<Notice | null>(null);
 
-  const hydrateNotices = useCallback(
-    (notices: { announcementNotices: Notice[]; legalNotices: Notice[] }) => {
-      setLegalNotices(notices.legalNotices);
-      setAnnouncementNotices(notices.announcementNotices);
-    },
-    [],
-  );
+  if (prevPendingNotices !== pendingNotices) {
+    setPrevPendingNotices(pendingNotices);
+    setRefreshedNotices(null);
+    setDismissedIds(new Set());
+  }
 
-  const value = useMemo<NoticeDialogContextValue>(
+  const openNotice = useCallback((notice: Notice) => {
+    setNoticeToShow(notice);
+  }, []);
+
+  const dismissNotice = useCallback((notice: Notice) => {
+    setDismissedIds((current) => {
+      const next = new Set(current);
+      next.add(notice.id);
+      return next;
+    });
+    void acknowledgeNoticeAction(notice.id);
+  }, []);
+
+  const value = useMemo<NoticeDialogInternalContextValue>(
     () => ({
-      openNotice: (notice) => setNoticeToShow(notice),
-      dismissNotice: (notice) => {
-        setAnnouncementNotices((current) =>
-          current.filter((pending) => pending.id !== notice.id),
-        );
-        void acknowledgeNoticeAction(notice.id);
-      },
-      announcementNotices,
+      pendingNotices,
+      refreshedNotices,
+      dismissedIds,
+      openNotice,
+      dismissNotice,
     }),
-    [announcementNotices],
+    [dismissNotice, dismissedIds, openNotice, pendingNotices, refreshedNotices],
   );
 
   function handleNoticeClose() {
@@ -82,51 +128,28 @@ export function NoticeDialogProvider({
   async function handleNoticeAcknowledged() {
     const result = await getPendingNoticesAction();
     if (result.ok) {
-      const pendingNotices = result.value;
-      setLegalNotices(
-        pendingNotices.filter(
-          (notice) => notice.kind === NoticeKind.LEGAL_TERMS,
-        ),
-      );
-      setAnnouncementNotices(
-        pendingNotices.filter(
-          (notice) => notice.kind === NoticeKind.ANNOUNCEMENT,
-        ),
-      );
+      setRefreshedNotices(result.value);
+      setDismissedIds(new Set());
     }
   }
 
   return (
-    <NoticeDialogHydrationContext.Provider value={hydrateNotices}>
-      <NoticeDialogContext.Provider value={value}>
-        {children}
-        <NoticeDialog
-          pendingNotices={legalNotices}
+    <NoticeDialogContext.Provider value={value}>
+      {children}
+      <Suspense fallback={null}>
+        <PendingLegalNoticeDialog
+          pendingNotices={pendingNotices}
+          refreshedNotices={refreshedNotices}
           noticeToShow={noticeToShow}
           onNoticeClose={handleNoticeClose}
           onNoticeAcknowledged={handleNoticeAcknowledged}
         />
-      </NoticeDialogContext.Provider>
-    </NoticeDialogHydrationContext.Provider>
+      </Suspense>
+    </NoticeDialogContext.Provider>
   );
 }
 
-export function useNoticeDialogHydration(): (notices: {
-  announcementNotices: Notice[];
-  legalNotices: Notice[];
-}) => void {
-  const hydrateNotices = useContext(NoticeDialogHydrationContext);
-
-  if (!hydrateNotices) {
-    throw new Error(
-      "useNoticeDialogHydration must be used within a NoticeDialogProvider.",
-    );
-  }
-
-  return hydrateNotices;
-}
-
-export function useNoticeDialog() {
+export function useNoticeDialog(): NoticeDialogContextValue {
   const context = useContext(NoticeDialogContext);
 
   if (!context) {
@@ -135,5 +158,21 @@ export function useNoticeDialog() {
     );
   }
 
-  return context;
+  const initialNotices = use(context.pendingNotices);
+  const sourceNotices = context.refreshedNotices ?? initialNotices;
+  const announcementNotices = useMemo(
+    () =>
+      sourceNotices.filter(
+        (notice) =>
+          notice.kind === NoticeKind.ANNOUNCEMENT &&
+          !context.dismissedIds.has(notice.id),
+      ),
+    [context.dismissedIds, sourceNotices],
+  );
+
+  return {
+    openNotice: context.openNotice,
+    dismissNotice: context.dismissNotice,
+    announcementNotices,
+  };
 }

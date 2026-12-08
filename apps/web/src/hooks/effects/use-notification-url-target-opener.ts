@@ -1,51 +1,58 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 
 import { useOpenNotification } from "@/app/components/use-open-notification";
 import { useNotifications } from "@/contexts/notification-provider";
-import type { NotificationTarget } from "@/lib/utils/notification-service-worker";
 import {
   clearNotificationTargetFromUrl,
-  readNotificationTargetFromUrl,
+  NOTIFICATION_TARGET_PARAM,
+  type NotificationTarget,
+  parseNotificationTargetParam,
 } from "@/lib/utils/notification-service-worker";
 
 /**
- * Reads a notification target left on the URL on mount, waits until the initial
- * notification feed finishes loading, then clears the URL parameter and opens
- * the notification once.
+ * Reads a notification target left on the URL during render via
+ * `useSearchParams`, waits until the initial notification feed finishes
+ * loading, then clears the URL parameter and opens the notification once.
+ * Synchronizes with `window.history` and notification routing.
  */
 export function useNotificationUrlTargetOpener(
   markRead: (id: string) => Promise<void>,
 ): void {
   const { isLoading } = useNotifications();
   const openNotification = useOpenNotification(markRead);
-  const [pending, setPending] = useState<NotificationTarget | null>(null);
-  const taken = useRef(false);
+  const searchParams = useSearchParams();
+  const rawTarget = searchParams?.get(NOTIFICATION_TARGET_PARAM) ?? null;
+  const target = useMemo(
+    () => (rawTarget === null ? null : parseNotificationTargetParam(rawTarget)),
+    [rawTarget],
+  );
+  const handledRawRef = useRef<string | null>(null);
 
   /**
    * `handleSelectWorkspace` inside the hook is a new function on every render,
    * so the effect must not close over one render's copy. This keeps a stable
    * identity that runs the current one.
    */
-  const openUrlTarget = useEffectEvent((target: NotificationTarget) => {
+  const openUrlTarget = useEffectEvent((nextTarget: NotificationTarget) => {
     // A banner whose click opened a window was unread when it was rendered.
-    openNotification(target, false);
+    openNotification(nextTarget, false);
   });
 
-  // Read on mount and left on the URL. Guarded because a mount effect does not
-  // run only once: Strict Mode runs it twice, and a second `setPending` for a
-  // target already opened would open it again.
   useEffect(() => {
-    if (taken.current) {
+    if (rawTarget === null) {
       return;
     }
 
-    taken.current = true;
-    setPending(readNotificationTargetFromUrl());
-  }, []);
+    // A parameter that will not parse names no notification: spend it at once
+    // rather than leaving a broken string in the address bar or sign-in links.
+    if (!target) {
+      clearNotificationTargetFromUrl();
+      return;
+    }
 
-  useEffect(() => {
     // Held until the first list read settles. Marking a row read before the
     // list holds it leaves the optimistic update nothing to change, and the
     // snapshot that lands after it carries the row still unread: the reader
@@ -54,9 +61,13 @@ export function useNotificationUrlTargetOpener(
     //
     // `isLoading` falls on a failed read too, so a feed that will not load
     // delays the click rather than swallowing it.
-    if (!pending || isLoading) {
+    if (isLoading || handledRawRef.current === rawTarget) {
       return;
     }
+
+    // Guarded against Strict Mode effect replay so a target already opened is
+    // never opened twice.
+    handledRawRef.current = rawTarget;
 
     // Spent here rather than on mount, so that the URL still carries the
     // target for the whole wait. `AuthSessionGuard` renders above the Suspense
@@ -69,7 +80,6 @@ export function useNotificationUrlTargetOpener(
     // with the notification lost, because nothing but this component's state
     // held it and that state does not survive the redirect.
     clearNotificationTargetFromUrl();
-    setPending(null);
-    openUrlTarget(pending);
-  }, [pending, isLoading]);
+    openUrlTarget(target);
+  }, [rawTarget, target, isLoading]);
 }

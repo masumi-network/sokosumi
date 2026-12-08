@@ -5,22 +5,24 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { useTaskActivityRowEnter } from "@/hooks/effects/use-task-activity-row-enter";
 import { TaskResultDownload } from "./task-result-download";
 
 export function AnimatedTaskActivityRow({ children }: { children: ReactNode }) {
-  const isEntered = useTaskActivityRowEnter();
   return (
     <div
       className={[
         "overflow-hidden",
-        "transition-[max-height,opacity,transform]",
+        "transition-[max-height,opacity,translate,transform]",
         "duration-300",
         "ease-out",
+        "max-h-[600px]",
+        "translate-y-0",
+        "opacity-100",
+        "starting:max-h-0",
+        "starting:-translate-y-2",
+        "starting:opacity-0",
         "motion-reduce:transition-none",
-        isEntered
-          ? "max-h-[600px] translate-y-0 opacity-100"
-          : "max-h-0 -translate-y-2 opacity-0",
+        "motion-reduce:starting:translate-y-0",
       ].join(" ")}
     >
       {children}

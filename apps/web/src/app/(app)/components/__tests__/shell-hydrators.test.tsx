@@ -9,10 +9,6 @@ vi.mock("@/contexts/account-notice-provider", () => ({
   useAccountNoticeHydration: () => hydrateAccountNoticeMock,
 }));
 
-vi.mock("@/app/components/notice-dialog-context", () => ({
-  useNoticeDialogHydration: () => vi.fn(),
-}));
-
 import { AccountNoticeHydrator } from "@/app/components/shell-hydrators.client";
 
 const ACCOUNT_NOTICE: AccountNotice = {

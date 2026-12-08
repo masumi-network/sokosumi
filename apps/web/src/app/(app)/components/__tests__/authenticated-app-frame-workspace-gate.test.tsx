@@ -57,6 +57,7 @@ vi.mock("@/lib/services/user.service", () => ({
 
 vi.mock("@/lib/clients/core.client", () => ({
   coreClient: { getMyBadgeCampaigns: async () => [] },
+  coreClientNoRedirect: { getPendingNotices: async () => [] },
 }));
 
 vi.mock("@/lib/newsletter-access.server", () => ({
@@ -133,9 +134,6 @@ vi.mock("../private-cached-app-sidebar", () => ({
   },
 }));
 vi.mock("../header", () => ({
-  default: () => null,
-}));
-vi.mock("../app-shell-overlays", () => ({
   default: () => null,
 }));
 vi.mock("../app-mobile-chrome.client", () => ({

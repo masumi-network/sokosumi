@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 
 /**
  * A name for "this first message", stable across every retry of it.
@@ -61,8 +61,8 @@ function newIntentId(): string {
 }
 
 /**
- * Restores, claims, and releases the `sessionStorage`-backed first-message
- * intent for `StudioConversation`.
+ * Lazily restores, claims, and releases the `sessionStorage`-backed
+ * first-message intent for `StudioConversation`.
  */
 export function useStudioChatIntent(
   projectId: string,
@@ -70,16 +70,40 @@ export function useStudioChatIntent(
 ) {
   /**
    * The attempt this client is making, while it still has no session id to
-   * identify the conversation by. Read fresh on every request through the
-   * `headers` resolver, so it needs no rerender to take effect.
+   * identify the conversation by. Read fresh on demand through `getIntent`
+   * (e.g. inside the `headers` resolver and submit handler), so it needs no
+   * effect or rerender to take effect.
    */
-  const intentRef = useRef<StudioIntent | null>(null);
+  const intentStateRef = useRef<{
+    projectId: string;
+    resumeSessionId: string | null;
+    loaded: boolean;
+    value: StudioIntent | null;
+  }>({
+    projectId,
+    resumeSessionId,
+    loaded: false,
+    value: null,
+  });
 
   // Pick up an attempt that was in flight when the page went away, so a reload
   // mid-create is still the same attempt rather than a second conversation.
-  useEffect(() => {
-    if (resumeSessionId) return;
-    intentRef.current = readIntent(projectId);
+  const getIntent = useCallback((): StudioIntent | null => {
+    const state = intentStateRef.current;
+    if (
+      state.projectId !== projectId ||
+      state.resumeSessionId !== resumeSessionId
+    ) {
+      state.projectId = projectId;
+      state.resumeSessionId = resumeSessionId;
+      state.loaded = false;
+      state.value = null;
+    }
+    if (!state.loaded) {
+      state.loaded = true;
+      state.value = resumeSessionId ? null : readIntent(projectId);
+    }
+    return state.value;
   }, [projectId, resumeSessionId]);
 
   /**
@@ -90,9 +114,9 @@ export function useStudioChatIntent(
    */
   const claimIntent = useCallback(
     (says: string) => {
-      if (intentRef.current) return;
+      if (getIntent()) return;
       const intent = { id: newIntentId(), says };
-      intentRef.current = intent;
+      intentStateRef.current.value = intent;
       try {
         window.sessionStorage.setItem(
           intentStorageKey(projectId),
@@ -102,19 +126,19 @@ export function useStudioChatIntent(
         // Memory-only is still enough for a same-page retry.
       }
     },
-    [projectId],
+    [getIntent, projectId],
   );
 
   /** The session id is the identity from here on; the intent has done its job. */
   const releaseIntent = useCallback(() => {
-    if (!intentRef.current) return;
-    intentRef.current = null;
+    if (!getIntent()) return;
+    intentStateRef.current.value = null;
     try {
       window.sessionStorage.removeItem(intentStorageKey(projectId));
     } catch {
       // Nothing depends on the removal succeeding.
     }
-  }, [projectId]);
+  }, [getIntent, projectId]);
 
-  return { intentRef, claimIntent, releaseIntent };
+  return { getIntent, claimIntent, releaseIntent };
 }
