@@ -85,6 +85,11 @@ export function cmoProjectName(businessName: string): string {
   return `CMO.xyz · ${businessName}`.slice(0, 120);
 }
 
+/** The Cuso channel's name in Sokosumi: "Cuso - acme.io". */
+export function cmoChannelName(businessName: string): string {
+  return `${CUSO_NAME} - ${businessName}`.slice(0, 80);
+}
+
 /**
  * A retry after a turn that saved sections but not the essentials: the
  * research is done, so Cuso only writes what is missing.
@@ -911,6 +916,8 @@ export async function startCmoOnboarding(input: {
       workspaceId: workspace.id,
       projectId: project.id,
       name: CUSO_NAME,
+      roomName: cmoChannelName(businessName),
+      initialRoomMemberIds: [input.userId],
       versionId: CMO_SOKO_BOT_VERSION_ID,
       ...(input.timeZone ? { timezone: input.timeZone } : {}),
     });
@@ -1077,6 +1084,8 @@ export async function provisionPendingCmoProject(input: {
       workspaceId: workspace.id,
       projectId: project.id,
       name: CUSO_NAME,
+      roomName: cmoChannelName(businessName),
+      initialRoomMemberIds: [input.userId],
       versionId: CMO_SOKO_BOT_VERSION_ID,
       ...(input.timeZone ? { timezone: input.timeZone } : {}),
     });
