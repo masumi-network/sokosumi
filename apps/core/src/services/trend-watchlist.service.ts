@@ -19,9 +19,18 @@ import {
 } from "@/clients/trend-providers";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
+import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import {
+  type DiscoveredTrendAccount,
+  type DiscoverNicheTrendAccountsInput,
+  discoverNicheTrendAccounts,
+  extractProfileCandidateFromUrl,
+} from "@/lib/trends/discover";
+import { nicheSeedsForGtmModel } from "@/lib/trends/niche-seeds";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
+import { listCusosWithApprovedStrategy } from "@/services/cmo-cuso.service";
 import {
   bigIntToSafeNumber,
   extractBrandBrainText,
@@ -33,6 +42,12 @@ import {
 
 /** Maximum watched trend accounts allowed per Project (approved product cap). */
 export const MAX_PROJECT_TREND_SOURCES = SOKO_BOT_MAX_PROJECT_TREND_SOURCES;
+
+/** Default active target for automatic discovery, leaving room for manual picks. */
+export const AUTO_DISCOVERY_TARGET_SOURCES = 10;
+
+/** Maximum unseeded CMO projects backfilled per background trend-radar sync tick. */
+export const MAX_BACKFILL_PROJECTS_PER_TICK = 3;
 
 export type TrendSourceAddedBy = "member" | "auto" | "research" | "cuso";
 
@@ -101,6 +116,22 @@ export interface AddProjectTrendSourceInput {
 export interface SeedProjectTrendWatchlistOptions {
   gtmModel?: CmoGtmModel | null;
   now?: Date;
+  /** Skip seeding when this Project already has any watchlist row (active or removed). */
+  onlyIfNeverSeeded?: boolean;
+  /** Run Exa + model niche creator discovery when active sources are below target. Defaults to `true`. */
+  discover?: boolean;
+  /** Target active source count for automatic discovery (capped at `MAX_PROJECT_TREND_SOURCES`). */
+  targetActiveCount?: number;
+  /** Injectable discovery helper for tests. */
+  discoverAccounts?: (
+    input: DiscoverNicheTrendAccountsInput,
+  ) => Promise<DiscoveredTrendAccount[]>;
+}
+
+export interface SeedUnseededCmoWatchlistsResult {
+  checked: number;
+  seededProjects: number;
+  accountsAdded: number;
 }
 
 export interface SeedProjectTrendWatchlistResult {
@@ -687,34 +718,16 @@ export async function seedProjectTrendWatchlist(
     sortedSeedAccountIds.push(link.trendAccountId);
   }
 
-  return prisma.$transaction(async (tx) => {
+  const discoveryTarget = Math.min(
+    MAX_PROJECT_TREND_SOURCES,
+    Math.max(
+      1,
+      Math.trunc(options.targetActiveCount ?? AUTO_DISCOVERY_TARGET_SOURCES),
+    ),
+  );
+
+  const phase1 = await prisma.$transaction(async (tx) => {
     await lockProjectWatchlist(tx, projectId);
-
-    const competitors = await tx.trackedCompetitor.findMany({
-      where: { projectId, removedAt: null },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: COMPETITOR_HANDLES_SELECT,
-    });
-
-    const competitorCandidates: CompetitorHandleCandidate[] = [];
-    const seenCompKeys = new Set<string>();
-    for (const competitor of competitors) {
-      for (const candidate of extractCompetitorHandleCandidates(
-        competitor,
-        gtmModel,
-        orderedPlatforms,
-      )) {
-        const key = `${candidate.platform}:${candidate.canonicalHandle}`;
-        if (seenCompKeys.has(key)) continue;
-        seenCompKeys.add(key);
-        competitorCandidates.push(candidate);
-      }
-    }
-    competitorCandidates.sort(
-      (a, b) =>
-        platformPriorityRank(a.platform, orderedPlatforms) -
-        platformPriorityRank(b.platform, orderedPlatforms),
-    );
 
     const existingSources = await tx.projectTrendSource.findMany({
       where: { projectId },
@@ -743,6 +756,47 @@ export async function seedProjectTrendWatchlist(
         removedHandleKeys.add(handleKey);
       }
     }
+
+    if (options.onlyIfNeverSeeded && existingSources.length > 0) {
+      return {
+        skippedAlreadySeeded: true,
+        added: 0,
+        skippedAlreadyTracked: 0,
+        skippedRemoved: 0,
+        skippedCap: 0,
+        totalActive: activeAccountIds.size,
+        allKnownHandleKeys: new Set([
+          ...activeHandleKeys,
+          ...removedHandleKeys,
+        ]),
+      };
+    }
+
+    const competitors = await tx.trackedCompetitor.findMany({
+      where: { projectId, removedAt: null },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: COMPETITOR_HANDLES_SELECT,
+    });
+
+    const competitorCandidates: CompetitorHandleCandidate[] = [];
+    const seenCompKeys = new Set<string>();
+    for (const competitor of competitors) {
+      for (const candidate of extractCompetitorHandleCandidates(
+        competitor,
+        gtmModel,
+        orderedPlatforms,
+      )) {
+        const key = `${candidate.platform}:${candidate.canonicalHandle}`;
+        if (seenCompKeys.has(key)) continue;
+        seenCompKeys.add(key);
+        competitorCandidates.push(candidate);
+      }
+    }
+    competitorCandidates.sort(
+      (a, b) =>
+        platformPriorityRank(a.platform, orderedPlatforms) -
+        platformPriorityRank(b.platform, orderedPlatforms),
+    );
 
     let activeCount = activeAccountIds.size;
     let added = 0;
@@ -848,14 +902,322 @@ export async function seedProjectTrendWatchlist(
     }
 
     return {
+      skippedAlreadySeeded: false,
       added,
       skippedAlreadyTracked,
       skippedRemoved,
       skippedCap,
       totalActive: activeCount,
-      matchedNicheKeys,
+      allKnownHandleKeys: new Set([...activeHandleKeys, ...removedHandleKeys]),
     };
   });
+
+  if (
+    phase1.skippedAlreadySeeded ||
+    options.discover === false ||
+    phase1.totalActive >= discoveryTarget
+  ) {
+    return {
+      added: phase1.added,
+      skippedAlreadyTracked: phase1.skippedAlreadyTracked,
+      skippedRemoved: phase1.skippedRemoved,
+      skippedCap: phase1.skippedCap,
+      totalActive: phase1.totalActive,
+      matchedNicheKeys,
+    };
+  }
+
+  // 3. Discover public category creators outside any DB lock when the watchlist
+  //    still has room below `discoveryTarget`.
+  const projectContext = await loadDiscoveryProjectContext(
+    projectId,
+    parsedBrain?.channels,
+  );
+  const skipHandleKeys = new Set([
+    ...phase1.allKnownHandleKeys,
+    ...projectContext.ownHandleKeys,
+  ]);
+  const nicheLabels = gtmModel
+    ? matchedNicheKeys
+        .map(
+          (key) =>
+            nicheSeedsForGtmModel(gtmModel).find(
+              (seed) => seed.nicheKey === key,
+            )?.label,
+        )
+        .filter((label): label is string => Boolean(label))
+    : [];
+
+  const discoverAccounts =
+    options.discoverAccounts ?? discoverNicheTrendAccounts;
+  let discovered: DiscoveredTrendAccount[] = [];
+  try {
+    discovered = await discoverAccounts({
+      projectId,
+      businessName: projectContext.businessName,
+      websiteUrl: projectContext.websiteUrl,
+      brandText,
+      gtmModel,
+      platforms: orderedPlatforms,
+      nicheLabels,
+      skipHandleKeys,
+      maxAccounts: discoveryTarget - phase1.totalActive,
+    });
+  } catch (error) {
+    recordCoreWarning(
+      {
+        operation: "trend_watchlist_discover",
+        project: { id: projectId },
+      },
+      {
+        message: "Could not discover niche Trend Radar accounts",
+        why: "Exa or model account discovery threw during watchlist seeding",
+        fix: "Any competitor or curated accounts were kept; discovery can be retried from Trends.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    discovered = [];
+  }
+
+  if (discovered.length === 0) {
+    return {
+      added: phase1.added,
+      skippedAlreadyTracked: phase1.skippedAlreadyTracked,
+      skippedRemoved: phase1.skippedRemoved,
+      skippedCap: phase1.skippedCap,
+      totalActive: phase1.totalActive,
+      matchedNicheKeys,
+    };
+  }
+
+  // 4. Re-lock and insert discovered accounts safely against concurrent edits.
+  const phase2 = await prisma.$transaction(async (tx) => {
+    await lockProjectWatchlist(tx, projectId);
+
+    const existingSources = await tx.projectTrendSource.findMany({
+      where: { projectId },
+      select: {
+        trendAccountId: true,
+        removedAt: true,
+        trendAccount: {
+          select: { platform: true, canonicalHandle: true },
+        },
+      },
+    });
+
+    const activeAccountIds = new Set<string>();
+    const removedAccountIds = new Set<string>();
+    const activeHandleKeys = new Set<string>();
+    const removedHandleKeys = new Set<string>();
+    for (const source of existingSources) {
+      const handleKey = `${fromPrismaTrendPlatform(source.trendAccount.platform)}:${source.trendAccount.canonicalHandle}`;
+      if (source.removedAt === null) {
+        activeAccountIds.add(source.trendAccountId);
+        activeHandleKeys.add(handleKey);
+      } else {
+        removedAccountIds.add(source.trendAccountId);
+        removedHandleKeys.add(handleKey);
+      }
+    }
+
+    let activeCount = activeAccountIds.size;
+    let added = 0;
+    let skippedAlreadyTracked = 0;
+    let skippedRemoved = 0;
+    let skippedCap = 0;
+
+    for (const candidate of discovered) {
+      const handleKey = `${candidate.platform}:${candidate.canonicalHandle}`;
+      if (activeHandleKeys.has(handleKey)) {
+        skippedAlreadyTracked += 1;
+        continue;
+      }
+      if (removedHandleKeys.has(handleKey)) {
+        skippedRemoved += 1;
+        continue;
+      }
+      if (activeCount >= discoveryTarget) {
+        skippedCap += 1;
+        continue;
+      }
+
+      const account = await upsertGlobalTrendAccount(tx, {
+        platform: candidate.platform,
+        canonicalHandle: candidate.canonicalHandle,
+        displayName: candidate.displayName,
+        profileUrl: candidate.profileUrl,
+        reactivateIfInactive: false,
+        now,
+      });
+
+      if (gtmModel && primaryNicheKey) {
+        await tx.trendAccountNiche.upsert({
+          where: {
+            trendAccountId_gtmModel_nicheKey: {
+              trendAccountId: account.id,
+              gtmModel,
+              nicheKey: primaryNicheKey,
+            },
+          },
+          create: {
+            trendAccountId: account.id,
+            gtmModel,
+            nicheKey: primaryNicheKey,
+            isCuratedSeed: false,
+          },
+          update: {},
+        });
+      }
+
+      if (activeAccountIds.has(account.id)) {
+        skippedAlreadyTracked += 1;
+        continue;
+      }
+      if (removedAccountIds.has(account.id)) {
+        skippedRemoved += 1;
+        continue;
+      }
+
+      await tx.projectTrendSource.create({
+        data: {
+          projectId,
+          trendAccountId: account.id,
+          trackedCompetitorId: null,
+          role: candidate.role,
+          addedBy: "auto",
+        },
+      });
+      activeAccountIds.add(account.id);
+      activeHandleKeys.add(handleKey);
+      activeCount += 1;
+      added += 1;
+    }
+
+    return {
+      added,
+      skippedAlreadyTracked,
+      skippedRemoved,
+      skippedCap,
+      totalActive: activeCount,
+    };
+  });
+
+  return {
+    added: phase1.added + phase2.added,
+    skippedAlreadyTracked:
+      phase1.skippedAlreadyTracked + phase2.skippedAlreadyTracked,
+    skippedRemoved: phase1.skippedRemoved + phase2.skippedRemoved,
+    skippedCap: phase1.skippedCap + phase2.skippedCap,
+    totalActive: phase2.totalActive,
+    matchedNicheKeys,
+  };
+}
+
+async function loadDiscoveryProjectContext(
+  projectId: string,
+  brainChannels:
+    | ReadonlyArray<{ name: string; url?: string; note?: string }>
+    | undefined,
+): Promise<{
+  businessName: string | null;
+  websiteUrl: string | null;
+  ownHandleKeys: Set<string>;
+}> {
+  const ownHandleKeys = new Set<string>();
+  for (const channel of brainChannels ?? []) {
+    if (!channel.url) continue;
+    const extracted = extractProfileCandidateFromUrl(channel.url);
+    if (extracted) {
+      ownHandleKeys.add(`${extracted.platform}:${extracted.canonicalHandle}`);
+    }
+  }
+
+  let businessName: string | null = null;
+  let websiteUrl: string | null = null;
+
+  if (typeof prisma?.project?.findUnique === "function") {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: {
+        name: true,
+        websiteUrl: true,
+        socialConnections: {
+          where: { status: "CONNECTED" },
+          select: { provider: true, externalHandle: true },
+        },
+      },
+    });
+    if (project) {
+      businessName = project.name?.trim() || null;
+      websiteUrl = project.websiteUrl?.trim() || null;
+      for (const conn of project.socialConnections ?? []) {
+        const provider = conn.provider.trim().toLowerCase();
+        if (!conn.externalHandle || !isTrendPlatformKey(provider)) continue;
+        const canonicalHandle = canonicalizeTrendHandle(
+          provider,
+          conn.externalHandle,
+        );
+        if (canonicalHandle) {
+          ownHandleKeys.add(`${provider}:${canonicalHandle}`);
+        }
+      }
+    }
+  }
+
+  return { businessName, websiteUrl, ownHandleKeys };
+}
+
+/**
+ * Bounded background backfill for live CMO Projects that have never had their
+ * Trend Radar watchlist seeded yet (zero active or removed `ProjectTrendSource`
+ * rows). Safe to call from `/sync/trend-radar`.
+ */
+export async function seedUnseededCmoTrendWatchlists(
+  options: {
+    maxProjects?: number;
+    shouldContinue?: () => boolean;
+    now?: Date;
+  } = {},
+): Promise<SeedUnseededCmoWatchlistsResult> {
+  const result: SeedUnseededCmoWatchlistsResult = {
+    checked: 0,
+    seededProjects: 0,
+    accountsAdded: 0,
+  };
+  if (!hasTrendWatchlistTables()) return result;
+
+  const maxProjects = Math.max(
+    0,
+    Math.trunc(options.maxProjects ?? MAX_BACKFILL_PROJECTS_PER_TICK),
+  );
+  if (maxProjects === 0) return result;
+
+  const shouldContinue = options.shouldContinue ?? (() => true);
+  const cusos = await listCusosWithApprovedStrategy();
+  let seededAttempted = 0;
+
+  for (const cuso of cusos) {
+    if (seededAttempted >= maxProjects || !shouldContinue()) break;
+    result.checked += 1;
+    if (await isEvalCusoProject(cuso.projectId)) continue;
+    const anySource = await prisma.projectTrendSource.findFirst({
+      where: { projectId: cuso.projectId },
+      select: { id: true },
+    });
+    if (anySource) continue;
+
+    seededAttempted += 1;
+    const seeded = await trySeedProjectTrendWatchlist(cuso.projectId, {
+      onlyIfNeverSeeded: true,
+      now: options.now,
+    });
+    if (seeded && seeded.added > 0) {
+      result.seededProjects += 1;
+      result.accountsAdded += seeded.added;
+    }
+  }
+
+  return result;
 }
 
 /**

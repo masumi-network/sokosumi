@@ -18230,6 +18230,20 @@ export type CmoCompetitors = {
     mapPlayers: Array<string>;
 };
 
+export type ProjectTrendDiscoverResponse = {
+    added: number;
+    sources: Array<ProjectTrendSource>;
+    maxSources: number;
+    remainingSlots: number;
+};
+
+export type ProjectTrendDiscoverRequest = {
+    /**
+     * When true, only discovers accounts if this project has never had any watched account (active or removed).
+     */
+    onlyIfNeverSeeded?: boolean;
+};
+
 export type CmoCheckout = {
     url: string;
 };
@@ -103318,6 +103332,81 @@ export type AddCmoTrendSourceForProjectResponses = {
 };
 
 export type AddCmoTrendSourceForProjectResponse = AddCmoTrendSourceForProjectResponses[keyof AddCmoTrendSourceForProjectResponses];
+
+export type DiscoverCmoTrendWatchlistForProjectData = {
+    body?: ProjectTrendDiscoverRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/watchlist/discover';
+};
+
+export type DiscoverCmoTrendWatchlistForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DiscoverCmoTrendWatchlistForProjectError = DiscoverCmoTrendWatchlistForProjectErrors[keyof DiscoverCmoTrendWatchlistForProjectErrors];
+
+export type DiscoverCmoTrendWatchlistForProjectResponses = {
+    /**
+     * Discovered accounts and updated Trend Radar watchlist
+     */
+    200: {
+        data: ProjectTrendDiscoverResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DiscoverCmoTrendWatchlistForProjectResponse = DiscoverCmoTrendWatchlistForProjectResponses[keyof DiscoverCmoTrendWatchlistForProjectResponses];
 
 export type RemoveCmoTrendSourceForProjectData = {
     body?: never;

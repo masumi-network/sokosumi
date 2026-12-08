@@ -76341,6 +76341,43 @@ export const CmoCompetitorsSchema = {
     ]
 } as const;
 
+export const ProjectTrendDiscoverResponseSchema = {
+    type: 'object',
+    properties: {
+        added: {
+            type: 'integer'
+        },
+        sources: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectTrendSource'
+            }
+        },
+        maxSources: {
+            type: 'integer'
+        },
+        remainingSlots: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'added',
+        'sources',
+        'maxSources',
+        'remainingSlots'
+    ]
+} as const;
+
+export const ProjectTrendDiscoverRequestSchema = {
+    type: 'object',
+    properties: {
+        onlyIfNeverSeeded: {
+            type: 'boolean',
+            description: 'When true, only discovers accounts if this project has never had any watched account (active or removed).'
+        }
+    }
+} as const;
+
 export const CmoCheckoutSchema = {
     type: 'object',
     properties: {
