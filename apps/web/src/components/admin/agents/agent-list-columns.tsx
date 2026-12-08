@@ -5,8 +5,14 @@ import Link from "next/link";
 import type { useFormatter, useTranslations } from "next-intl";
 import { createAppColumnHelper } from "@/components/data-table/create-data-table-hook";
 import DataTableColumnHeader from "@/components/data-table/data-table-column-header";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+
+import {
+  AgentImage,
+  AgentRegistrationLabel,
+  AgentStatusBadge,
+  AgentTypeBadge,
+} from "./agent-registry-badges";
 
 const columnHelper = createAppColumnHelper<AdminAgentListItem>();
 
@@ -17,75 +23,89 @@ export function getAgentListColumns(
   return columnHelper.columns([
     columnHelper.accessor("displayName", {
       id: "displayName",
-      minSize: 140,
-      size: 160,
+      minSize: 200,
+      size: 240,
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={t("displayName")} />
+        <DataTableColumnHeader column={column} title={t("agent")} />
       ),
-      cell: ({ row }) => (
-        <div className="font-medium">{row.original.displayName}</div>
-      ),
+      cell: ({ row }) => {
+        const agent = row.original;
+        return (
+          <div className="flex min-w-0 items-center gap-3">
+            <AgentImage src={agent.displayImage} alt="" className="size-8" />
+            {/* The table sizes columns to content, so cap the text to let
+                long names truncate instead of pushing columns off-screen. */}
+            <div className="max-w-72 min-w-0">
+              <div className="truncate font-medium" title={agent.displayName}>
+                {agent.displayName}
+              </div>
+              {agent.hasOverride ? (
+                <div
+                  className="text-muted-foreground truncate text-xs"
+                  title={agent.registryName}
+                >
+                  {agent.registryName === agent.displayName
+                    ? t("hasOverride")
+                    : t("overrideHint", { name: agent.registryName })}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        );
+      },
       enableSorting: true,
       enableHiding: false,
     }),
 
-    columnHelper.accessor("registryName", {
-      id: "registryName",
-      minSize: 140,
-      size: 160,
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={t("registryName")} />
-      ),
-      cell: ({ row }) => (
-        <span className="text-muted-foreground">
-          {row.original.registryName}
-        </span>
-      ),
-      enableSorting: true,
+    columnHelper.accessor("type", {
+      id: "type",
+      minSize: 90,
+      size: 90,
+      header: () => <span className="text-sm font-medium">{t("type")}</span>,
+      cell: ({ row }) => <AgentTypeBadge type={row.original.type} />,
+      enableSorting: false,
       enableHiding: false,
     }),
 
-    columnHelper.accessor("hasOverride", {
-      id: "hasOverride",
+    columnHelper.accessor("paymentType", {
+      id: "paymentType",
       minSize: 120,
-      size: 130,
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={t("override")} />
+      size: 120,
+      header: () => (
+        <span className="text-sm font-medium">{t("registration")}</span>
       ),
-      cell: ({ row }) =>
-        row.original.hasOverride ? (
-          <Badge variant="secondary">{t("hasOverride")}</Badge>
-        ) : (
-          <span className="text-muted-foreground text-sm">
-            {t("noOverride")}
-          </span>
-        ),
-      enableSorting: true,
+      cell: ({ row }) => (
+        <AgentRegistrationLabel paymentType={row.original.paymentType} />
+      ),
+      enableSorting: false,
       enableHiding: false,
     }),
 
     columnHelper.accessor("status", {
       id: "status",
-      minSize: 100,
-      size: 110,
+      minSize: 120,
+      size: 120,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t("status")} />
       ),
-      cell: ({ row }) => row.original.status,
+      cell: ({ row }) => <AgentStatusBadge status={row.original.status} />,
       enableSorting: true,
       enableHiding: false,
     }),
 
     columnHelper.accessor("createdAt", {
       id: "createdAt",
-      minSize: 140,
-      size: 160,
+      minSize: 110,
+      size: 110,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t("created")} />
       ),
       cell: ({ row }) => (
-        <span className="text-muted-foreground">
-          {formatter.dateTime(row.original.createdAt, "dateTimeMedium")}
+        <span
+          className="text-muted-foreground whitespace-nowrap"
+          title={formatter.dateTime(row.original.createdAt, "dateTimeMedium")}
+        >
+          {formatter.dateTime(row.original.createdAt, { dateStyle: "medium" })}
         </span>
       ),
       enableSorting: true,
