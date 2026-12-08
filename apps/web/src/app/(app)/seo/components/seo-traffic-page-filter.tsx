@@ -1,4 +1,5 @@
 "use client";
+import { SearchIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/popover";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import { SEO_MAX_PAGES } from "./seo-form-model";
+import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
 
 const scopes = ["site", "selected"] as const;
 type Scope = (typeof scopes)[number];
@@ -30,6 +32,7 @@ export function SeoTrafficPageFilter({
   onApply: (urls: string[]) => void;
 }) {
   const t = useTranslations("App.Seo");
+  const tSearch = useTranslations("App.PageSearch");
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -74,12 +77,32 @@ export function SeoTrafficPageFilter({
             align="start"
             className="w-80 max-w-[calc(100vw-2rem)] space-y-3"
           >
-            <Input
-              aria-label={t("siteTraffic.find")}
-              placeholder={t("siteTraffic.find")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <div className="relative">
+              <SearchIcon
+                aria-hidden="true"
+                className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
+              />
+              <Input
+                type="search"
+                aria-label={t("siteTraffic.find")}
+                placeholder={t("siteTraffic.find")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className={`${SEO_SEARCH_INPUT_CLASS} ps-9 pe-8 [&::-webkit-search-cancel-button]:hidden`}
+              />
+              {search ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label={tSearch("clear")}
+                  className="absolute end-0 top-1/2 size-10 -translate-y-1/2 md:end-1 md:size-8"
+                  onClick={() => setSearch("")}
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              ) : null}
+            </div>
             <fieldset className="max-h-56 space-y-1 overflow-y-auto">
               <legend className="sr-only">{t("siteTraffic.selected")}</legend>
               {!matches.length && (

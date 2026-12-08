@@ -12,8 +12,11 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type { SeoPlanPriority } from "./seo-plan-message-model";
 
+/** Delay before showing an SEO tooltip so moving the pointer across controls never flashes hints. */
+const SEO_TOOLTIP_DELAY_MS = 300;
+
 /**
- * Instant hover/focus explanation for SEO badges, pills, rank numbers, and compact labels.
+ * Calm, non-blocking hover/focus explanation for SEO badges, pills, rank numbers, and compact labels.
  * Passes children through unchanged when `content` is empty.
  */
 export function SeoTooltip({
@@ -31,13 +34,15 @@ export function SeoTooltip({
 }) {
   if (!content) return children;
   return (
-    <Tooltip>
+    <Tooltip delayDuration={SEO_TOOLTIP_DELAY_MS} disableHoverableContent>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent
         side={side}
         align={align}
+        sideOffset={6}
+        hideArrow
         lang={lang}
-        className="max-w-xs leading-snug"
+        className="bg-popover text-popover-foreground border-border pointer-events-none max-w-60 border px-2.5 py-1 font-normal leading-snug shadow-sm"
       >
         {content}
       </TooltipContent>

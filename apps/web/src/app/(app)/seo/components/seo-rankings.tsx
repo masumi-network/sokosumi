@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useState } from "react";
 import { flushSync } from "react-dom";
+import { PageSearchActions } from "@/components/page-search-actions";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -123,7 +124,7 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
 
   return (
     <div className="stagger min-w-0 space-y-6 pb-20">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <fieldset
           className={cn(
             SEGMENTED_CONTROL_CLASS_NAME,
@@ -155,9 +156,14 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
             </button>
           ))}
         </fieldset>
-        <div className="w-full empty:hidden sm:ms-auto sm:w-72">
-          <SeoQueryFilter model={model} rows={filterRows} mode={section} />
-        </div>
+        <PageSearchActions className="sm:w-auto">
+          <SeoQueryFilter
+            model={model}
+            rows={filterRows}
+            mode={section}
+            inToolbar
+          />
+        </PageSearchActions>
       </div>
 
       {/* Ideas subtab leads with the filtered Opportunity map (defaulting to Recommended so it stays legible). */}

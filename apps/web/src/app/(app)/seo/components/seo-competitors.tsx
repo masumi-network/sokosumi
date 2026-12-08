@@ -3,10 +3,9 @@
 import { ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Fragment, useState } from "react";
+import { PageSearchField } from "@/components/page-search-field";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -32,6 +31,7 @@ import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoCompetitorsExport } from "./seo-export-model";
 import { seoStrategyRows } from "./seo-places-model";
+import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
 import { SeoRankPill } from "./seo-rank-pill";
 import { SeoRowMenu } from "./seo-row-menu";
 import { seoRunsNameSpan } from "./seo-runs-model";
@@ -230,15 +230,14 @@ export function SeoCompetitors({
       {!hideInlineSearch &&
       (sites.length > visible || model.competitorSearch) ? (
         <div className="px-2 pb-3">
-          <Label htmlFor="seo-competitor-search" className="sr-only">
-            {t("search")}
-          </Label>
-          <Input
+          <PageSearchField
             id="seo-competitor-search"
-            type="search"
+            aria-label={t("search")}
             value={model.competitorSearch}
-            onChange={(event) => model.setCompetitorSearch(event.target.value)}
+            onValueChange={model.setCompetitorSearch}
             placeholder={t("competitors.searchPlaceholder")}
+            className="w-full sm:max-w-sm"
+            inputClassName={SEO_SEARCH_INPUT_CLASS}
           />
         </div>
       ) : null}
