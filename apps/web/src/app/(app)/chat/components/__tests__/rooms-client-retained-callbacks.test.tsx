@@ -659,6 +659,22 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
       expectedReads: 2,
     },
     {
+      // A reply is never a room row, so its patch leaves the room read alone.
+      event: "a reaction patch on a thread reply",
+      deliver: () =>
+        realtime().onMessage?.(
+          chatRoomMessageEventDataSchema.parse({
+            eventType: "reaction",
+            roomId: "room-channel",
+            messageId: "reply-1",
+            parentMessageId: "m2",
+            patch: { reactions: unloadedReactionRow.reactions },
+          }),
+        ),
+      freshMessages: [message("m0", 0), ...messages],
+      expectedReads: 1,
+    },
+    {
       event: "an unchanged reaction on a loaded row",
       deliver: () =>
         realtime().onMessage?.(

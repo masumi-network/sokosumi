@@ -68,7 +68,12 @@ vi.mock("../thread-panel", () => ({
     replies,
   }: ComponentProps<typeof ThreadPanel>) => (
     <div data-testid="thread-panel">
-      <span data-testid="thread-parent">{parentMessage?.content}</span>
+      <span
+        data-testid="thread-parent"
+        data-reactions={parentMessage?.reactions.length}
+      >
+        {parentMessage?.content}
+      </span>
       {replies.map((reply) => (
         <span
           key={reply.id}
@@ -240,6 +245,9 @@ describe("RoomsClient realtime message handler", () => {
         .getAllByTestId("room-row")
         .map((row) => row.getAttribute("data-reactions")),
     ).toEqual(["1", "0"]);
+    expect(
+      screen.getByTestId("thread-parent").getAttribute("data-reactions"),
+    ).toBe("1");
     expect(rowContents()).toEqual(["p1:body p1", "m2:body m2"]);
   });
 
