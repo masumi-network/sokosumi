@@ -62,6 +62,8 @@ Return the cleanup from the setup that opened an external request or registered 
 
 When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use `biome-ignore lint/correctness/useExhaustiveDependencies(dependency)` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Name the dependency and give the reason in the directive. Never accept Biome's `.current` unsafe fix or silence an intentional trigger with a dead `void dep;` statement.
 
+An effect may need to react to a successful fetch even when React Query's structural sharing keeps the data reference stable. Keep `dataUpdatedAt` as the trigger when a refresh must retry a side effect, and test two fetch results that share the same data reference.
+
 When moving a timer to a primitive, preserve its first tick and what restarts it. Use a `resetKey` when the previous effect opened a new timer on an input change. Read absolute deadlines and browser values in timer setup so Activity reveal samples them again. Document visibility and Activity visibility are separate. A hidden tab can still poll, while a hidden Activity tree runs its effect cleanup.
 
 For debounced URL updates, cancel on the route key changing and in the `popstate` handler. Back and Forward can fire with the same query values. Use `useScheduledTimeout` when a new event replaces the previous timer. Check for overlapping callbacks before migrating an existing timer that only clears its latest handle.

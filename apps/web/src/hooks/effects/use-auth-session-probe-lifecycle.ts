@@ -32,5 +32,5 @@ export function useAuthSessionProbeLifecycle(
       mountedRef.current = false;
       probeGenerationRef.current += 1;
     };
-  }, [probe]);
+  }, [mountedRef, probeGenerationRef, probe]);
 }

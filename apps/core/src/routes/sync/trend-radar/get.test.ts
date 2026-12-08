@@ -5,11 +5,16 @@ import { coreLogEvents } from "@/test/core-log";
 import mountGetTrendRadarSync, { TREND_RADAR_SYNC_LOCK_KEY } from "./get";
 
 const pollDue = vi.hoisted(() => vi.fn());
+const seedUnseeded = vi.hoisted(() => vi.fn());
 const reportWork = vi.hoisted(() => vi.fn());
 const seen = vi.hoisted(() => ({ lockKey: "", errorDetail: "" }));
 
 vi.mock("@/services/trend-ingestion.service", () => ({
   pollDueTrendAccounts: pollDue,
+}));
+
+vi.mock("@/services/trend-watchlist.service", () => ({
+  seedUnseededCmoTrendWatchlists: seedUnseeded,
 }));
 
 vi.mock("../handler.js", () => ({
@@ -48,6 +53,11 @@ describe("GET /sync/trend-radar", () => {
     vi.clearAllMocks();
     seen.lockKey = "";
     seen.errorDetail = "";
+    seedUnseeded.mockResolvedValue({
+      checked: 2,
+      seededProjects: 1,
+      accountsAdded: 6,
+    });
     pollDue.mockResolvedValue({
       claimed: 5,
       polled: 2,
@@ -74,6 +84,13 @@ describe("GET /sync/trend-radar", () => {
     expect(seen.lockKey).toBe(TREND_RADAR_SYNC_LOCK_KEY);
     expect(seen.lockKey).toBe("trend-radar-sync");
     expect(seen.errorDetail).toBe("safe-fields");
+    expect(seedUnseeded).toHaveBeenCalledOnce();
+    expect(seedUnseeded).toHaveBeenCalledWith({
+      shouldContinue: expect.any(Function),
+    });
+    expect(seedUnseeded.mock.invocationCallOrder[0]).toBeLessThan(
+      pollDue.mock.invocationCallOrder[0] ?? 0,
+    );
     expect(pollDue).toHaveBeenCalledOnce();
     expect(pollDue).toHaveBeenCalledWith({
       shouldContinue: expect.any(Function),

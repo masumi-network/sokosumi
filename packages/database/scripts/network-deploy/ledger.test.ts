@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { digest } from "../network-rehearsal/catalog.js";
+import { classifyLedger } from "./ledger.js";
+
+const history = ["baseline", "second", "third"].map((name) => ({
+  name,
+  checksum: digest(name),
+}));
+function finished(index: number) {
+  return {
+    ...history[index],
+    id: String(index),
+    started: "01",
+    finished: "02",
+    rolledBack: null,
+    steps: 1,
+  };
+}
+
+describe("migration ledger prefix", () => {
+  it("requires a finished baseline even for an empty artifact", () => {
+    expect(classifyLedger([], []).state).toBe("L-EMPTY");
+    expect(
+      classifyLedger(
+        [{ ...finished(0), finished: null, rolledBack: "03" }],
+        history,
+      ).state,
+    ).toBe("L-EMPTY");
+  });
+  it("admits only a nonempty exact prefix or the complete history", () => {
+    expect(classifyLedger([finished(0)], history).state).toBe("L-PENDING");
+    expect(
+      classifyLedger(
+        history.map((_, i) => finished(i)),
+        history,
+      ).state,
+    ).toBe("L-CURRENT");
+  });
+  it("refuses foreign, out-of-order, duplicate, missing and ahead migrations", () => {
+    for (const rows of [
+      [{ ...finished(0), name: "BASELINE" }],
+      [finished(1), finished(0)],
+      [finished(0), { ...finished(0), id: "another" }],
+      [finished(0), finished(2)],
+      [
+        finished(0),
+        finished(1),
+        finished(2),
+        { ...finished(2), id: "extra", name: "new" },
+      ],
+    ])
+      expect(classifyLedger(rows, history).state).toBe("L-MISMATCH");
+  });
+  it("compares the full checksum of a finished migration", () => {
+    expect(
+      classifyLedger([{ ...finished(0), checksum: digest("other") }], history)
+        .state,
+    ).toBe("L-MISMATCH");
+  });
+  it("refuses an unfinished attempt even after a matching prefix", () => {
+    expect(
+      classifyLedger([finished(0), { ...finished(1), finished: null }], history)
+        .state,
+    ).toBe("L-UNFINISHED");
+  });
+  it("requires a lower-case checksum", () => {
+    expect(
+      classifyLedger(
+        [{ ...finished(0), checksum: history[0].checksum.toUpperCase() }],
+        history,
+      ).state,
+    ).toBe("L-CORRUPT");
+  });
+  it.each([{ checksum: "short" }, { steps: -1 }])(
+    "validates a rolled-back-only row with %o",
+    (damage) => {
+      expect(
+        classifyLedger(
+          [{ ...finished(0), finished: null, rolledBack: "03", ...damage }],
+          history,
+        ).state,
+      ).toBe("L-CORRUPT");
+    },
+  );
+  it("refuses contradictory or malformed rows, including rolled-back attempts", () => {
+    for (const damage of [
+      { finished: "02", rolledBack: "03" },
+      { id: "" },
+      { name: "" },
+      { started: "" },
+      { steps: -1 },
+      { checksum: "short" },
+    ]) {
+      expect(
+        classifyLedger([{ ...finished(0), ...damage }], history).state,
+      ).toBe("L-CORRUPT");
+    }
+    expect(classifyLedger([finished(0), finished(0)], history).state).toBe(
+      "L-CORRUPT",
+    );
+  });
+});

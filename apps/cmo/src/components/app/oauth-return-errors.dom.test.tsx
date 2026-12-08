@@ -84,6 +84,7 @@ function stubActions(): CmoAppActions {
     },
     trends: {
       loadWatchlist: async () => ({ watchlist: null, error: null }),
+      discoverSources: async () => ({ result: null, error: null }),
       addSource: async () => ({ source: null, watchlist: null, error: null }),
       removeSource: async () => ({ removedId: null, error: null }),
       loadBreakouts: async () => ({ data: null, error: null }),

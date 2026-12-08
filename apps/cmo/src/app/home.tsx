@@ -52,6 +52,7 @@ import {
   createNewsletterIssue,
   declineDraft,
   disconnectChannel,
+  discoverTrendWatchlist,
   editDraft,
   finishAccounts,
   fixBrandSection,
@@ -469,6 +470,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         },
         trends: {
           loadWatchlist: loadTrendWatchlist.bind(null, projectId),
+          discoverSources: discoverTrendWatchlist.bind(null, projectId),
           addSource: addTrendSource.bind(null, projectId),
           removeSource: removeTrendSource.bind(null, projectId),
           loadBreakouts: loadTrendBreakouts.bind(null, projectId),
