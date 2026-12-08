@@ -448,15 +448,19 @@ export async function admitJevRequest(input: {
       });
       if (currentEpoch !== input.preparedEpoch) return null;
 
+      // The first attempt is unconditional; every retry is checked against
+      // the deadline after its backoff, so a late wake cannot mint a grant
+      // past the budget and skip the timeout warning.
       let backoffMs = 10;
       for (;;) {
         const result = await tryAdmission(currentEpoch);
         if (result !== LOCK_BUSY) return result;
-        if (performance.now() >= deadline) break;
 
-        const remainingMs = Math.max(1, deadline - performance.now());
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) break;
         await delay(Math.min(backoffMs * (1 + Math.random()), remainingMs));
         backoffMs = Math.min(backoffMs * 2, 100);
+        if (performance.now() >= deadline) break;
       }
 
       const now = performance.now();

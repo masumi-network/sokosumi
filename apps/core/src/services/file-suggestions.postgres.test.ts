@@ -1505,6 +1505,45 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
     }
   }, 15_000);
 
+  it("gives a caller whose budget ran out in the queue one lock attempt", async () => {
+    // The head of the queue holds the advisory lock but stalls on the table
+    // past every queued caller's budget. Once it commits the lock is free,
+    // and each expired caller still gets its one attempt, so it is admitted
+    // rather than refused without asking.
+    const { ADMISSION_LOCK_WAIT_MS } = await import(
+      "@/lib/files/jev-admission"
+    );
+    const { testSchemaNames } = await import("@/test/split-layout");
+    const report = vi.spyOn(Sentry, "captureMessage");
+    const blocker = new Client({ connectionString: process.env.DATABASE_URL });
+
+    await blocker.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(
+        `LOCK TABLE "${testSchemaNames().DATABASE_SCHEMA_SHARED}".file_authorization_admission IN ACCESS EXCLUSIVE MODE`,
+      );
+
+      const startedAt = performance.now();
+      const burst = Promise.all(Array.from({ length: 3 }, () => admit(10)));
+      // Past every caller's budget, but inside the head's transaction timeout.
+      await new Promise((resolve) =>
+        setTimeout(resolve, ADMISSION_LOCK_WAIT_MS + 300),
+      );
+      await blocker.query("COMMIT");
+      const grants = await burst;
+
+      expect(performance.now() - startedAt).toBeGreaterThan(
+        ADMISSION_LOCK_WAIT_MS,
+      );
+      expect(grants.every((grant) => grant !== null)).toBe(true);
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      await blocker.end();
+      report.mockRestore();
+    }
+  }, 15_000);
+
   it("admits a whole search wave at once, not one of it", async () => {
     // `rerankFileCandidates` fires `PER_QUERY_MAX_CONCURRENT` admissions in
     // one `Promise.all`, so this is one ordinary search, not a stress test.
