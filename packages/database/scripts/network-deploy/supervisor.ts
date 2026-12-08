@@ -124,7 +124,7 @@ async function supervise(
       return childRan || role === "preprod" ? 1 : 2;
     };
 
-    status("failed");
+    status("unknown");
     const before = await transaction(
       db,
       async () => {
@@ -176,6 +176,11 @@ async function supervise(
           !matching(state.record) ||
           state.record.checkpoint?.ledger !== before.digest ||
           state.record.checkpoint.artifact !== artifact.digest
+        )
+          return false;
+        if (
+          role === "preprod" &&
+          (await resetActive(db, state.record.bindings))
         )
           return false;
         const observation = await inspect(state.record);

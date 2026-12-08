@@ -589,6 +589,224 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       deadline,
     );
 
+    it(
+      "fails with unknown outcome when a ledger read rejects on a live session",
+      async () => {
+        await layout();
+        await history(null);
+        await pause("paused");
+        const id = (await sql(`SELECT id FROM ${ledger("preprod")}`)).rows[0]
+          .id;
+        const decode = pg.types.getTypeParser(pg.types.builtins.VARCHAR);
+        pg.types.setTypeParser(pg.types.builtins.VARCHAR, (value: string) => {
+          if (value === id) throw new Error("Row decoding failed.");
+          return decode(value);
+        });
+        try {
+          expect(await run()).toBe(1);
+        } finally {
+          pg.types.setTypeParser(pg.types.builtins.VARCHAR, decode);
+        }
+        expect(lines).toContain("deployment outcome unknown");
+        expect(lines).toContain("step=preprod status=unknown");
+        expect(await applied("mainnet")).toBe(true);
+        expect(await applied("preprod")).toBe(false);
+        expect(await checkpointRole()).toBeNull();
+        expect((await sql("SELECT 1")).rowCount).toBe(1);
+      },
+      deadline,
+    );
+
+    it.each(["open", "paused"])(
+      "defers a fenced Preprod retry with pause %s",
+      async (cursor) => {
+        await layout();
+        await history(null);
+        await pause(cursor);
+        const refusedPort = await freePort();
+        let first = true;
+        expect(
+          await run({
+            child: async (args) => {
+              if (
+                args.destination.role !== "preprod" ||
+                !first ||
+                args.destination.transport !== "tls"
+              )
+                return runDeployChild(args);
+              first = false;
+              const url = new URL(args.destination.prismaUrl);
+              url.port = String(refusedPort);
+              return runDeployChild({
+                ...args,
+                destination: { ...args.destination, prismaUrl: url.href },
+              });
+            },
+            delaysMs: [10],
+            wait: async () => {
+              await sql(
+                "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
+              );
+            },
+          }),
+        ).toBe(cursor === "paused" ? 0 : 1);
+        expect(await applied("mainnet")).toBe(true);
+        expect(await applied("preprod")).toBe(false);
+        expect(lines).toContain("step=preprod status=deferred");
+        expect(await checkpointRole()).toBe("preprod");
+        expect(
+          (
+            await sql(
+              `SELECT FROM ${ledger("preprod")} WHERE migration_name=$1`,
+              [next],
+            )
+          ).rowCount,
+        ).toBe(0);
+      },
+      deadline,
+    );
+
+    it(
+      "excludes a second deploy during backoff and completes the first run",
+      async () => {
+        await layout();
+        await history(createTable, null);
+        const refusedPort = await freePort();
+        let first = true;
+        expect(
+          await run({
+            child: async (args) => {
+              if (!first || args.destination.transport !== "tls")
+                return runDeployChild(args);
+              first = false;
+              const url = new URL(args.destination.prismaUrl);
+              url.port = String(refusedPort);
+              return runDeployChild({
+                ...args,
+                destination: { ...args.destination, prismaUrl: url.href },
+              });
+            },
+            delaysMs: [10],
+            wait: async () => {
+              const before = await takeSnapshot();
+              expect(await run()).toBe(75);
+              expect(await takeSnapshot()).toBe(before);
+              expect(await checkpointRole()).toBe("shared");
+              expect(await applied("shared")).toBe(false);
+            },
+          }),
+        ).toBe(0);
+        expect(await applied("shared")).toBe(true);
+        expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it(
+      "keeps a committed checkpoint open when the placement session ends during a running child",
+      async () => {
+        await layout();
+        await history(
+          "SELECT pg_catalog.pg_advisory_xact_lock(18003); " + createTable,
+          null,
+        );
+        await witness(async (gate) => {
+          await gate.query("SELECT pg_catalog.pg_advisory_lock(18003)");
+          const supervisor = run();
+          try {
+            await expect
+              .poll(
+                async () =>
+                  (
+                    await sql(
+                      "SELECT FROM pg_catalog.pg_locks WHERE database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) AND objid=18003 AND NOT granted",
+                    )
+                  ).rowCount,
+                { timeout: 30_000 },
+              )
+              .toBe(1);
+            expect(await checkpointRole()).toBe("shared");
+            expect(
+              (
+                await sql(
+                  "SELECT pg_catalog.pg_terminate_backend(pid,5000) AS ended FROM pg_catalog.pg_stat_activity WHERE datname=current_database() AND application_name='network-rehearsal'",
+                )
+              ).rows.some(({ ended }) => ended),
+            ).toBe(true);
+          } finally {
+            await gate.query("SELECT pg_catalog.pg_advisory_unlock(18003)");
+            await supervisor;
+          }
+          expect(await supervisor).toBe(1);
+        });
+        expect(lines).toContain("deployment outcome unknown");
+        expect(lines).toContain("step=shared status=unknown");
+        expect(await checkpointRole()).toBe("shared");
+        expect(await applied("shared")).toBe(true);
+        expect(await applied("mainnet")).toBe(false);
+        expect(await applied("preprod")).toBe(false);
+        expect(await run()).toBe(2);
+        expect(lines.join(" ")).toContain("reconcile");
+      },
+      deadline,
+    );
+
+    it(
+      "rolls back an uncommitted checkpoint after session loss and permits the next deploy",
+      async () => {
+        await layout();
+        await history(createTable, null);
+        const checkpoint = record.checkpoint;
+        let committed: string | null | undefined;
+        let ended = false;
+        vi.spyOn(record, "checkpoint").mockImplementation(async (...args) => {
+          const result = await checkpoint(...args);
+          committed = await checkpointRole();
+          ended = (
+            await sql(
+              "SELECT pg_catalog.pg_terminate_backend(pid,5000) AS ended FROM pg_catalog.pg_stat_activity WHERE datname=current_database() AND application_name='network-rehearsal'",
+            )
+          ).rows.some(({ ended }) => ended);
+          return result;
+        });
+        expect(await run()).toBe(1);
+        expect(committed).toBeNull();
+        expect(ended).toBe(true);
+        expect(lines).toContain("deployment outcome unknown");
+        expect(lines).toContain("step=shared status=unknown");
+        expect(await checkpointRole()).toBeNull();
+        expect(await applied("shared")).toBe(false);
+        vi.restoreAllMocks();
+        expect(await run()).toBe(0);
+        expect(await applied("shared")).toBe(true);
+        expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it(
+      "reseals a table removal in the Network history and preserves the completed second run",
+      async () => {
+        await layout();
+        await history(null, "DROP TABLE sentinel;");
+        expect(await run()).toBe(0);
+        expect(await applied("mainnet")).toBe(true);
+        expect(await applied("preprod")).toBe(true);
+        expect(
+          (
+            await sql(
+              "SELECT to_regclass('mainnet.sentinel') IS NULL AND to_regclass('preprod.sentinel') IS NULL AS removed",
+            )
+          ).rows[0].removed,
+        ).toBe(true);
+        expect(await checkpointRole()).toBeNull();
+        const before = await takeSnapshot();
+        expect(await run()).toBe(0);
+        expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
     it.each([
       "unchanged",
       "before backoff",
