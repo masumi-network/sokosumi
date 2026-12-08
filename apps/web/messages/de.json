@@ -12358,6 +12358,7 @@
           "never": "nie",
           "empty": "Es sind noch keine automatischen Prüfungen eingerichtet.",
           "lastSelfStarted": "Zuletzt {when} von sich aus aktiv geworden.",
+          "neverSelfStarted": "Bisher noch nicht von sich aus aktiv geworden.",
           "lateWarning": "{count, plural, one {# Prüfung ist überfällig} other {# Prüfungen sind überfällig}} — die Automatik läuft möglicherweise nicht.",
           "ran": "lief {when}",
           "due": "fällig {when}",

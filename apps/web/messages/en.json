@@ -12358,6 +12358,7 @@
           "never": "never",
           "empty": "No automated checks are set up yet.",
           "lastSelfStarted": "Last acted on its own {when}.",
+          "neverSelfStarted": "It hasn't acted on its own yet.",
           "lateWarning": "{count, plural, one {# check is overdue} other {# checks are overdue}} — the automation may not be running.",
           "ran": "ran {when}",
           "due": "due {when}",

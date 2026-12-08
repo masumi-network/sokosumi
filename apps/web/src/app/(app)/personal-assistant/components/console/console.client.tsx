@@ -354,6 +354,7 @@ export function SokoBotConsole({
   // `botFaceSeed`: that derives a `defaultOrbSeed`, and Core's fallback is the
   // raw `orb:` id, so the two would draw different orbs for the same bot.
   const seed = bot.avatarSeed ?? `orb:${bot.userId ?? bot.id}`;
+  const hasMemory = bot.memory ? hasMemoryEntries(bot.memory.markdown) : false;
   const [isOpeningChat, startOpeningChat] = useTransition();
   // The page loads every section in one go, so Try again loads it again.
   const [isReloading, startReloading] = useTransition();
@@ -557,10 +558,11 @@ export function SokoBotConsole({
                 <HolderSection
                   title={t("Memory.title")}
                   description={t("Memory.description")}
-                  aside={canManage ? <ResetMemoryButton /> : null}
+                  // Nothing to forget yet, so nothing to reset.
+                  aside={canManage && hasMemory ? <ResetMemoryButton /> : null}
                 >
                   <HolderPanel>
-                    {bot.memory && hasMemoryEntries(bot.memory.markdown) ? (
+                    {bot.memory && hasMemory ? (
                       <div className="space-y-3">
                         <p className="text-muted-foreground text-xs">
                           {t("Memory.updated")}{" "}

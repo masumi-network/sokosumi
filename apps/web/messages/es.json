@@ -12358,6 +12358,7 @@
           "never": "nunca",
           "empty": "Aún no hay comprobaciones automáticas configuradas.",
           "lastSelfStarted": "Actuó por su cuenta por última vez {when}.",
+          "neverSelfStarted": "Todavía no ha actuado por su cuenta.",
           "lateWarning": "{count, plural, one {# comprobación está atrasada} other {# comprobaciones están atrasadas}} — puede que la automatización no esté funcionando.",
           "ran": "se ejecutó {when}",
           "due": "toca {when}",

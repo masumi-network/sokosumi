@@ -222,6 +222,17 @@ function consoleElement(overrides: Partial<SokoBotConsoleProps>) {
   );
 }
 
+function withMemory(state: SokoBotChatState): SokoBotChatState {
+  state.bot.memory = {
+    markdown: renderSokoBotMemory({
+      ...createEmptySokoBotMemory(),
+      preferences: ["Short replies"],
+    }),
+    createdAt: "2026-10-29T12:00:00Z",
+  } as NonNullable<SokoBotChatState["bot"]["memory"]>;
+  return state;
+}
+
 function renderConsole(overrides: Partial<SokoBotConsoleProps>) {
   return render(consoleElement(overrides));
 }
@@ -234,7 +245,10 @@ describe("SokoBotConsole", () => {
   });
 
   it("offers archive, delete and memory reset to a manager of a shared bot", () => {
-    renderConsole({ canManage: true });
+    renderConsole({
+      canManage: true,
+      initialState: withMemory(chatState(true)),
+    });
     expect(screen.getByTestId("archive")).toHaveTextContent(BOT_ID);
     expect(screen.getByTestId("delete")).toBeInTheDocument();
     expect(screen.getByTestId("reset")).toBeInTheDocument();
@@ -243,8 +257,23 @@ describe("SokoBotConsole", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers no memory reset while the bot remembers nothing", () => {
+    renderConsole({ canManage: true });
+    expect(screen.queryByTestId("reset")).not.toBeInTheDocument();
+    const state = chatState(true);
+    state.bot.memory = {
+      markdown: renderSokoBotMemory(createEmptySokoBotMemory()),
+      createdAt: "2026-10-29T12:00:00Z",
+    } as NonNullable<SokoBotChatState["bot"]["memory"]>;
+    renderConsole({ canManage: true, initialState: state });
+    expect(screen.queryByTestId("reset")).not.toBeInTheDocument();
+  });
+
   it("hides archive, delete and memory reset from a member who cannot manage", () => {
-    renderConsole({ canManage: false });
+    renderConsole({
+      canManage: false,
+      initialState: withMemory(chatState(true)),
+    });
     expect(screen.queryByTestId("archive")).not.toBeInTheDocument();
     expect(screen.queryByTestId("delete")).not.toBeInTheDocument();
     expect(screen.queryByTestId("reset")).not.toBeInTheDocument();
@@ -264,7 +293,11 @@ describe("SokoBotConsole", () => {
   });
 
   it("keeps those controls on any other shared bot", () => {
-    renderConsole({ canManage: true, cmoProjectId: null });
+    renderConsole({
+      canManage: true,
+      cmoProjectId: null,
+      initialState: withMemory(chatState(true)),
+    });
     expect(screen.queryByTestId("cmo-project-banner")).not.toBeInTheDocument();
     for (const id of ["archive", "delete", "reset", "proactive"]) {
       expect(screen.getByTestId(id)).toBeInTheDocument();
