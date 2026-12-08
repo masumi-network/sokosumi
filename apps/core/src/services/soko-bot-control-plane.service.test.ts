@@ -8270,6 +8270,26 @@ describe("SET_VERSION and fleet migration", () => {
     ]);
   });
 
+  it("rejects bulk migrations across CMO and Soko Bot profiles", async () => {
+    await expect(
+      new SokoBotControlPlane().migrateVersions({
+        operatorId: "admin_1",
+        fromVersionId: "cmo-v30",
+        toVersionId: "v40",
+        reason: "Should fail cross-profile guard",
+      }),
+    ).rejects.toThrow(/across CMO and Soko Bot profiles/);
+
+    await expect(
+      new SokoBotControlPlane().migrateVersions({
+        operatorId: "admin_1",
+        fromVersionId: "v40",
+        toVersionId: "cmo-v32",
+        reason: "Should fail cross-profile guard",
+      }),
+    ).rejects.toThrow(/across CMO and Soko Bot profiles/);
+  });
+
   it("posts nothing unless asked to", async () => {
     botFindManyMock.mockResolvedValue([{ id: BOT_ID, versionId: "v16" }]);
     botFindUniqueMock.mockImplementation(async ({ where }) =>

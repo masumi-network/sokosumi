@@ -514,6 +514,11 @@ export {
   cmoCompactProduction,
 } from "./versions/cmo-v26-skills.js";
 export {
+  CMO_DAILY_WATCH_V32_SKILL,
+  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
+  cmoUsesEditorialCraft,
+} from "./versions/cmo-v32-skills.js";
+export {
   CMO_VIDEO_SHAPES,
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,

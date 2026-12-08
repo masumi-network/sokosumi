@@ -51,7 +51,15 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
       ALL_VERSIONS.filter((version) => version.deferredTools === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["v40", "v41", "v42", "cmo-v29", "cmo-v30", "cmo-v31"]);
+    ).toEqual([
+      "v40",
+      "v41",
+      "v42",
+      "cmo-v29",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+    ]);
   });
 
   it("keeps both core lists deduplicated, valid capabilities, and <= 30 offered tools", () => {
