@@ -103,6 +103,7 @@ function handler(_req, res) {
 ## Security
 
 - **Redirect targets keep the host.** Never build a redirect as `new URL(requestPath, base)`: a path like `//evil.example/x` is protocol-relative, so only the scheme survives and the target leaves the site. Strip leading `/` and `\` from the path, assign it to `target.pathname`, and assert `new URL(location).host` in the test.
+- **Redact a caught error without assigning to a read-only `message`.** A `DOMException`'s `message` is a getter, so assigning to it throws a `TypeError` that replaces the original error. When the error has no writable own `message`, throw a new `Error` with the redacted text and the same `name` (`apps/cmo-cli/src/mcp/client.ts`).
 
 ## Testing Guidelines
 
@@ -114,6 +115,8 @@ function handler(_req, res) {
 - **Unit test dependencies**: Use fake timers or an injected clock. Mock network calls, worker threads or child processes (such as `verifyArtifact`'s Prisma config workers when testing downstream supervisor behavior), dynamically imported dependencies, and environment configuration to avoid I/O, worker startup, and environment reloads.
 - **Isolation**: Create fresh mutable state for each test. Set mock implementations inside the test or in `beforeEach`. Never set them in `beforeAll` or at module level, and never rely on `vi.clearAllMocks()` to undo an implementation. Restore any globals, environment stubs, mocks, or timers the test changes. Await every asynchronous effect the test starts, including background work and cleanup.
 - **Flake fixes**: Remove the cause and name it in the commit or PR. Raising a timeout is never a flake fix.
+- **Linear-time / ReDoS tests**: Never assert a tight wall-clock (`performance.now()`) ceiling: OS preemption under full-suite load adds hundreds of milliseconds to a ~1 ms linear scan. Measure `process.threadCpuUsage()` instead, and size each input so linear work takes single-digit milliseconds while a quadratic parser burns seconds of thread CPU.
+- **Terminal output assertions**: Strip ANSI escape sequences with `stripVTControlCharacters` from `node:util` before matching Ink or CLI `stdout`. When `FORCE_COLOR` is set (Turbo passes it through to tasks), Ink inserts SGR codes between styled spans that break substring waits and let `.not.toContain(...)` checks pass vacuously.
 - **Size limits**: To push input over a byte limit, use few large nodes (one code block, one text node), not many elements. Rendering cost follows the element count, and a test that takes under 1s alone can pass 5s on a busy runner.
 - **Execution**: Where and when to run which tests is the root [AGENTS.md](../../AGENTS.md#always-apply) policy. `pnpm test:quick` uses `vitest run --since-last-run` with local dependency records and compares file modification times; keep Vitest's cache enabled for this and `--last-failed`. The forced full run catches what that misses: unrecorded files such as new `.env` or `__mocks__` files, fixtures read directly from disk, and edits with older timestamps. [Vitest affected tests](https://vitest.dev/guide/recipes/affected-tests)
 - **Targeted reruns**: Use `pnpm --filter <workspace> test path/to/file.test.ts`. Do not insert an extra `--` before the file path for Vitest reruns.

@@ -128,7 +128,7 @@ vi.mock("../thread-panel", () => ({
         onClick={() =>
           onSendReply({
             content: "Sent while loading",
-            clientMessageId: "turn-1",
+            clientMessageId: crypto.randomUUID(),
             mentionedIds: [],
           })
         }
@@ -473,6 +473,42 @@ describe("RoomsClient thread open loading race", () => {
       await Promise.resolve();
     });
     expect(screen.queryByTestId("thread-panel")).toBeNull();
+  });
+
+  it("drops a queued reply when the thread closes with a reply in flight", async () => {
+    markThreadReadAction.mockResolvedValue({
+      ok: true as const,
+      value: { lookedAt: new Date().toISOString() },
+    });
+    listThreadMessagesAction.mockResolvedValue({
+      ok: true as const,
+      value: { messages: [], nextCursor: null },
+    });
+    const inFlight =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof sendRoomMessageAction>>
+      >();
+    sendRoomMessageAction
+      .mockReset()
+      .mockReturnValueOnce(inFlight.promise)
+      .mockReturnValue(new Promise(() => {}));
+
+    renderWithQueryClient(<RoomsClient {...baseProps} />);
+    fireEvent.click(screen.getByTestId("open-thread-parent-1"));
+    await waitFor(() => {
+      expect(screen.getByTestId("thread-loading").textContent).toBe("false");
+    });
+    fireEvent.click(screen.getByTestId("thread-send"));
+    fireEvent.click(screen.getByTestId("thread-send"));
+    expect(sendRoomMessageAction).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("thread-close"));
+    await act(async () =>
+      inFlight.resolve({ ok: true as const, value: replyMessage("r-sent") }),
+    );
+
+    // No outbox: the queued reply never posts after the thread closed.
+    expect(sendRoomMessageAction).toHaveBeenCalledTimes(1);
   });
 
   it("marks the older-thread boundary failed after a failed page", async () => {
