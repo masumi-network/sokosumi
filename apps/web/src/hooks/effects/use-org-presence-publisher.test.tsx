@@ -11,10 +11,18 @@ vi.mock("@/lib/ably/realtime-channel-environment", () => ({
 
 import { ORG_PRESENCE_PUBLISH_MIN_INTERVAL_MS } from "@/lib/ably/should-publish-org-presence";
 
-const { authorizeMock, getMock, channelsByName, ablyClient } = vi.hoisted(
-  () => {
+const { authorizeMock, getMock, channelsByName, ablyClient, activeClient } =
+  vi.hoisted(() => {
     const authorize = vi.fn();
     const get = vi.fn();
+    const ablyClient = {
+      auth: { authorize },
+      channels: { get },
+      connection: {
+        on: vi.fn(),
+        off: vi.fn(),
+      },
+    };
     return {
       authorizeMock: authorize,
       getMock: get,
@@ -30,20 +38,14 @@ const { authorizeMock, getMock, channelsByName, ablyClient } = vi.hoisted(
           detach: ReturnType<typeof vi.fn>;
         }
       >(),
-      ablyClient: {
-        auth: { authorize },
-        channels: { get },
-        connection: {
-          on: vi.fn(),
-          off: vi.fn(),
-        },
-      },
+      ablyClient,
+      // What useAbly() returns; a test swaps it to replace the client.
+      activeClient: { current: ablyClient as unknown },
     };
-  },
-);
+  });
 
 vi.mock("ably/react", () => ({
-  useAbly: () => ablyClient,
+  useAbly: () => activeClient.current,
 }));
 
 import { expectConsole } from "@sokosumi/utils/test-console";
@@ -103,6 +105,7 @@ describe("useOrgPresencePublisher", () => {
     authorizeMock.mockReset();
     getMock.mockReset();
     channelsByName.clear();
+    activeClient.current = ablyClient;
     ablyClient.connection.on.mockReset();
     ablyClient.connection.off.mockReset();
     getMock.mockImplementation((name: string) => channelFor(name));
@@ -304,6 +307,33 @@ describe("useOrgPresencePublisher", () => {
     expect(org1.detach).not.toHaveBeenCalled();
     expect(ablyClient.connection.on).toHaveBeenCalledTimes(1);
     expect(ablyClient.connection.off).not.toHaveBeenCalled();
+  });
+
+  it("leaves on the old Ably client and enters once on a replacement for the same organization", async () => {
+    const { rerender } = renderHook(() => useOrgPresencePublisher("org_1"));
+    await flushEffects();
+    const org1 = channelFor("presence:org_org_1");
+    expect(org1.presence.update).toHaveBeenCalledTimes(1);
+    expect(ablyClient.connection.on).toHaveBeenCalledTimes(1);
+
+    const next = {
+      auth: { authorize: authorizeMock },
+      channels: { get: vi.fn((name: string) => channelFor(name)) },
+      connection: { on: vi.fn(), off: vi.fn() },
+    };
+    activeClient.current = next;
+    rerender();
+    await flushEffects();
+
+    expect(ablyClient.connection.off).toHaveBeenCalledTimes(1);
+    expect(org1.presence.leave).toHaveBeenCalledTimes(1);
+    expect(org1.detach).toHaveBeenCalledTimes(1);
+    expect(next.connection.on).toHaveBeenCalledTimes(1);
+    expect(next.connection.off).not.toHaveBeenCalled();
+    expect(next.channels.get).toHaveBeenCalledTimes(1);
+    expect(next.channels.get).toHaveBeenCalledWith("presence:org_org_1");
+    expect(authorizeMock).toHaveBeenCalledTimes(2);
+    expect(org1.presence.update).toHaveBeenCalledTimes(2);
   });
 
   it("leaves the previous organization and enters the next on workspace switch", async () => {

@@ -78,8 +78,15 @@ describe("useUnreadThreadReplyCounts", () => {
       expect(screen.getByTestId("count")).toHaveTextContent("2");
     });
 
-    view.rerender(<Probe roomId="room-1" refreshKey="0:false" />);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    vi.useFakeTimers();
+    try {
+      view.rerender(<Probe roomId="room-1" refreshKey="0:false" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(listUnreadThreadReplyCountsAction).toHaveBeenCalledTimes(1);
   });

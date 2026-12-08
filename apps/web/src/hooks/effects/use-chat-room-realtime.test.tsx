@@ -15,32 +15,36 @@ const {
   channelsByName,
   ablyClient,
   connectedListeners,
+  activeClient,
 } = vi.hoisted(() => {
   const authorize = vi.fn();
   const get = vi.fn();
   const connectedListeners = new Set<() => void>();
+  const ablyClient = {
+    connection: {
+      state: "connected",
+      on: (_event: string, listener: () => void) =>
+        connectedListeners.add(listener),
+      off: (_event: string, listener: () => void) =>
+        connectedListeners.delete(listener),
+    },
+    auth: { authorize },
+    channels: { get },
+  };
   return {
     connectedListeners,
     authorizeMock: authorize,
     getMock: get,
     channelsByName: new Map<string, FakeChannel>(),
     // Stable client identity — new object each useAbly() would full-reset attach.
-    ablyClient: {
-      connection: {
-        state: "connected",
-        on: (_event: string, listener: () => void) =>
-          connectedListeners.add(listener),
-        off: (_event: string, listener: () => void) =>
-          connectedListeners.delete(listener),
-      },
-      auth: { authorize },
-      channels: { get },
-    },
+    ablyClient,
+    // What useAbly() returns; a test swaps it to replace the client.
+    activeClient: { current: ablyClient as unknown },
   };
 });
 
 vi.mock("ably/react", () => ({
-  useAbly: () => ablyClient,
+  useAbly: () => activeClient.current,
 }));
 
 import { expectConsole } from "@sokosumi/utils/test-console";
@@ -138,6 +142,7 @@ describe("useChatRoomRealtime", () => {
     getMock.mockReset();
     channelsByName.clear();
     connectedListeners.clear();
+    activeClient.current = ablyClient;
     ablyClient.connection.state = "connected";
     authorizeMock.mockResolvedValue(tokenWithRooms("room-a", "room-b"));
     getMock.mockImplementation((name: string) => channelFor(name));
@@ -274,7 +279,12 @@ describe("useChatRoomRealtime", () => {
           window.dispatchEvent(new Event("online"));
         }
       });
-      expect(channelFor("chat_rooms:room_room-a").subscribe).toHaveBeenCalled();
+      const room = channelFor("chat_rooms:room_room-a");
+      const control = channelFor("chat_control:user_user_1");
+      expect(room.subscribe).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+      expect(room.unsubscribe).not.toHaveBeenCalled();
+      expect(control.subscribe).toHaveBeenCalledTimes(1);
+      expect(control.unsubscribe).not.toHaveBeenCalled();
       expect(authorizeMock).toHaveBeenCalledTimes(2);
 
       await act(async () => {
@@ -282,8 +292,18 @@ describe("useChatRoomRealtime", () => {
         window.dispatchEvent(new Event("online"));
       });
       expect(authorizeMock).toHaveBeenCalledTimes(2);
+      expect(room.subscribe).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+      expect(room.unsubscribe).not.toHaveBeenCalled();
+      expect(room.detach).not.toHaveBeenCalled();
+      expect(control.subscribe).toHaveBeenCalledTimes(1);
+      expect(connectedListeners.size).toBe(1);
       unmount();
       expect(connectedListeners.size).toBe(0);
+      expect(room.unsubscribe).toHaveBeenCalledTimes(
+        ROOM_CHANNEL_SUBSCRIPTIONS,
+      );
+      expect(room.detach).toHaveBeenCalledTimes(1);
+      expect(control.unsubscribe).toHaveBeenCalledTimes(1);
       expect(errorCalls[0]?.[0]).toBe(error);
     },
   );
@@ -490,6 +510,51 @@ describe("useChatRoomRealtime", () => {
     expect(
       channelFor("chat_control:user_user_2").subscribe,
     ).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves every subscription to a replacement Ably client for the same user", async () => {
+    authorizeMock.mockResolvedValue(tokenWithRooms("room-a"));
+    const { rerender } = renderHook(() =>
+      useChatRoomRealtime({ roomIds: ["room-a"], currentUserId: "user_1" }),
+    );
+    const room = channelFor("chat_rooms:room_room-a");
+    const control = channelFor("chat_control:user_user_1");
+    await waitFor(() => {
+      expect(room.subscribe).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+    });
+    expect(connectedListeners.size).toBe(1);
+
+    const nextListeners = new Set<() => void>();
+    const nextGet = vi.fn((name: string) => channelFor(name));
+    activeClient.current = {
+      connection: {
+        state: "connected",
+        on: (_event: string, listener: () => void) =>
+          nextListeners.add(listener),
+        off: (_event: string, listener: () => void) =>
+          nextListeners.delete(listener),
+      },
+      auth: { authorize: authorizeMock },
+      channels: { get: nextGet },
+    };
+    rerender();
+
+    await waitFor(() => {
+      expect(room.subscribe).toHaveBeenCalledTimes(
+        2 * ROOM_CHANNEL_SUBSCRIPTIONS,
+      );
+    });
+    // Old client: every listener released.
+    expect(connectedListeners.size).toBe(0);
+    expect(room.unsubscribe).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+    expect(room.detach).toHaveBeenCalledTimes(1);
+    expect(control.unsubscribe).toHaveBeenCalledTimes(1);
+    // New client: one of each.
+    expect(nextListeners.size).toBe(1);
+    expect(nextGet).toHaveBeenCalledWith("chat_rooms:room_room-a");
+    expect(nextGet).toHaveBeenCalledWith("chat_control:user_user_1");
+    expect(control.subscribe).toHaveBeenCalledTimes(2);
+    expect(authorizeMock).toHaveBeenCalledTimes(2);
   });
 
   it("detaches a room the props dropped before the token without it is minted", async () => {
