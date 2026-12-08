@@ -82,18 +82,16 @@ describe("a Cuso case asked in his shared room", () => {
     );
   });
 
-  it("hides the room's earlier exchanges, not Cuso's reports, before asking", async () => {
+  it("hides the room's earlier exchanges, keeping only the reports the setup seeded", async () => {
     await startCusoRoomMention(lane, ask);
     expect(prisma.chatRoomMessage.updateMany).toHaveBeenCalledWith({
       where: {
         roomId: "cuso-room",
         deletedAt: null,
-        NOT: expect.objectContaining({
-          senderSokoBotId: "cuso",
-          clientMessageId: expect.objectContaining({
-            startsWith: expect.any(String),
-          }),
-        }),
+        OR: [
+          { clientMessageId: null },
+          { NOT: { clientMessageId: { startsWith: "cmo-report:eval:" } } },
+        ],
       },
       data: { deletedAt: expect.any(Date) },
     });

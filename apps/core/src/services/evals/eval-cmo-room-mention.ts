@@ -1,8 +1,11 @@
-import { cmoReportMessageWhere } from "@/helpers/cmo-report-card";
+import { CMO_REPORT_MESSAGE_PREFIX } from "@/helpers/cmo-report-card";
 import { networkStamp } from "@/helpers/preprod-control";
 import prisma from "@/lib/db/prisma";
 import { dispatchChatRoomMention } from "@/services/chat-room-coworker-dispatch.service";
 import type { EvalLaneRecord } from "./eval-lanes.service";
+
+/** The reports a case's setup seeds in Cuso's room, as he would have posted them. */
+export const EVAL_SEEDED_REPORT_PREFIX = `${CMO_REPORT_MESSAGE_PREFIX}eval:`;
 
 /**
  * Starts a Cuso case the way a person asks him in CMO: a message in his
@@ -42,12 +45,20 @@ export async function startCusoRoomMention(
   });
   if (!message) {
     // The mention carries the room's last messages: an earlier case's
-    // exchange there is not this one's. His reports stay, as the setup left them.
+    // exchange there, his reports of it included, is not this one's. What
+    // the setup seeded stays.
     await prisma.chatRoomMessage.updateMany({
       where: {
         roomId,
         deletedAt: null,
-        NOT: cmoReportMessageWhere(lane.cusoBotId),
+        OR: [
+          { clientMessageId: null },
+          {
+            NOT: {
+              clientMessageId: { startsWith: EVAL_SEEDED_REPORT_PREFIX },
+            },
+          },
+        ],
       },
       data: { deletedAt: new Date() },
     });
