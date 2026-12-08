@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const readers = vi.hoisted(() => ({
   env: { EXA_API_KEY: "test-key" as string | undefined },
   readCompetitorPage: vi.fn(),
+  discoverCompetitorFromHomepage: vi.fn(async () => ({})),
   searchExa: vi.fn(),
   ask: vi.fn(),
   startCmoTurn: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/config/env", async (original) => {
 vi.mock("@/lib/competitors/page-read", async (original) => ({
   ...(await original<typeof import("@/lib/competitors/page-read")>()),
   readCompetitorPage: readers.readCompetitorPage,
+  discoverCompetitorFromHomepage: readers.discoverCompetitorFromHomepage,
 }));
 vi.mock("@/lib/soko-bot/exa", () => ({ searchExa: readers.searchExa }));
 vi.mock("@/lib/competitors/model", () => ({
@@ -311,6 +313,39 @@ describe.skipIf(!enabled)("tracked competitors (PostgreSQL)", () => {
       { name: "Picked", source: "MEMBER", open: true },
       { name: "Typed", source: "MEMBER", open: false },
     ]);
+  });
+
+  it("auto-discovers pricing page and social handles from the homepage when adding a competitor, without overwriting member input", async () => {
+    const cuso = await seedCuso();
+    readers.discoverCompetitorFromHomepage.mockResolvedValueOnce({
+      pricingUrl: "https://rival.example/pricing",
+      instagramHandle: "rival_ig",
+      facebookHandle: "rival_fb",
+      tiktokHandle: "rival_tt",
+      xHandle: "rival_x",
+      linkedinHandle: "company/rival",
+      youtubeHandle: "rival_yt",
+    });
+
+    await addTrackedCompetitor(cuso.projectId, {
+      name: "Rival",
+      websiteUrl: "rival.example",
+      instagramHandle: "@custom_ig",
+    });
+
+    const row = await prisma.trackedCompetitor.findFirst({
+      where: { projectId: cuso.projectId, name: "Rival" },
+    });
+    expect(row).toMatchObject({
+      websiteUrl: "https://rival.example/",
+      pricingUrl: "https://rival.example/pricing",
+      instagramHandle: "custom_ig",
+      facebookHandle: "rival_fb",
+      tiktokHandle: "rival_tt",
+      xHandle: "rival_x",
+      linkedinHandle: "company/rival",
+      youtubeHandle: "rival_yt",
+    });
   });
 
   it("refuses a rename onto a tracked name and frees a removed one", async () => {
