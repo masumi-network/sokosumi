@@ -138,6 +138,10 @@ import {
   cmoOfferPieceIds,
   cmoUnclaimed,
 } from "./cmo-month-points";
+import {
+  CMO_POST_HUMANIZER_MODEL,
+  humanizeCmoWrittenPieces,
+} from "./cmo-post-humanizer";
 import { type RuntimeOperations } from "./operations";
 
 /**
@@ -638,6 +642,7 @@ export const CMO_HUMAN_POST_CRAFT_GUIDE = [
   "Good (audience problem first): 'Most small businesses don't have a marketing problem. / They have a Tuesday afternoon problem. / Nobody has time to write the newsletter, update the website or figure out what to post tomorrow. / That's why we're building CMO.xyz.'",
   "Anatomy of a standout post (apply naturally, never print labels): (1) Hook: immediate reason to stop scrolling in line 1 (real tension, sharp contrarian take, surprising truth, relatable moment, or concrete number with stakes). (2) Relevance: the target buyer immediately thinks 'this is for me.' (3) Substance: real insight, emotion, story, teardown, or honesty. (4) Originality: fresh angle they have not scrolled past 100 times. (5) Clarity: one central idea, short lines, natural spoken rhythm. (6) Credibility: strictly grounded verified facts only, never invented numbers or URLs. (7) Visual: reinforces the exact tension rather than decorating. (8) Ending: sharp closing punchline, consequence, or genuine peer question (NEVER a compliance reminder or QA checklist ending like 'Always verify current rates', 'Before you launch, double-check...', or 'Budget network fees separately.').",
   "Commit to the angle and vary rhythm: Never smooth a contrarian take, myth-buster, teardown, or breaking news reaction back into polite generic B2B tips. Mix crisp 1-3 line X takes, punchy 350-650 character LinkedIn points of view, and deeper stories or teardowns. Only add an offer CTA or reply link when the piece is explicitly marked 'offer piece:' or cites a verified breaking news source URL.",
+  "Obvious point, zero hedging: State the exact point and why it matters in plain everyday words so a reader gets it in two seconds. Speak directly (avoid polite hedging like 'We'd...', 'could', or 'might'). On news or competitor launches, take a clear POV on the buyer tension or category shift; never write free PR praising a competitor's features.",
   "Value mix: Blend 2-3 value types naturally per post (Educational, Entertaining, Inspirational, Relatable, Contrarian, Informational, Commercial). Never write stiff textbook definitions or corporate filler.",
   "Editorial angles: When a piece lists `angle:` (contrarian, teardown, myth_buster, receipt, founder_pov, relatable_hook, walkthrough, trend_adapted), commit 100% to that angle's opening tension and stop once the point lands (never pad a sharp opener with three paragraphs of polite 'before you launch, remember to check X' instructions, and never hedge a contrarian take with 'isn't necessarily'). For `relatable_hook`, open on the exact uncomfortable moment or inbox message; for `founder_pov`, write in candid first-person operator voice; for `receipt`, lead cold with the exact math or comparison; for `trend_adapted`, adopt the listed `trend format:` hook and beat pacing for this brand's real facts without copying another brand's phrasing. When `research:` lists ids (e.g. i112), use those matching background items silently without ever printing the id in the post.",
   "Video scripts: Write natural spoken-word sentences a real founder would actually say to a camera in 25-40 seconds. Never write robotic bullet-fragment scripts (e.g. 'A retry keeps its original wallet. Repeat the original mint request. Keep the same retry key.').",
@@ -2059,6 +2064,34 @@ export async function writeCmoMonthPieces(
       (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
     const pieceChunkKey = new Map<string, number>();
     const chunkProofByKey = new Map<number, string[]>();
+    const editorialCraft = cmoUsesEditorialCraft(versionSkills);
+    const humanizeChunk = async (
+      chunk: readonly CmoPiece[],
+      results: readonly WrittenPiece[],
+    ): Promise<WrittenPiece[]> => {
+      if (!editorialCraft || results.length === 0) return [...results];
+      const humanized = await humanizeCmoWrittenPieces({
+        pieces: results,
+        contexts: chunk.map((piece) => ({
+          id: piece.id,
+          channel: piece.channel,
+          format: piece.format,
+          title: piece.title,
+          brief: piece.brief ?? "",
+          angle: piece.angle,
+          isOffer: offers.has(piece.id),
+          isTalkingVideo: cmoPieceIsTalking(piece),
+        })),
+        businessName: cuso.businessName,
+        voice: brain?.voice?.tone,
+        request: modelRequestFor(CMO_POST_HUMANIZER_MODEL),
+        deadline,
+        turnId: input.turnId,
+        onCall: (call) =>
+          chargeWriterCall(input, CMO_POST_HUMANIZER_MODEL, call as never),
+      });
+      return humanized.pieces;
+    };
     chunksLaunched += primaryChunks.length;
     await Promise.all(
       primaryChunks.map((chunk, index) => {
@@ -2092,6 +2125,7 @@ export async function writeCmoMonthPieces(
             chunkTimeoutMs: chunkModel.chunkTimeoutMs,
           },
         )
+          .then((results) => humanizeChunk(chunk, results))
           .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
       }),
@@ -2151,6 +2185,7 @@ export async function writeCmoMonthPieces(
               chunkTimeoutMs: chunkModel.chunkTimeoutMs,
             },
           )
+            .then((results) => humanizeChunk(chunk, results))
             .catch(chunkFailed(input.turnId, recordChunkFailure))
             .then((results) => saveInTurn(results, chunkIds));
         }),
