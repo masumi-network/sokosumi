@@ -1,7 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 
 import { coworkerInclude, mapCoworker } from "@/helpers/coworker";
-import { notFound } from "@/helpers/error";
+import { notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { nullableJsonInput } from "@/helpers/prisma-json";
 import { ok } from "@/helpers/response";
@@ -58,6 +58,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (body.priority !== undefined) {
       requireAdminAuthContext(c.var.authContext);
     }
+    if (body.legacyUnrestricted !== undefined) {
+      requireAdminAuthContext(c.var.authContext);
+      if (body.legacyUnrestricted !== false) {
+        throw unprocessableEntity(
+          "legacyUnrestricted is one-way revocable and cannot be enabled via API",
+        );
+      }
+    }
 
     const coworker = await prisma.$transaction(async (tx) => {
       const existingCoworker = await tx.coworker.findFirst({
@@ -98,6 +106,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             capabilities: body.capabilities,
           }),
           ...(body.priority !== undefined && { priority: body.priority }),
+          ...(body.legacyUnrestricted === false && {
+            legacyUnrestricted: false,
+          }),
           ...(metadata !== undefined && { metadata }),
         },
       });

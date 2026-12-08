@@ -305,6 +305,7 @@ describe("GET /workspaces/calendar", () => {
       actor: "coworker",
       coworkerId: "coworker_123",
       vendorId: "vendor_123",
+      trustTier: "FIRST_PARTY",
       context: {
         userId: "user_123",
         organizationId: null,
@@ -343,6 +344,7 @@ describe("GET /workspaces/calendar", () => {
       actor: "coworker",
       coworkerId: "coworker_123",
       vendorId: "vendor_123",
+      trustTier: "FIRST_PARTY",
       context: { userId: "user_123", organizationId: null },
     }).request(
       "http://localhost/calendar?from=2026-06-01T00:00:00.000Z&to=2026-06-08T00:00:00.000Z",
@@ -351,7 +353,9 @@ describe("GET /workspaces/calendar", () => {
     expect(response.status).toBe(200);
     expect(taskFindFirstMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ status: { not: TaskStatus.DRAFT } }),
+        where: expect.objectContaining({
+          status: { in: expect.arrayContaining([TaskStatus.READY]) },
+        }),
       }),
     );
   });

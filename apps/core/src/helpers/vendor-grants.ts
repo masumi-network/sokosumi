@@ -615,17 +615,24 @@ export function buildCoworkerTaskListAccessFilter(params: {
   coworkerId: string;
   vendorId: string;
   hasWorkspaceGrant: boolean;
+  allowVendorSiblings?: boolean;
 }): Prisma.TaskWhereInput {
-  const baseline: Prisma.TaskWhereInput = {
-    status: { not: TaskStatus.DRAFT },
-    OR: [
-      { assigneeId: params.coworkerId },
-      {
-        assigneeId: { not: params.coworkerId },
-        assignee: { vendorId: params.vendorId },
-      },
-    ],
-  };
+  const baseline: Prisma.TaskWhereInput =
+    params.allowVendorSiblings === false
+      ? {
+          status: { not: TaskStatus.DRAFT },
+          assigneeId: params.coworkerId,
+        }
+      : {
+          status: { not: TaskStatus.DRAFT },
+          OR: [
+            { assigneeId: params.coworkerId },
+            {
+              assigneeId: { not: params.coworkerId },
+              assignee: { vendorId: params.vendorId },
+            },
+          ],
+        };
 
   if (!params.hasWorkspaceGrant) {
     return baseline;
@@ -638,6 +645,7 @@ export function buildCoworkerTaskListAccessFilter(params: {
     ...buildCoworkerPrivateTaskVisibilityWhere({
       coworkerId: params.coworkerId,
       vendorId: params.vendorId,
+      allowVendorSiblings: params.allowVendorSiblings,
     }),
   };
 }

@@ -391,6 +391,8 @@ describe("PATCH /tasks/{id}", () => {
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: {
           findFirst: projectFindFirstMock,
         },
@@ -897,6 +899,8 @@ describe("PATCH /tasks/{id}", () => {
       prismaTransactionMock.mockImplementation(async (callback) =>
         callback({
           projectSeoAnalysis: { findUnique: async () => null },
+          coworker: { findFirst: async () => null },
+          taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
           task: { update: taskUpdateMock },
           taskEvent: {
             findFirst: taskEventFindFirstMock,
@@ -1103,6 +1107,8 @@ describe("PATCH /tasks/{id}", () => {
       prismaTransactionMock.mockImplementation(async (callback) => {
         return await callback({
           projectSeoAnalysis: { findUnique: async () => null },
+          coworker: { findFirst: async () => null },
+          taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
           project: { findFirst: projectFindFirstMock },
           task: { update: taskUpdateMock },
         });
@@ -1650,6 +1656,8 @@ describe("PATCH /tasks/{id} Queued Task with a Run at (ADR 0041)", () => {
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: { findFirst: projectFindFirstMock },
         // No sub-tasks follow the Task to another Project.
         task: { update: taskUpdateMock, findMany: async () => [] },
@@ -1770,6 +1778,8 @@ describe("PATCH /tasks/{id} Run at and workspace tags", () => {
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: { findFirst: projectFindFirstMock },
         task: { update: taskUpdateMock },
         // Never finished, so never reopened.
@@ -2094,6 +2104,8 @@ describe("PATCH /tasks/{id} Seat check of the Owner (ADR 0057)", () => {
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback({
         projectSeoAnalysis: { findUnique: async () => null },
+        coworker: { findFirst: async () => null },
+        taskSpendApproval: { updateMany: async () => ({ count: 0 }) },
         project: { findFirst: projectFindFirstMock },
         task: { update: taskUpdateMock },
       });

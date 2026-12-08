@@ -80,6 +80,7 @@ function applyAuthPreset(authContext: AuthContextPreset) {
       actor: "coworker",
       coworkerId: "cow_123",
       vendorId: "vendor_123",
+      trustTier: "FIRST_PARTY",
     };
     return;
   }

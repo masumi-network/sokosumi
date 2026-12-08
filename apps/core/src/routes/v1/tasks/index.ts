@@ -20,6 +20,7 @@ import mountPostTaskMove from "./[id]/move/post.js";
 import mountDeleteTaskParticipant from "./[id]/participants/[userId]/delete.js";
 import mountPostTaskParticipant from "./[id]/participants/post.js";
 import mountPatchTask from "./[id]/patch.js";
+import mountTaskPaymentDisputeRoutes from "./[id]/payments/dispute-routes.js";
 import mountGetTaskReceipt from "./[id]/receipt/get.js";
 import mountPostTaskRestore from "./[id]/restore/post.js";
 import mountPostTaskSeoCorrections from "./[id]/seo-corrections/post.js";
@@ -28,6 +29,7 @@ import mountPostTaskSeoPages from "./[id]/seo-pages/post.js";
 import mountPostTaskSeoPlanHistory from "./[id]/seo-plan-history/post.js";
 import mountDeleteTaskShareById from "./[id]/share/delete.js";
 import mountPutTaskShareById from "./[id]/share/put.js";
+import mountTaskSpendApprovalRoutes from "./[id]/spend-approvals/routes.js";
 import mountGetTaskWorkspace from "./[id]/workspace/get.js";
 import mountPutTaskWorkspace from "./[id]/workspace/put.js";
 import mountPostTaskX402Job from "./[id]/x402-jobs/post.js";
@@ -57,6 +59,7 @@ import mountPutTaskView from "./view/put.js";
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
   requireOrganizationProductSeat: true,
+  coworkerRouteGroup: "tasks",
 });
 
 mountGetTasks(app);
@@ -114,5 +117,7 @@ mountGetTaskJobs(app);
 mountPostTaskJob(app);
 mountPostTaskX402Payment(app);
 mountPostTaskX402Job(app);
+mountTaskSpendApprovalRoutes(app);
+mountTaskPaymentDisputeRoutes(app);
 
 export default app;

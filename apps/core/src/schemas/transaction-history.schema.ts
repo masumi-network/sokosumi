@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { NETWORKS } from "@/lib/network";
+import { taskPaymentClaimDisputeStatusSchema } from "@/schemas/coworker-grant.schema";
 
 /**
  * Transactions is the credit ledger, not an activity feed. One row is
@@ -40,6 +41,24 @@ const transactionHistoryOwnerObjectSchema = z
   })
   .openapi("TransactionHistoryOwner");
 
+const transactionHistoryCoworkerObjectSchema = z
+  .object({
+    coworkerId: z.string().openapi({
+      description:
+        "Coworker that initiated or is attributed to this ledger row",
+      example: "cow_123",
+    }),
+    name: z.string().openapi({
+      description: "Display name of the Coworker",
+      example: "Growth Partner",
+    }),
+    image: z.string().nullable().openapi({
+      description: "Avatar URL of the Coworker",
+      example: null,
+    }),
+  })
+  .openapi("TransactionHistoryCoworker");
+
 const transactionHistoryBaseItemSchema = z.object({
   id: z.string().openapi({
     description:
@@ -75,6 +94,27 @@ const transactionHistoryBaseItemSchema = z.object({
   owner: z.union([transactionHistoryOwnerObjectSchema, z.null()]).openapi({
     description:
       "User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.",
+    example: null,
+  }),
+  coworker: z
+    .union([transactionHistoryCoworkerObjectSchema, z.null()])
+    .optional()
+    .openapi({
+      description:
+        "Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).",
+      example: null,
+    }),
+  disputeStatus: z
+    .union([taskPaymentClaimDisputeStatusSchema, z.null()])
+    .optional()
+    .openapi({
+      description:
+        "Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.",
+      example: null,
+    }),
+  disputeUnlockTime: z.union([dateTimeSchema, z.null()]).optional().openapi({
+    description:
+      "Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.",
     example: null,
   }),
 });

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type {
+  CoworkerFilterOption,
   HistoryFilters,
   HistoryType,
   ProjectFilterOption,
@@ -19,6 +20,7 @@ interface HistoryToolbarProps {
   activeOrganizationId: string | null;
   filters: HistoryFilters;
   projectOptions: ProjectFilterOption[];
+  coworkerOptions?: CoworkerFilterOption[];
   resultsCountLabel: string;
   labels: {
     search: {
@@ -35,6 +37,7 @@ interface HistoryToolbarProps {
       scopeWorkspace: string;
       typeLabel: string;
       projectLabel: string;
+      coworkerLabel?: string;
       typeOptions: Record<HistoryType, string>;
     };
   };
@@ -44,6 +47,7 @@ export function HistoryToolbar({
   activeOrganizationId,
   filters,
   projectOptions,
+  coworkerOptions = [],
   resultsCountLabel,
   labels,
 }: HistoryToolbarProps) {
@@ -75,6 +79,7 @@ export function HistoryToolbar({
             <HistoryViewFilters
               activeOrganizationId={activeOrganizationId}
               projectOptions={projectOptions}
+              coworkerOptions={coworkerOptions}
               labels={labels.filters}
             />
           </div>
@@ -84,6 +89,7 @@ export function HistoryToolbar({
         onSearchReset={() => setSearchResets((count) => count + 1)}
         activeOrganizationId={activeOrganizationId}
         projectOptions={projectOptions}
+        coworkerOptions={coworkerOptions}
         labels={labels.filters}
       />
     </div>

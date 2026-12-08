@@ -78,7 +78,11 @@ export function getCoworkerOptions(coworkers: Coworker[]): CoworkerOption[] {
           name: coworker.vendor.name,
           slug: coworker.vendor.slug,
           logos: coworker.vendor.logos,
+          trustTier: coworker.vendor.trustTier,
         },
+        legacyUnrestricted: coworker.legacyUnrestricted,
+        workspaceGrant: coworker.workspaceGrant,
+        suggestedTaskMaxCredits: coworker.suggestedTaskMaxCredits,
         priority: coworker.priority ?? 0,
         profile: profile
           ? {

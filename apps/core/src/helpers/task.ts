@@ -550,6 +550,18 @@ export function mapTask(
     files: files.map(mapTaskFile),
     followers: mapTaskFollowerRows(task, task.followers ?? []),
     selectableStatuses: getSelectableTaskStatuses(task, authContext),
+    maxCredits:
+      "maxCents" in task &&
+      task.maxCents !== null &&
+      task.maxCents !== undefined
+        ? convertCentsToCredits(task.maxCents)
+        : null,
+    autoApproveSpendWithinCap:
+      "autoApproveSpendWithinCap" in task
+        ? Boolean(task.autoApproveSpendWithinCap)
+        : false,
+    ownerLastViewedAt:
+      "ownerLastViewedAt" in task ? (task.ownerLastViewedAt ?? null) : null,
   };
 }
 

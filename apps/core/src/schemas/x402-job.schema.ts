@@ -73,4 +73,9 @@ export const createTaskX402JobRequestSchema = createX402JobRequestSchema
       example: "cmaeygqwa000e8i0s9s7wif8i",
       description: "The listed x402 agent to hire (GET /v1/agents?kind=x402)",
     }),
+    approvalId: z.string().uuid().optional().openapi({
+      example: "0198b2f4-1111-7000-8000-000000000001",
+      description:
+        "Optional single-use TaskSpendApproval voucher id issued after human approval.",
+    }),
   });

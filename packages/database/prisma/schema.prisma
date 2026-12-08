@@ -186,6 +186,9 @@ model Workspace {
   organizationId String?       @unique
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  /// Controls how third-party Coworkers join Tasks in this Workspace.
+  thirdPartyCoworkerTaskPolicy ThirdPartyCoworkerTaskPolicy @default(APPROVE_EACH_TASK)
+
   jobs                     Job[]
   taskViewPreferences      TaskViewPreference[]
   tasks                    Task[]
@@ -199,6 +202,8 @@ model Workspace {
   scheduleCreateOperations TaskScheduleCreateOperation[]
   notifications            Notification[]
   vendorGrants             VendorGrant[]
+  coworkerGrants           CoworkerGrant[]
+  taskSpendApprovals       TaskSpendApproval[]
   coworkerWorkspaceAccess  CoworkerWorkspaceAccess[]
   sokoBotTurns             SokoBotTurn[]
   sokoBotPendingDecisions  SokoBotPendingDecision[]
@@ -234,6 +239,12 @@ enum VendorPermission {
   workspace @map("workspace")
 }
 
+enum VendorTrustTier {
+  FIRST_PARTY
+  VERIFIED
+  THIRD_PARTY
+}
+
 enum VendorGrantStatus {
   PENDING
   GRANTED
@@ -265,6 +276,10 @@ model Vendor {
   /// Platform-created vendors are listed; self-service vendors stay unlisted
   /// until a platform admin lists them.
   listed Boolean @default(true)
+
+  /// Platform-managed trust classification gating direct coworker billing and
+  /// third-party credit safety rules. Self-service vendors default to THIRD_PARTY.
+  trustTier VendorTrustTier @default(THIRD_PARTY)
 
   coworkers     Coworker[]
   vendorGrants  VendorGrant[]
@@ -405,6 +420,127 @@ model CoworkerWorkspaceAccess {
   @@index([workspaceId, status])
   @@index([coworkerId, status])
   @@map("coworker_workspace_access")
+}
+
+enum ThirdPartyCoworkerTaskPolicy {
+  APPROVE_EACH_TASK
+  GRANTED_COWORKERS
+  BLOCK_THIRD_PARTY
+}
+
+enum CoworkerGrantStatus {
+  PENDING
+  GRANTED
+  DENIED
+  REVOKED
+}
+
+enum CoworkerSpendPolicy {
+  NONE
+  APPROVE_EACH
+  CAPPED
+  UNLIMITED
+}
+
+/// Per-Coworker × Workspace permissions, spend policy, limits, and pause/revoke state.
+model CoworkerGrant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  coworkerId String
+  coworker   Coworker @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  status      CoworkerGrantStatus @default(PENDING)
+  pausedAt    DateTime?
+  scopes      String[]            @default([])
+  spendPolicy CoworkerSpendPolicy @default(APPROVE_EACH)
+
+  maxPerChargeCents   BigInt?
+  maxDailyCents       BigInt?
+  maxMonthlyCents     BigInt?
+  defaultTaskMaxCents BigInt?
+  expiresAt           DateTime?
+
+  requestedByUserId String?
+  requestedBy       User?   @relation("CoworkerGrantRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolvedBy   User?     @relation("CoworkerGrantResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([coworkerId, workspaceId])
+  @@index([workspaceId, status])
+  @@index([coworkerId, status])
+  @@map("coworker_grant")
+}
+
+enum TaskSpendApprovalStatus {
+  PENDING
+  APPROVED
+  CONSUMED
+  DENIED
+  EXPIRED
+  CANCELED
+}
+
+enum TaskSpendApprovalRail {
+  JOB
+  X402_JOB
+  X402_PAYMENT
+  MASUMI_PAYMENT
+}
+
+enum TaskSpendApprovalReason {
+  APPROVE_EACH
+  CAP_EXCEEDED
+}
+
+/// Single-use step-up spend approval voucher for third-party Coworker charges on a Task.
+/// At most one PENDING approval per Task (partial unique index).
+model TaskSpendApproval {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  coworkerId String
+  coworker   Coworker @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  network        String                  @default("mainnet")
+  rail           TaskSpendApprovalRail
+  /// Plain Network Agent ID (no cross-schema FK).
+  agentId        String?
+  agentName      String?
+  quotedCents    BigInt
+  reason         TaskSpendApprovalReason
+  overageCents   BigInt?
+  idempotencyKey String?
+  status         TaskSpendApprovalStatus @default(PENDING)
+
+  expiresAt DateTime
+
+  approvedAt   DateTime?
+  approvedById String?
+  approvedBy   User?     @relation("TaskSpendApprovalApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  consumedAt            DateTime?
+  /// Plain Network Transaction ID (no cross-schema FK).
+  consumedTransactionId String?
+
+  @@unique([taskId], map: "task_spend_approval_taskId_pending_key", where: { status: "PENDING" })
+  @@index([taskId, status])
+  @@index([workspaceId, coworkerId, status])
+  @@index([taskId, idempotencyKey])
+  @@map("task_spend_approval")
 }
 
 enum HistoryKind {
@@ -1507,9 +1643,10 @@ model Agent {
 
   exampleOutput ExampleOutput[] @relation("ExampleOutputAgent")
 
-  userAgentRating UserAgentRating[]
-  jobs            Job[]
-  x402Payments    TaskX402Payment[]
+  userAgentRating   UserAgentRating[]
+  jobs              Job[]
+  x402Payments      TaskX402Payment[]
+  taskPaymentClaims TaskPaymentClaim[]
 
   tags       Tag[]      @relation("AgentTag")
   categories Category[] @relation("AgentCategory")
@@ -1646,6 +1783,13 @@ model Transaction {
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
+  /// Coworker billing attribution (stamped on coworker-initiated spends and copied onto refunds).
+  /// Plain indexed attribution columns (no cross-schema FKs to Shared tables, avoiding split-layout
+  /// crossing keys and Postgres diamond ON DELETE CASCADE/SET NULL conflicts on organization deletion).
+  coworkerId  String?
+  workspaceId String? @db.Uuid
+  taskId      String?
+
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
 
@@ -1666,6 +1810,8 @@ model Transaction {
   creditConsumptions CreditConsumption[]
 
   @@index([userId, organizationId])
+  @@index([coworkerId, workspaceId, createdAt(sort: Desc)], map: "Transaction_coworker_workspace_createdAt_idx", where: { coworkerId: { not: null } })
+  @@index([taskId, createdAt(sort: Desc)], map: "Transaction_task_createdAt_idx", where: { taskId: { not: null } })
 }
 
 model CreditBucket {
@@ -2374,6 +2520,9 @@ model Coworker {
   archivedAt DateTime?
 
   isWhitelisted Boolean  @default(false)
+  /// One-way revocable Mainnet grandfathering flag for pre-existing whitelisted
+  /// coworkers. Always false for newly created coworkers and on Preprod.
+  legacyUnrestricted Boolean @default(false)
   priority      Int      @default(0)
   capabilities  String[] @default([])
 
@@ -2395,9 +2544,11 @@ model Coworker {
   sokoBotId String?  @unique @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
-  coworkerApiKeys CoworkerApiKey[]
-  assignments     CoworkerAssignment[]
-  workspaceAccess CoworkerWorkspaceAccess[]
+  coworkerApiKeys    CoworkerApiKey[]
+  assignments        CoworkerAssignment[]
+  workspaceAccess    CoworkerWorkspaceAccess[]
+  coworkerGrants     CoworkerGrant[]
+  taskSpendApprovals TaskSpendApproval[]
 
   assignedTasks           Task[]                   @relation("TaskAssignee")
   createdTasks            Task[]                   @relation("TaskCreatorCoworker")
@@ -4136,6 +4287,7 @@ enum Channel {
 enum TaskPaymentClaimStatus {
   PENDING
   PURCHASED
+  DISPUTE_REQUESTED
   REFUNDED
 }
 
@@ -4269,6 +4421,16 @@ model TaskPaymentClaim {
   taskEventId String?    @unique
   taskEvent   TaskEvent? @relation(fields: [taskEventId], references: [id], onDelete: SetNull)
 
+  /// Catalog Agent resolved during pre-debit Masumi verification.
+  agentId String?
+  agent   Agent?  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  /// User-initiated Masumi 7-day dispute metadata (FK-free like TaskPaymentClaimAction).
+  disputeRequestedAt    DateTime?
+  disputeRequestedById  String?
+  disputeReason         String?
+  disputeReminderSentAt DateTime?
+
   transactionId String      @unique
   transaction   Transaction @relation("TransactionTaskPaymentClaim", fields: [transactionId], references: [id], onDelete: Restrict)
 
@@ -4276,6 +4438,7 @@ model TaskPaymentClaim {
   refundTransaction   Transaction? @relation("RefundedTransactionTaskPaymentClaim", fields: [refundTransactionId], references: [id], onDelete: Restrict)
 
   @@unique([network, blockchainIdentifier])
+  @@index([agentId])
   @@index([network, status, nextAttemptAt])
   @@index([network, reviewRequiredAt, nextAttemptAt])
   @@map("task_payment_claim")

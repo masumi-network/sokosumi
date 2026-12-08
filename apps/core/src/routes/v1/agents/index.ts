@@ -24,6 +24,7 @@ mountGetAgents(publicRoutes);
 // Agent by-id and nested routes remain authenticated.
 const authedRoutes = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
+  coworkerRouteGroup: "agents",
 });
 
 mountGetAgentById(authedRoutes);

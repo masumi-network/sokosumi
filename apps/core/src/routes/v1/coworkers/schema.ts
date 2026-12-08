@@ -46,6 +46,10 @@ export const createCoworkerRequestSchema = coworkerEditableFieldsSchema
 export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
   .extend({
     capabilities: coworkerCapabilitiesSchema.optional(),
+    legacyUnrestricted: z.boolean().optional().openapi({
+      description:
+        "Admin only. One-way revocable: only `false` is accepted to revoke legacy grandfathering.",
+    }),
   })
   .partial()
   .strict()
@@ -58,7 +62,8 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
       data.description !== undefined ||
       data.capabilities !== undefined ||
       data.priority !== undefined ||
-      data.metadata !== undefined,
+      data.metadata !== undefined ||
+      data.legacyUnrestricted !== undefined,
     {
       message: "At least one coworker field is required",
       path: [
@@ -70,6 +75,7 @@ export const patchCoworkerRequestSchema = coworkerEditableFieldsSchema
         "capabilities",
         "priority",
         "metadata",
+        "legacyUnrestricted",
       ],
     },
   );

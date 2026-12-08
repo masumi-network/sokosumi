@@ -1376,3 +1376,41 @@ time {
     transparent 100%
   );
 }
+
+/* Native <dialog> modal surface: prevent backdrop scroll chaining. */
+dialog.native-modal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.native-modal-dialog::backdrop {
+  background: color-mix(in oklch, var(--foreground) 42%, transparent);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Viewport-aware popover button group using CSS Anchor Positioning with fallback. */
+.anchored-dropdown-popover:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+@supports (position-area: block-end) {
+  .anchored-dropdown-popover {
+    inset: auto;
+    margin: 0;
+    margin-block-start: 0.375rem;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .anchored-dropdown-popover {
+    inset: auto;
+    margin: auto;
+    max-width: calc(100vw - 2rem);
+  }
+}

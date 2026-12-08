@@ -407,6 +407,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
+        allowVendorSiblings: authContext.legacyUnrestricted === true,
       });
 
       if (authContext.context) {

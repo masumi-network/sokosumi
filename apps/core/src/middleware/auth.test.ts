@@ -31,6 +31,7 @@ const {
   getSessionMock,
   coworkerApiKeyFindUniqueMock,
   coworkerApiKeyUpdateManyMock,
+  vendorFindUniqueMock,
   workspaceFindFirstMock,
   oauthAccessTokenFindUniqueMock,
   oauthConsentFindFirstMock,
@@ -44,6 +45,7 @@ const {
   getSessionMock: vi.fn(),
   coworkerApiKeyFindUniqueMock: vi.fn(),
   coworkerApiKeyUpdateManyMock: vi.fn(),
+  vendorFindUniqueMock: vi.fn(),
   workspaceFindFirstMock: vi.fn(),
   oauthAccessTokenFindUniqueMock: vi.fn(),
   oauthConsentFindFirstMock: vi.fn(),
@@ -104,6 +106,7 @@ vi.mock("@/lib/db/prisma", () => {
       findUnique: coworkerApiKeyFindUniqueMock,
       updateMany: coworkerApiKeyUpdateManyMock,
     },
+    vendor: { findUnique: vendorFindUniqueMock },
     workspace: { findFirst: workspaceFindFirstMock },
     user: { findUnique: userFindUniqueMock },
     oauthAccessToken: { findUnique: oauthAccessTokenFindUniqueMock },
@@ -170,6 +173,7 @@ describe("authMiddleware", () => {
 
     coworkerApiKeyFindUniqueMock.mockResolvedValue(null);
     coworkerApiKeyUpdateManyMock.mockResolvedValue({ count: 1 });
+    vendorFindUniqueMock.mockResolvedValue({ trustTier: "FIRST_PARTY" });
     workspaceFindFirstMock.mockResolvedValue({ organizationId: "org_123" });
 
     verifyApiKeyMock.mockResolvedValue({
@@ -210,6 +214,8 @@ describe("authMiddleware", () => {
       actor: "coworker",
       coworkerId: "cow_123",
       vendorId: "01960001-0001-7001-8001-000000000001",
+      trustTier: "FIRST_PARTY",
+      legacyUnrestricted: false,
     });
     expect(coworkerApiKeyFindUniqueMock).toHaveBeenCalledWith({
       where: {
@@ -226,6 +232,7 @@ describe("authMiddleware", () => {
           select: {
             archivedAt: true,
             vendorId: true,
+            legacyUnrestricted: true,
           },
         },
         sokoBot: {

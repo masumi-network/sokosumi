@@ -1,8 +1,16 @@
 import { createRoute } from "@hono/zod-openapi";
+import { TaskSpendApprovalRail } from "@sokosumi/database";
+import { waitUntil } from "@vercel/functions";
 
 import { requireTaskCollaboration } from "@/helpers/access-control";
+import {
+  isRestrictedThirdPartyCoworker,
+  requireTaskStatusChargeable,
+} from "@/helpers/coworker-credit-safety";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import { forbidden } from "@/helpers/error";
 import { createNetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
   isCoworkerAuthContext,
@@ -65,7 +73,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
     const { id: taskId } = c.req.valid("param");
     const task = await requireTaskCollaboration(authContext, taskId);
-    const { agentId, ...request } = c.req.valid("json");
+    const { agentId, approvalId, ...request } = c.req.valid("json");
 
     const result = await hireX402Job({
       catalogScope: createNetworkScope("mainnet"),
@@ -81,10 +89,27 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         : { kind: "coworker", coworkerId: authContext.coworkerId },
       taskId,
       keyScope: `task:${taskId}`,
-      paymentScope: (payloadNetwork, billed, db) =>
-        paymentScope(c, { payloadNetwork, billed, db }),
+      paymentScope: async (payloadNetwork, billed, db) =>
+        await paymentScope(c, { payloadNetwork, billed, db }),
+      preflightFreshHire: () => {
+        requireTaskStatusChargeable(task.status);
+      },
+      ...(isCoworkerAuthContext(authContext)
+        ? {
+            coworkerSpendGuard: {
+              authContext,
+              workspaceId: task.workspaceId,
+              taskId,
+              rail: TaskSpendApprovalRail.X402_JOB,
+              agentId,
+              approvalId: approvalId ?? null,
+              idempotencyKey: request.idempotencyKey,
+            },
+          }
+        : {}),
       authorize: async (tx) => {
         const now = await requireTaskCollaboration(authContext, taskId, tx);
+        requireTaskStatusChargeable(now.status);
         return {
           ownerId: now.ownerId,
           organizationId: now.organizationId,
@@ -92,6 +117,35 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         };
       },
     });
+    if (
+      result.created &&
+      result.chargedCredits > 0 &&
+      isRestrictedThirdPartyCoworker(authContext, result.network)
+    ) {
+      waitUntil(
+        (async () => {
+          const coworker = await prisma.coworker
+            .findUnique({
+              where: { id: authContext.coworkerId },
+              select: { name: true },
+            })
+            .catch(() => null);
+          await emitThirdPartySpendNotice({
+            recipientUserId: task.ownerId,
+            workspaceId: task.workspaceId,
+            taskId,
+            taskName: task.name,
+            coworkerName: coworker?.name ?? "Coworker",
+            agentName: result.job.name ?? null,
+            credits: result.chargedCredits,
+            remainingBudgetCredits: null,
+            unlockTime: null,
+            rail: "x402",
+            transactionId: result.job.transaction?.id ?? result.job.id,
+          });
+        })(),
+      );
+    }
     return x402JobResponse(c, result);
   });
 }

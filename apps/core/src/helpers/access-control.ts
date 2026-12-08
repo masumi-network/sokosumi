@@ -611,12 +611,14 @@ async function requireCoworkerTaskRead(
 ): Promise<Task> {
   await requireCoworkerCapability(authContext.coworkerId, "tasks", tx);
 
+  const allowVendorSiblings = authContext.legacyUnrestricted === true;
   const baselineTask = await tx.task.findFirst({
     where: buildCoworkerAuthorizedTaskWhere({
       taskId,
       coworkerId: authContext.coworkerId,
       vendorId: authContext.vendorId,
       workspaceId,
+      allowVendorSiblings,
     }),
     ...(include ? { include } : {}),
   });
@@ -662,6 +664,7 @@ async function requireCoworkerTaskRead(
         {
           coworkerId: authContext.coworkerId,
           vendorId: authContext.vendorId,
+          allowVendorSiblings,
         },
       )
     ) {

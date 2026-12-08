@@ -1,12 +1,13 @@
 "use client";
 
-import { Building2, FolderKanban, Receipt } from "lucide-react";
+import { Bot, Building2, FolderKanban, Receipt } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useMemo } from "react";
 
 import {
   buildHistoryFiltersSearchParams,
+  type CoworkerFilterOption,
   getHistoryFiltersFromSearchParams,
   HISTORY_TYPE_VALUES,
   type HistoryFilters,
@@ -23,6 +24,7 @@ import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 interface HistoryViewFiltersProps {
   activeOrganizationId: string | null;
   projectOptions: ProjectFilterOption[];
+  coworkerOptions?: CoworkerFilterOption[];
   labels: {
     title: string;
     searchPlaceholder: string;
@@ -33,6 +35,7 @@ interface HistoryViewFiltersProps {
     scopeWorkspace: string;
     typeLabel: string;
     projectLabel: string;
+    coworkerLabel?: string;
     typeOptions: Record<HistoryType, string>;
   };
 }
@@ -86,6 +89,7 @@ function useHistoryFilters(
 export function HistoryViewFilters({
   activeOrganizationId,
   projectOptions,
+  coworkerOptions = [],
   labels,
 }: HistoryViewFiltersProps) {
   const t = useTranslations("App.TransactionHistory.Filters");
@@ -93,8 +97,12 @@ export function HistoryViewFilters({
     activeOrganizationId,
     projectOptions,
   );
-  // Matches the Source and Project chips; scope is a view, not a narrowing filter.
-  const activeCount = [filters.type, filters.projectId].filter(Boolean).length;
+  // Matches the Source, Project, and Coworker chips; scope is a view, not a narrowing filter.
+  const activeCount = [
+    filters.type,
+    filters.projectId,
+    filters.coworkerId,
+  ].filter(Boolean).length;
 
   const sections = useMemo<FilterDropdownMenuSection[]>(() => {
     const nextSections: FilterDropdownMenuSection[] = [];
@@ -153,12 +161,33 @@ export function HistoryViewFilters({
       })),
     });
 
+    if (coworkerOptions.length > 0 && labels.coworkerLabel) {
+      nextSections.push({
+        id: "coworker",
+        label: labels.coworkerLabel,
+        icon: Bot,
+        value: filters.coworkerId ?? null,
+        allLabel: labels.all,
+        onChange: (coworkerId) =>
+          handleFilterChange({
+            coworkerId: coworkerId ?? null,
+          }),
+        options: coworkerOptions.map((coworker) => ({
+          value: coworker.id,
+          label: coworker.name,
+          searchKeywords: [coworker.name],
+        })),
+      });
+    }
+
     return nextSections;
   }, [
     activeOrganizationId,
+    coworkerOptions,
     filters,
     handleFilterChange,
     labels.all,
+    labels.coworkerLabel,
     labels.projectLabel,
     labels.scopeLabel,
     labels.scopeOwned,
@@ -195,6 +224,7 @@ export function HistoryViewFilters({
 export function HistoryActiveFilters({
   activeOrganizationId,
   projectOptions,
+  coworkerOptions = [],
   labels,
   onSearchReset,
 }: HistoryViewFiltersProps & {
@@ -227,6 +257,14 @@ export function HistoryActiveFilters({
         projectOptions.find((project) => project.id === filters.projectId)
           ?.name ?? filters.projectId,
       clear: { projectId: null },
+    },
+    filters.coworkerId && {
+      id: "coworker",
+      label: labels.coworkerLabel ?? "Coworker",
+      value:
+        coworkerOptions.find((coworker) => coworker.id === filters.coworkerId)
+          ?.name ?? filters.coworkerId,
+      clear: { coworkerId: null },
     },
   ].filter((chip) => !!chip);
 
@@ -277,7 +315,7 @@ export function HistoryActiveFilters({
           size="sm"
           onClick={(event) =>
             clearAndRefocus(
-              { q: null, type: null, projectId: null },
+              { q: null, type: null, projectId: null, coworkerId: null },
               event.currentTarget,
             )
           }

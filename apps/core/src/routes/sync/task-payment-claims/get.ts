@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { sweepMasumiDisputesAndReminders } from "@/helpers/coworker-spend-notices";
 import { NETWORKS } from "@/lib/network";
 import { syncPendingTaskPaymentClaims } from "@/services/task-payment-claim.service";
 
@@ -34,7 +35,10 @@ export default function mount(app: Hono) {
               },
             }),
           });
-          context.log.set({ result });
+          const disputeSweep = await sweepMasumiDisputesAndReminders(
+            context.scope,
+          );
+          context.log.set({ result, disputeSweep });
         },
         { errorDetail: "safe-fields", network },
       );

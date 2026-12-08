@@ -3,6 +3,7 @@ import {
   NotificationKind,
   TaskStatus,
   TaskVisibility,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
 import { expectConsole } from "@sokosumi/utils/test-console";
@@ -61,6 +62,7 @@ const {
   requireTaskCollaborationMock,
   requireTaskStatusWriteAccessMock,
   requireTaskWorkerContextMock,
+  verifyMasumiTaskPaymentCatalogMock,
   waitUntilCapturedPromises,
 } = vi.hoisted(() => ({
   calculateCentsFromMasumiAmountStringsMock: vi.fn(),
@@ -83,6 +85,7 @@ const {
   requireTaskCollaborationMock: vi.fn(),
   requireTaskStatusWriteAccessMock: vi.fn(),
   requireTaskWorkerContextMock: vi.fn(),
+  verifyMasumiTaskPaymentCatalogMock: vi.fn(),
   waitUntilCapturedPromises: [] as Promise<unknown>[],
 }));
 
@@ -170,6 +173,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: sokoBotFindFirstMock,
     },
   },
+}));
+
+vi.mock("@/lib/agent-catalog/masumi-task-payment", () => ({
+  verifyMasumiTaskPaymentCatalog: verifyMasumiTaskPaymentCatalogMock,
 }));
 
 vi.mock("@/lib/agent-catalog/availability", async (importOriginal) => {
@@ -372,7 +379,16 @@ function createApp(
   app.use("*", async (c, next) => {
     c.set("requestId", "req_task_events_test");
     c.set("isAuthenticated", true);
-    c.set("authContext", authContext);
+    c.set(
+      "authContext",
+      authContext.actor === "coworker" && authContext.trustTier === undefined
+        ? {
+            ...authContext,
+            trustTier: VendorTrustTier.FIRST_PARTY,
+            legacyUnrestricted: true,
+          }
+        : authContext,
+    );
     // A scope the middleware keeps: Preprod itself is off on this layout.
     if (network)
       c.set(
@@ -487,6 +503,9 @@ beforeEach(() => {
   });
   notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
   requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+  verifyMasumiTaskPaymentCatalogMock.mockResolvedValue({
+    agentId: "agent_verified_1",
+  });
 });
 
 beforeEach(async () => {
@@ -525,6 +544,9 @@ describe("POST /{id}/events", () => {
     calculateCentsFromMasumiAmountStringsMock.mockReturnValue(
       convertCreditsToCents(5),
     );
+    verifyMasumiTaskPaymentCatalogMock.mockResolvedValue({
+      agentId: "agent_verified_1",
+    });
     processTaskPaymentClaimMock.mockResolvedValue({
       status: "purchased",
       purchaseId: "pur_task_1",
@@ -2344,6 +2366,7 @@ describe("POST /{id}/events", () => {
       }),
       taskEventId: "evt_running_masumi",
       transactionId: "txn_masumi_running",
+      agentId: null,
       tx,
     });
     await Promise.all(waitUntilCapturedPromises);

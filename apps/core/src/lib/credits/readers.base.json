@@ -144,6 +144,10 @@
     "taskEventComment": null,
     "coworkerId": null,
     "coworkerName": null,
+    "coworkerImage": null,
+    "claimStatus": null,
+    "claimPurchasePayload": null,
+    "claimDisputeRequestedAt": null,
     "sokoBotId": null,
     "sokoBotName": null,
     "sokoBotTurnSource": null,
@@ -173,6 +177,7 @@
     "consumedAt": "2026-11-27T22:13:57.065Z",
     "projectId": "ad4e7db1-0865-460d-952f-a1b92d3aa339",
     "owner": null,
+    "coworker": null,
     "kind": "unattributed",
     "title": "Credit consumption",
     "description": null,
@@ -323,7 +328,7 @@
   ],
   "historyQueries": [
     {
-      "sha256": "e3d5f4848217ffc22f1f5e18ed24013142b16a959796640ab0b4d8889cdabf30",
+      "sha256": "1f52ca21adb5aaebbacb8333ab8d7a6da729abf3c6a1ee3d564a03ce78bf203f",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -333,7 +338,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -344,7 +349,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -355,7 +360,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -366,7 +371,7 @@
       ]
     },
     {
-      "sha256": "ade98b2ba69c0538e3f43b1814830af2d0ed02e9377c666e2034828de17a1ec4",
+      "sha256": "44fb33c1efe7a6b313de06c77444ec6cd3b57fc9219908c2718580c77bef5079",
       "bindings": [
         "mainnet",
         "$organizationId",
@@ -398,11 +403,11 @@
       ]
     },
     {
-      "sha256": "583bab6022a3aaffd5eadf212c8efb46e02498a414e9b56172caf6268db7af82",
+      "sha256": "a4999f7b69b7637159965367793e67428e200af1a933666305bfe501ba2cc35b",
       "bindings": ["mainnet", "$organizationId", ["unattributed"], "$projectId"]
     },
     {
-      "sha256": "e3d5f4848217ffc22f1f5e18ed24013142b16a959796640ab0b4d8889cdabf30",
+      "sha256": "1f52ca21adb5aaebbacb8333ab8d7a6da729abf3c6a1ee3d564a03ce78bf203f",
       "bindings": [
         "mainnet",
         "$organizationId",

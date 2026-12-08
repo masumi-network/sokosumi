@@ -13,6 +13,13 @@
 // First: schemas built before this module loads have no `.openapi`.
 import "@hono/zod-openapi";
 
+import {
+  CoworkerGrantStatus,
+  CoworkerSpendPolicy,
+  TaskSpendApprovalStatus,
+  TaskStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
 import { err } from "neverthrow";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -54,6 +61,18 @@ vi.unmock("@/lib/db/prisma");
 vi.mock("@/helpers/billing-notifications", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/helpers/billing-notifications")>()),
   notifyLowBalanceAfterCharge: vi.fn(async () => undefined),
+}));
+vi.mock("@/helpers/notification-publish-queue", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-publish-queue")
+  >()),
+  scheduleNotificationPublish: vi.fn(),
+}));
+vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-email-dispatch")
+  >()),
+  dispatchNotificationEmail: vi.fn(async () => undefined),
 }));
 vi.mock("@/clients/masumi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/clients/masumi")>()),
@@ -427,6 +446,111 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
         );
         expect(answer.status).toBe(403);
         expect(outside.resource).not.toHaveBeenCalled();
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "enforces third-party Coworker Spend Guard before signing or fetching on the tasks route",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        serveResource(outside.resource, () => demandOf());
+        const owner = await world.person("third-party x402 owner");
+        const task = await world.task(owner, {
+          trustTier: VendorTrustTier.THIRD_PARTY,
+        });
+
+        // 1. Default APPROVE_EACH parks a PENDING approval BEFORE payX402 signs.
+        const key1 = hire({ agentId });
+        const unapproved = await post(
+          `/tasks/${task.taskId}/x402-jobs`,
+          task.token,
+          key1,
+        );
+        expect(unapproved.status).toBe(403);
+        expect(unapproved.kind).toBe("spend_approval_required");
+        expect(outside.payX402).not.toHaveBeenCalled();
+        expect(await world.debits()).toEqual([]);
+
+        const parkedTask = await loaded.prisma.task.findUniqueOrThrow({
+          where: { id: task.taskId },
+          select: { status: true },
+        });
+        expect(parkedTask.status).toBe(TaskStatus.APPROVAL_REQUIRED);
+
+        const approval = await loaded.prisma.taskSpendApproval.findFirstOrThrow(
+          {
+            where: { taskId: task.taskId },
+          },
+        );
+        expect(approval.status).toBe(TaskSpendApprovalStatus.PENDING);
+
+        // 2. Pausing the grant blocks BEFORE calling ssrfSafeFetch (0 outbound probes).
+        outside.resource.mockClear();
+        const grant = await loaded.prisma.coworkerGrant.create({
+          data: {
+            coworkerId: task.coworkerId,
+            workspaceId: owner.workspaceId,
+            status: CoworkerGrantStatus.GRANTED,
+            spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
+            pausedAt: new Date(),
+            resolvedById: owner.userId,
+            resolvedAt: new Date(),
+          },
+        });
+        await loaded.prisma.task.update({
+          where: { id: task.taskId },
+          data: { status: TaskStatus.RUNNING },
+        });
+        const whilePaused = await post(
+          `/tasks/${task.taskId}/x402-jobs`,
+          task.token,
+          hire({ agentId }),
+        );
+        expect(whilePaused.status).toBe(403);
+        expect(whilePaused.kind).toBe("coworker_grant_paused");
+        expect(outside.resource).not.toHaveBeenCalled();
+        expect(outside.payX402).not.toHaveBeenCalled();
+
+        // 3. Unpausing + approving the voucher allows the retry and stamps attribution.
+        await loaded.prisma.coworkerGrant.update({
+          where: { id: grant.id },
+          data: { pausedAt: null },
+        });
+        await loaded.prisma.taskSpendApproval.update({
+          where: { id: approval.id },
+          data: {
+            status: TaskSpendApprovalStatus.APPROVED,
+            approvedById: owner.userId,
+            approvedAt: new Date(),
+            expiresAt: new Date(Date.now() + 3_600_000),
+          },
+        });
+        const approved = await post(
+          `/tasks/${task.taskId}/x402-jobs`,
+          task.token,
+          { ...key1, approvalId: approval.id },
+        );
+        expect(approved.status).toBe(201);
+        expect(approved.data?.job.status).toBe("completed");
+        expect(outside.payX402).toHaveBeenCalledTimes(1);
+
+        const consumed =
+          await loaded.prisma.taskSpendApproval.findUniqueOrThrow({
+            where: { id: approval.id },
+          });
+        expect(consumed.status).toBe(TaskSpendApprovalStatus.CONSUMED);
+
+        const debit = await loaded.mainnet().transaction.findFirstOrThrow({
+          where: { userId: owner.userId, amount: { lt: 0n } },
+          select: { coworkerId: true, workspaceId: true, taskId: true },
+        });
+        expect(debit).toEqual({
+          coworkerId: task.coworkerId,
+          workspaceId: owner.workspaceId,
+          taskId: task.taskId,
+        });
       }),
     CASE_TIMEOUT,
   );

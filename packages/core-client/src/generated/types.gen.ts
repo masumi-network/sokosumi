@@ -2499,6 +2499,17 @@ export type Task = {
      * Statuses the requesting actor may move this task to right now, in display order and excluding the current one. Computed per actor: a user never sees coworker-set statuses such as INPUT_REQUIRED or APPROVAL_REQUIRED. POST /tasks/{id}/events rejects a user status outside this list.
      */
     selectableStatuses: Array<TaskStatus>;
+    /**
+     * Optional per-Task credit budget cap.
+     */
+    maxCredits?: number | null;
+    /**
+     * Whether third-party coworker charges within active caps are auto-approved on this Task.
+     */
+    autoApproveSpendWithinCap?: boolean;
+    ownerLastViewedAt?: Date | null;
+    pendingSpendApproval?: TaskSpendApprovalSummary;
+    paymentClaims?: Array<TaskPaymentClaimSummary>;
 };
 
 export type UserSummary = {
@@ -3029,6 +3040,75 @@ export type TaskSeoAudit = {
     kind?: 'page_check' | 'rankings' | 'links' | 'audit_lite' | 'audit_full' | 'crawl_next';
 };
 
+export type TaskSpendApprovalSummary = {
+    id: string;
+    createdAt: Date;
+    taskId: string;
+    coworkerId: string;
+    coworkerName: string | null;
+    workspaceId: string;
+    network: string;
+    rail: TaskSpendApprovalRail;
+    agentId: string | null;
+    agentName: string | null;
+    quotedCredits: number;
+    reason: TaskSpendApprovalReason;
+    overageCredits: number | null;
+    status: TaskSpendApprovalStatus;
+    expiresAt: Date;
+    approvedAt: Date | null;
+    consumedAt: Date | null;
+    suggestedTaskMaxCredits?: number;
+} | null;
+
+export const TaskSpendApprovalRail = {
+    JOB: 'JOB',
+    X402_JOB: 'X402_JOB',
+    X402_PAYMENT: 'X402_PAYMENT',
+    MASUMI_PAYMENT: 'MASUMI_PAYMENT'
+} as const;
+
+export type TaskSpendApprovalRail = typeof TaskSpendApprovalRail[keyof typeof TaskSpendApprovalRail];
+
+export const TaskSpendApprovalReason = { APPROVE_EACH: 'APPROVE_EACH', CAP_EXCEEDED: 'CAP_EXCEEDED' } as const;
+
+export type TaskSpendApprovalReason = typeof TaskSpendApprovalReason[keyof typeof TaskSpendApprovalReason];
+
+export const TaskSpendApprovalStatus = {
+    PENDING: 'PENDING',
+    APPROVED: 'APPROVED',
+    CONSUMED: 'CONSUMED',
+    DENIED: 'DENIED',
+    EXPIRED: 'EXPIRED',
+    CANCELED: 'CANCELED'
+} as const;
+
+export type TaskSpendApprovalStatus = typeof TaskSpendApprovalStatus[keyof typeof TaskSpendApprovalStatus];
+
+export type TaskPaymentClaimSummary = {
+    claimId: string;
+    taskEventId: string | null;
+    agentId: string | null;
+    agentName: string | null;
+    credits: number;
+    unlockTime: Date | null;
+    disputeStatus: TaskPaymentClaimDisputeStatus;
+    canRequestDispute: boolean;
+    disputeRequestedAt: Date | null;
+    disputeReason: string | null;
+    createdAt: Date;
+};
+
+export const TaskPaymentClaimDisputeStatus = {
+    OPEN_WINDOW: 'OPEN_WINDOW',
+    DISPUTE_REQUESTED: 'DISPUTE_REQUESTED',
+    DISPUTED_REFUNDED: 'DISPUTED_REFUNDED',
+    SETTLED: 'SETTLED',
+    CLOSED: 'CLOSED'
+} as const;
+
+export type TaskPaymentClaimDisputeStatus = typeof TaskPaymentClaimDisputeStatus[keyof typeof TaskPaymentClaimDisputeStatus];
+
 export type AdminTaskPaymentClaim = {
     id: string;
     createdAt: Date;
@@ -3215,6 +3295,14 @@ export type VendorLogos = {
     dark: string | null;
 };
 
+export const VendorTrustTier = {
+    FIRST_PARTY: 'FIRST_PARTY',
+    VERIFIED: 'VERIFIED',
+    THIRD_PARTY: 'THIRD_PARTY'
+} as const;
+
+export type VendorTrustTier = typeof VendorTrustTier[keyof typeof VendorTrustTier];
+
 export type Vendor = {
     id: string;
     createdAt: Date;
@@ -3222,12 +3310,14 @@ export type Vendor = {
     name: string;
     slug: string;
     logos: VendorLogos;
+    trustTier?: VendorTrustTier;
 };
 
 export type CreateVendorRequest = {
     name: string;
     slug: string;
     logos?: VendorLogosInput;
+    trustTier?: VendorTrustTier & unknown;
 };
 
 export type VendorLogosInput = {
@@ -3243,6 +3333,7 @@ export type PatchVendorRequest = {
      * Whether this vendor appears in GET /v1/vendors. Platform admin only.
      */
     listed?: boolean;
+    trustTier?: VendorTrustTier & unknown;
 };
 
 export type AgentListItem = CardanoAgentListItem | X402Agent;
@@ -19271,6 +19362,10 @@ export type Coworker = {
     archivedAt: Date | null;
     isWhitelisted: boolean;
     /**
+     * One-way revocable Mainnet grandfathering flag for pre-existing whitelisted coworkers.
+     */
+    legacyUnrestricted?: boolean;
+    /**
      * Sort priority for coworker lists. Higher numbers appear first.
      */
     priority: number;
@@ -19290,6 +19385,8 @@ export type Coworker = {
     capabilities: Array<'chat' | 'tasks'>;
     image?: string | null;
     metadata?: CoworkerMetadata;
+    workspaceGrant?: CoworkerWorkspaceGrantSummary;
+    suggestedTaskMaxCredits?: number;
 };
 
 export type CoworkerMetadata = {
@@ -19338,6 +19435,16 @@ export type CoworkerOffer = {
         text?: string;
     }>;
 };
+
+export type CoworkerWorkspaceGrantSummary = {
+    status: 'PENDING' | 'GRANTED' | 'DENIED' | 'REVOKED';
+    pausedAt: Date | null;
+    spendPolicy: 'NONE' | 'APPROVE_EACH' | 'CAPPED' | 'UNLIMITED';
+    defaultTaskMaxCredits: number | null;
+    maxDailyCredits: number | null;
+    maxMonthlyCredits: number | null;
+    spent24hCredits: number;
+} | null;
 
 export type CoworkerUsage = {
     id: string;
@@ -20391,6 +20498,21 @@ export type TaskX402PaymentSigned = {
     payTo: string;
 };
 
+export type ApproveTaskSpendRequest = {
+    mode?: 'once' | 'auto_approve_task' | 'raise_grant_cap';
+    newTaskMaxCredits?: number | null;
+    newDailyMaxCredits?: number | null;
+};
+
+export type DenyTaskSpendRequest = {
+    reason?: string;
+};
+
+export type RequestTaskPaymentDisputeRequest = {
+    reason?: string;
+    pauseCoworker?: boolean;
+};
+
 export type SiteIconResult = {
     url: string | null;
 };
@@ -20446,6 +20568,18 @@ export type TransactionHistoryJobItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'job';
     /**
      * Job that consumed the credits
@@ -20485,6 +20619,21 @@ export type TransactionHistoryOwner = {
     image: string | null;
 };
 
+export type TransactionHistoryCoworker = {
+    /**
+     * Coworker that initiated or is attributed to this ledger row
+     */
+    coworkerId: string;
+    /**
+     * Display name of the Coworker
+     */
+    name: string;
+    /**
+     * Avatar URL of the Coworker
+     */
+    image: string | null;
+};
+
 export type TransactionHistoryImageItem = {
     /**
      * Transaction ID. This is the ledger row's own ID and the pagination cursor.
@@ -20514,6 +20663,18 @@ export type TransactionHistoryImageItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'image';
     /**
      * Image studio generation that consumed the credits
@@ -20559,6 +20720,18 @@ export type TransactionHistoryTaskItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'task';
     /**
      * Task whose event consumed the credits
@@ -20608,6 +20781,18 @@ export type TransactionHistoryCoworkerItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'coworker';
     /**
      * Coworker whose usage consumed the credits
@@ -20649,6 +20834,18 @@ export type TransactionHistorySokoBotItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'sokoBot';
     /**
      * Soko Bot whose usage consumed the credits
@@ -20690,6 +20887,18 @@ export type TransactionHistorySeoChatItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'seoChat';
     network: 'mainnet' | 'preprod';
     /**
@@ -20727,6 +20936,18 @@ export type TransactionHistoryContactsItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'contacts';
     /**
      * Contact list a Find people run searched for. Null once the list is deleted.
@@ -20768,6 +20989,18 @@ export type TransactionHistoryTopUpItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'topUp';
     /**
      * `CreditBucketReferenceType` of the bucket this top up created (STRIPE_TOPUP, STRIPE_FREE, STRIPE_SUBSCRIPTION_PERIOD, REFUND, ENTERPRISE_PERIOD, ENTERPRISE_TOP_UP, SIGNUP_BONUS, FREE, POLAR_SUBSCRIPTION_MONTH, PROJECT_TOP_UP, CMO_TESTER_CREDITS). Null when no bucket records one.
@@ -20821,6 +21054,18 @@ export type TransactionHistoryUnattributedItem = {
      * User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.
      */
     owner: TransactionHistoryOwner | null;
+    /**
+     * Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).
+     */
+    coworker?: TransactionHistoryCoworker | null;
+    /**
+     * Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeStatus?: TaskPaymentClaimDisputeStatus | null;
+    /**
+     * Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.
+     */
+    disputeUnlockTime?: Date | null;
     kind: 'unattributed';
     /**
      * Credit bucket the spend drew from, when a consumption row records one. Null when nothing about the source is known.
@@ -21136,6 +21381,102 @@ export type WorkspaceAdDataConsent = {
 export type WorkspaceAdDataConsentWrite = {
     shareForImprovement: boolean;
     allowTraining: boolean;
+};
+
+export type WorkspaceCoworkerGrantsResponse = {
+    workspaceId: string;
+    thirdPartyCoworkerTaskPolicy: ThirdPartyCoworkerTaskPolicy;
+    grants: Array<CoworkerGrant>;
+};
+
+export const ThirdPartyCoworkerTaskPolicy = {
+    APPROVE_EACH_TASK: 'APPROVE_EACH_TASK',
+    GRANTED_COWORKERS: 'GRANTED_COWORKERS',
+    BLOCK_THIRD_PARTY: 'BLOCK_THIRD_PARTY'
+} as const;
+
+export type ThirdPartyCoworkerTaskPolicy = typeof ThirdPartyCoworkerTaskPolicy[keyof typeof ThirdPartyCoworkerTaskPolicy];
+
+export type CoworkerGrant = {
+    id: string;
+    createdAt: Date;
+    updatedAt: Date;
+    coworkerId: string;
+    workspaceId: string;
+    status: CoworkerGrantStatus;
+    pausedAt: Date | null;
+    scopes: Array<CoworkerGrantScope>;
+    spendPolicy: CoworkerSpendPolicy;
+    maxPerChargeCredits: number | null;
+    maxDailyCredits: number | null;
+    maxMonthlyCredits: number | null;
+    defaultTaskMaxCredits: number | null;
+    expiresAt: Date | null;
+    resolvedAt: Date | null;
+    spent24hCredits: number;
+    spent30dCredits: number;
+    suggestedTaskMaxCredits: number;
+    coworker: CoworkerGrantCoworkerSummary;
+};
+
+export const CoworkerGrantStatus = {
+    PENDING: 'PENDING',
+    GRANTED: 'GRANTED',
+    DENIED: 'DENIED',
+    REVOKED: 'REVOKED'
+} as const;
+
+export type CoworkerGrantStatus = typeof CoworkerGrantStatus[keyof typeof CoworkerGrantStatus];
+
+export const CoworkerGrantScope = {
+    TASKS_COLLABORATE: 'tasks.collaborate',
+    CREDITS_SPEND_AGENTS: 'credits.spend_agents',
+    CREDITS_CHARGE_USAGE: 'credits.charge_usage',
+    TASKS_CREATE_AND_SCHEDULE: 'tasks.create_and_schedule',
+    WORKSPACE_DATA_READ: 'workspace.data.read',
+    WORKSPACE_DATA_WRITE: 'workspace.data.write'
+} as const;
+
+export type CoworkerGrantScope = typeof CoworkerGrantScope[keyof typeof CoworkerGrantScope];
+
+export const CoworkerSpendPolicy = {
+    NONE: 'NONE',
+    APPROVE_EACH: 'APPROVE_EACH',
+    CAPPED: 'CAPPED',
+    UNLIMITED: 'UNLIMITED'
+} as const;
+
+export type CoworkerSpendPolicy = typeof CoworkerSpendPolicy[keyof typeof CoworkerSpendPolicy];
+
+export type CoworkerGrantCoworkerSummary = {
+    id: string;
+    slug: string;
+    name: string;
+    image: string | null;
+    vendorId: string;
+    vendorName: string;
+    vendorTrustTier: 'FIRST_PARTY' | 'VERIFIED' | 'THIRD_PARTY';
+    legacyUnrestricted: boolean;
+};
+
+export type UpsertCoworkerGrantRequest = {
+    status?: 'GRANTED' | 'DENIED';
+    scopes?: Array<CoworkerGrantScope>;
+    spendPolicy?: CoworkerSpendPolicy;
+    maxPerChargeCredits?: number | null;
+    maxDailyCredits?: number | null;
+    maxMonthlyCredits?: number | null;
+    defaultTaskMaxCredits?: number | null;
+    expiresAt?: Date | null;
+};
+
+export type WorkspaceThirdPartyPolicy = {
+    workspaceId: string;
+    thirdPartyCoworkerTaskPolicy: ThirdPartyCoworkerTaskPolicy;
+};
+
+export type PatchWorkspaceThirdPartyPolicyRequest = {
+    thirdPartyCoworkerTaskPolicy: ThirdPartyCoworkerTaskPolicy;
 };
 
 export type AdHocDesignMd = {
@@ -100585,6 +100926,21 @@ export type ListCmoPlansErrors = {
         };
     };
     /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Polar is not configured
      */
     503: {
@@ -116991,6 +117347,10 @@ export type PatchCoworkersByIdData = {
          * Enabled coworker capabilities. Empty array means the coworker has no enabled capabilities.
          */
         capabilities?: Array<'chat' | 'tasks'>;
+        /**
+         * Admin only. One-way revocable: only `false` is accepted to revoke legacy grandfathering.
+         */
+        legacyUnrestricted?: boolean;
     };
     path: {
         id: string;
@@ -117917,6 +118277,14 @@ export type PostTasksData = {
          * The day the Task should be done by (YYYY-MM-DD). Omitted or null leaves it without one.
          */
         dueOn?: string | null;
+        /**
+         * Optional per-Task credit cap. Null or omitted leaves the Task without a per-Task cap.
+         */
+        maxCredits?: number | null;
+        /**
+         * Opt-in: allow assigned third-party Coworker charges within active caps on this Task without per-charge approval.
+         */
+        autoApproveSpendWithinCap?: boolean;
         channel?: Channel;
         origin?: Channel & unknown;
         context?: CreateTaskContext;
@@ -120939,6 +121307,14 @@ export type PatchTasksByIdData = {
          * The day the Task should be done by (YYYY-MM-DD); null clears it. A request that changes only dueOn also works outside draft, queued and ready, except on a Task parked in GRANT_PENDING.
          */
         dueOn?: string | null;
+        /**
+         * Optional per-Task credit cap. Null clears the per-Task cap.
+         */
+        maxCredits?: number | null;
+        /**
+         * Opt-in: allow assigned third-party Coworker charges within active caps on this Task without per-charge approval.
+         */
+        autoApproveSpendWithinCap?: boolean;
     };
     path: {
         id: string;
@@ -122957,6 +123333,10 @@ export type PostTasksByIdEventsData = {
         channel?: Channel;
         origin?: Channel & unknown;
         masumiPayment?: MasumiPayment;
+        /**
+         * Optional single-use TaskSpendApproval voucher id issued after human approval.
+         */
+        approvalId?: string;
     };
     path: {
         id: string;
@@ -123129,6 +123509,10 @@ export type PostTasksByIdEventsContextV1Data = {
         channel?: Channel;
         origin?: Channel & unknown;
         masumiPayment?: MasumiPayment;
+        /**
+         * Optional single-use TaskSpendApproval voucher id issued after human approval.
+         */
+        approvalId?: string;
     } & {
         expectedContext: TaskWorkerContext;
     };
@@ -123618,6 +124002,10 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
         channel?: Channel;
         origin?: Channel & unknown;
         masumiPayment?: MasumiPayment;
+        /**
+         * Optional single-use TaskSpendApproval voucher id issued after human approval.
+         */
+        approvalId?: string;
     } & {
         status: 'COMPLETED';
         credits: number;
@@ -125142,6 +125530,10 @@ export type PostTasksByIdJobsData = {
          */
         name?: string;
         agentId: string;
+        /**
+         * Optional single-use TaskSpendApproval voucher id issued after human approval.
+         */
+        approvalId?: string;
     };
     path: {
         id: string;
@@ -125309,6 +125701,10 @@ export type PostTasksByIdX402PaymentsData = {
          * Maximum credits this payment may cost. Required for dynamically priced agents; optional but strongly recommended for fixed pricing. The runtime 402 demand is compared against it before any debit.
          */
         maxCredits?: number;
+        /**
+         * Optional single-use TaskSpendApproval voucher id issued after human approval.
+         */
+        approvalId?: string;
     };
     path: {
         id: string;
@@ -125511,6 +125907,10 @@ export type PostTasksByIdX402JobsData = {
          * The listed x402 agent to hire (GET /v1/agents?kind=x402)
          */
         agentId: string;
+        /**
+         * Optional single-use TaskSpendApproval voucher id issued after human approval.
+         */
+        approvalId?: string;
     };
     path: {
         id: string;
@@ -125701,6 +126101,356 @@ export type PostTasksByIdX402JobsResponses = {
 
 export type PostTasksByIdX402JobsResponse = PostTasksByIdX402JobsResponses[keyof PostTasksByIdX402JobsResponses];
 
+export type ApproveTaskSpendApprovalData = {
+    body?: ApproveTaskSpendRequest;
+    path: {
+        id: string;
+        approvalId: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/spend-approvals/{approvalId}/approve';
+};
+
+export type ApproveTaskSpendApprovalErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ApproveTaskSpendApprovalError = ApproveTaskSpendApprovalErrors[keyof ApproveTaskSpendApprovalErrors];
+
+export type ApproveTaskSpendApprovalResponses = {
+    /**
+     * Approved spend voucher
+     */
+    200: {
+        data: TaskSpendApprovalSummary;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ApproveTaskSpendApprovalResponse = ApproveTaskSpendApprovalResponses[keyof ApproveTaskSpendApprovalResponses];
+
+export type DenyTaskSpendApprovalData = {
+    body?: DenyTaskSpendRequest;
+    path: {
+        id: string;
+        approvalId: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/spend-approvals/{approvalId}/deny';
+};
+
+export type DenyTaskSpendApprovalErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DenyTaskSpendApprovalError = DenyTaskSpendApprovalErrors[keyof DenyTaskSpendApprovalErrors];
+
+export type DenyTaskSpendApprovalResponses = {
+    /**
+     * Denied spend request
+     */
+    200: {
+        data: TaskSpendApprovalSummary;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DenyTaskSpendApprovalResponse = DenyTaskSpendApprovalResponses[keyof DenyTaskSpendApprovalResponses];
+
+export type MarkTaskViewedData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/viewed';
+};
+
+export type MarkTaskViewedErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type MarkTaskViewedError = MarkTaskViewedErrors[keyof MarkTaskViewedErrors];
+
+export type MarkTaskViewedResponses = {
+    /**
+     * Task view recorded
+     */
+    200: {
+        data: {
+            recorded: boolean;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type MarkTaskViewedResponse = MarkTaskViewedResponses[keyof MarkTaskViewedResponses];
+
+export type RequestTaskPaymentClaimDisputeData = {
+    body?: RequestTaskPaymentDisputeRequest;
+    path: {
+        id: string;
+        claimId: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/payments/{claimId}/dispute';
+};
+
+export type RequestTaskPaymentClaimDisputeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RequestTaskPaymentClaimDisputeError = RequestTaskPaymentClaimDisputeErrors[keyof RequestTaskPaymentClaimDisputeErrors];
+
+export type RequestTaskPaymentClaimDisputeResponses = {
+    /**
+     * Masumi dispute requested
+     */
+    200: {
+        data: TaskPaymentClaimSummary;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RequestTaskPaymentClaimDisputeResponse = RequestTaskPaymentClaimDisputeResponses[keyof RequestTaskPaymentClaimDisputeResponses];
+
 export type GetToolsSiteIconData = {
     body?: never;
     path?: never;
@@ -125843,6 +126593,10 @@ export type GetTransactionsData = {
     path?: never;
     query?: {
         /**
+         * Only ledger rows attributed to this Coworker (Task events, Jobs, usage, and refunds).
+         */
+        coworkerId?: string;
+        /**
          * Filter ledger rows by project. Use 'null' for rows with no project, which includes every coworker, Soko Bot, top up and unattributed row.
          */
         projectId?: string | 'null';
@@ -125980,6 +126734,10 @@ export type GetTransactionsDailyData = {
     };
     path?: never;
     query?: {
+        /**
+         * Only ledger rows attributed to this Coworker (Task events, Jobs, usage, and refunds).
+         */
+        coworkerId?: string;
         /**
          * Filter ledger rows by project. Use 'null' for rows with no project, which includes every coworker, Soko Bot, top up and unattributed row.
          */
@@ -126119,6 +126877,10 @@ export type GetTransactionsExportData = {
     path?: never;
     query?: {
         /**
+         * Only ledger rows attributed to this Coworker (Task events, Jobs, usage, and refunds).
+         */
+        coworkerId?: string;
+        /**
          * Filter ledger rows by project. Use 'null' for rows with no project, which includes every coworker, Soko Bot, top up and unattributed row.
          */
         projectId?: string | 'null';
@@ -126249,6 +127011,10 @@ export type GetTransactionsTotalData = {
     };
     path?: never;
     query?: {
+        /**
+         * Only ledger rows attributed to this Coworker (Task events, Jobs, usage, and refunds).
+         */
+        coworkerId?: string;
         /**
          * Filter ledger rows by project. Use 'null' for rows with no project, which includes every coworker, Soko Bot, top up and unattributed row.
          */
@@ -129005,6 +129771,580 @@ export type PutWorkspaceAdDataConsentResponses = {
 };
 
 export type PutWorkspaceAdDataConsentResponse = PutWorkspaceAdDataConsentResponses[keyof PutWorkspaceAdDataConsentResponses];
+
+export type ListWorkspaceCoworkerGrantsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/coworker-grants';
+};
+
+export type ListWorkspaceCoworkerGrantsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListWorkspaceCoworkerGrantsError = ListWorkspaceCoworkerGrantsErrors[keyof ListWorkspaceCoworkerGrantsErrors];
+
+export type ListWorkspaceCoworkerGrantsResponses = {
+    /**
+     * Workspace Coworker grants
+     */
+    200: {
+        data: WorkspaceCoworkerGrantsResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListWorkspaceCoworkerGrantsResponse = ListWorkspaceCoworkerGrantsResponses[keyof ListWorkspaceCoworkerGrantsResponses];
+
+export type UpsertWorkspaceCoworkerGrantData = {
+    body: UpsertCoworkerGrantRequest;
+    path: {
+        id: string;
+        coworkerId: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/coworker-grants/{coworkerId}';
+};
+
+export type UpsertWorkspaceCoworkerGrantErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UpsertWorkspaceCoworkerGrantError = UpsertWorkspaceCoworkerGrantErrors[keyof UpsertWorkspaceCoworkerGrantErrors];
+
+export type UpsertWorkspaceCoworkerGrantResponses = {
+    /**
+     * Upserted Coworker grant
+     */
+    200: {
+        data: CoworkerGrant;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UpsertWorkspaceCoworkerGrantResponse = UpsertWorkspaceCoworkerGrantResponses[keyof UpsertWorkspaceCoworkerGrantResponses];
+
+export type PauseWorkspaceCoworkerGrantData = {
+    body?: never;
+    path: {
+        id: string;
+        coworkerId: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/coworker-grants/{coworkerId}/pause';
+};
+
+export type PauseWorkspaceCoworkerGrantErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PauseWorkspaceCoworkerGrantError = PauseWorkspaceCoworkerGrantErrors[keyof PauseWorkspaceCoworkerGrantErrors];
+
+export type PauseWorkspaceCoworkerGrantResponses = {
+    /**
+     * Paused Coworker grant
+     */
+    200: {
+        data: CoworkerGrant;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PauseWorkspaceCoworkerGrantResponse = PauseWorkspaceCoworkerGrantResponses[keyof PauseWorkspaceCoworkerGrantResponses];
+
+export type ResumeWorkspaceCoworkerGrantData = {
+    body?: never;
+    path: {
+        id: string;
+        coworkerId: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/coworker-grants/{coworkerId}/resume';
+};
+
+export type ResumeWorkspaceCoworkerGrantErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ResumeWorkspaceCoworkerGrantError = ResumeWorkspaceCoworkerGrantErrors[keyof ResumeWorkspaceCoworkerGrantErrors];
+
+export type ResumeWorkspaceCoworkerGrantResponses = {
+    /**
+     * Resumed Coworker grant
+     */
+    200: {
+        data: CoworkerGrant;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ResumeWorkspaceCoworkerGrantResponse = ResumeWorkspaceCoworkerGrantResponses[keyof ResumeWorkspaceCoworkerGrantResponses];
+
+export type RevokeWorkspaceCoworkerGrantData = {
+    body?: never;
+    path: {
+        id: string;
+        coworkerId: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/coworker-grants/{coworkerId}/revoke';
+};
+
+export type RevokeWorkspaceCoworkerGrantErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RevokeWorkspaceCoworkerGrantError = RevokeWorkspaceCoworkerGrantErrors[keyof RevokeWorkspaceCoworkerGrantErrors];
+
+export type RevokeWorkspaceCoworkerGrantResponses = {
+    /**
+     * Revoked Coworker grant
+     */
+    200: {
+        data: CoworkerGrant;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RevokeWorkspaceCoworkerGrantResponse = RevokeWorkspaceCoworkerGrantResponses[keyof RevokeWorkspaceCoworkerGrantResponses];
+
+export type GetWorkspaceThirdPartyCoworkerPolicyData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/third-party-coworker-policy';
+};
+
+export type GetWorkspaceThirdPartyCoworkerPolicyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetWorkspaceThirdPartyCoworkerPolicyError = GetWorkspaceThirdPartyCoworkerPolicyErrors[keyof GetWorkspaceThirdPartyCoworkerPolicyErrors];
+
+export type GetWorkspaceThirdPartyCoworkerPolicyResponses = {
+    /**
+     * Workspace third-party coworker policy
+     */
+    200: {
+        data: WorkspaceThirdPartyPolicy;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetWorkspaceThirdPartyCoworkerPolicyResponse = GetWorkspaceThirdPartyCoworkerPolicyResponses[keyof GetWorkspaceThirdPartyCoworkerPolicyResponses];
+
+export type PatchWorkspaceThirdPartyCoworkerPolicyData = {
+    body: PatchWorkspaceThirdPartyPolicyRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/{id}/third-party-coworker-policy';
+};
+
+export type PatchWorkspaceThirdPartyCoworkerPolicyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchWorkspaceThirdPartyCoworkerPolicyError = PatchWorkspaceThirdPartyCoworkerPolicyErrors[keyof PatchWorkspaceThirdPartyCoworkerPolicyErrors];
+
+export type PatchWorkspaceThirdPartyCoworkerPolicyResponses = {
+    /**
+     * Updated workspace third-party coworker policy
+     */
+    200: {
+        data: WorkspaceThirdPartyPolicy;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchWorkspaceThirdPartyCoworkerPolicyResponse = PatchWorkspaceThirdPartyCoworkerPolicyResponses[keyof PatchWorkspaceThirdPartyCoworkerPolicyResponses];
 
 export type PostWorkspacesDesignMdAdhocData = {
     body?: AdHocDesignMdWrite;

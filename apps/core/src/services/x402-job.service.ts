@@ -17,6 +17,12 @@ import { v7 as uuidv7 } from "uuid";
 import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import {
+  assertCoworkerGrantActiveForSpend,
+  type CoworkerSpendGuardContext,
+  preflightCoworkerSpendGuard,
+} from "@/helpers/coworker-spend-guard";
 import {
   badGateway,
   badRequest,
@@ -113,6 +119,13 @@ export interface HireX402JobInput {
     billed: BilledParty,
     db: SharedDb,
   ) => Promise<NetworkScope>;
+  /**
+   * Optional check run only for fresh hires (after idempotent replay lookup),
+   * before contacting the external resource or charging credits.
+   */
+  preflightFreshHire?: () => Promise<void> | void;
+  /** Optional Phase 2 Spend Guard context for third-party coworker x402 hires. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
   /**
    * Repeats the caller's access check inside each serializable transaction
    * and returns the payer it reads now. A payer other than `owner` is a 409.
@@ -244,7 +257,29 @@ export async function hireX402Job(
       input.catalogScope.network,
     );
   }
-  const release = await admitHire(billed);
+  // Refuse paused, revoked, expired, or spendPolicy=NONE third-party coworkers
+  // BEFORE admission so a blocked coworker cannot burn the payer's shared x402
+  // rate-limit quota or probe external resources.
+  let coworkerConcurrencyKey: string | undefined;
+  if (input.coworkerSpendGuard) {
+    await assertCoworkerGrantActiveForSpend({
+      authContext: input.coworkerSpendGuard.authContext,
+      workspaceId: input.coworkerSpendGuard.workspaceId,
+      network: input.catalogScope.network,
+    });
+    if (
+      isRestrictedThirdPartyCoworker(
+        input.coworkerSpendGuard.authContext,
+        input.catalogScope.network,
+      )
+    ) {
+      coworkerConcurrencyKey = `${input.coworkerSpendGuard.authContext.coworkerId}:${input.coworkerSpendGuard.workspaceId}`;
+    }
+  }
+  const release = await admitHire(
+    billed,
+    coworkerConcurrencyKey ? { coworkerConcurrencyKey } : undefined,
+  );
   try {
     return await hireAdmitted(input, idempotencyKey, billed);
   } finally {
@@ -258,6 +293,7 @@ async function hireAdmitted(
   billed: BilledParty,
 ): Promise<HireX402JobResult> {
   const { catalogScope, agentId, request, owner } = input;
+  await input.preflightFreshHire?.();
 
   // 2. The agent, its listing gates and the requested resource.
   const resource = normalizeResourceUrl(request.resource);
@@ -316,6 +352,13 @@ async function hireAdmitted(
     catalogScope.sharedDb,
   );
   requireMainnetMasumiPayment(scope);
+  if (input.coworkerSpendGuard) {
+    await assertCoworkerGrantActiveForSpend({
+      authContext: input.coworkerSpendGuard.authContext,
+      workspaceId: input.coworkerSpendGuard.workspaceId,
+      network: scope.network,
+    });
+  }
   await preflightPayer(payer, scope, MIN_HIRE_CENTS);
 
   // 4. The unpaid call and its 402.
@@ -404,6 +447,22 @@ async function hireAdmitted(
     requireMainnetMasumiPayment(scope);
   }
   await preflightPayer(payer, scope, cents);
+
+  // Enforce third-party Coworker Spend Guard BEFORE LLM name generation or
+  // signing at the payment node so unapproved, paused, revoked, or over-cap
+  // coworkers cannot burn OpenRouter calls, trigger EIP-3009 signing, or
+  // consume payment-node signing quota.
+  if (input.coworkerSpendGuard) {
+    await preflightCoworkerSpendGuard({
+      guard: {
+        ...input.coworkerSpendGuard,
+        agentName: request.name?.trim() || listed.agent.name,
+      },
+      scope,
+      quotedCents: cents,
+    });
+  }
+
   const name =
     request.name?.trim() ||
     (
@@ -522,6 +581,14 @@ async function hireAdmitted(
     name,
     projectId,
     taskId: input.taskId,
+    ...(input.coworkerSpendGuard
+      ? {
+          coworkerSpendGuard: {
+            ...input.coworkerSpendGuard,
+            agentName: name,
+          },
+        }
+      : {}),
   };
   const start = {
     kind: "x402" as const,

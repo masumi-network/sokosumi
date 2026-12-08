@@ -10299,6 +10299,36 @@ export const TaskSchema = {
                 'COMPLETED'
             ],
             description: 'Statuses the requesting actor may move this task to right now, in display order and excluding the current one. Computed per actor: a user never sees coworker-set statuses such as INPUT_REQUIRED or APPROVAL_REQUIRED. POST /tasks/{id}/events rejects a user status outside this list.'
+        },
+        maxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            example: 10,
+            description: 'Optional per-Task credit budget cap.'
+        },
+        autoApproveSpendWithinCap: {
+            type: 'boolean',
+            example: false,
+            description: 'Whether third-party coworker charges within active caps are auto-approved on this Task.'
+        },
+        ownerLastViewedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        pendingSpendApproval: {
+            $ref: '#/components/schemas/TaskSpendApprovalSummary'
+        },
+        paymentClaims: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/TaskPaymentClaimSummary'
+            }
         }
     },
     required: [
@@ -11949,6 +11979,233 @@ export const TaskSeoAuditSchema = {
     ]
 } as const;
 
+export const TaskSpendApprovalSummarySchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        taskId: {
+            type: 'string'
+        },
+        coworkerId: {
+            type: 'string'
+        },
+        coworkerName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        network: {
+            type: 'string'
+        },
+        rail: {
+            $ref: '#/components/schemas/TaskSpendApprovalRail'
+        },
+        agentId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        quotedCredits: {
+            type: 'number'
+        },
+        reason: {
+            $ref: '#/components/schemas/TaskSpendApprovalReason'
+        },
+        overageCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/TaskSpendApprovalStatus'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        approvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        consumedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        suggestedTaskMaxCredits: {
+            type: 'number'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'taskId',
+        'coworkerId',
+        'coworkerName',
+        'workspaceId',
+        'network',
+        'rail',
+        'agentId',
+        'agentName',
+        'quotedCredits',
+        'reason',
+        'overageCredits',
+        'status',
+        'expiresAt',
+        'approvedAt',
+        'consumedAt'
+    ]
+} as const;
+
+export const TaskSpendApprovalRailSchema = {
+    type: 'string',
+    enum: [
+        'JOB',
+        'X402_JOB',
+        'X402_PAYMENT',
+        'MASUMI_PAYMENT'
+    ]
+} as const;
+
+export const TaskSpendApprovalReasonSchema = {
+    type: 'string',
+    enum: [
+        'APPROVE_EACH',
+        'CAP_EXCEEDED'
+    ]
+} as const;
+
+export const TaskSpendApprovalStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'APPROVED',
+        'CONSUMED',
+        'DENIED',
+        'EXPIRED',
+        'CANCELED'
+    ]
+} as const;
+
+export const TaskPaymentClaimSummarySchema = {
+    type: 'object',
+    properties: {
+        claimId: {
+            type: 'string'
+        },
+        taskEventId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        agentId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        agentName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        credits: {
+            type: 'number'
+        },
+        unlockTime: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        disputeStatus: {
+            $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+        },
+        canRequestDispute: {
+            type: 'boolean'
+        },
+        disputeRequestedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        disputeReason: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'claimId',
+        'taskEventId',
+        'agentId',
+        'agentName',
+        'credits',
+        'unlockTime',
+        'disputeStatus',
+        'canRequestDispute',
+        'disputeRequestedAt',
+        'disputeReason',
+        'createdAt'
+    ]
+} as const;
+
+export const TaskPaymentClaimDisputeStatusSchema = {
+    type: 'string',
+    enum: [
+        'OPEN_WINDOW',
+        'DISPUTE_REQUESTED',
+        'DISPUTED_REFUNDED',
+        'SETTLED',
+        'CLOSED'
+    ]
+} as const;
+
 export const AdminTaskPaymentClaimSchema = {
     type: 'object',
     properties: {
@@ -12625,6 +12882,16 @@ export const VendorLogosSchema = {
     ]
 } as const;
 
+export const VendorTrustTierSchema = {
+    type: 'string',
+    enum: [
+        'FIRST_PARTY',
+        'VERIFIED',
+        'THIRD_PARTY'
+    ],
+    default: 'THIRD_PARTY'
+} as const;
+
 export const VendorSchema = {
     type: 'object',
     properties: {
@@ -12650,6 +12917,9 @@ export const VendorSchema = {
         },
         logos: {
             $ref: '#/components/schemas/VendorLogos'
+        },
+        trustTier: {
+            $ref: '#/components/schemas/VendorTrustTier'
         }
     },
     required: [
@@ -12680,6 +12950,16 @@ export const CreateVendorRequestSchema = {
         },
         logos: {
             $ref: '#/components/schemas/VendorLogosInput'
+        },
+        trustTier: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/VendorTrustTier'
+                },
+                {
+                    description: 'Platform-managed vendor trust tier. Defaults to THIRD_PARTY.'
+                }
+            ]
         }
     },
     required: [
@@ -12730,6 +13010,16 @@ export const PatchVendorRequestSchema = {
         listed: {
             type: 'boolean',
             description: 'Whether this vendor appears in GET /v1/vendors. Platform admin only.'
+        },
+        trustTier: {
+            allOf: [
+                {
+                    $ref: '#/components/schemas/VendorTrustTier'
+                },
+                {
+                    description: 'Platform-managed vendor trust tier. Platform admin only.'
+                }
+            ]
         }
     }
 } as const;
@@ -80846,6 +81136,12 @@ export const CoworkerSchema = {
             type: 'boolean',
             example: true
         },
+        legacyUnrestricted: {
+            type: 'boolean',
+            default: false,
+            example: false,
+            description: 'One-way revocable Mainnet grandfathering flag for pre-existing whitelisted coworkers.'
+        },
         priority: {
             type: 'integer',
             example: 10,
@@ -80915,6 +81211,12 @@ export const CoworkerSchema = {
         },
         metadata: {
             $ref: '#/components/schemas/CoworkerMetadata'
+        },
+        workspaceGrant: {
+            $ref: '#/components/schemas/CoworkerWorkspaceGrantSummary'
+        },
+        suggestedTaskMaxCredits: {
+            type: 'number'
         }
     },
     required: [
@@ -81071,6 +81373,71 @@ export const CoworkerOfferSchema = {
     required: [
         'title',
         'prompt'
+    ]
+} as const;
+
+export const CoworkerWorkspaceGrantSummarySchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'PENDING',
+                'GRANTED',
+                'DENIED',
+                'REVOKED'
+            ]
+        },
+        pausedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        spendPolicy: {
+            type: 'string',
+            enum: [
+                'NONE',
+                'APPROVE_EACH',
+                'CAPPED',
+                'UNLIMITED'
+            ]
+        },
+        defaultTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxDailyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxMonthlyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        spent24hCredits: {
+            type: 'number'
+        }
+    },
+    required: [
+        'status',
+        'pausedAt',
+        'spendPolicy',
+        'defaultTaskMaxCredits',
+        'maxDailyCredits',
+        'maxMonthlyCredits',
+        'spent24hCredits'
     ]
 } as const;
 
@@ -84780,6 +85147,59 @@ export const TaskX402PaymentSignedSchema = {
     ]
 } as const;
 
+export const ApproveTaskSpendRequestSchema = {
+    type: 'object',
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'once',
+                'auto_approve_task',
+                'raise_grant_cap'
+            ],
+            default: 'once'
+        },
+        newTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        newDailyMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        }
+    }
+} as const;
+
+export const DenyTaskSpendRequestSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            maxLength: 500
+        }
+    }
+} as const;
+
+export const RequestTaskPaymentDisputeRequestSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            maxLength: 500
+        },
+        pauseCoworker: {
+            type: 'boolean',
+            default: false
+        }
+    }
+} as const;
+
 export const SiteIconResultSchema = {
     type: 'object',
     properties: {
@@ -84902,6 +85322,44 @@ export const TransactionHistoryJobItemSchema = {
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
             example: null
         },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
         kind: {
             type: 'string',
             enum: [
@@ -84996,6 +85454,35 @@ export const TransactionHistoryOwnerSchema = {
     ]
 } as const;
 
+export const TransactionHistoryCoworkerSchema = {
+    type: 'object',
+    properties: {
+        coworkerId: {
+            type: 'string',
+            description: 'Coworker that initiated or is attributed to this ledger row',
+            example: 'cow_123'
+        },
+        name: {
+            type: 'string',
+            description: 'Display name of the Coworker',
+            example: 'Growth Partner'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Avatar URL of the Coworker',
+            example: null
+        }
+    },
+    required: [
+        'coworkerId',
+        'name',
+        'image'
+    ]
+} as const;
+
 export const TransactionHistoryImageItemSchema = {
     type: 'object',
     properties: {
@@ -85047,6 +85534,44 @@ export const TransactionHistoryImageItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -85145,6 +85670,44 @@ export const TransactionHistoryTaskItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -85250,6 +85813,44 @@ export const TransactionHistoryCoworkerItemSchema = {
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
             example: null
         },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
         kind: {
             type: 'string',
             enum: [
@@ -85339,6 +85940,44 @@ export const TransactionHistorySokoBotItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -85433,6 +86072,44 @@ export const TransactionHistorySeoChatItemSchema = {
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
             example: null
         },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
         kind: {
             type: 'string',
             enum: [
@@ -85516,6 +86193,44 @@ export const TransactionHistoryContactsItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -85611,6 +86326,44 @@ export const TransactionHistoryTopUpItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -85732,6 +86485,44 @@ export const TransactionHistoryUnattributedItemSchema = {
                 }
             ],
             description: 'User the credits were taken from. Null for organization-level consumptions with no user, or when the user was deleted.',
+            example: null
+        },
+        coworker: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TransactionHistoryCoworker'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Coworker attributed to this transaction (Task events, Jobs, usage charges, and refunds).',
+            example: null
+        },
+        disputeStatus: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskPaymentClaimDisputeStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi 7-day escrow dispute status when this row corresponds to a Masumi TaskPaymentClaim.',
+            example: null
+        },
+        disputeUnlockTime: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Masumi escrow unlockTime deadline when this row corresponds to a Masumi TaskPaymentClaim.',
             example: null
         },
         kind: {
@@ -86856,6 +87647,331 @@ export const WorkspaceAdDataConsentWriteSchema = {
     required: [
         'shareForImprovement',
         'allowTraining'
+    ]
+} as const;
+
+export const WorkspaceCoworkerGrantsResponseSchema = {
+    type: 'object',
+    properties: {
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        thirdPartyCoworkerTaskPolicy: {
+            $ref: '#/components/schemas/ThirdPartyCoworkerTaskPolicy'
+        },
+        grants: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CoworkerGrant'
+            }
+        }
+    },
+    required: [
+        'workspaceId',
+        'thirdPartyCoworkerTaskPolicy',
+        'grants'
+    ]
+} as const;
+
+export const ThirdPartyCoworkerTaskPolicySchema = {
+    type: 'string',
+    enum: [
+        'APPROVE_EACH_TASK',
+        'GRANTED_COWORKERS',
+        'BLOCK_THIRD_PARTY'
+    ]
+} as const;
+
+export const CoworkerGrantSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        coworkerId: {
+            type: 'string'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        status: {
+            $ref: '#/components/schemas/CoworkerGrantStatus'
+        },
+        pausedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        scopes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CoworkerGrantScope'
+            }
+        },
+        spendPolicy: {
+            $ref: '#/components/schemas/CoworkerSpendPolicy'
+        },
+        maxPerChargeCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxDailyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        maxMonthlyCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        defaultTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        expiresAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        resolvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        spent24hCredits: {
+            type: 'number'
+        },
+        spent30dCredits: {
+            type: 'number'
+        },
+        suggestedTaskMaxCredits: {
+            type: 'number'
+        },
+        coworker: {
+            $ref: '#/components/schemas/CoworkerGrantCoworkerSummary'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'updatedAt',
+        'coworkerId',
+        'workspaceId',
+        'status',
+        'pausedAt',
+        'scopes',
+        'spendPolicy',
+        'maxPerChargeCredits',
+        'maxDailyCredits',
+        'maxMonthlyCredits',
+        'defaultTaskMaxCredits',
+        'expiresAt',
+        'resolvedAt',
+        'spent24hCredits',
+        'spent30dCredits',
+        'suggestedTaskMaxCredits',
+        'coworker'
+    ]
+} as const;
+
+export const CoworkerGrantStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'GRANTED',
+        'DENIED',
+        'REVOKED'
+    ]
+} as const;
+
+export const CoworkerGrantScopeSchema = {
+    type: 'string',
+    enum: [
+        'tasks.collaborate',
+        'credits.spend_agents',
+        'credits.charge_usage',
+        'tasks.create_and_schedule',
+        'workspace.data.read',
+        'workspace.data.write'
+    ]
+} as const;
+
+export const CoworkerSpendPolicySchema = {
+    type: 'string',
+    enum: [
+        'NONE',
+        'APPROVE_EACH',
+        'CAPPED',
+        'UNLIMITED'
+    ]
+} as const;
+
+export const CoworkerGrantCoworkerSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        slug: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        vendorId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        vendorName: {
+            type: 'string'
+        },
+        vendorTrustTier: {
+            type: 'string',
+            enum: [
+                'FIRST_PARTY',
+                'VERIFIED',
+                'THIRD_PARTY'
+            ]
+        },
+        legacyUnrestricted: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'id',
+        'slug',
+        'name',
+        'image',
+        'vendorId',
+        'vendorName',
+        'vendorTrustTier',
+        'legacyUnrestricted'
+    ]
+} as const;
+
+export const UpsertCoworkerGrantRequestSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'GRANTED',
+                'DENIED'
+            ],
+            default: 'GRANTED'
+        },
+        scopes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CoworkerGrantScope'
+            },
+            default: [
+                'tasks.collaborate'
+            ]
+        },
+        spendPolicy: {
+            $ref: '#/components/schemas/CoworkerSpendPolicy'
+        },
+        maxPerChargeCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        maxDailyCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        maxMonthlyCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        defaultTaskMaxCredits: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        expiresAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    }
+} as const;
+
+export const WorkspaceThirdPartyPolicySchema = {
+    type: 'object',
+    properties: {
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        thirdPartyCoworkerTaskPolicy: {
+            $ref: '#/components/schemas/ThirdPartyCoworkerTaskPolicy'
+        }
+    },
+    required: [
+        'workspaceId',
+        'thirdPartyCoworkerTaskPolicy'
+    ]
+} as const;
+
+export const PatchWorkspaceThirdPartyPolicyRequestSchema = {
+    type: 'object',
+    properties: {
+        thirdPartyCoworkerTaskPolicy: {
+            $ref: '#/components/schemas/ThirdPartyCoworkerTaskPolicy'
+        }
+    },
+    required: [
+        'thirdPartyCoworkerTaskPolicy'
     ]
 } as const;
 

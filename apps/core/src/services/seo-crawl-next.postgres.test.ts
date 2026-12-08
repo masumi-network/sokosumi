@@ -188,7 +188,7 @@ async function settleCrawl(
 ) {
   const app = createTaskScheduleTestApp(
     mountTaskEvents,
-    { actor: "coworker", coworkerId, vendorId },
+    { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
     null,
   );
   const post = (path: string, body: Record<string, unknown>) =>
@@ -306,7 +306,12 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
       data: { id: auditId, workspaceId, createdById: userId, name: "Crawl" },
     });
     await prisma.vendor.create({
-      data: { id: vendorId, slug: vendorId, name: "SEO crawl vendor" },
+      data: {
+        id: vendorId,
+        slug: vendorId,
+        name: "SEO crawl vendor",
+        trustTier: "FIRST_PARTY",
+      },
     });
     await prisma.coworker.create({
       data: {
@@ -398,7 +403,7 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
     );
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const started = await app.request(
@@ -584,7 +589,7 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
     });
     const app = createTaskScheduleTestApp(
       mountTaskEvents,
-      { actor: "coworker", coworkerId, vendorId },
+      { actor: "coworker", coworkerId, vendorId, trustTier: "FIRST_PARTY" },
       null,
     );
     const expectedContext = {

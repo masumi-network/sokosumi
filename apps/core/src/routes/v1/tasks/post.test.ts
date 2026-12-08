@@ -612,6 +612,9 @@ describe("POST /tasks", () => {
     prismaTransactionMock.mockImplementation(
       async (callback: (tx: unknown) => unknown) => {
         return await callback({
+          coworker: {
+            findFirst: async () => null,
+          },
           project: {
             findFirst: projectFindFirstMock,
           },
@@ -1785,6 +1788,7 @@ describe("POST /tasks delegated coworker create grant", () => {
       async (callback: (tx: unknown) => unknown) => {
         return await callback({
           $queryRaw: vi.fn().mockResolvedValue([{ id: initialTagId }]),
+          coworker: { findFirst: async () => null },
           taskWorkspaceTagDecision: { deleteMany: vi.fn() },
           taskWorkspaceTag: {
             findMany: vi.fn().mockResolvedValue([]),
@@ -2255,6 +2259,7 @@ describe("POST /tasks inline tag classification failure modes", () => {
       async (callback: (tx: unknown) => unknown) =>
         await callback({
           $queryRaw: allowedLabels,
+          coworker: { findFirst: async () => null },
           taskWorkspaceTagDecision: {
             deleteMany: vi.fn(),
             createMany: createWorkspaceTagDecisions,

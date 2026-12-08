@@ -50,13 +50,16 @@
             "values": ["<funded person>", "<time>", "<time>", "2000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<funded person>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -217,7 +220,10 @@
           "updatedAt": "<time>",
           "amount": "-2000000000000",
           "userId": "<funded person>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -531,14 +537,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<funded Organization's member>",
-              "<funded Organization>"
+              "<funded Organization>",
+              null,
+              null,
+              null
             ]
           },
           {
@@ -714,7 +723,10 @@
           "updatedAt": "<time>",
           "amount": "-2000000000000",
           "userId": "<funded Organization's member>",
-          "organizationId": "<funded Organization>"
+          "organizationId": "<funded Organization>",
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -939,13 +951,16 @@
             "values": ["<short person>", "<time>", "<time>", "1000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-1000000000000",
               "<short person>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -1114,7 +1129,10 @@
           "updatedAt": "<time>",
           "amount": "-1000000000000",
           "userId": "<short person>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -1832,13 +1850,16 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<rolled back person>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -2425,14 +2446,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-30000000000",
               null,
-              "<checked Organization>"
+              "<checked Organization>",
+              null,
+              null,
+              null
             ]
           },
           {
@@ -2501,7 +2525,10 @@
           "updatedAt": "<time>",
           "amount": "-30000000000",
           "userId": null,
-          "organizationId": "<checked Organization>"
+          "organizationId": "<checked Organization>",
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -2660,7 +2687,10 @@
           "updatedAt": "<time>",
           "amount": "-30000000000",
           "userId": "<replaying person>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -2795,13 +2825,16 @@
             "values": ["<first holds>", "<time>", "<time>", "2000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<first holds>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -2857,13 +2890,16 @@
             "values": ["<first holds>", "<time>", "<time>", "2000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<first holds>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3035,13 +3071,16 @@
             "values": ["<first holds>", "<time>", "<time>", "1000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 6>",
               "<time>",
               "<time>",
               "-1000000000000",
               "<first holds>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3206,7 +3245,10 @@
           "updatedAt": "<time>",
           "amount": "-2000000000000",
           "userId": "<first holds>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "<id 6>",
@@ -3214,7 +3256,10 @@
           "updatedAt": "<time>",
           "amount": "-1000000000000",
           "userId": "<first holds>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -3518,13 +3563,16 @@
             "values": ["<second holds>", "<time>", "<time>", "2000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<second holds>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3580,13 +3628,16 @@
             "values": ["<second holds>", "<time>", "<time>", "2000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 2>",
               "<time>",
               "<time>",
               "-2000000000000",
               "<second holds>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3758,13 +3809,16 @@
             "values": ["<second holds>", "<time>", "<time>", "1000000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 6>",
               "<time>",
               "<time>",
               "-1000000000000",
               "<second holds>",
+              null,
+              null,
+              null,
               null
             ]
           },
@@ -3929,7 +3983,10 @@
           "updatedAt": "<time>",
           "amount": "-2000000000000",
           "userId": "<second holds>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "<id 6>",
@@ -3937,7 +3994,10 @@
           "updatedAt": "<time>",
           "amount": "-1000000000000",
           "userId": "<second holds>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -4376,7 +4436,10 @@
           "updatedAt": "<time>",
           "amount": "-15000000000",
           "userId": "<short replaying person>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -4882,14 +4945,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
             "values": [
               "<id 1>",
               "<time>",
               "<time>",
               "-1000000000000",
               null,
-              "<paid Cuso Organization>"
+              "<paid Cuso Organization>",
+              null,
+              null,
+              null
             ]
           },
           {
@@ -4966,7 +5032,10 @@
           "updatedAt": "<time>",
           "amount": "-1000000000000",
           "userId": null,
-          "organizationId": "<paid Cuso Organization>"
+          "organizationId": "<paid Cuso Organization>",
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [
@@ -5257,7 +5326,10 @@
           "updatedAt": "<time>",
           "amount": "-4000000000000",
           "userId": "<recent large turn>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [],
@@ -5438,7 +5510,10 @@
           "updatedAt": "<time>",
           "amount": "-4000000000000",
           "userId": "<open shortfall>",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "consumptions": [],

@@ -194,6 +194,26 @@
       "mcp": false,
       "reason": "Payments: a Coworker's own API key or a Soko Bot hires an x402 agent with the Task owner's credits at run time."
     },
+    "POST /tasks/{id}/spend-approvals/{approvalId}/approve": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Approving a third-party Coworker credit spend requires an interactive human session."
+    },
+    "POST /tasks/{id}/spend-approvals/{approvalId}/deny": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Denying a third-party Coworker credit spend requires an interactive human session."
+    },
+    "POST /tasks/{id}/viewed": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Records an interactive Task Owner view in the web app to suppress redundant dispute reminders."
+    },
+    "POST /tasks/{id}/payments/{claimId}/dispute": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Requesting an on-chain Masumi escrow dispute requires an interactive human session."
+    },
     "POST /tasks/{id}/seo-corrections/context-v1": {
       "cli": false,
       "mcp": false,

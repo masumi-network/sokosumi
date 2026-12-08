@@ -25,6 +25,7 @@ import mountPostCoworker from "./post.js";
 // throws "Workspace is missing" and chat/task pickers 403.
 const app = new OpenAPIHonoWithAuth({
   includeWorkspaceContext: true,
+  coworkerRouteGroup: "coworkers",
 });
 
 mountGetCoworkers(app);

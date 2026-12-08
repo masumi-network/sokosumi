@@ -697,7 +697,12 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
     })),
   });
   await shared.vendor.create({
-    data: { id: VENDOR_A, name: "Vendor A", slug: "jw-vendor-a" },
+    data: {
+      id: VENDOR_A,
+      name: "Vendor A",
+      slug: "jw-vendor-a",
+      trustTier: "FIRST_PARTY",
+    },
   });
   await shared.vendorGrant.create({
     data: {

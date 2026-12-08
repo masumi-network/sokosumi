@@ -12,6 +12,7 @@ const FORWARDED_PARAMS = [
   "scope",
   "types",
   "projectId",
+  "coworkerId",
   "taskId",
 ];
 

@@ -1,5 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { Prisma, TaskStatus } from "@sokosumi/database";
+import {
+  Prisma,
+  TaskSpendApprovalRail,
+  TaskStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -9,6 +14,13 @@ import {
 } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
+import {
+  getCoworkerTrustTier,
+  isRestrictedThirdPartyCoworker,
+  requireDirectCoworkerBillingAllowed,
+  requireTaskStatusChargeable,
+} from "@/helpers/coworker-credit-safety";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   conflict,
   internalServerError,
@@ -40,7 +52,9 @@ import {
   requireTaskWorkerContext,
 } from "@/helpers/task-worker-context";
 import { publishTaskEventData } from "@/lib/ably/publish";
+import { verifyMasumiTaskPaymentCatalog } from "@/lib/agent-catalog/masumi-task-payment";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   createCoreLogger,
@@ -59,8 +73,13 @@ import {
   prepareAuditSettlement,
 } from "@/lib/seo/audit-settlement";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
-import { isAgentAuthContext, requireUserContext } from "@/middleware/auth";
+import {
+  isAgentAuthContext,
+  isCoworkerAuthContext,
+  requireUserContext,
+} from "@/middleware/auth";
 import { paymentScope } from "@/middleware/network-scope";
+import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 import { projectMemoryService } from "@/services/project-memory.service";
@@ -243,12 +262,25 @@ function mountTaskEventRoute(
       let preprodGeneration: number | undefined;
 
       if (requestsCharge && !crawlStepCharged) {
+        if (credits != null && credits > 0) {
+          requireDirectCoworkerBillingAllowed(authContext);
+        }
         const namedNetwork = masumiPayment?.PaymentSource?.network;
         const scope = await paymentScope(c, {
           payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
+        if (
+          isCoworkerAuthContext(authContext) &&
+          getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+          isRestrictedThirdPartyCoworker(
+            authContext,
+            isNetworkRoutingEnabled() ? scope.network : undefined,
+          )
+        ) {
+          requireTaskStatusChargeable(task.status);
+        }
         // SEO audits are Mainnet's: their billing reads Mainnet's ledger
         // only. `prepareAuditSettlement`'s read above tells (a settlement
         // without an analysis never gets here), so this reads nothing; never
@@ -269,6 +301,29 @@ function mountTaskEventRoute(
           masumiPayment,
           scope,
           tx,
+          ...(isCoworkerAuthContext(authContext)
+            ? {
+                attribution: {
+                  coworkerId: authContext.coworkerId,
+                  workspaceId: task.workspaceId,
+                  taskId,
+                },
+                ...(getCoworkerTrustTier(authContext) ===
+                  VendorTrustTier.THIRD_PARTY && masumiPayment
+                  ? {
+                      coworkerSpendGuard: {
+                        authContext,
+                        workspaceId: task.workspaceId,
+                        taskId,
+                        rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+                        agentId: verifiedMasumiAgentId,
+                        approvalId: body.approvalId ?? null,
+                        idempotencyKey: masumiPayment.blockchainIdentifier,
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         });
         cents = settled.cents;
         transactionId = settled.transactionId;
@@ -362,6 +417,7 @@ function mountTaskEventRoute(
           },
           taskEventId: createdEvent.id,
           transactionId,
+          agentId: verifiedMasumiAgentId,
           tx,
         });
       }
@@ -441,6 +497,38 @@ function mountTaskEventRoute(
         crawlStepCharged,
       };
     };
+    let verifiedMasumiAgentId: string | null = null;
+    if (
+      isCoworkerAuthContext(authContext) &&
+      getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+      body.masumiPayment !== undefined
+    ) {
+      const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
+      requireTaskStatusChargeable(preflightTask.status);
+      const namedNetwork = body.masumiPayment.PaymentSource?.network;
+      const preflightScope = await paymentScope(c, {
+        payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+        billed: {
+          userId: preflightTask.ownerId,
+          organizationId: preflightTask.organizationId,
+        },
+        db: prisma,
+      });
+      if (
+        isRestrictedThirdPartyCoworker(
+          authContext,
+          isNetworkRoutingEnabled() ? preflightScope.network : undefined,
+        )
+      ) {
+        const verified = await verifyMasumiTaskPaymentCatalog({
+          scope: preflightScope,
+          authContext,
+          masumiPayment: body.masumiPayment,
+        });
+        verifiedMasumiAgentId = verified.agentId;
+      }
+    }
+
     const commitEvent = (checkedStart?: string) =>
       serializableTransaction(
         (tx) => writeEvent(tx, checkedStart),
@@ -685,6 +773,28 @@ function mountTaskEventRoute(
       });
 
       waitUntil(masumiPurchasePromise);
+
+      if (
+        isRestrictedThirdPartyCoworker(authContext, chargedScope.network) &&
+        event.transactionId &&
+        event.credits
+      ) {
+        waitUntil(
+          emitThirdPartySpendNotice({
+            recipientUserId: userId,
+            workspaceId,
+            taskId,
+            taskName: "Task",
+            coworkerName: event.coworker?.name ?? "Coworker",
+            agentName: null,
+            credits: event.credits,
+            remainingBudgetCredits: null,
+            unlockTime: extractMasumiUnlockTime(masumiPayment),
+            rail: "masumi",
+            transactionId: event.transactionId,
+          }),
+        );
+      }
     }
 
     // Live updates go to the Owner; work without one has nobody to tell.

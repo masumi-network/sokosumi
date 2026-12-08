@@ -74,6 +74,10 @@ interface CreateTaskInput {
   /** `YYYY-MM-DD`. */
   dueOn?: string | null;
   priority?: TaskPriority;
+  /** Optional per-Task credit spending cap for third-party Coworkers. */
+  maxCredits?: number | null;
+  /** Opt-in: auto-approve agent charges within `maxCredits` on this Task. */
+  autoApproveSpendWithinCap?: boolean;
 }
 
 interface PatchTaskInput {

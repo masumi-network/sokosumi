@@ -37,7 +37,7 @@
         },
         "meta": {}
       },
-      "statements": 22,
+      "statements": 24,
       "lowBalanceAlerts": [
         {
           "userId": "<events owner>",
@@ -102,8 +102,8 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -150,7 +150,7 @@
         },
         "meta": {}
       },
-      "statements": 21,
+      "statements": 23,
       "lowBalanceAlerts": [
         {
           "userId": "<events owner>",
@@ -224,15 +224,15 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -252,7 +252,7 @@
           "method": "POST"
         }
       },
-      "statements": 11,
+      "statements": 12,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -321,15 +321,15 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -445,22 +445,22 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           }
         ],
         "tasks": [
@@ -507,7 +507,7 @@
         },
         "meta": {}
       },
-      "statements": 23,
+      "statements": 25,
       "lowBalanceAlerts": [
         {
           "userId": "<events owner>",
@@ -596,29 +596,29 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -665,7 +665,7 @@
         },
         "meta": {}
       },
-      "statements": 23,
+      "statements": 25,
       "lowBalanceAlerts": [
         {
           "userId": "<events owner>",
@@ -768,36 +768,36 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -844,7 +844,7 @@
         },
         "meta": {}
       },
-      "statements": 23,
+      "statements": 25,
       "lowBalanceAlerts": [
         {
           "userId": "<events owner>",
@@ -961,43 +961,43 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -1017,7 +1017,7 @@
           "method": "POST"
         }
       },
-      "statements": 4,
+      "statements": 5,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -1129,43 +1129,43 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -1185,7 +1185,7 @@
           "method": "POST"
         }
       },
-      "statements": 12,
+      "statements": 13,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -1297,43 +1297,43 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -1353,7 +1353,7 @@
           "method": "POST"
         }
       },
-      "statements": 17,
+      "statements": 19,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -1465,43 +1465,43 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -1556,7 +1556,7 @@
           "method": "POST"
         }
       },
-      "statements": 20,
+      "statements": 21,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -1668,50 +1668,50 @@
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": "charged"
+            "comment": "charged",
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "10000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": null,
             "network": null,
-            "transactionId": null,
-            "comment": "shared"
+            "comment": "shared",
+            "transactionId": null
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": "OUT_OF_CREDITS",
             "cents": "10000000000000000",
             "network": null,
-            "transactionId": null,
-            "comment": null
+            "comment": null,
+            "transactionId": null
           }
         ],
         "tasks": [
@@ -1740,7 +1740,7 @@
         },
         "meta": {}
       },
-      "statements": 25,
+      "statements": 20,
       "lowBalanceAlerts": [
         {
           "userId": "<usage owner>",
@@ -1832,7 +1832,7 @@
         },
         "meta": {}
       },
-      "statements": 9,
+      "statements": 10,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -1912,7 +1912,7 @@
           "method": "POST"
         }
       },
-      "statements": 9,
+      "statements": 10,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -1999,7 +1999,7 @@
         },
         "meta": {}
       },
-      "statements": 23,
+      "statements": 18,
       "lowBalanceAlerts": [
         {
           "userId": "<usage owner>",
@@ -2090,23 +2090,17 @@
       }
     },
     "the second key again, preprod": {
-      "status": 200,
+      "status": 403,
       "body": {
-        "data": {
-          "id": "<id>",
-          "createdAt": "<time>",
-          "updatedAt": "<time>",
-          "idempotencyKey": "<second>",
-          "referenceId": null,
-          "coworkerId": "<coworker>",
-          "userId": "<usage owner>",
-          "organizationId": null,
-          "credits": 1,
-          "transactionId": "<id>"
-        },
-        "meta": {}
+        "error": "Forbidden",
+        "message": "Preprod is switched off",
+        "kind": "preprod_off",
+        "meta": {
+          "path": "/v1/coworkers/me/usage",
+          "method": "POST"
+        }
       },
-      "statements": 9,
+      "statements": 5,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -2201,7 +2195,7 @@
           "method": "POST"
         }
       },
-      "statements": 13,
+      "statements": 15,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -2299,7 +2293,7 @@
           "method": "POST"
         }
       },
-      "statements": 43,
+      "statements": 45,
       "lowBalanceAlerts": [
         {
           "userId": "<x402 owner>",
@@ -2395,8 +2389,8 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -2417,7 +2411,7 @@
           "method": "POST"
         }
       },
-      "statements": 7,
+      "statements": 8,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -2502,8 +2496,8 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -2524,7 +2518,7 @@
           "method": "POST"
         }
       },
-      "statements": 25,
+      "statements": 27,
       "lowBalanceAlerts": [
         {
           "userId": "<x402 owner>",
@@ -2637,15 +2631,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -2666,7 +2660,7 @@
           "method": "POST"
         }
       },
-      "statements": 17,
+      "statements": 18,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -2768,15 +2762,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -2796,7 +2790,7 @@
           "method": "POST"
         }
       },
-      "statements": 19,
+      "statements": 20,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -2898,15 +2892,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -2926,7 +2920,7 @@
           "method": "POST"
         }
       },
-      "statements": 4,
+      "statements": 5,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -3028,15 +3022,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -3064,7 +3058,7 @@
         },
         "meta": {}
       },
-      "statements": 19,
+      "statements": 20,
       "lowBalanceAlerts": [],
       "nodeSigns": [
         {
@@ -3172,15 +3166,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -3208,7 +3202,7 @@
         },
         "meta": {}
       },
-      "statements": 11,
+      "statements": 12,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -3310,15 +3304,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -3346,7 +3340,7 @@
         },
         "meta": {}
       },
-      "statements": 11,
+      "statements": 12,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -3448,15 +3442,15 @@
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           },
           {
             "status": null,
             "cents": "20000000000",
             "network": "mainnet",
-            "transactionId": "<id>",
-            "comment": null
+            "comment": null,
+            "transactionId": "<id>"
           }
         ],
         "tasks": [
@@ -5208,7 +5202,7 @@
         },
         "meta": {}
       },
-      "statements": 25,
+      "statements": 20,
       "lowBalanceAlerts": [
         {
           "userId": "<usage owner>",
@@ -5300,7 +5294,7 @@
         },
         "meta": {}
       },
-      "statements": 9,
+      "statements": 10,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -5380,7 +5374,7 @@
           "method": "POST"
         }
       },
-      "statements": 9,
+      "statements": 10,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -5467,7 +5461,7 @@
         },
         "meta": {}
       },
-      "statements": 23,
+      "statements": 18,
       "lowBalanceAlerts": [
         {
           "userId": "<usage owner>",
@@ -5558,23 +5552,17 @@
       }
     },
     "the second key again, preprod": {
-      "status": 200,
+      "status": 403,
       "body": {
-        "data": {
-          "id": "<id>",
-          "createdAt": "<time>",
-          "updatedAt": "<time>",
-          "idempotencyKey": "<second>",
-          "referenceId": null,
-          "coworkerId": "<coworker>",
-          "userId": "<usage owner>",
-          "organizationId": null,
-          "credits": 1,
-          "transactionId": "<id>"
-        },
-        "meta": {}
+        "error": "Forbidden",
+        "message": "Preprod is switched off",
+        "kind": "preprod_off",
+        "meta": {
+          "path": "/v1/coworkers/me/usage",
+          "method": "POST"
+        }
       },
-      "statements": 9,
+      "statements": 5,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -5669,7 +5657,7 @@
           "method": "POST"
         }
       },
-      "statements": 13,
+      "statements": 15,
       "lowBalanceAlerts": [],
       "nodeSigns": [],
       "rows": {
@@ -6934,5 +6922,6 @@
         ]
       }
     }
-  }
+  },
+  "__recordedOnHead": true
 }

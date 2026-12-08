@@ -29,6 +29,11 @@ import { openrouterClient } from "@/clients/openrouter.client";
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { isCardanoV2SourceReady, toMasumiAgent } from "@/helpers/agent";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import {
+  assertMasumiPaymentTimestamps,
+  isRestrictedThirdPartyCoworker,
+} from "@/helpers/coworker-credit-safety";
+import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
 import { registerJobPurchase } from "@/helpers/job-purchase-registration";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
 import { type WorkCreator } from "@/helpers/work-creator";
@@ -98,6 +103,14 @@ interface CreateAgentJobInput {
   taskContext?: {
     taskId: string;
   };
+  /**
+   * When present and representing a non-grandfathered THIRD_PARTY coworker,
+   * enforces the 7-day Masumi dispute floor on the seller's start_job
+   * timestamps before any credits are debited.
+   */
+  masumiDisputeWindowAuthContext?: AuthenticationContext;
+  /** Optional Phase 2 Spend Guard context for third-party coworker job hires. */
+  coworkerSpendGuard?: CoworkerSpendGuardContext;
   /**
    * The Project whose credits pay for the Job, ahead of the pool (ADR 0067).
    * A Soko Bot's hire passes its bot's Project, even for a Job with none.
@@ -355,6 +368,22 @@ export async function createAgentJobForUser(
       }
 
       const response = startPaidJobResult.value;
+      if (
+        input.masumiDisputeWindowAuthContext &&
+        isRestrictedThirdPartyCoworker(
+          input.masumiDisputeWindowAuthContext,
+          scope.network,
+        )
+      ) {
+        assertMasumiPaymentTimestamps({
+          authContext: input.masumiDisputeWindowAuthContext,
+          network: scope.network,
+          payByTime: response.payByTime,
+          submitResultTime: response.submitResultTime,
+          unlockTime: response.unlockTime,
+          externalDisputeUnlockTime: response.externalDisputeUnlockTime,
+        });
+      }
       // Stored V2 identifiers are normalized to lowercase at ingestion, so
       // compare case-insensitively — a seller echoing uppercase hex is the
       // same agent, and rejecting it here would orphan the job it just
@@ -581,7 +610,18 @@ export async function createAgentJobForUser(
       createdJob = await writeJobOnNetwork(
         scope,
         tx,
-        { ...jobInput, name: jobName },
+        {
+          ...jobInput,
+          name: jobName,
+          ...(input.coworkerSpendGuard
+            ? {
+                coworkerSpendGuard: {
+                  ...input.coworkerSpendGuard,
+                  agentName: agent.metadataOverride?.name ?? agent.name,
+                },
+              }
+            : {}),
+        },
         agent.pricing.pricingType === PricingType.FREE
           ? { kind: "free", response: freeJobResult }
           : {
@@ -615,7 +655,18 @@ export async function createAgentJobForUser(
 
       createdJob = await createPaidJob(
         scope,
-        { ...jobInput, name: jobName },
+        {
+          ...jobInput,
+          name: jobName,
+          ...(input.coworkerSpendGuard
+            ? {
+                coworkerSpendGuard: {
+                  ...input.coworkerSpendGuard,
+                  agentName: agent.metadataOverride?.name ?? agent.name,
+                },
+              }
+            : {}),
+        },
         cost,
         paidJobResult,
         identifierFromPurchaser,

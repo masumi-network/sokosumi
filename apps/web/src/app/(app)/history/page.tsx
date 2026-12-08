@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/auth.server";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
+import { coworkerService } from "@/lib/services/coworker.service";
 import { historyService } from "@/lib/services/history.service";
 import { taskService } from "@/lib/services/task.service";
 
@@ -27,6 +28,7 @@ interface HistoryPageProps {
     scope?: string | string[];
     type?: string | string[];
     projectId?: string | string[];
+    coworkerId?: string | string[];
     taskId?: string | string[];
   }>;
 }
@@ -58,10 +60,18 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
     rawSearchParams,
     activeOrganizationId,
   );
-  const projectOptions = await getProjectFilterOptions(parsedFilters.projectId);
+  const [projectOptions, coworkers] = await Promise.all([
+    getProjectFilterOptions(parsedFilters.projectId),
+    coworkerService.listCoworkers().catch(() => []),
+  ]);
+  const coworkerOptions = coworkers.map((coworker) => ({
+    id: coworker.id,
+    name: coworker.name,
+  }));
   const filters = applyHistoryProjectAllowlist(parsedFilters, projectOptions);
   const listParams = {
     projectId: filters.projectId ?? undefined,
+    coworkerId: filters.coworkerId ?? undefined,
     q: filters.q ?? undefined,
     scope: filters.scope,
     taskId: filters.taskId ?? undefined,
@@ -105,6 +115,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           activeOrganizationId={activeOrganizationId}
           filters={filters}
           projectOptions={projectOptions}
+          coworkerOptions={coworkerOptions}
           resultsCountLabel={resultsCountLabel}
           labels={{
             search: {
@@ -121,6 +132,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               scopeWorkspace: t("Filters.scopeWorkspace"),
               typeLabel: t("Filters.typeLabel"),
               projectLabel: t("Filters.projectLabel"),
+              coworkerLabel: t("Filters.coworkerLabel"),
               typeOptions: kindLabels,
             },
           }}
@@ -167,6 +179,10 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
               credits: t("Row.credits"),
               noDescription: t("Row.noDescription"),
               consumed: t("Row.consumed"),
+              viaCoworker: t.raw("Row.viaCoworker"),
+              disputeWindowOpen: t("Row.disputeWindowOpen"),
+              disputeRequested: t("Row.disputeRequested"),
+              disputeRefunded: t("Row.disputeRefunded"),
               kind: kindLabels,
             },
           }}

@@ -8,6 +8,7 @@ import {
 } from "@/helpers/access-control";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import { badRequest, conflict } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -235,6 +236,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           targetWorkspace.id,
           tx,
         );
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: targetWorkspace.id,
+            coworkerId: movedTask.assigneeId,
+            actorKind: "user",
+          },
+          tx,
+        );
       }
       if (movedTask.assigneeSokoBotId) {
         await requireTaskAssignableSokoBot(
@@ -251,6 +260,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         data: {
           workspaceId: targetWorkspace.id,
           projectId: null,
+          // Never carry over old workspace credit caps or auto-approve flags across workspaces.
+          maxCents: null,
+          autoApproveSpendWithinCap: false,
         },
       });
 

@@ -114,15 +114,7 @@ const HUMAN_TASK_VISIBILITY_AND = [
 
 const COWORKER_SIBLING_LIST_FILTER = {
   status: { not: TaskStatus.DRAFT },
-  OR: [
-    { assigneeId: "cow_123" },
-    {
-      assigneeId: { not: "cow_123" },
-      assignee: {
-        vendorId: DELEGATED_VENDOR_ID,
-      },
-    },
-  ],
+  assigneeId: "cow_123",
 } as const;
 
 function delegatedCoworkerListWhere(

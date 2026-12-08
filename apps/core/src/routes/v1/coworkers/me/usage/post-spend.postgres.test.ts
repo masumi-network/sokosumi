@@ -139,6 +139,7 @@ import {
   NotificationKind,
   VendorGrantStatus,
   VendorPermission,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import {
   creditBucketRepository,
@@ -634,7 +635,12 @@ function createApp() {
   app.use("*", async (c, next) => {
     c.set("requestId", "coworker-usage-spend");
     c.set("isAuthenticated", true);
-    c.set("authContext", { actor: "coworker", coworkerId, vendorId });
+    c.set("authContext", {
+      actor: "coworker",
+      coworkerId,
+      vendorId,
+      trustTier: VendorTrustTier.FIRST_PARTY,
+    });
     await next();
   });
   app.onError(errorHandler);
@@ -942,6 +948,7 @@ describe.skipIf(!enabled)(
           id: vendorId,
           name: "Usage spend vendor",
           slug: `usage-spend-${vendorId}`,
+          trustTier: VendorTrustTier.FIRST_PARTY,
           coworkers: {
             create: {
               id: coworkerId,
