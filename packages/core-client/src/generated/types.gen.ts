@@ -24215,7 +24215,7 @@ export type DeleteAdminSokoBotErrors = {
         };
     };
     /**
-     * Conflict
+     * Conflict, or Cuso is managed by CMO
      */
     409: {
         error: string;
@@ -25202,7 +25202,7 @@ export type SetAdminSokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or Cuso is managed by CMO
      */
     409: {
         error: string;
