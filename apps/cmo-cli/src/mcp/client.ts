@@ -94,7 +94,6 @@ export class CmoMcpClient {
   private readonly fetchImpl: typeof fetch;
   private readonly clientVersion: string;
   private nextId = 1;
-  private sentToken: string | null = null;
 
   constructor(options: CmoMcpClientOptions) {
     this.mcpUrl = options.mcpUrl.replace(/\/+$/, "");
@@ -144,73 +143,32 @@ export class CmoMcpClient {
       ...(progressToken ? { _meta: { progressToken } } : {}),
     };
 
-    const result = await this.request("tools/call", params, options);
-    const isError = Boolean(result.isError);
-    const content = Array.isArray(result.content) ? result.content : [];
-    const textParts: string[] = [];
-    for (const block of content) {
-      if (
-        typeof block === "object" &&
-        block !== null &&
-        (block as { type?: unknown }).type === "text" &&
-        typeof (block as { text?: unknown }).text === "string"
-      ) {
-        textParts.push((block as { text: string }).text);
-      }
-    }
-    const text = textParts.join("\n").trim();
-
-    let data: T | null = null;
-    if (
-      result.structuredContent !== undefined &&
-      result.structuredContent !== null
-    ) {
-      data = result.structuredContent as T;
-    } else if (text.startsWith("{") || text.startsWith("[")) {
-      try {
-        data = JSON.parse(text) as T;
-      } catch {
-        data = null;
-      }
-    }
-
-    if (isError) {
-      const message =
-        (data &&
-        typeof data === "object" &&
-        "message" in data &&
-        typeof (data as { message?: unknown }).message === "string"
-          ? (data as { message: string }).message
-          : null) ||
-        text ||
-        `Tool ${name} failed`;
-      throw this.redacted(new McpToolError(name, message, data ?? text));
-    }
-
-    return { raw: result, isError, text, data };
+    return this.request("tools/call", params, options, (result) =>
+      readToolResult<T>(name, result),
+    );
   }
 
-  /** The server may echo the credential back; every error this client throws drops it. */
-  private redacted(error: unknown): unknown {
-    if (error instanceof Error && this.sentToken)
-      error.message = error.message.replaceAll(this.sentToken, "[redacted]");
-    return error;
-  }
-
-  private async request(
+  /**
+   * Sends one request with a fresh token and reads its result. Every error
+   * either step throws loses that token: the server may echo it back.
+   */
+  private async request<R = Record<string, unknown>>(
     method: string,
     params: Record<string, unknown>,
     options: {
       onProgress?: (event: McpProgressEvent) => void;
       signal?: AbortSignal;
     } = {},
-  ): Promise<Record<string, unknown>> {
+    read: (result: Record<string, unknown>) => R = (result) => result as R,
+  ): Promise<R> {
     const token = this.getAccessToken ? await this.getAccessToken() : null;
-    this.sentToken = token;
     try {
-      return await this.send(method, params, token, options);
+      return read(await this.send(method, params, token, options));
     } catch (error) {
-      throw this.redacted(error);
+      // Only an error that carries the token is touched, so an abort stays as thrown.
+      if (token && error instanceof Error && error.message.includes(token))
+        error.message = error.message.replaceAll(token, "[redacted]");
+      throw error;
     }
   }
 
@@ -373,4 +331,53 @@ export class CmoMcpClient {
     }
     return finalResult;
   }
+}
+
+function readToolResult<T>(
+  name: string,
+  result: Record<string, unknown>,
+): McpToolCallResult<T> {
+  const isError = Boolean(result.isError);
+  const content = Array.isArray(result.content) ? result.content : [];
+  const textParts: string[] = [];
+  for (const block of content) {
+    if (
+      typeof block === "object" &&
+      block !== null &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      textParts.push((block as { text: string }).text);
+    }
+  }
+  const text = textParts.join("\n").trim();
+
+  let data: T | null = null;
+  if (
+    result.structuredContent !== undefined &&
+    result.structuredContent !== null
+  ) {
+    data = result.structuredContent as T;
+  } else if (text.startsWith("{") || text.startsWith("[")) {
+    try {
+      data = JSON.parse(text) as T;
+    } catch {
+      data = null;
+    }
+  }
+
+  if (isError) {
+    const message =
+      (data &&
+      typeof data === "object" &&
+      "message" in data &&
+      typeof (data as { message?: unknown }).message === "string"
+        ? (data as { message: string }).message
+        : null) ||
+      text ||
+      `Tool ${name} failed`;
+    throw new McpToolError(name, message, data ?? text);
+  }
+
+  return { raw: result, isError, text, data };
 }

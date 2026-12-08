@@ -226,3 +226,60 @@ describe("discoverOAuthMetadata", () => {
     });
   });
 });
+
+describe("CmoMcpClient error redaction", () => {
+  function toolError(text: string): Response {
+    return new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { isError: true, content: [{ type: "text", text }] },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
+  it("redacts each request's own token while another request overlaps it", async () => {
+    const tokens = ["tok-first", "tok-second"];
+    let releaseFirst = (_response: Response) => {};
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      if (auth.endsWith("tok-first"))
+        return new Promise<Response>((resolve) => {
+          releaseFirst = resolve;
+        });
+      return toolError("second failed");
+    };
+    const client = new CmoMcpClient({
+      mcpUrl: "https://mcp.cmo.xyz",
+      getAccessToken: () => tokens.shift() ?? null,
+      fetchImpl,
+    });
+
+    const first = client.callTool("cuso_plans");
+    await vi.waitFor(() => expect(tokens).toEqual(["tok-second"]));
+    await expect(client.callTool("cuso_plans")).rejects.toThrow(
+      "second failed",
+    );
+    releaseFirst(toolError("bad token tok-first"));
+
+    await expect(first).rejects.toThrow("bad token [redacted]");
+  });
+
+  it("rethrows an abort unchanged", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      throw init?.signal?.reason;
+    };
+    const client = new CmoMcpClient({
+      mcpUrl: "https://mcp.cmo.xyz",
+      getAccessToken: () => "tok-abort",
+      fetchImpl,
+    });
+
+    await expect(
+      client.callTool("cuso_wait", {}, { signal: controller.signal }),
+    ).rejects.toBe(controller.signal.reason);
+  });
+});
