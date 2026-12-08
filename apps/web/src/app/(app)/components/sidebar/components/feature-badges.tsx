@@ -198,10 +198,8 @@ function MarkSeenOnOpen() {
   if (!value) throw new Error("Feature badge context missing");
   const { data: resolved, dataUpdatedAt, refetch } = useCampaigns(value);
   const pathname = usePathname();
-  const lastPathname = useRef(pathname);
   useFeatureBadgesNavigationRefresh({
     pathname,
-    lastPathname,
     dataUpdatedAt,
     refetch,
   });

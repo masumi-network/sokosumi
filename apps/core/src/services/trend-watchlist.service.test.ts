@@ -20,6 +20,8 @@ const {
   trackedCompetitorFindMany,
   trackedCompetitorFindFirst,
   getBrandBrainMock,
+  listCusosWithApprovedStrategyMock,
+  isEvalCusoProjectMock,
   mockDb,
 } = vi.hoisted(() => {
   const executeRawMock = vi.fn();
@@ -40,6 +42,8 @@ const {
   const trackedCompetitorFindMany = vi.fn();
   const trackedCompetitorFindFirst = vi.fn();
   const getBrandBrainMock = vi.fn();
+  const listCusosWithApprovedStrategyMock = vi.fn();
+  const isEvalCusoProjectMock = vi.fn();
   const mockDb = {
     $executeRaw: executeRawMock,
     $transaction: transactionMock,
@@ -86,12 +90,22 @@ const {
     trackedCompetitorFindMany,
     trackedCompetitorFindFirst,
     getBrandBrainMock,
+    listCusosWithApprovedStrategyMock,
+    isEvalCusoProjectMock,
     mockDb,
   };
 });
 
 vi.mock("@/lib/db/prisma", () => ({
   default: mockDb,
+}));
+
+vi.mock("@/services/cmo-cuso.service", () => ({
+  listCusosWithApprovedStrategy: listCusosWithApprovedStrategyMock,
+}));
+
+vi.mock("@/lib/evals/eval-guard", () => ({
+  isEvalCusoProject: isEvalCusoProjectMock,
 }));
 
 vi.mock("@/services/brand-brain.service", async (importOriginal) => {
@@ -104,11 +118,13 @@ vi.mock("@/services/brand-brain.service", async (importOriginal) => {
 });
 
 import {
+  AUTO_DISCOVERY_TARGET_SOURCES,
   addProjectTrendSource,
   listProjectTrendSources,
   MAX_PROJECT_TREND_SOURCES,
   removeProjectTrendSource,
   seedProjectTrendWatchlist,
+  seedUnseededCmoTrendWatchlists,
   syncCompetitorTrendSources,
   TrendWatchlistCapError,
   trendPlatformOrderForGtmModel,
@@ -643,5 +659,159 @@ describe("trend-watchlist.service", () => {
         }),
       }),
     );
+  });
+
+  it("discovers category creator accounts outside the lock when below targetActiveCount", async () => {
+    getBrandBrainMock.mockResolvedValue({
+      body: {
+        gtmModel: "devtool",
+        summary: "Cardano NFT minting and tokenization APIs",
+        voice: { tone: "Direct", do: [], dont: [], examples: [] },
+        audience: ["Cardano developers"],
+        products: ["NMKR Studio"],
+        competitors: [],
+        channels: [{ name: "X", url: "https://x.com/nmkr_io" }],
+      },
+    });
+    trackedCompetitorFindMany.mockResolvedValue([]);
+    trendAccountNicheFindMany.mockResolvedValue([]);
+    projectTrendSourceFindMany.mockResolvedValue([]);
+    trendAccountFindUnique.mockResolvedValue(null);
+    let seq = 0;
+    trendAccountUpsert.mockImplementation(async () => {
+      seq += 1;
+      return { id: `disc-acct-${seq}` };
+    });
+    trendAccountNicheUpsert.mockResolvedValue({});
+    projectTrendSourceCreate.mockResolvedValue({});
+
+    const discoverAccounts = vi.fn().mockResolvedValue([
+      {
+        platform: "x",
+        canonicalHandle: "cardanobuilder",
+        displayName: "Cardano Builder",
+        profileUrl: "https://x.com/cardanobuilder",
+        role: "CATEGORY_CREATOR",
+      },
+      {
+        platform: "youtube",
+        canonicalHandle: "web3devchannel",
+        displayName: "Web3 Dev Channel",
+        profileUrl: "https://www.youtube.com/@web3devchannel",
+        role: "CATEGORY_CREATOR",
+      },
+    ]);
+
+    const res = await seedProjectTrendWatchlist(PROJECT_ID, {
+      now: NOW,
+      discoverAccounts,
+    });
+
+    expect(discoverAccounts).toHaveBeenCalledOnce();
+    const callArg = discoverAccounts.mock.calls[0]?.[0];
+    expect(callArg?.maxAccounts).toBe(AUTO_DISCOVERY_TARGET_SOURCES);
+    expect(callArg?.skipHandleKeys.has("x:nmkr_io")).toBe(true);
+    expect(res.added).toBe(2);
+    expect(res.totalActive).toBe(2);
+    expect(projectTrendSourceCreate).toHaveBeenCalledTimes(2);
+    expect(projectTrendSourceCreate).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          role: "CATEGORY_CREATOR",
+          addedBy: "auto",
+        }),
+      }),
+    );
+  });
+
+  it("skips seeding with onlyIfNeverSeeded when the project already has removed sources", async () => {
+    getBrandBrainMock.mockResolvedValue({
+      body: {
+        gtmModel: "devtool",
+        summary: "Cardano APIs",
+        voice: { tone: "Direct", do: [], dont: [], examples: [] },
+        audience: ["Developers"],
+        products: ["API"],
+        competitors: [],
+        channels: [],
+      },
+    });
+    projectTrendSourceFindMany.mockResolvedValue([
+      {
+        id: "removed-1",
+        trendAccountId: "acct-removed-1",
+        addedBy: "auto",
+        removedAt: NOW,
+        trendAccount: { platform: "X", canonicalHandle: "old_account" },
+      },
+    ]);
+    const discoverAccounts = vi.fn();
+
+    const res = await seedProjectTrendWatchlist(PROJECT_ID, {
+      now: NOW,
+      onlyIfNeverSeeded: true,
+      discoverAccounts,
+    });
+
+    expect(res.added).toBe(0);
+    expect(res.totalActive).toBe(0);
+    expect(discoverAccounts).not.toHaveBeenCalled();
+    expect(projectTrendSourceCreate).not.toHaveBeenCalled();
+  });
+
+  it("backfills only unseeded non-eval live CMO projects in seedUnseededCmoTrendWatchlists", async () => {
+    listCusosWithApprovedStrategyMock.mockResolvedValue([
+      { projectId: "eval-proj" },
+      { projectId: "already-seeded-proj" },
+      { projectId: "unseeded-proj" },
+    ]);
+    isEvalCusoProjectMock.mockImplementation(
+      async (id: string) => id === "eval-proj",
+    );
+    projectTrendSourceFindFirst
+      .mockResolvedValueOnce({ id: "existing-row" })
+      .mockResolvedValueOnce(null);
+    getBrandBrainMock.mockResolvedValue({
+      body: {
+        gtmModel: "devtool",
+        summary: "Dev API",
+        voice: { tone: "Direct", do: [], dont: [], examples: [] },
+        audience: ["Devs"],
+        products: ["SDK"],
+        competitors: [],
+        channels: [],
+      },
+    });
+    trackedCompetitorFindMany.mockResolvedValue([
+      {
+        id: "comp-1",
+        name: "Rival",
+        removedAt: null,
+        xHandle: "@rival_dev",
+        youtubeHandle: null,
+        instagramHandle: null,
+        facebookHandle: null,
+        tiktokHandle: null,
+        linkedinHandle: null,
+      },
+    ]);
+    trendAccountNicheFindMany.mockResolvedValue([]);
+    projectTrendSourceFindMany.mockResolvedValue([]);
+    trendAccountFindUnique.mockResolvedValue(null);
+    trendAccountUpsert.mockResolvedValue({ id: "acct-rival" });
+    trendAccountNicheUpsert.mockResolvedValue({});
+    projectTrendSourceCreate.mockResolvedValue({});
+
+    const summary = await seedUnseededCmoTrendWatchlists({
+      maxProjects: 3,
+      now: NOW,
+    });
+
+    expect(summary).toEqual({
+      checked: 3,
+      seededProjects: 1,
+      accountsAdded: 1,
+    });
   });
 });

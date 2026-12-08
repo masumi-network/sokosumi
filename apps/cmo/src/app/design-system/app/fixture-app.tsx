@@ -179,6 +179,15 @@ export const fixtureActions: CmoAppActions = {
   },
   trends: {
     loadWatchlist: async () => ({ watchlist: trendWatchlist, error: null }),
+    discoverSources: async () => ({
+      result: {
+        added: 0,
+        sources: trendWatchlist.sources,
+        maxSources: trendWatchlist.maxSources,
+        remainingSlots: trendWatchlist.remainingSlots,
+      },
+      error: null,
+    }),
     addSource: async () => ({
       source: trendWatchlist.sources[0] ?? null,
       error: null,

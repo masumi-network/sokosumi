@@ -170,6 +170,6 @@ export function useIntentPrefetch<T extends Element>(
         if (--registered === 0) stopListening();
       };
     },
-    [enabled, reactivateAfter],
+    [enabled, latest, reactivateAfter],
   );
 }

@@ -38,6 +38,7 @@ import {
   createCmoNewsletterIssueForProject,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
+  discoverCmoTrendWatchlistForProject,
   editCmoDraftForProject,
   finalizeCmoAdsForProject,
   finalizeCmoMeasurementForProject,
@@ -158,6 +159,8 @@ import {
   type TrendAddSourceResult,
   type TrendBreakoutFilters,
   type TrendBreakoutsResult,
+  type TrendDiscoverOptions,
+  type TrendDiscoverResult,
   type TrendPostDetailResult,
   type TrendRefreshResult,
   type TrendRemoveSourceResult,
@@ -1887,6 +1890,33 @@ export async function loadTrendWatchlist(
     return {
       watchlist: null,
       error: describeTrendApiError("watchlist", undefined, null),
+    };
+  }
+}
+
+/** Auto-discovers relevant market and competitor accounts for Trend Radar. */
+export async function discoverTrendWatchlist(
+  projectId: string,
+  options: TrendDiscoverOptions = {},
+): Promise<TrendDiscoverResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await discoverCmoTrendWatchlistForProject(
+      {
+        ...core,
+        path: { projectId },
+        body: options.onlyIfNeverSeeded ? { onlyIfNeverSeeded: true } : {},
+      },
+    );
+    if (data) return { result: data.data, error: null };
+    return {
+      result: null,
+      error: describeTrendApiError("discover", response?.status, error),
+    };
+  } catch {
+    return {
+      result: null,
+      error: describeTrendApiError("discover", undefined, null),
     };
   }
 }

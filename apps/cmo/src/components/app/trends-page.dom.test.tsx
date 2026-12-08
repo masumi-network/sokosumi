@@ -54,6 +54,15 @@ function stubActions(patch: Partial<TrendActions> = {}): TrendActions {
       watchlist: trendWatchlist,
       error: null,
     })),
+    discoverSources: vi.fn(async () => ({
+      result: {
+        added: 0,
+        sources: [],
+        maxSources: 15,
+        remainingSlots: 15,
+      },
+      error: null,
+    })),
     addSource: vi.fn(async () => ({
       source: trendWatchlist.sources[0] ?? null,
       error: null,
@@ -403,9 +412,68 @@ describe("TrendsPage", () => {
     expect(loadBreakouts).toHaveBeenCalledTimes(2);
   });
 
-  it("renders a clean empty state when no accounts are watched", async () => {
+  it("auto-discovers accounts once when the watchlist loads empty and refreshes if accounts were added", async () => {
+    const loadWatchlist = vi
+      .fn<TrendActions["loadWatchlist"]>()
+      .mockResolvedValueOnce({
+        watchlist: emptyTrendWatchlist,
+        error: null,
+      })
+      .mockResolvedValue({
+        watchlist: trendWatchlist,
+        error: null,
+      });
+    const discoverSources = vi.fn<TrendActions["discoverSources"]>(
+      async () => ({
+        result: {
+          added: 3,
+          sources: trendWatchlist.sources,
+          maxSources: 15,
+          remainingSlots: 12,
+        },
+        error: null,
+      }),
+    );
+    const refresh = vi.fn<TrendActions["refresh"]>(async () => ({
+      summary: trendRefreshSummary,
+      error: null,
+    }));
+
     await render(
       stubActions({
+        loadWatchlist,
+        discoverSources,
+        refresh,
+        loadBreakouts: async () => ({
+          data: emptyTrendBreakouts,
+          error: null,
+        }),
+      }),
+    );
+
+    expect(discoverSources).toHaveBeenCalledTimes(1);
+    expect(discoverSources).toHaveBeenCalledWith({ onlyIfNeverSeeded: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Cuso added 3 accounts in your market.");
+    expect(text()).toContain("3 / 15 watched accounts · 12 slots left");
+  });
+
+  it("renders a clean empty state with Find accounts when no accounts are watched", async () => {
+    const discoverSources = vi.fn<TrendActions["discoverSources"]>(
+      async () => ({
+        result: {
+          added: 0,
+          sources: [],
+          maxSources: 15,
+          remainingSlots: 15,
+        },
+        error: null,
+      }),
+    );
+
+    await render(
+      stubActions({
+        discoverSources,
         loadWatchlist: async () => ({
           watchlist: emptyTrendWatchlist,
           error: null,
@@ -417,10 +485,16 @@ describe("TrendsPage", () => {
       }),
     );
 
+    expect(discoverSources).toHaveBeenCalledWith({ onlyIfNeverSeeded: true });
     expect(text()).toContain("No accounts watched yet.");
-    expect(text()).toContain("Add up to 15 accounts");
+    expect(text()).toContain("Cuso watches accounts in your market for you");
     expect(text()).not.toContain("Rising formats");
     expect(text()).toContain("0 / 15 watched accounts · 15 slots left");
+
+    await press("Find accounts", 0);
+    expect(discoverSources).toHaveBeenLastCalledWith({
+      onlyIfNeverSeeded: false,
+    });
   });
 
   it("shows API refusal errors cleanly and supports retry", async () => {
