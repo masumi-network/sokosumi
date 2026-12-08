@@ -18,6 +18,7 @@ The `unit` Vitest project runs with `isolate: false` and files in random order (
   A rejected promise fails the test unless the test declares it with `expectBackgroundRejection(start, times = 1)` from `@/test/wait-until`.
 
   The drain does not see a mock written as a plain function or work started without `waitUntil`, and work that never settles makes the hook time out: settle it in `finally`. Work started without `await` and without `waitUntil` is yours to await, or mock the background service.
+- **Load route graphs during collection.** Statically import a production router when a test mounts it to check route wiring. A timed-out test leaves its dynamic import running. If the import resumes after the next file resets modules and before it registers mocks, it can cache the real middleware in that worker. In [run 48041362607](https://github.com/masumi-network/sokosumi/actions/runs/48041362607/job/147402919909), this turned all 137 schedule permission responses into 401s after the Trends test timed out importing the Projects router.
 - **Restore process-wide state yourself** when a later test in the same file depends on it: `process.env` written directly, `globalThis` properties set without `vi.stubGlobal`, listeners on `process`, fake timers.
 - **No state in an external package.** Packages under `node_modules` load once per worker and keep their state across files (a client cached by an SDK, a global registry). Reset what you configure; evlog is already handled.
 
@@ -59,4 +60,4 @@ CI runs every `*.postgres.test.ts` on today's layout (`Test Core PostgreSQL`) an
 
 ## Order-dependent failures
 
-A failure that comes and goes with the order: the log prints `Running tests with seed "<seed>"`. Replay it with `pnpm --filter core test --sequence.seed=<seed>`; add `--maxWorkers=1` to make the whole order deterministic. `--detectAsyncLeaks` names files that leave work running. A run that selects an opt-in PostgreSQL or integration file keeps per-file isolation and its file order.
+A failure that comes and goes with the order: the log prints `Running tests with seed "<seed>"`. Replay it with `pnpm --filter @sokosumi/core test --sequence.seed=<seed>`. Prefix the command with `VITEST_MAX_WORKERS=1` to run files in that order on one worker. On mini-dev this environment variable takes precedence over `--maxWorkers`. `--detectAsyncLeaks` names files that leave work running. A run that selects an opt-in PostgreSQL or integration file keeps per-file isolation and its file order.
