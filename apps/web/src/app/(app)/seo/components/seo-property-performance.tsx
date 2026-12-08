@@ -55,8 +55,6 @@ export function useAuditMetricFormat() {
 
 export function SeoPropertyPerformance({
   evidence,
-  compact = false,
-  dense = false,
   tray = false,
   activeKey = null,
   selectableKeys,
@@ -66,10 +64,6 @@ export function SeoPropertyPerformance({
   children,
 }: {
   evidence: Evidence;
-  /** Under a line that already names the window: no period of its own, and the figures in one tight row. */
-  compact?: boolean;
-  /** Beside an inline chart: keeps the four figures in a tight 2×2 grid on wide screens. */
-  dense?: boolean;
   /** Segmented 4-up KPI tab strip used in the 1-column Search performance hero. */
   tray?: boolean;
   /** Metric currently plotted below the tab strip, elevated as the selected tab. */
@@ -295,45 +289,18 @@ export function SeoPropertyPerformance({
     );
   }
   return (
-    <section
-      aria-labelledby={headingId}
-      lang="en"
-      className={dense ? "space-y-1.5" : "space-y-2"}
-    >
-      <h4
-        id={headingId}
-        className={
-          dense ? "text-muted-foreground text-xs font-medium" : "font-medium"
-        }
-      >
+    <section aria-labelledby={headingId} lang="en" className="space-y-2">
+      <h4 id={headingId} className="font-medium">
         {report("reportFiles.propertyPerformance")}
       </h4>
-      {compact ? null : (
-        <p className="text-muted-foreground">{period(evidence)}</p>
-      )}
-      <dl
-        className={
-          dense
-            ? "grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4 lg:grid-cols-2"
-            : compact
-              ? "grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4"
-              : "grid grid-cols-2 gap-3"
-        }
-      >
+      <p className="text-muted-foreground">{period(evidence)}</p>
+      <dl className="grid grid-cols-2 gap-3">
         {auditMetrics.map(([key, label]) => (
           <div key={key}>
-            <dt
-              className={
-                dense
-                  ? "text-muted-foreground text-xs"
-                  : "text-muted-foreground"
-              }
-            >
+            <dt className="text-muted-foreground">
               {report(`metrics.${label}`)}
             </dt>
-            <dd
-              className={`tabular-nums font-semibold ${dense ? "text-base" : compact ? "text-base sm:text-lg" : "text-lg"}`}
-            >
+            <dd className="tabular-nums font-semibold text-lg">
               {number(propertyTotals[key], key)}
             </dd>
           </div>

@@ -31,7 +31,6 @@
   "dependencies": {
     "@ai-sdk/react": "4.0.188",
     "@better-auth/api-key": "1.7.28",
-    "@better-auth/i18n": "1.7.28",
     "@better-auth/oauth-provider": "1.7.28",
     "@better-auth/passkey": "1.7.28",
     "@better-auth/stripe": "1.7.28",
@@ -102,7 +101,6 @@
     "next-intl": "4.16.2",
     "next-themes": "0.4.6",
     "nuqs": "2.10.3",
-    "p-timeout": "8.1.0",
     "pdfjs-dist": "6.5.438",
     "puppeteer-core": "25.19.0",
     "radix-ui": "1.8.1",
