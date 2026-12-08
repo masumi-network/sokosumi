@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   error: vi.fn(),
   upload: vi.fn(),
   list: vi.fn(),
+  resource: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: m.success, error: m.error } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -26,11 +27,12 @@ vi.mock("@/lib/utils/drive-file-list.client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listDriveItems: m.list,
 }));
+vi.mock("@/lib/utils/file-search.client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchFileResource: m.resource,
+}));
 
-afterEach(() => {
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
-});
+afterEach(() => vi.clearAllMocks());
 
 const SOURCE: ComponentProps<typeof TaskResultDocument>["source"] = {
   taskId: "task-1",
@@ -42,14 +44,15 @@ const SOURCE: ComponentProps<typeof TaskResultDocument>["source"] = {
 const NAME = "Q3 [draft] - (SOK-12).md";
 const taken = () => new DriveFileUploadError("duplicate", "taken");
 
-/** Files' content route: each Document's text by resource id. */
-function stubContent(texts: Record<string, string>) {
-  const fetch = vi.fn(async (url: string) => {
-    const id = /files\/([^/]+)\/content/.exec(url)?.[1] ?? "";
-    return new Response(texts[id] ?? "", { status: id in texts ? 200 : 404 });
-  });
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
+/** As Files lists them: stored (sanitized) basenames, ids only from catalog metadata. */
+const STORED = "Q3_draft_-_SOK-12.md";
+/** The file the Task's name is taken by, and the Task Files recorded it was saved from. */
+function takenBy(resourceId: string, sourceTaskId: string | null) {
+  m.list.mockResolvedValue([
+    { type: "file", name: "Q3_draft_SOK-12_2.md", resourceId: "other" },
+    { type: "file", name: STORED, resourceId },
+  ]);
+  m.resource.mockResolvedValue({ id: resourceId, sourceTaskId });
 }
 
 function renderAction(source = SOURCE) {
@@ -95,6 +98,7 @@ it("saves the result as a Markdown Document in the Task's workspace Files and th
     scope: "org",
     organizationId: "org-1",
     projectId: "project-1",
+    sourceTaskId: "task-1",
   });
   expect(m.success).toHaveBeenCalledWith(
     `Saved “${NAME}” to Files.`,
@@ -108,14 +112,8 @@ it("saves the result as a Markdown Document in the Task's workspace Files and th
 
 it("opens this Task's Document already saved under that name instead of adding a copy", async () => {
   m.upload.mockRejectedValue(taken());
-  // As Files lists them: pathname basenames, with resource ids only from catalog metadata.
-  m.list.mockResolvedValue([
-    { type: "file", name: "Q3_draft_SOK-12_2.md", resourceId: "other" },
-    { type: "file", name: "Q3_draft_-_SOK-12.md", resourceId: "doc-0" },
-  ]);
-  stubContent({
-    "doc-0": "_Saved from the task [Q3](https://x/tasks/task-1) on …_",
-  });
+  // Recorded on the file, so it holds even after its text was edited.
+  takenBy("doc-0", "task-1");
   renderAction();
 
   await userEvent.click(
@@ -126,8 +124,12 @@ it("opens this Task's Document already saved under that name instead of adding a
   expect(m.list).toHaveBeenCalledWith({
     scope: "org",
     organizationId: "org-1",
-    q: "Q3_draft_-_SOK-12.md",
+    q: STORED,
     includeCatalogMetadata: true,
+  });
+  expect(m.resource).toHaveBeenCalledWith({
+    store: { scope: "org", organizationId: "org-1" },
+    resourceId: "doc-0",
   });
   expect(m.success).toHaveBeenCalledWith(
     `“${NAME}” is already in Files.`,
@@ -139,14 +141,12 @@ it("opens this Task's Document already saved under that name instead of adding a
   );
 });
 
-it("saves under the next free name when another file holds the Task's name", async () => {
+it("saves under the next free name when a file not saved from this Task holds its name", async () => {
   m.upload
     .mockRejectedValueOnce(taken())
     .mockResolvedValueOnce({ resourceId: "doc-2" });
-  m.list.mockResolvedValue([
-    { type: "file", name: "Q3_draft_-_SOK-12.md", resourceId: "upload-1" },
-  ]);
-  stubContent({ "upload-1": "Someone else's notes" });
+  // Meeting notes that only link to the Task are not its saved result.
+  takenBy("notes-1", null);
   renderAction();
 
   await userEvent.click(
@@ -163,6 +163,36 @@ it("saves under the next free name when another file holds the Task's name", asy
   );
 });
 
+it("adds no copy when it cannot tell whose file holds the name", async () => {
+  m.upload.mockRejectedValue(taken());
+  takenBy("doc-0", "task-1");
+  m.resource.mockRejectedValue(new Error("503"));
+  renderAction();
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save as document" }),
+  );
+
+  expect(m.upload).toHaveBeenCalledTimes(1);
+  expect(m.error).toHaveBeenCalledWith(
+    "Couldn't save the document. Try again.",
+  );
+});
+
+it("adds no copy when Files lists the name without its catalog id", async () => {
+  m.upload.mockRejectedValue(taken());
+  m.list.mockResolvedValue([{ type: "file", name: STORED }]);
+  renderAction();
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save as document" }),
+  );
+
+  expect(m.upload).toHaveBeenCalledTimes(1);
+  expect(m.resource).not.toHaveBeenCalled();
+  expect(m.error).toHaveBeenCalled();
+});
+
 it("saves to the Task's personal workspace whatever workspace is active", async () => {
   m.upload.mockResolvedValue({ resourceId: "doc-1" });
   renderAction({ ...SOURCE, workspaceOrganizationId: null, projectId: null });
@@ -171,7 +201,10 @@ it("saves to the Task's personal workspace whatever workspace is active", async 
     screen.getByRole("button", { name: "Save as document" }),
   );
 
-  expect(m.upload.mock.calls[0][1]).toEqual({ scope: "me" });
+  expect(m.upload.mock.calls[0][1]).toEqual({
+    scope: "me",
+    sourceTaskId: "task-1",
+  });
 });
 
 it("keeps Save as document and says so when the save fails", async () => {

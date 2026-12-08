@@ -9,12 +9,14 @@ import { Captions, Check, Copy, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
-import { MAX_TEXT_PREVIEW_BYTES } from "@/app/drive/components/drive-file-preview";
+import {
+  contentUrl,
+  MAX_TEXT_PREVIEW_BYTES,
+} from "@/app/drive/components/drive-file-preview";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
 import { useClipboard } from "@/hooks/use-clipboard";
-import { contentUrl } from "@/lib/utils/drive-file-list.client";
 import {
   DriveTranscriptError,
   type FileStore,

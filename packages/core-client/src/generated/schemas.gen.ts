@@ -21622,6 +21622,12 @@ export const CreateDriveFileUploadSessionRequestSchema = {
             format: 'uuid',
             example: '019a0000-0000-7000-8000-000000000000',
             description: 'Optional project ID in the active workspace to link this file to on finalize'
+        },
+        sourceTaskId: {
+            type: 'string',
+            format: 'uuid',
+            example: '019a0000-0000-7000-8000-000000000002',
+            description: 'Optional Task in the active workspace this file was saved from, for example a Task result saved as a Document. The caller must be able to read the Task. Stored as the file\'s `sourceTaskId`.'
         }
     },
     required: [

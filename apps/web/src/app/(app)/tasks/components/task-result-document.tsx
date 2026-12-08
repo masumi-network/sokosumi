@@ -13,7 +13,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
-  contentUrl,
   type DriveWorkspaceStore,
   driveStoreForActiveWorkspace,
   listDriveItems,
@@ -22,6 +21,7 @@ import {
   isDriveFileUploadDuplicate,
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
+import { fetchFileResource } from "@/lib/utils/file-search.client";
 import { invalidateDrive } from "@/queries/drive";
 import { taskResultDocumentName } from "./task-result-document-name";
 
@@ -41,15 +41,15 @@ type Source = {
 const MAX_NAMES = 5;
 
 /**
- * The Document already saved from this Task under `name`, if the file that holds the name is one: Files lists
- * the stored (sanitized) basename, and only its catalog metadata carries the resource id. A file is this
- * Task's when its text links back to the Task.
+ * Whether the file holding `name` was saved from this Task. Files lists the stored (sanitized) basename, and
+ * only its catalog metadata carries the resource id; the Task it was saved from is recorded on the file, so an
+ * edited Document still counts and notes that merely link to the Task do not. Throws when it cannot tell.
  */
-async function findSavedDocument(
+async function savedFromTask(
   store: DriveWorkspaceStore,
   name: string,
-  taskLink: string,
-): Promise<string | undefined> {
+  taskId: string,
+): Promise<{ id: string; ours: boolean }> {
   const stored = sanitizeDriveFileName(name);
   const items = await listDriveItems({
     ...store,
@@ -61,10 +61,9 @@ async function findSavedDocument(
       ? [item.resourceId]
       : [],
   )[0];
-  if (!id) return undefined;
-  const response = await fetch(contentUrl({ resourceId: id, store }));
-  if (!response.ok) return undefined;
-  return (await response.text()).includes(taskLink) ? id : undefined;
+  if (!id) throw new Error("The file holding the name has no catalog id");
+  const resource = await fetchFileResource({ store, resourceId: id });
+  return { id, ours: resource.sourceTaskId === taskId };
 }
 
 /**
@@ -92,8 +91,7 @@ export function TaskResultDocument({
       const store = driveStoreForActiveWorkspace(
         source.workspaceOrganizationId,
       );
-      const taskLink = `/tasks/${source.taskId})`;
-      const link = `[${escapeMarkdownLinkLabel(source.title)}](${window.location.origin}${taskLink}`;
+      const link = `[${escapeMarkdownLinkLabel(source.title)}](${window.location.origin}/tasks/${source.taskId})`;
       // A first line that links back to the Task, so the Document says where it came from.
       const sourceLine = t("source", {
         link,
@@ -114,14 +112,16 @@ export function TaskResultDocument({
             {
               ...store,
               ...(source.projectId ? { projectId: source.projectId } : {}),
+              sourceTaskId: source.taskId,
             },
           ));
           void invalidateDrive(queryClient, store);
         } catch (error) {
           if (!isDriveFileUploadDuplicate(error)) throw error;
-          id = await findSavedDocument(store, name, taskLink);
-          // Another file holds this name: try the next one.
-          if (!id) continue;
+          const holder = await savedFromTask(store, name, source.taskId);
+          // A file not saved from this Task holds the name: try the next one.
+          if (!holder.ours) continue;
+          id = holder.id;
           existed = true;
         }
         if (!id) throw new Error("Document not finalized");

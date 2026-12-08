@@ -46,6 +46,8 @@ export async function reserveDriveUploadResource(input: {
   displayName: string;
   mimeType: string;
   sizeBytes: number;
+  /** The Task the file was saved from, e.g. a Task result saved as a Document. */
+  sourceTaskId?: string;
 }): Promise<{ resourceId: string; versionId: string }> {
   const { key } = input;
   const sourceScope = toSourceScope(key.scope);
@@ -113,6 +115,7 @@ export async function reserveDriveUploadResource(input: {
         normalizedName: normalizeFileResourceName(input.displayName),
         mimeType: input.mimeType,
         sizeBytes: input.sizeBytes,
+        sourceTaskId: input.sourceTaskId ?? null,
         lifecycle: FileResourceLifecycle.PENDING,
         versions: {
           create: {
