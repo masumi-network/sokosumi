@@ -2,6 +2,7 @@ import { appendFile, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import * as session from "../network-rehearsal/placement-session.js";
+import * as deployArtifact from "./artifact.js";
 import { buildArtifact, packageRoot } from "./artifact.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
 
@@ -65,7 +66,6 @@ it("refuses before connecting and reports only the admission decision", async ({
   const cases: [Parameters<typeof runBootstrapDeploy>[0], string][] = [
     [{ artifact: null }, "no release artifact"],
     [{ artifact: emptyHistory, env: environment }, "deployment config refused"],
-    [{ artifact: tampered, env: environment }, "deployment config refused"],
     ...[
       {
         DATABASE_SCHEMA_SHARED: "public",
@@ -137,7 +137,10 @@ it("refuses before connecting and reports only the admission decision", async ({
       "deployment destination refused",
     ]),
   ];
-  for (const [options, reason] of cases) {
+  const assertRefused = async (
+    options: Parameters<typeof runBootstrapDeploy>[0],
+    reason: string,
+  ) => {
     const lines: string[] = [];
     const code = await runBootstrapDeploy({
       ...options,
@@ -146,9 +149,19 @@ it("refuses before connecting and reports only the admission decision", async ({
     expect(connected).toBe(false);
     expect(code).toBe(2);
     expect(lines.join("\n")).toContain(reason);
+    expect(lines.join("\n")).not.toContain("bootstrap not finished");
     expect(lines.join("\n")).not.toContain(canary);
-  }
-}, 30_000);
+  };
+  await assertRefused(
+    { artifact: tampered, env: environment },
+    "deployment config refused",
+  );
+  const verify = vi
+    .spyOn(deployArtifact, "verifyArtifact")
+    .mockImplementation(async (value) => value);
+  for (const [options, reason] of cases) await assertRefused(options, reason);
+  expect(verify).toHaveBeenCalledTimes(2);
+});
 
 it("redacts connection refusals and unknown placement outcomes", async () => {
   const lines: string[] = [];
@@ -157,11 +170,15 @@ it("redacts connection refusals and unknown placement outcomes", async () => {
     env: environment,
     log: (line: string) => lines.push(line),
   };
+  const verify = vi
+    .spyOn(deployArtifact, "verifyArtifact")
+    .mockImplementation(async (value) => value);
   vi.spyOn(session, "withPlacement")
     .mockResolvedValueOnce({ outcome: "refused", reason: canary })
     .mockRejectedValueOnce(new Error(canary));
   expect(await runBootstrapDeploy(options)).toBe(2);
   expect(await runBootstrapDeploy(options)).toBe(1);
+  expect(verify).toHaveBeenCalledTimes(2);
   expect(lines.join("\n")).toContain("outcome unknown");
   expect(lines.join("\n")).not.toContain(canary);
 });
