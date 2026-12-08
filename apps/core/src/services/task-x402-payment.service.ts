@@ -3,6 +3,7 @@ import {
   PricingType,
   TaskSpendApprovalRail,
   TaskX402PaymentStatus,
+  VendorTrustTier,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { isX402PaymentIdentifierAdvertised } from "@sokosumi/masumi/schemas";
@@ -13,9 +14,12 @@ import { masumiClients } from "@/clients/masumi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import {
+  getCoworkerTrustTier,
   isRestrictedThirdPartyCoworker,
   requireTaskStatusChargeable,
 } from "@/helpers/coworker-credit-safety";
+import { assertCoworkerGrantActiveForSpend } from "@/helpers/coworker-spend-guard";
+import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   badGateway,
   badRequest,
@@ -318,6 +322,14 @@ async function runX402ChargePhase(
             PrismaRaw.sql`"taskId" = ${taskId} AND "idempotencyKey" = ${idempotencyKey}`,
           );
       if (existing) {
+        if (existing.status === TaskX402PaymentStatus.PENDING) {
+          await assertCoworkerGrantActiveForSpend({
+            authContext,
+            workspaceId: task.workspaceId,
+            network: paymentRows.network,
+            tx,
+          });
+        }
         return await resolveExistingPayment(
           existing,
           {
@@ -476,19 +488,20 @@ async function runX402ChargePhase(
                 workspaceId: task.workspaceId,
                 taskId,
               },
-            }
-          : {}),
-        ...(isRestrictedThirdPartyCoworker(authContext, scope.network)
-          ? {
-              coworkerSpendGuard: {
-                authContext,
-                workspaceId: task.workspaceId,
-                taskId,
-                rail: TaskSpendApprovalRail.X402_PAYMENT,
-                agentId: input.agentId,
-                approvalId: input.approvalId ?? null,
-                idempotencyKey: input.idempotencyKey,
-              },
+              ...(getCoworkerTrustTier(authContext) ===
+              VendorTrustTier.THIRD_PARTY
+                ? {
+                    coworkerSpendGuard: {
+                      authContext,
+                      workspaceId: task.workspaceId,
+                      taskId,
+                      rail: TaskSpendApprovalRail.X402_PAYMENT,
+                      agentId: input.agentId,
+                      approvalId: input.approvalId ?? null,
+                      idempotencyKey: input.idempotencyKey,
+                    },
+                  }
+                : {}),
             }
           : {}),
       });
@@ -577,11 +590,27 @@ async function runX402ChargePhase(
       // comes from the demand that was JUST verified, priced, and persisted —
       // the row created above stores the same tuple, so stored and verified
       // sources are identical here by construction.
+      const isRestrictedThirdParty = isRestrictedThirdPartyCoworker(
+        authContext,
+        scope.network,
+      );
       return {
         kind: "sign",
         paymentId: record.id,
         taskOwnerId: task.ownerId,
         chargedScope: scope,
+        ...(isRestrictedThirdParty
+          ? {
+              thirdPartySpendNotice: {
+                coworkerId: authContext.coworkerId,
+                workspaceId: task.workspaceId,
+                taskName: task.name,
+                agentName: agent.name ?? null,
+                credits: convertCentsToCredits(cents),
+                transactionId: charge.transactionId,
+              },
+            }
+          : {}),
         signStartedAt,
         // Only the verified entry is forwarded — the node must not be handed
         // a menu it gets to choose from. See narrowOrThrow.
@@ -625,6 +654,32 @@ async function runX402ChargePhase(
         outcome.chargedScope,
       ),
     );
+    if (outcome.thirdPartySpendNotice) {
+      const notice = outcome.thirdPartySpendNotice;
+      waitUntil(
+        (async () => {
+          const coworker = await prisma.coworker
+            .findUnique({
+              where: { id: notice.coworkerId },
+              select: { name: true },
+            })
+            .catch(() => null);
+          await emitThirdPartySpendNotice({
+            recipientUserId: task.ownerId,
+            workspaceId: notice.workspaceId,
+            taskId,
+            taskName: notice.taskName,
+            coworkerName: coworker?.name ?? "Coworker",
+            agentName: notice.agentName,
+            credits: notice.credits,
+            remainingBudgetCredits: null,
+            unlockTime: null,
+            rail: "x402",
+            transactionId: notice.transactionId,
+          });
+        })(),
+      );
+    }
   }
 
   return outcome;

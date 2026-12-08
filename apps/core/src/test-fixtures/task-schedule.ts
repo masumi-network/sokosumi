@@ -57,6 +57,7 @@ export const COWORKER_AUTH: AuthenticationContext = {
   actor: "coworker",
   coworkerId: COWORKER_ID,
   vendorId: VENDOR_ID,
+  trustTier: "FIRST_PARTY",
   context: { userId: OWNER_ID, organizationId: ORG_ID },
 };
 

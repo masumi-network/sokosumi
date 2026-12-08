@@ -70,6 +70,31 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"projectId\" FROM \"public\".\"credit_bucket\" WHERE \"public\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"public\".\"credit_consumption\".\"createdAt\" ASC, \"public\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
         "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
         "values": [
           "Mainnet",
@@ -79,6 +104,16 @@
           "10",
           "0"
         ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"public\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
         "transaction": null
       },
       {
@@ -97,9 +132,9 @@
     ],
     "fanOut": [
       {
-        "reads": 3,
+        "reads": 10,
         "connections": 3,
-        "sentBeforeAnyAnswered": true
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -122,7 +157,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -293,6 +331,41 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"projectId\" FROM \"public\".\"credit_bucket\" WHERE \"public\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"public\".\"credit_consumption\".\"createdAt\" ASC, \"public\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"public\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
+      },
+      {
         "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
         "values": [
           false,
@@ -311,6 +384,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -359,6 +437,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000110",
           "refundTransactionId": null
         }
@@ -370,7 +453,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -378,7 +464,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -626,7 +715,7 @@
         "transaction": 1
       },
       {
-        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
         "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
         "transaction": 1
       },
@@ -650,7 +739,7 @@
         "transaction": 1
       },
       {
-        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE \"public\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE \"public\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
         "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
         "transaction": 1
       },
@@ -658,6 +747,41 @@
         "text": "COMMIT",
         "values": [],
         "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"projectId\" FROM \"public\".\"credit_bucket\" WHERE \"public\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"public\".\"credit_consumption\".\"createdAt\" ASC, \"public\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"public\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
       },
       {
         "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
@@ -678,6 +802,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -726,6 +855,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000120",
           "refundTransactionId": "<id 4>"
         }
@@ -737,7 +871,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "<id 4>",
@@ -745,7 +882,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -753,7 +893,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -952,6 +1095,41 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"public\".\"Agent\".\"id\", \"public\".\"Agent\".\"name\" FROM \"public\".\"Agent\" WHERE \"public\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"projectId\" FROM \"public\".\"credit_bucket\" WHERE \"public\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"public\".\"credit_consumption\".\"createdAt\" ASC, \"public\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"public\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"agentId\", \"public\".\"task_payment_claim\".\"disputeRequestedAt\", \"public\".\"task_payment_claim\".\"disputeRequestedById\", \"public\".\"task_payment_claim\".\"disputeReason\", \"public\".\"task_payment_claim\".\"disputeReminderSentAt\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
+      },
+      {
         "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
         "values": [
           false,
@@ -970,6 +1148,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -1018,6 +1201,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000130",
           "refundTransactionId": null
         }
@@ -1029,7 +1217,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -1037,7 +1228,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -2288,6 +2482,31 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
         "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
         "values": [
           "Mainnet",
@@ -2297,6 +2516,16 @@
           "10",
           "0"
         ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
         "transaction": null
       },
       {
@@ -2315,9 +2544,9 @@
     ],
     "fanOut": [
       {
-        "reads": 3,
+        "reads": 10,
         "connections": 3,
-        "sentBeforeAnyAnswered": true
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -2340,7 +2569,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -2511,6 +2743,41 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
+      },
+      {
         "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
         "values": [
           false,
@@ -2529,6 +2796,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -2577,6 +2849,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000110",
           "refundTransactionId": null
         }
@@ -2588,7 +2865,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -2596,7 +2876,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -2844,7 +3127,7 @@
         "transaction": 1
       },
       {
-        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
         "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
         "transaction": 1
       },
@@ -2868,7 +3151,7 @@
         "transaction": 1
       },
       {
-        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE \"mainnet\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE \"mainnet\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
         "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
         "transaction": 1
       },
@@ -2876,6 +3159,41 @@
         "text": "COMMIT",
         "values": [],
         "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
       },
       {
         "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
@@ -2896,6 +3214,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -2944,6 +3267,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000120",
           "refundTransactionId": "<id 4>"
         }
@@ -2955,7 +3283,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "<id 4>",
@@ -2963,7 +3294,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -2971,7 +3305,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -3170,6 +3507,41 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
+      },
+      {
         "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
         "values": [
           false,
@@ -3188,6 +3560,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -3236,6 +3613,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000130",
           "refundTransactionId": null
         }
@@ -3247,7 +3629,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -3255,7 +3640,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -3397,6 +3785,31 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
         "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
         "values": [
           "Mainnet",
@@ -3406,6 +3819,16 @@
           "10",
           "0"
         ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
         "transaction": null
       },
       {
@@ -3424,9 +3847,9 @@
     ],
     "fanOut": [
       {
-        "reads": 3,
+        "reads": 10,
         "connections": 3,
-        "sentBeforeAnyAnswered": true
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -3449,7 +3872,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -3620,6 +4046,41 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
+      },
+      {
         "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
         "values": [
           false,
@@ -3638,6 +4099,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -3686,6 +4152,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000110",
           "refundTransactionId": null
         }
@@ -3697,7 +4168,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -3705,7 +4179,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -3953,7 +4430,7 @@
         "transaction": 1
       },
       {
-        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
         "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
         "transaction": 1
       },
@@ -3977,7 +4454,7 @@
         "transaction": 1
       },
       {
-        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE \"mainnet\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE \"mainnet\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
         "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
         "transaction": 1
       },
@@ -3985,6 +4462,41 @@
         "text": "COMMIT",
         "values": [],
         "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
       },
       {
         "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
@@ -4005,6 +4517,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -4053,6 +4570,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000120",
           "refundTransactionId": "<id 4>"
         }
@@ -4064,7 +4586,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "<id 4>",
@@ -4072,7 +4597,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -4080,7 +4608,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [
@@ -4279,6 +4810,41 @@
         "transaction": null
       },
       {
+        "text": "SELECT \"mainnet\".\"Agent\".\"id\", \"mainnet\".\"Agent\".\"name\" FROM \"mainnet\".\"Agent\" WHERE \"mainnet\".\"Agent\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\", \"mainnet\".\"Transaction\".\"coworkerId\", \"mainnet\".\"Transaction\".\"workspaceId\", \"mainnet\".\"Transaction\".\"taskId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN (NULL) ORDER BY \"mainnet\".\"credit_consumption\".\"createdAt\" ASC, \"mainnet\".\"credit_consumption\".\"id\" ASC OFFSET $1",
+        "values": ["0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"taskEventId\" IS NOT NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["PURCHASED", "50", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"agentId\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedAt\", \"mainnet\".\"task_payment_claim\".\"disputeRequestedById\", \"mainnet\".\"task_payment_claim\".\"disputeReason\", \"mainnet\".\"task_payment_claim\".\"disputeReminderSentAt\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IS NULL) ORDER BY \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $2 OFFSET $3",
+        "values": ["DISPUTE_REQUESTED", "50", "0"],
+        "transaction": null
+      },
+      {
         "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
         "values": [
           false,
@@ -4297,6 +4863,11 @@
         "reads": 3,
         "connections": 3,
         "sentBeforeAnyAnswered": true
+      },
+      {
+        "reads": 7,
+        "connections": 2,
+        "sentBeforeAnyAnswered": false
       }
     ],
     "locks": [
@@ -4345,6 +4916,11 @@
           "processingToken": null,
           "reviewRequiredAt": null,
           "taskEventId": null,
+          "agentId": null,
+          "disputeRequestedAt": null,
+          "disputeRequestedById": null,
+          "disputeReason": null,
+          "disputeReminderSentAt": null,
           "transactionId": "01970000-0000-7000-8000-000000000130",
           "refundTransactionId": null
         }
@@ -4356,7 +4932,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "-1000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         },
         {
           "id": "01970000-0000-7000-8000-0000000000b1",
@@ -4364,7 +4943,10 @@
           "updatedAt": "2026-11-30T12:00:00.000Z",
           "amount": "10000000n",
           "userId": "01970000-0000-7000-8000-0000000000a1",
-          "organizationId": null
+          "organizationId": null,
+          "coworkerId": null,
+          "workspaceId": null,
+          "taskId": null
         }
       ],
       "buckets": [

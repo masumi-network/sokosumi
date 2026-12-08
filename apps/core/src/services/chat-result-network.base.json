@@ -83,7 +83,7 @@
           ]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
@@ -91,7 +91,7 @@
           "binds": ["fixture-result-job-elsewhere", "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -123,7 +123,7 @@
           "binds": ["fixture-result-agent-mainnet", "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -187,7 +187,7 @@
           "binds": []
         }
       ],
-      "digest": "1e001adb633f8ebed5d3153ec706ece140299c0f64c99c19384785a18860f297"
+      "digest": "8f9a7644c65f47cf0e22cf19307537f310e72cb866aea62d14afc594c38bcd8c"
     },
     "batch": {
       "outcome": {
@@ -269,19 +269,19 @@
           ]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -445,15 +445,15 @@
           "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
@@ -466,7 +466,7 @@
           ]
         }
       ],
-      "digest": "0c45c3a213d94565101e74d96967b048e6a00bc97fbed18cf8432a2b2baff81b"
+      "digest": "959f63505adb85f288f351ebed46544a404e07e5e45fac559ac2f98661c3143a"
     },
     "message": {
       "outcome": {
@@ -504,11 +504,11 @@
           ]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -616,11 +616,11 @@
           "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
@@ -633,7 +633,7 @@
           ]
         }
       ],
-      "digest": "2ccbb7d4f4fae0d101ccc0201def9be5f6a166e46ce8ff8d5c42a512ad082d51"
+      "digest": "b63c538722082867bb7c5d83c4e45811edccb1a81bd6bf3190cd59ba8bb141de"
     },
     "turn-results": {
       "outcome": {
@@ -671,11 +671,11 @@
           ]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -761,11 +761,11 @@
           "binds": ["0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
@@ -778,7 +778,7 @@
           ]
         }
       ],
-      "digest": "ef7e1ed66415038ced28f411fafc47dfa7163124e30cf97a86eb5d9a7d55b568"
+      "digest": "54f47767b9a7cc5553bbdcdaad645a39402e50f6aa18fcceaf8214caf77c2ed4"
     },
     "turn-results-by-id": {
       "outcome": {
@@ -816,11 +816,11 @@
           ]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -917,11 +917,11 @@
           "binds": ["0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
@@ -938,7 +938,7 @@
           ]
         }
       ],
-      "digest": "792a210021524cc638f846100558dad54a4b3383b24a1734ce1afae66557475a"
+      "digest": "106690c1da042213b402086f24289446986133c618fe1b1a9f59580f6180c08c"
     },
     "turn-results-mainnet": {
       "outcome": {
@@ -976,11 +976,11 @@
           ]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
-          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"createdAt\", \"public\".\"Transaction\".\"updatedAt\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\", \"public\".\"Transaction\".\"coworkerId\", \"public\".\"Transaction\".\"workspaceId\", \"public\".\"Transaction\".\"taskId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
           "binds": [null, "0"]
         },
         {
@@ -1066,11 +1066,11 @@
           "binds": ["0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
-          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+          "text": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\", \"public\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
           "binds": ["01960001-0001-7001-8001-000000030002", "0"]
         },
         {
@@ -1083,7 +1083,7 @@
           ]
         }
       ],
-      "digest": "ef7e1ed66415038ced28f411fafc47dfa7163124e30cf97a86eb5d9a7d55b568"
+      "digest": "54f47767b9a7cc5553bbdcdaad645a39402e50f6aa18fcceaf8214caf77c2ed4"
     }
   },
   "split": {
@@ -1278,7 +1278,7 @@
           "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1325,7 +1325,7 @@
           ]
         }
       ],
-      "digest": "73149cfbb2925cc8df8107918afc8a1d215c81ce00dc9417ec1d4d32426e6e14"
+      "digest": "9b2cfd3b2b285177f1e4486ef48abe9ee84a7e79165400546a802af43fcb9fbb"
     },
     "message": {
       "outcome": {
@@ -1386,7 +1386,7 @@
           "binds": ["<id 3>", "01960001-0001-7001-8001-000000030002", "1", "0"]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1416,7 +1416,7 @@
           ]
         }
       ],
-      "digest": "fde9c59eaf7a436ced65de4461cce63aa8fe0a8053477e00d0df88e461a24fc2"
+      "digest": "43c3c887bfe24dc5acf1903423090b322c2bb616d67440b5e022a910fca275c6"
     },
     "turn-results": {
       "outcome": {
@@ -1455,7 +1455,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1485,7 +1485,7 @@
           ]
         }
       ],
-      "digest": "151553593ff0f395dcad63173a200d63ca91a207af2da8fcab4ae8aa866c6115"
+      "digest": "84cb7a6f3e45f4f4090482e4d39b2bd9e268bcc6b0b60cad50cd709e6ed3f8b4"
     },
     "turn-results-by-id": {
       "outcome": {
@@ -1535,7 +1535,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1569,7 +1569,7 @@
           ]
         }
       ],
-      "digest": "13c7e14f6fda523dd1b11bf5c922dfafea4dc8621d8c5434a67ff9ccc067b972"
+      "digest": "8888d9f356ae6bdf8396b92e547a0f7a0cf54afea23e838a7269d27ea09269a6"
     },
     "turn-results-mainnet": {
       "outcome": {
@@ -1608,7 +1608,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "text": "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"createdAt\", \"shared\".\"workspace\".\"updatedAt\", \"shared\".\"workspace\".\"calendarRevision\", \"shared\".\"workspace\".\"userId\", \"shared\".\"workspace\".\"organizationId\", \"shared\".\"workspace\".\"thirdPartyCoworkerTaskPolicy\"::text FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"organizationId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
           "binds": ["fixture:result-network", "1", "0"]
         },
         {
@@ -1638,7 +1638,7 @@
           ]
         }
       ],
-      "digest": "151553593ff0f395dcad63173a200d63ca91a207af2da8fcab4ae8aa866c6115"
+      "digest": "84cb7a6f3e45f4f4090482e4d39b2bd9e268bcc6b0b60cad50cd709e6ed3f8b4"
     }
   }
 }

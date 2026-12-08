@@ -504,7 +504,7 @@ export async function writeJobOnNetwork(
     transactionId === null
       ? [null]
       : await tx.$queryRaw<Transaction[]>`
-          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId"
+          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId", "coworkerId", "workspaceId", "taskId"
           FROM ${networkTable("Transaction")}
           WHERE "id" = ${transactionId}
         `;

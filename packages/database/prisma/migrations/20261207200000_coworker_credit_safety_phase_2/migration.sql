@@ -128,15 +128,13 @@ CREATE INDEX "task_spend_approval_taskId_status_idx" ON "task_spend_approval"("t
 CREATE INDEX "task_spend_approval_workspaceId_coworkerId_status_idx" ON "task_spend_approval"("workspaceId", "coworkerId", "status");
 CREATE INDEX "task_spend_approval_taskId_idempotencyKey_idx" ON "task_spend_approval"("taskId", "idempotencyKey");
 
--- CreateIndex Transaction (partial covering indexes for Spend Guard & ledger)
+-- CreateIndex Transaction (partial indexes for Spend Guard & ledger)
 CREATE INDEX "Transaction_coworker_workspace_createdAt_idx"
   ON "Transaction"("coworkerId", "workspaceId", "createdAt" DESC)
-  INCLUDE ("amount")
   WHERE "coworkerId" IS NOT NULL;
 
 CREATE INDEX "Transaction_task_createdAt_idx"
   ON "Transaction"("taskId", "createdAt" DESC)
-  INCLUDE ("amount", "coworkerId")
   WHERE "taskId" IS NOT NULL;
 
 -- Historical Transaction attribution backfill (idempotent, only fills NULL rows)

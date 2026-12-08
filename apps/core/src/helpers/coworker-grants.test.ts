@@ -185,22 +185,32 @@ describe("coworker-grants", () => {
       });
     });
 
-    it("blocks Soko Bot from auto-adding a non-granted third-party coworker even under APPROVE_EACH_TASK", async () => {
+    it("blocks Soko Bot and coworkers from auto-adding a non-granted third-party coworker even under APPROVE_EACH_TASK", async () => {
       const tx = makeTx();
-      vi.mocked(tx.coworker.findFirst).mockResolvedValueOnce({
+      vi.mocked(tx.coworker.findFirst).mockResolvedValue({
         id: "cow_tp",
         legacyUnrestricted: false,
         vendor: { trustTier: VendorTrustTier.THIRD_PARTY },
       } as never);
-      vi.mocked(tx.workspace.findUnique).mockResolvedValueOnce({
+      vi.mocked(tx.workspace.findUnique).mockResolvedValue({
         thirdPartyCoworkerTaskPolicy:
           ThirdPartyCoworkerTaskPolicy.APPROVE_EACH_TASK,
       } as never);
-      vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce(null);
+      vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValue(null);
 
       await expect(
         assertWorkspaceThirdPartyTaskAddAllowed(
           { workspaceId: "ws_1", coworkerId: "cow_tp", actorKind: "soko_bot" },
+          tx,
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        cause: { kind: CORE_API_ERROR_KINDS.THIRD_PARTY_COWORKER_BLOCKED },
+      });
+
+      await expect(
+        assertWorkspaceThirdPartyTaskAddAllowed(
+          { workspaceId: "ws_1", coworkerId: "cow_tp", actorKind: "coworker" },
           tx,
         ),
       ).rejects.toMatchObject({

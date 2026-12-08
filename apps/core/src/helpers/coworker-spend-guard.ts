@@ -131,21 +131,55 @@ async function parkTaskSpendApprovalCommitted(params: {
         select: { id: true },
       });
 
-      const task = await tx.task.update({
-        where: { id: params.taskId },
-        data: { status: TaskStatus.APPROVAL_REQUIRED },
-        select: {
-          id: true,
-          ownerId: true,
-          assigneeUserId: true,
-          name: true,
-          projectId: true,
-          workspaceId: true,
-          project: { select: { name: true } },
-          assignee: { select: { name: true } },
-          assigneeSokoBot: { select: { name: true } },
-        },
-      });
+      const task = await (async () => {
+        await tx.$executeRaw`SAVEPOINT sp_park_task_status`;
+        await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
+        try {
+          const updated = await tx.task.update({
+            where: { id: params.taskId },
+            data: { status: TaskStatus.APPROVAL_REQUIRED },
+            select: {
+              id: true,
+              ownerId: true,
+              assigneeUserId: true,
+              name: true,
+              projectId: true,
+              workspaceId: true,
+              project: { select: { name: true } },
+              assignee: { select: { name: true } },
+              assigneeSokoBot: { select: { name: true } },
+            },
+          });
+          await tx.$executeRaw`RELEASE SAVEPOINT sp_park_task_status`;
+          return updated;
+        } catch {
+          await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_park_task_status`;
+          // If an outer transaction (e.g. x402-job Step 10) holds FOR SHARE on
+          // task, defer the status flip until right after the outer tx aborts.
+          setImmediate(() => {
+            void prisma.task
+              .update({
+                where: { id: params.taskId },
+                data: { status: TaskStatus.APPROVAL_REQUIRED },
+              })
+              .catch(() => undefined);
+          });
+          return await tx.task.findUniqueOrThrow({
+            where: { id: params.taskId },
+            select: {
+              id: true,
+              ownerId: true,
+              assigneeUserId: true,
+              name: true,
+              projectId: true,
+              workspaceId: true,
+              project: { select: { name: true } },
+              assignee: { select: { name: true } },
+              assigneeSokoBot: { select: { name: true } },
+            },
+          });
+        }
+      })();
 
       const quotedCredits = convertCentsToCredits(params.quotedCents);
       const comment = params.agentName
@@ -201,56 +235,68 @@ async function parkTaskSpendApprovalCommitted(params: {
 }
 
 /**
- * Atomic Spend Guard invoked inside `spend()` under the caller's open
- * `serializableTransaction` BEFORE `recordSpend()`. Enforced on both Mainnet
- * and Preprod for non-grandfathered THIRD_PARTY coworkers.
+ * Fast fail-closed check that a restricted third-party coworker is not paused,
+ * revoked/denied, expired, or set to `spendPolicy: NONE` in the workspace.
+ * Run before outbound HTTP calls (x402 402 fetches) and before re-signing
+ * PENDING x402 payments so blocked coworkers cannot probe or trigger node signs.
  */
-export async function enforceCoworkerSpendGuard(params: {
+export async function assertCoworkerGrantActiveForSpend(params: {
+  authContext: AuthenticationContext;
+  workspaceId: string;
+  network: NetworkScope["network"];
+  tx?: SharedDb;
+  now?: Date;
+}): Promise<void> {
+  if (!isRestrictedThirdPartyCoworker(params.authContext, params.network)) {
+    return;
+  }
+  const now = params.now ?? new Date();
+  const grant = await getCoworkerGrant(
+    {
+      coworkerId: params.authContext.coworkerId,
+      workspaceId: params.workspaceId,
+    },
+    (params.tx ?? prisma) as unknown as Prisma.TransactionClient,
+  );
+  assertGrantAllowsSpend(grant, now);
+}
+
+/**
+ * Pre-sign Spend Guard check for sign-before-debit flows (x402 Jobs).
+ * Runs the full policy, cap, and voucher check (parking a PENDING approval when
+ * required) BEFORE calling `payment.payX402(...)` so unapproved third-party
+ * coworkers can never trigger on-chain signing or burn payment-node quota.
+ * Does NOT consume approval vouchers; atomic consumption stays inside `spend()`.
+ */
+export async function preflightCoworkerSpendGuard(params: {
   guard: CoworkerSpendGuardContext;
   scope: NetworkScope;
   quotedCents: bigint;
-  tx: SharedDb;
   now?: Date;
-}): Promise<SpendGuardPassResult> {
-  const { guard, scope, quotedCents, tx } = params;
-  if (!isRestrictedThirdPartyCoworker(guard.authContext, scope.network)) {
-    return { consumeApprovalId: null, capAlertCheck: null };
+}): Promise<void> {
+  if (
+    !isRestrictedThirdPartyCoworker(
+      params.guard.authContext,
+      params.scope.network,
+    )
+  ) {
+    return;
   }
+  await prisma.$transaction(async (tx) => {
+    await enforceCoworkerSpendGuard({
+      guard: params.guard,
+      scope: params.scope,
+      quotedCents: params.quotedCents,
+      tx,
+      now: params.now,
+    });
+  });
+}
 
-  const now = params.now ?? new Date();
-  const coworkerId = guard.authContext.coworkerId;
-
-  // Serialize concurrent spend bursts for the same (coworkerId, workspaceId) and Task.
-  await tx.$queryRaw`
-    SELECT 1
-    FROM ${sharedTable("coworker_grant")}
-    WHERE "coworkerId" = ${coworkerId}
-      AND "workspaceId" = ${guard.workspaceId}::uuid
-    FOR UPDATE
-  `;
-
-  await tx.$queryRaw`
-    SELECT 1
-    FROM ${sharedTable("task")}
-    WHERE "id" = ${guard.taskId}
-    FOR UPDATE
-  `;
-
-  const [grant, task] = await Promise.all([
-    getCoworkerGrant(
-      { coworkerId, workspaceId: guard.workspaceId },
-      tx as unknown as Prisma.TransactionClient,
-    ),
-    tx.task.findUnique({
-      where: { id: guard.taskId },
-      select: {
-        id: true,
-        maxCents: true,
-        autoApproveSpendWithinCap: true,
-      },
-    }),
-  ]);
-
+function assertGrantAllowsSpend(
+  grant: Awaited<ReturnType<typeof getCoworkerGrant>>,
+  now: Date,
+): CoworkerSpendPolicy {
   if (grant?.pausedAt) {
     throw forbidden("This Coworker is paused in this workspace", {
       kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED,
@@ -282,6 +328,54 @@ export async function enforceCoworkerSpendGuard(params: {
       },
     );
   }
+
+  return spendPolicy;
+}
+
+/**
+ * Atomic Spend Guard invoked inside `spend()` under the caller's open
+ * `serializableTransaction` BEFORE `recordSpend()`. Enforced on both Mainnet
+ * and Preprod for non-grandfathered THIRD_PARTY coworkers.
+ */
+export async function enforceCoworkerSpendGuard(params: {
+  guard: CoworkerSpendGuardContext;
+  scope: NetworkScope;
+  quotedCents: bigint;
+  tx: SharedDb;
+  now?: Date;
+}): Promise<SpendGuardPassResult> {
+  const { guard, scope, quotedCents, tx } = params;
+  if (!isRestrictedThirdPartyCoworker(guard.authContext, scope.network)) {
+    return { consumeApprovalId: null, capAlertCheck: null };
+  }
+
+  const now = params.now ?? new Date();
+  const coworkerId = guard.authContext.coworkerId;
+
+  // Serialize concurrent spend bursts for the same (coworkerId, workspaceId) and Task
+  // using transaction-scoped advisory locks rather than row FOR UPDATE locks so an
+  // out-of-band `parkTaskSpendApprovalCommitted` write never self-deadlocks on `task`.
+  const grantLockKey = `coworker_spend_guard:${coworkerId}:${guard.workspaceId}`;
+  const taskLockKey = `coworker_spend_guard_task:${guard.taskId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${grantLockKey}::TEXT, 0))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${taskLockKey}::TEXT, 0))`;
+
+  const [grant, task] = await Promise.all([
+    getCoworkerGrant(
+      { coworkerId, workspaceId: guard.workspaceId },
+      tx as unknown as Prisma.TransactionClient,
+    ),
+    tx.task.findUnique({
+      where: { id: guard.taskId },
+      select: {
+        id: true,
+        maxCents: true,
+        autoApproveSpendWithinCap: true,
+      },
+    }),
+  ]);
+
+  const spendPolicy = assertGrantAllowsSpend(grant, now);
 
   // Step 2: Validate single-use approval voucher if supplied.
   if (guard.approvalId) {

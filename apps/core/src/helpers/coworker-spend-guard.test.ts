@@ -42,7 +42,11 @@ vi.mock("@/helpers/task-notifications", () => ({
   dispatchTaskNotification: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { enforceCoworkerSpendGuard } from "./coworker-spend-guard";
+import {
+  assertCoworkerGrantActiveForSpend,
+  enforceCoworkerSpendGuard,
+  preflightCoworkerSpendGuard,
+} from "./coworker-spend-guard";
 
 const CENTS = 10_000_000_000n;
 const scope = testNetworkScope();
@@ -160,6 +164,7 @@ describe("enforceCoworkerSpendGuard", () => {
 
   it("parks a TaskSpendApproval in a committed side-tx under APPROVE_EACH and rejects duplicates", async () => {
     const sideTx = {
+      $executeRaw: vi.fn().mockResolvedValue(0),
       $queryRaw: vi.fn().mockResolvedValue([]),
       taskSpendApproval: {
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -373,6 +378,114 @@ describe("enforceCoworkerSpendGuard", () => {
     ).rejects.toMatchObject({
       status: 403,
       cause: { kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_INVALID },
+    });
+  });
+
+  it("blocks paused, revoked, or NONE third-party coworkers before x402 outbound fetches or PENDING re-signs", async () => {
+    const tx = makeMainTx();
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_paused",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: new Date("2026-12-01T00:00:00Z"),
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+    } as never);
+    await expect(
+      assertCoworkerGrantActiveForSpend({
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        network: "mainnet",
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED },
+    });
+
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_none",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: [],
+      spendPolicy: CoworkerSpendPolicy.NONE,
+    } as never);
+    await expect(
+      assertCoworkerGrantActiveForSpend({
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        network: "mainnet",
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
+    });
+  });
+
+  it("preflightCoworkerSpendGuard parks approval and throws before x402 signing without debiting", async () => {
+    const preflightTx = makeMainTx();
+    vi.mocked(preflightTx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_approve",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
+    } as never);
+
+    prismaTransactionMock
+      .mockImplementationOnce(async (fn) => await fn(preflightTx))
+      .mockImplementationOnce(
+        async (fn) =>
+          await fn({
+            $executeRaw: vi.fn().mockResolvedValue(0),
+            taskSpendApproval: {
+              create: vi.fn().mockResolvedValue({ id: "apr_x402_preflight" }),
+            },
+            task: {
+              update: vi.fn().mockResolvedValue({
+                id: "tsk_1",
+                ownerId: "user_1",
+                assigneeUserId: null,
+                name: "Research",
+                projectId: null,
+                workspaceId: "ws_1",
+                project: null,
+                assignee: { name: "ThirdParty" },
+                assigneeSokoBot: null,
+              }),
+            },
+            taskEvent: {
+              create: vi.fn().mockResolvedValue({ id: "evt_1" }),
+            },
+          }),
+      );
+
+    await expect(
+      preflightCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.X402_JOB,
+          agentId: "agent_x402",
+          agentName: "Bazaar API",
+          idempotencyKey: "x402-key-1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: {
+        kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_REQUIRED,
+        extensions: {
+          approvalId: "apr_x402_preflight",
+          reason: TaskSpendApprovalReason.APPROVE_EACH.toLowerCase(),
+        },
+      },
     });
   });
 });

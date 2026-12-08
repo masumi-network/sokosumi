@@ -281,6 +281,7 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
         id: vendorId,
         name: "Guarded Task fixture",
         slug: vendorId,
+        trustTier: "FIRST_PARTY",
         coworkers: {
           create: [coworkerId, siblingId].map((id) => ({
             id,
@@ -320,7 +321,12 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
         },
       })
     ).id;
-    actor = { actor: "coworker", coworkerId, vendorId };
+    actor = {
+      actor: "coworker",
+      coworkerId,
+      vendorId,
+      trustTier: "FIRST_PARTY",
+    };
     const tasks = new OpenAPIHonoWithAuth();
     tasks.use("*", async (c, next) => {
       c.set("authContext", actor);

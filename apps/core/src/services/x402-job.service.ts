@@ -12,7 +12,11 @@ import { v7 as uuidv7 } from "uuid";
 import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
-import type { CoworkerSpendGuardContext } from "@/helpers/coworker-spend-guard";
+import {
+  assertCoworkerGrantActiveForSpend,
+  type CoworkerSpendGuardContext,
+  preflightCoworkerSpendGuard,
+} from "@/helpers/coworker-spend-guard";
 import {
   badGateway,
   badRequest,
@@ -301,6 +305,13 @@ async function hireAdmitted(
     catalogScope.sharedDb,
   );
   requireMainnetMasumiPayment(scope);
+  if (input.coworkerSpendGuard) {
+    await assertCoworkerGrantActiveForSpend({
+      authContext: input.coworkerSpendGuard.authContext,
+      workspaceId: input.coworkerSpendGuard.workspaceId,
+      network: scope.network,
+    });
+  }
   await preflightPayer(payer, scope, MIN_HIRE_CENTS);
 
   // 4. The unpaid call and its 402.
@@ -395,6 +406,20 @@ async function hireAdmitted(
       )
     )?.trim() ||
     null;
+
+  // Enforce third-party Coworker Spend Guard BEFORE signing at the payment node
+  // so unapproved, paused, revoked, or over-cap coworkers cannot trigger
+  // EIP-3009 signing or consume payment-node signing quota.
+  if (input.coworkerSpendGuard) {
+    await preflightCoworkerSpendGuard({
+      guard: {
+        ...input.coworkerSpendGuard,
+        agentName: name ?? listed.agent.name,
+      },
+      scope,
+      quotedCents: cents,
+    });
+  }
 
   // 8. Sign. Nothing is charged yet, so every failure here charges nothing.
   const jobId = uuidv7();

@@ -6,6 +6,7 @@
  * Agent and removes them again. Each suite keeps its own `vi.mock` calls.
  */
 import { randomBytes, randomUUID } from "node:crypto";
+import type { VendorTrustTier } from "@sokosumi/database";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { ok } from "neverthrow";
 import { privateKeyToAccount } from "viem/accounts";
@@ -269,8 +270,13 @@ export function createWorld(loaded: Loaded) {
       };
     },
     /** A Task of the person, assigned to a new Coworker, and its key. */
-    async task(person: { userId: string; workspaceId: string }) {
-      const { token, vendorId } = await loaded.fixture.createCoworkerKey();
+    async task(
+      person: { userId: string; workspaceId: string },
+      options?: { trustTier?: VendorTrustTier },
+    ) {
+      const { token, vendorId } = await loaded.fixture.createCoworkerKey(
+        options?.trustTier ? { trustTier: options.trustTier } : undefined,
+      );
       made.vendorIds.push(vendorId);
       const coworker = await prisma.coworker.findFirstOrThrow({
         where: { vendorId },
@@ -290,7 +296,7 @@ export function createWorld(loaded: Loaded) {
         },
       });
       made.taskIds.push(task.id);
-      return { taskId: task.id, token };
+      return { taskId: task.id, coworkerId: coworker.id, token };
     },
     /** A listed x402 Agent for RESOURCE, buy-side ready on Base USDC. */
     async agent(pricingType: "FIXED" | "DYNAMIC" = "FIXED") {
@@ -380,6 +386,12 @@ export function createWorld(loaded: Loaded) {
     async remove() {
       const db = mainnet();
       await db.job.deleteMany({ where: { agentId: { in: made.agentIds } } });
+      await prisma.taskSpendApproval.deleteMany({
+        where: { taskId: { in: made.taskIds } },
+      });
+      await prisma.coworkerGrant.deleteMany({
+        where: { workspaceId: { in: made.workspaceIds } },
+      });
       await prisma.task.deleteMany({ where: { id: { in: made.taskIds } } });
       await db.creditConsumption.deleteMany({
         where: { transaction: billedTo() },

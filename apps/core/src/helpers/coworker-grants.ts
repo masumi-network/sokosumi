@@ -583,10 +583,11 @@ export async function assertWorkspaceThirdPartyTaskAddAllowed(
 
   const isGranted = isCoworkerGrantActive(grant);
 
-  // Soko Bot may never auto-add a non-granted third-party coworker.
-  if (params.actorKind === "soko_bot" && !isGranted) {
+  // Non-human actors (Soko Bot, coworkers, automated/x402 callers) may never
+  // assign a third-party Coworker without an active CoworkerGrant.
+  if (params.actorKind !== "user" && !isGranted) {
     throw forbidden(
-      "Soko Bot cannot assign a third-party Coworker without an active Coworker grant",
+      "Only a human workspace member can assign a third-party Coworker without an active Coworker grant",
       { kind: CORE_API_ERROR_KINDS.THIRD_PARTY_COWORKER_BLOCKED },
     );
   }

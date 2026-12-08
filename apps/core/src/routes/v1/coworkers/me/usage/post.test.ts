@@ -184,8 +184,14 @@ function createApp(
 }
 
 function mockTransaction(tx: TransactionMock) {
+  const mutableTx = tx as TransactionMock & {
+    workspace?: { findFirst: ReturnType<typeof vi.fn> };
+  };
+  mutableTx.workspace ??= {
+    findFirst: vi.fn().mockResolvedValue({ id: "ws_123" }),
+  };
   prismaTransactionMock.mockImplementation(async (callback) => {
-    return await callback(tx);
+    return await callback(mutableTx);
   });
 }
 
@@ -423,6 +429,9 @@ describe("POST /me/usage", () => {
         cents: 25000000000n,
         consumptions: [{ bucketId: "bucket_123", amount: 25000000000n }],
         createdAt: expect.any(Date),
+        coworkerId: COWORKER_ID,
+        workspaceId: "ws_123",
+        taskId: null,
       },
       tx,
     );

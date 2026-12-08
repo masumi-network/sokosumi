@@ -2352,7 +2352,7 @@ describe("POST /{id}/events", () => {
       }),
       taskEventId: "evt_running_masumi",
       transactionId: "txn_masumi_running",
-      agentId: "agent_verified_1",
+      agentId: null,
       tx,
     });
     await Promise.all(waitUntilCapturedPromises);

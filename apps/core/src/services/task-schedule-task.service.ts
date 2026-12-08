@@ -5,6 +5,7 @@ import {
   type TaskSchedule,
   TaskStatus,
 } from "@sokosumi/database";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import { taskCreationEvents } from "@/helpers/task-creation-events";
 import { notifyTaskHumanAssignee } from "@/helpers/task-notifications";
 import { publishTaskEventData } from "@/lib/ably/publish";
@@ -27,6 +28,16 @@ export async function createTaskFromBlueprint(
     approval,
   );
   if (seoTask) return seoTask;
+  if (schedule.assigneeId) {
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: schedule.workspaceId,
+        coworkerId: schedule.assigneeId,
+        actorKind: schedule.creatorUserId ? "user" : "coworker",
+      },
+      tx,
+    );
+  }
   return tx.task.create({
     data: {
       scheduleId: schedule.id,

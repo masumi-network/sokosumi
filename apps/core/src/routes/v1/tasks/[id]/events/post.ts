@@ -1,5 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { Prisma, TaskSpendApprovalRail, TaskStatus } from "@sokosumi/database";
+import {
+  Prisma,
+  TaskSpendApprovalRail,
+  TaskStatus,
+  VendorTrustTier,
+} from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -10,6 +15,7 @@ import {
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import {
+  getCoworkerTrustTier,
   isRestrictedThirdPartyCoworker,
   requireDirectCoworkerBillingAllowed,
   requireTaskStatusChargeable,
@@ -293,20 +299,20 @@ function mountTaskEventRoute(
                   workspaceId: task.workspaceId,
                   taskId,
                 },
-              }
-            : {}),
-          ...(isRestrictedThirdPartyCoworker(authContext, scope.network) &&
-          masumiPayment
-            ? {
-                coworkerSpendGuard: {
-                  authContext,
-                  workspaceId: task.workspaceId,
-                  taskId,
-                  rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
-                  agentId: verifiedMasumiAgentId,
-                  approvalId: body.approvalId ?? null,
-                  idempotencyKey: masumiPayment.blockchainIdentifier,
-                },
+                ...(getCoworkerTrustTier(authContext) ===
+                  VendorTrustTier.THIRD_PARTY && masumiPayment
+                  ? {
+                      coworkerSpendGuard: {
+                        authContext,
+                        workspaceId: task.workspaceId,
+                        taskId,
+                        rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+                        agentId: verifiedMasumiAgentId,
+                        approvalId: body.approvalId ?? null,
+                        idempotencyKey: masumiPayment.blockchainIdentifier,
+                      },
+                    }
+                  : {}),
               }
             : {}),
         });
@@ -483,7 +489,11 @@ function mountTaskEventRoute(
       };
     };
     let verifiedMasumiAgentId: string | null = null;
-    if (isAgentAuthContext(authContext) && body.masumiPayment !== undefined) {
+    if (
+      isCoworkerAuthContext(authContext) &&
+      getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+      body.masumiPayment !== undefined
+    ) {
       const preflightTask = await requireTaskStatusWriteAccess(c.var, taskId);
       requireTaskStatusChargeable(preflightTask.status);
       const namedNetwork = body.masumiPayment.PaymentSource?.network;
@@ -495,12 +505,14 @@ function mountTaskEventRoute(
         },
         db: prisma,
       });
-      const verified = await verifyMasumiTaskPaymentCatalog({
-        scope: preflightScope,
-        authContext,
-        masumiPayment: body.masumiPayment,
-      });
-      verifiedMasumiAgentId = verified.agentId;
+      if (isRestrictedThirdPartyCoworker(authContext, preflightScope.network)) {
+        const verified = await verifyMasumiTaskPaymentCatalog({
+          scope: preflightScope,
+          authContext,
+          masumiPayment: body.masumiPayment,
+        });
+        verifiedMasumiAgentId = verified.agentId;
+      }
     }
 
     const commitEvent = (checkedStart?: string) =>

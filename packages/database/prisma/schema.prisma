@@ -1785,9 +1785,6 @@ model Transaction {
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   /// Coworker billing attribution (stamped on coworker-initiated spends and copied onto refunds).
-  /// SQL-only partial covering indexes (INCLUDE cannot be expressed in Prisma):
-  /// - Transaction_coworker_workspace_createdAt_idx ("coworkerId", "workspaceId", "createdAt" DESC) INCLUDE ("amount") WHERE "coworkerId" IS NOT NULL
-  /// - Transaction_task_createdAt_idx ("taskId", "createdAt" DESC) INCLUDE ("amount", "coworkerId") WHERE "taskId" IS NOT NULL
   coworkerId String?
   coworker   Coworker? @relation(fields: [coworkerId], references: [id], onDelete: SetNull)
 
@@ -1817,6 +1814,8 @@ model Transaction {
   creditConsumptions CreditConsumption[]
 
   @@index([userId, organizationId])
+  @@index([coworkerId, workspaceId, createdAt(sort: Desc)], map: "Transaction_coworker_workspace_createdAt_idx", where: { coworkerId: { not: null } })
+  @@index([taskId, createdAt(sort: Desc)], map: "Transaction_task_createdAt_idx", where: { taskId: { not: null } })
 }
 
 model CreditBucket {

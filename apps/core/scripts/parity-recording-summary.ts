@@ -59,13 +59,24 @@ function cases(file: string, value: Row) {
       value.calls as Record<string, number>,
     )) {
       const row = value.results[index];
-      add(name, {
-        ...row,
-        outside: row.outside.map(expand),
-        transactions: row.transactions.map((tx: [number, ...unknown[]][]) =>
-          tx.map(expand),
-        ),
-      });
+      add(
+        name,
+        row && typeof row === "object" && !Array.isArray(row)
+          ? {
+              ...row,
+              ...(Array.isArray(row.outside)
+                ? { outside: row.outside.map(expand) }
+                : {}),
+              ...(Array.isArray(row.transactions)
+                ? {
+                    transactions: row.transactions.map(
+                      (tx: [number, ...unknown[]][]) => tx.map(expand),
+                    ),
+                  }
+                : {}),
+            }
+          : row,
+      );
     }
   } else if (Array.isArray(value.ticks) && Array.isArray(value.sql)) {
     const dictionary = value.sql;
