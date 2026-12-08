@@ -66,6 +66,8 @@ When moving a timer to a primitive, preserve its first tick and what restarts it
 
 For debounced URL updates, cancel on the route key changing and in the `popstate` handler. Back and Forward can fire with the same query values. Use `useScheduledTimeout` when a new event replaces the previous timer. Check for overlapping callbacks before migrating an existing timer that only clears its latest handle.
 
+When a handler-started async job uses `useAbortController` and also holds UI busy state across a hidden `<Activity>` tree, free that state from a `{ once: true }` `"abort"` listener on `controller.signal` guarded by `!pending.isActive()`. `start()` installs the replacement controller before aborting the previous one, whereas `abort()` and unmount/Activity cleanup clear the active slot first, so hiding releases the button even if the async work ignores the signal.
+
 Parameters for hooks in `src/hooks/effects/`:
 
 - **Refs passed by callers**: verify each caller supplies a stable `useRef` object, then depend on that object. Read or write `.current` within the effect. Depending on the contents can replay a server snapshot after a local change, such as advancing a cursor.
@@ -79,6 +81,7 @@ Shared hooks in `apps/web/src/hooks/`:
 - `use-keyboard-open` (`useKeyboardOpen`) — soft keyboard open state via `visualViewport`
 - `use-intent-prefetch` (`useIntentPrefetch`) — ForesightJS pointer-intent route prefetching
 - `use-clipboard` (`useClipboard`, `copyTextWithToast`) — clipboard write with toast feedback and timed reset
+- `use-files-archive-download` (`useFilesArchiveDownload`) — zip download aborted on unmount or `<Activity>` hide via `useAbortController`
 
 Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `apps/cmo/src/hooks/effects/`.
 
@@ -88,10 +91,11 @@ Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `a
 - `use-interval` (`useInterval`) — repeating timer paused on `null` delay with optional `immediate` and `resetKey` (CMO uses `onStart` for setup work and also supports `resetKey`)
 - `use-timeout` (`useTimeout`) — one-shot timer with an optional `resetKey`. Web accepts a stable setup-time delay getter, `null` to pause, or `"immediate"` to run during setup
 - `use-scheduled-timeout` (`useScheduledTimeout`, `useScheduledTimeoutMap`) — handler-started timeouts with synchronous cancellation and cleanup on unmount or Activity hide. The single timer also clears when its `resetKey` changes
-- `use-abort-controller` (`useAbortController`, `useAbortControllers`) — imperative handler-started `AbortController`(s) aborted on unmount or `resetKey` change
+- `use-abort-controller` (`useAbortController`, `useAbortControllers`) — imperative handler-started `AbortController`(s) aborted on unmount, `<Activity>` hide, or `resetKey` change (`release` reports whether the controller was active)
+- `use-active-ref` (`useActiveRef`) — layout-effect ref tracking whether the component is currently committed and visible (not unmounted or hidden by `<Activity>`)
 - `use-load-when-visible` (`useLoadWhenVisible`) — `IntersectionObserver` pagination boundary trigger
 - `use-intersection-observer` (`useIntersectionObserver`) — live-element `IntersectionObserver` subscription with unmount disconnect
-- `use-resize-observer` (`useResizeObserver`, `useLayoutResizeObserver`) — live-element `ResizeObserver` subscriptions with unmount disconnect
+- `use-resize-observer` (`useResizeObserver`, `useLayoutResizeObserver`) — live-element (or stable effect-time getter) `ResizeObserver` subscriptions with unmount disconnect
 - `use-mutation-observer` (`useLayoutMutationObserver`) — live-node / `"body"` / `"documentElement"` `MutationObserver` subscriptions with unmount disconnect
 - `use-drag-to-scroll` (`useDragToScroll`) — horizontal pointer drag scrolling
 - `use-focus-when` (`useFocusWhen`, `useLayoutFocusWhen`) — focus a ref or getter target when a condition turns true (reads the target at effect time; optional `preventScroll`, `deferToFrame`, and `resetKey`)
@@ -105,12 +109,11 @@ Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `a
 - `use-org-presence-map` (`useOrgPresenceMap`, `useOrgPresenceMapSync`, `createOrgPresenceStore`) — Ably organization presence subscription backed by an external store
 - `use-room-typing` (`useRoomTypingSync`, `createRoomTypingStore`) — Ably room typing subscription and publisher backed by an external store
 - `use-notification-realtime` (`useNotificationRealtime`) — Ably notifications channel subscription and attachment reconciliation
-- `use-files-archive-download` (`useFilesArchiveDownload`) — zip download aborted on unmount
 - `use-location-replace` (`useLocationReplace`) — `window.location.replace` redirect when a target URL is set
 - `use-format-toolbar-open-preference` (`useFormatToolbarOpenPreference`) — before-paint chat formatting toolbar preference read and persistence
 - `use-normalized-query-tab` (`useNormalizedQueryTab`) — URL query tab validation against enabled tabs with invalid-URL cleanup
 - `use-unauthenticated-error-handler` (`useUnAuthenticatedErrorHandler`) — `/signin` redirect for unauthenticated error boundaries
-- `use-latest-ref` (`useLatestRef`) — ref synced to the latest committed value in a layout effect
+- `use-latest-ref` (`useLatestRef`) — ref synced to the latest committed value in a layout effect (CMO has `useLatestRef` under `apps/cmo/src/hooks/effects/use-latest-ref.ts` and `useLoaded` under `apps/cmo/src/hooks/effects/use-loaded.ts`)
 - `use-query-error-report` (`useQueryErrorReport`) — calls a query error reporter once per failure while mounted on the active key
 - `use-flash-toast` (`queueFlashSuccessToast`, `useFlashToast`) — shows a one-time `sessionStorage` success toast once on the next document mount
 - `use-pending-created-tasks` (`usePendingCreatedTasks`, `withBoardPreview`) — optimistic pending task board preview registration while a task create transition runs

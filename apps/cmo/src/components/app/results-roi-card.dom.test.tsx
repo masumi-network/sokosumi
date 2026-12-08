@@ -142,4 +142,63 @@ describe("ResultsRoiCard", () => {
     );
     expect(host.textContent).not.toContain("Waiting fallback");
   });
+
+  it("resets immediately to loading when projectId changes and drops stale resolutions", async () => {
+    const first = Promise.withResolvers<CmoResults | null>();
+    const second = Promise.withResolvers<CmoResults | null>();
+    const loadResults = vi
+      .fn<() => Promise<CmoResults | null>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="project-1"
+          loadResults={loadResults}
+          fallback={<p>Waiting fallback</p>}
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Loading your views and clicks");
+
+    await act(async () => {
+      first.resolve(populated);
+      await Promise.resolve();
+    });
+    expect(host.textContent).toContain("12,400");
+
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="project-2"
+          loadResults={loadResults}
+          fallback={<p>Waiting fallback</p>}
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Loading your views and clicks");
+    expect(host.textContent).not.toContain("12,400");
+
+    await act(async () => {
+      second.resolve(null);
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not load your 28-day numbers right now.",
+    );
+  });
+
+  it("renders the fallback directly when loadResults is omitted", async () => {
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="project-1"
+          fallback={<p>Waiting fallback</p>}
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Waiting fallback");
+    expect(host.textContent).not.toContain("Loading your views and clicks");
+  });
 });

@@ -12,9 +12,9 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { type ReactNode, useState, useTransition } from "react";
-import { useEntryFiledText } from "../hooks/effects/use-entry-filed-text";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
+import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
 import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
@@ -92,7 +92,14 @@ export function EntrySheet({
   onNext?: () => void;
 }) {
   const filed = Boolean(entry.fileId && !entry.draft);
-  const filedText = useEntryFiledText(entry.id, filed, loadText);
+  const loadFiledText = useMemo(
+    () => (filed && loadText ? () => loadText(entry.id) : null),
+    [entry.id, filed, loadText],
+  );
+  // Stepping to another piece must not show the last one's words.
+  const { value: filedText } = useLoaded(loadFiledText, {
+    resetOnChange: true,
+  });
   const [editedFiled, setEditedFiled] = useState<{
     id: string;
     text: string;

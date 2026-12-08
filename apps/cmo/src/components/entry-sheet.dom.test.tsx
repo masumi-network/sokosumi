@@ -327,4 +327,56 @@ describe("EntrySheet non-social file editing", () => {
     expect(host.textContent).toContain("Revised paragraph.");
     expect(host.querySelector('[role="status"]')?.textContent).toBe("Saved.");
   });
+
+  it("clears the previous entry's filed text immediately when stepping to another entry and drops stale resolutions", async () => {
+    const overview = cmoOverview();
+    const first = Promise.withResolvers<string | null>();
+    const second = Promise.withResolvers<string | null>();
+    const loadText = vi.fn((id: string) =>
+      id === "art-1" ? first.promise : second.promise,
+    );
+    const makeArticle = (id: string, title: string) => ({
+      id,
+      date: "2026-10-28",
+      channel: "seo",
+      format: "article",
+      title,
+      status: "draft" as const,
+      fileId: `file-${id}`,
+    });
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={makeArticle("art-1", "First article")}
+          overview={overview}
+          onClose={() => {}}
+          loadText={loadText}
+        />,
+      );
+    });
+    await act(async () => {
+      first.resolve("Body of first article.");
+      await Promise.resolve();
+    });
+    expect(host.textContent).toContain("Body of first article.");
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={makeArticle("art-2", "Second article")}
+          overview={overview}
+          onClose={() => {}}
+          loadText={loadText}
+        />,
+      );
+    });
+    expect(host.textContent).not.toContain("Body of first article.");
+
+    await act(async () => {
+      second.resolve("Body of second article.");
+      await Promise.resolve();
+    });
+    expect(host.textContent).toContain("Body of second article.");
+  });
 });
