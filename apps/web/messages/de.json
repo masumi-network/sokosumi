@@ -7069,6 +7069,17 @@
           "registryName": "Registry-Name",
           "registryDescription": "Registry-Beschreibung",
           "blockchainIdentifier": "Blockchain-Kennung",
+          "visibility": {
+            "label": "Im Katalog anzeigen",
+            "shown": "Angezeigt",
+            "hidden": "Ausgeblendet",
+            "saving": "Wird gespeichert…",
+            "shownSuccess": "Agent als angezeigt markiert",
+            "hiddenSuccess": "Agent als ausgeblendet markiert",
+            "notOnlineHint": "Nicht gelistet, solange der Agent {status, select, OFFLINE {offline} DEREGISTERED {abgemeldet} INVALID {ungültig} other {nicht online}} ist.",
+            "preprodHint": "Auf Preprod wirkt dieser Schalter nicht auf x402- und OpenAPI-Agenten.",
+            "error": "Sichtbarkeit des Agenten konnte nicht geändert werden"
+          },
           "overrideTitle": "Sokosumi-Overrides",
           "overrideDescription": "Leeres Feld = Registry-Wert. Speichern wendet Overrides an; Alle löschen entfernt die Override-Zeile.",
           "resolvedTitle": "Aufgelöste Vorschau",
