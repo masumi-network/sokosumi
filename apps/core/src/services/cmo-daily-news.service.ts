@@ -389,7 +389,7 @@ export function formatDailyNewsPacket(
     "Verified fresh industry stories pre-fetched by Core (already verified, no web search or taint needed):",
   ];
   const footer =
-    "Editorial rule: When one of these stories gives this brand a sharp, timely take for buyers (contrarian angle, teardown, or practical buyer consequence), queue or swap 1 same-day or next-day post via save_strategy part pieces (include the verified fact and source URL in brief so the writer puts the URL in firstComment) and tell the owner in chat what happened, the source URL, what it means, and the post queued. Aim for 2-4 crisp reactive posts per week (max 1 per day). Skip if nothing genuinely fits.";
+    "Editorial rule: When one of these stories gives this brand a sharp, timely take for buyers (contrarian angle, teardown, or practical buyer consequence), take a clear POV on the buyer tension or category shift (never write free PR praising a competitor's features), queue or swap 1 same-day or next-day post via save_strategy part pieces (include the verified fact and source URL in brief so the writer puts the URL in firstComment) and tell the owner in chat what happened, the source URL, what it means, and the post queued. Aim for 2-4 crisp reactive posts per week (max 1 per day). Skip if nothing genuinely fits.";
 
   const lines: string[] = [];
   let usedChars = header.join("\n").length + footer.length + 12;
