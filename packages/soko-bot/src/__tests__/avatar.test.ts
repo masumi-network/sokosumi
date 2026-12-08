@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AVATAR_ANIMALS,
+  AVATAR_BASES,
   AVATAR_COMBINATIONS,
   AVATAR_EYES,
   AVATAR_HATS,
@@ -123,6 +124,34 @@ describe("buildAvatarSvg", () => {
         }
       }
     }
+  });
+
+  it("draws nothing in the canvas corners", () => {
+    // The originals had rounded corners, and the tracer kept them as small shapes. A square
+    // tile shows them as specks in its corners once the animal is scaled or moved.
+    const inCorner = (piece: string, w: number) => {
+      const n = (piece.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+      const xs = n.filter((_, i) => i % 2 === 0);
+      const ys = n.filter((_, i) => i % 2 === 1);
+      const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+      const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+      const edge = 40;
+      return (
+        x1 - x0 < w / 4 &&
+        y1 - y0 < w / 4 &&
+        (x0 < edge || x1 > w - edge) &&
+        (y0 < edge || y1 > w - edge)
+      );
+    };
+    const stray = Object.entries(AVATAR_BASES).flatMap(([animal, base]) =>
+      base.shapes.flatMap((shape, i) =>
+        (/ d="([^"]+)"/.exec(shape)?.[1] ?? "")
+          .split(/(?=M)/)
+          .filter((piece) => piece && inCorner(piece, base.W))
+          .map(() => `${animal} shape ${i}`),
+      ),
+    );
+    expect(stray).toEqual([]);
   });
 
   it("paints the chosen colours and mirrors to the other corner", () => {
