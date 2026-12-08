@@ -97,6 +97,11 @@ import {
 } from "../soko-bot-runtime.service";
 import { actsForOwner } from "./acting-scope";
 import { chargeCheck } from "./cmo";
+import {
+  type CmoOwnerDirectives,
+  extractCmoOwnerDirectives,
+  generateCmoStrategyMemo,
+} from "./cmo-strategy-memo";
 import { type RuntimeOperations } from "./operations";
 
 /**
@@ -397,6 +402,8 @@ export function cmoStrategyStepPrompt(
     marketingCouncil?: boolean;
     trendPacket?: string;
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+    strategyMemo?: string;
+    ownerDirectives?: CmoOwnerDirectives;
   } = {},
 ): string {
   const gtmGuidance = (() => {
@@ -431,8 +438,31 @@ export function cmoStrategyStepPrompt(
       ? options.trendPacket
       : "";
   const sourceSection = formatPromptSourceExcerpts(options.sourceExcerpts);
+  const ownerDirectivesSection =
+    options.ownerDirectives && options.ownerDirectives.bullets.length > 0
+      ? [
+          "## Hard Owner Directives (MUST OBEY, NEVER OVERRIDE)",
+          ...options.ownerDirectives.bullets.map((bullet) => `- ${bullet}`),
+          ...(options.ownerDirectives.ownerLeftOut.length > 0
+            ? [
+                "Required leftOut entries (keep these in leftOut and NEVER place them in channels or funnel plays):",
+                JSON.stringify(options.ownerDirectives.ownerLeftOut),
+              ]
+            : []),
+        ].join("\n")
+      : "";
+  const strategyMemoSection = options.strategyMemo?.trim()
+    ? [
+        "## Finalized Strategic Memo (COMPILE FAITHFULLY)",
+        "A senior strategist and critic already wrote and stress-tested this strategic memo. Compile it faithfully into answer_strategy: preserve its unfair wedge, sharp thesis, specific content angles, bold real-artifact example posts, honest pricing framing, and website fixes. Do NOT water it down back into generic advice or invent fictional props.",
+        "",
+        options.strategyMemo.trim(),
+      ].join("\n")
+    : "";
   return [
     brief,
+    ...(ownerDirectivesSection ? ["", ownerDirectivesSection] : []),
+    ...(strategyMemoSection ? ["", strategyMemoSection] : []),
     ...(gtmGuidance ? ["", gtmGuidance] : []),
     ...(councilStressTest ? ["", councilStressTest] : []),
     ...(trendSection ? ["", trendSection] : []),
@@ -1613,37 +1643,59 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     throw new SokoBotRuntimeValidationError(
       "write_strategy without change writes a strategy turn's strategy only; for the owner's change, call it with change.",
     );
-  const [context_, trendPacketResult] = await Promise.all([
-    loadCmoMarketingContext(
-      authorized.turn.sokoBotId,
-      new Date(),
-      pinnedBase ? { executing: true } : {},
-    ),
-    applyTrendPacket && cuso && !brief.includes("## What's Working Right Now")
-      ? buildMonthlyTrendPacket({
-          projectId: cuso.projectId,
-          now: new Date(),
-        }).catch((error) => {
-          emitCoreWarning(
-            {
-              operation: "cmo_strategy_trend_packet",
-              project: { id: cuso.projectId },
-            },
-            {
-              message: "Could not build strategy trend packet",
-              why: "Trend Radar packet query threw",
-              fix: "Strategy step continues without Trend Radar signals.",
-            },
-            { failure: messageSafeErrorFields(error) },
-          );
-          return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
-        })
-      : Promise.resolve({
-          markdown: "",
-          breakoutCount: 0,
-          risingFormatCount: 0,
-        }),
-  ]);
+  const [context_, trendPacketResult, priorApprovedForFresh] =
+    await Promise.all([
+      loadCmoMarketingContext(
+        authorized.turn.sokoBotId,
+        new Date(),
+        pinnedBase ? { executing: true } : {},
+      ),
+      applyTrendPacket && cuso && !brief.includes("## What's Working Right Now")
+        ? buildMonthlyTrendPacket({
+            projectId: cuso.projectId,
+            now: new Date(),
+          }).catch((error) => {
+            emitCoreWarning(
+              {
+                operation: "cmo_strategy_trend_packet",
+                project: { id: cuso.projectId },
+              },
+              {
+                message: "Could not build strategy trend packet",
+                why: "Trend Radar packet query threw",
+                fix: "Strategy step continues without Trend Radar signals.",
+              },
+              { failure: messageSafeErrorFields(error) },
+            );
+            return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
+          })
+        : Promise.resolve({
+            markdown: "",
+            breakoutCount: 0,
+            risingFormatCount: 0,
+          }),
+      !change && cuso
+        ? approvedMarketingStrategy(cuso.projectId).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+  const ownerDirectives = !change
+    ? extractCmoOwnerDirectives(parseMarketingPlan(priorApprovedForFresh?.plan))
+    : undefined;
+  const memoResult = !change
+    ? await generateCmoStrategyMemo({
+        brief,
+        context: context_,
+        ownerDirectives: ownerDirectives ?? { bullets: [], ownerLeftOut: [] },
+        ...(trendPacketResult.markdown
+          ? { trendPacket: trendPacketResult.markdown }
+          : {}),
+        startedAt: context.startedAt,
+        stepBudgetMs: STEP_BUDGET_MS,
+        turnId: context.input.turnId,
+        sessionId: context.input.sessionId,
+        ...(cuso?.projectId ? { projectId: cuso.projectId } : {}),
+      })
+    : null;
   const system = cmoStrategyStepSystem(version, {
     gtmChannelWeighting: applyGtmChannelWeighting,
     patch: Boolean(change && plan),
@@ -1659,6 +1711,10 @@ async function runStep(context: StepContext): Promise<StepEnd> {
           : {}),
         ...(externalSourceExcerpts.length > 0
           ? { sourceExcerpts: externalSourceExcerpts }
+          : {}),
+        ...(memoResult?.memo ? { strategyMemo: memoResult.memo } : {}),
+        ...(ownerDirectives && ownerDirectives.bullets.length > 0
+          ? { ownerDirectives }
           : {}),
       }),
     },

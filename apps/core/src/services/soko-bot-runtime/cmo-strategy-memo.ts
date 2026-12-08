@@ -1,0 +1,396 @@
+import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import { generateText } from "ai";
+import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { emitCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
+import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
+import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
+import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
+
+const OWNER_LEFT_OUT_RE = /^\s*owner:/i;
+
+/** Minimum remaining step budget (ms) required before starting the 2-call memo pre-pass. */
+export const CMO_STRATEGY_MEMO_MIN_BUDGET_MS = 140_000;
+/** Per-stage timeout ceiling for Stage 1 (Strategist) and Stage 2 (Critic). */
+const MEMO_STAGE_TIMEOUT_MS = 55_000;
+/** Budget floor (ms) required to run the Stage 2 Critic pass after Stage 1 finishes. */
+const CRITIC_MIN_REMAINING_MS = 95_000;
+
+export interface CmoOwnerDirectives {
+  /** Human-readable hard constraints extracted from the prior approved strategy. */
+  bullets: string[];
+  /** Owner-excluded social networks that MUST stay in leftOut and out of channels/funnel. */
+  ownerLeftOut: Array<{ channel: string; why: string }>;
+}
+
+/**
+ * Extracts explicit owner-locked constraints (channel exclusions prefixed with
+ * "Owner:", owner-set ad budget, owner-set pace/cadence) from a prior strategy
+ * so a from-scratch regeneration never silently overrides what the owner chose.
+ */
+export function extractCmoOwnerDirectives(
+  prior: MarketingStrategyPlan | null | undefined,
+): CmoOwnerDirectives {
+  if (!prior) return { bullets: [], ownerLeftOut: [] };
+  const bullets: string[] = [];
+  const ownerLeftOut = (prior.leftOut ?? [])
+    .filter((item) => OWNER_LEFT_OUT_RE.test(item.why))
+    .map((item) => ({
+      channel: item.channel.toLowerCase(),
+      why: item.why.trim(),
+    }));
+  if (ownerLeftOut.length > 0) {
+    const names = ownerLeftOut.map((item) => item.channel).join(", ");
+    const reasons = [...new Set(ownerLeftOut.map((item) => item.why))].join(
+      "; ",
+    );
+    bullets.push(
+      `Excluded networks (MUST stay in leftOut with their "Owner:" reason and NEVER appear in channels or funnel plays): ${names} (${reasons}).`,
+    );
+  }
+  if (prior.ads?.setByOwner) {
+    bullets.push(
+      prior.ads.monthly === 0
+        ? `Paid ads budget: ${prior.ads.currency} 0 (owner explicitly chose organic only; keep ads.monthly = 0 with setByOwner: true and do not add ad networks or ask about ads).`
+        : `Paid ads budget: ${prior.ads.currency} ${prior.ads.monthly}/month (set by owner; preserve setByOwner: true).`,
+    );
+  }
+  if (prior.pace?.setByOwner) {
+    bullets.push(
+      `Owner-set posting pace: ${prior.pace.level} (${prior.pace.perWeek}/week). Preserve setByOwner: true.`,
+    );
+  }
+  const ownerCadences = (prior.channels ?? []).filter(
+    (channel) => channel.setByOwner,
+  );
+  if (ownerCadences.length > 0) {
+    bullets.push(
+      `Owner-set channel cadences (preserve setByOwner: true): ${ownerCadences.map((c) => `${c.channel} = "${c.cadence}"`).join(", ")}.`,
+    );
+  }
+  return { bullets, ownerLeftOut };
+}
+
+/**
+ * Distills a raw ~35-45 KB CMO strategy context payload into a sharp ~6-8 KB
+ * strategic dossier: preserves every grounded business fact, offer, price, URL,
+ * proof point, competitor, VoC quote, channel state, and website/market signal
+ * while stripping verbose UI reveal cards and duplicate calendar noise.
+ */
+export function distillCmoStrategyDossier(
+  context: Record<string, unknown> | null,
+): string {
+  if (!context) return "";
+  const lines: string[] = [];
+  const pushJson = (label: string, val: unknown, maxChars = 1400) => {
+    if (val === undefined || val === null) return;
+    const text = typeof val === "string" ? val.trim() : JSON.stringify(val);
+    if (!text || text === "{}" || text === "[]") return;
+    lines.push(
+      `### ${label}\n${text.length > maxChars ? `${text.slice(0, maxChars)}…` : text}`,
+    );
+  };
+
+  const brandBrain =
+    context.brandBrain && typeof context.brandBrain === "object"
+      ? (context.brandBrain as Record<string, unknown>)
+      : null;
+
+  if (context.businessName || context.websiteUrl) {
+    lines.push(
+      `### Business\nName: ${String(context.businessName ?? "Unknown")} | Website: ${String(context.websiteUrl ?? "none")}`,
+    );
+  }
+  if (Array.isArray(context.existingAccounts)) {
+    lines.push(
+      `### Existing Social Accounts\n${context.existingAccounts.length > 0 ? context.existingAccounts.join(", ") : "none confirmed"}`,
+    );
+  }
+  if (Array.isArray(context.connectedChannels)) {
+    const active = (
+      context.connectedChannels as Array<{
+        provider?: string;
+        network?: string;
+        channel?: string;
+        status?: string;
+      }>
+    )
+      .filter((c) => !c.status || c.status.toUpperCase() === "ACTIVE")
+      .map((c) => c.provider ?? c.network ?? c.channel)
+      .filter(Boolean);
+    if (active.length > 0) {
+      lines.push(`### Connected Channels\n${active.join(", ")}`);
+    }
+  }
+
+  if (brandBrain) {
+    pushJson("Summary", brandBrain.summary, 600);
+    if (brandBrain.gtmModel || brandBrain.salesMotion || brandBrain.priceTier) {
+      lines.push(
+        `### GTM Classification\nGTM Model: ${String(brandBrain.gtmModel ?? "unknown")} | Sales Motion: ${String(brandBrain.salesMotion ?? "unknown")} | Price Tier: ${String(brandBrain.priceTier ?? "unknown")}`,
+      );
+    }
+    pushJson("Offers & Pricing", brandBrain.offers, 1400);
+    pushJson("Products", brandBrain.products, 1200);
+    pushJson("Target Audience", brandBrain.audience, 1000);
+    pushJson("Voice & Tone", brandBrain.voice, 700);
+    pushJson(
+      "Competitors & Alternatives",
+      {
+        competitors: brandBrain.competitors,
+        alternatives: brandBrain.alternatives,
+      },
+      1500,
+    );
+    pushJson("Voice of Customer & Proof", brandBrain.voiceOfCustomer, 1200);
+    pushJson(
+      "Current Channels & Marketing Today",
+      {
+        channels: brandBrain.channels,
+        marketingToday: brandBrain.marketingToday,
+      },
+      1400,
+    );
+
+    const profile = brandBrain.profile as
+      | Record<
+          string,
+          {
+            headline?: string;
+            answer?: string;
+            findings?: Array<{ point?: string; url?: string }>;
+          }
+        >
+      | undefined;
+    if (profile && typeof profile === "object") {
+      const profileBullets: string[] = [];
+      for (const [key, section] of Object.entries(profile)) {
+        if (!section || typeof section !== "object") continue;
+        const head = section.headline ? `${section.headline}: ` : "";
+        const ans = section.answer ?? "";
+        const urls = (section.findings ?? [])
+          .map((finding) => finding.url)
+          .filter(Boolean)
+          .slice(0, 2);
+        if (head || ans) {
+          profileBullets.push(
+            `- **${key}**: ${head}${ans.slice(0, 280)}${urls.length > 0 ? ` (${urls.join(", ")})` : ""}`,
+          );
+        }
+      }
+      if (profileBullets.length > 0) {
+        lines.push(
+          `### Verified Profile & Website Facts\n${profileBullets.join("\n")}`,
+        );
+      }
+    }
+  }
+
+  if (context.sitePages) {
+    pushJson("Site Pages Snapshot", context.sitePages, 1200);
+  }
+  if (context.competitorMoves) {
+    pushJson("Recent Competitor Moves", context.competitorMoves, 1000);
+  }
+  if (context.industry) {
+    pushJson("Industry Research", context.industry, 1600);
+  }
+
+  return lines.join("\n\n");
+}
+
+export const CMO_STRATEGIST_SYSTEM = `You are a world-class VP of Marketing writing a sharp, opinionated 30-day marketing strategy memo for one specific business.
+
+You are NOT filling out a JSON form yet. Focus 100% on strategic clarity, positioning wedge, real proof, and scroll-stopping distribution.
+
+Core principles:
+1. **Find the unfair wedge (Logo-Swap Test).** Never write a generic category plan that could belong to any competitor. Find the one story, proof asset, product mechanic, transparent pricing math, or build-in-public narrative that ONLY this business can credibly own right now.
+2. **Respect every Hard Owner Directive as an absolute constraint.** If the owner excluded specific networks or set paid ads to 0, honor it completely. Never smuggle excluded networks back into the plan.
+3. **Zero generic education flashcards.** Busy buyers do NOT stop scrolling for "January Workload Planning" or "5 Tips for Better Marketing". Build content angles around:
+   - Live product reality, build-in-public artifacts, or named customer stories
+   - Concrete teardowns (real buyer drop-offs, real checkout friction, real bad pages)
+   - Transparent math and honest pricing trade-offs that turn objections into trust
+   - Contrarian points of view that name what the category gets wrong
+   - Proven live formats from the Trend Radar section when provided (name the exact format mechanic you are adapting).
+4. **Zero fictional props and zero invented facts.** Never invent a "fictional founder's planner", fake stats, fake URLs, or unverified claims. Every price, feature, metric, customer name, and URL must come strictly from the dossier. Where proof is thin, use real product walkthroughs, real site teardowns, or honest build-in-public documentation of the brand itself.
+5. **Real strategic trade-offs.** Choose ONE primary buyer segment and offer wedge for this 30-day window, and name 2 genuinely competing strategic paths (why each could win, and why we are betting on our wedge first).
+6. **Pinpoint the highest-leverage site and offer friction.** Name the exact 3 website, pricing, or signup fixes that will lift signups or sales most before sending traffic.
+7. **Plain, sharp human language.** Zero marketing jargon (no "ICP", "CTA", "GTM", "TOFU/BOFU", "omnichannel", "conversion rate", "touchpoints", "value proposition", "thought leadership", "KPI", "ROI", "pipeline", "lead gen"). Never use em dashes.
+
+Output a tight, punchy Markdown Strategic Memo (600-850 words total, bullet points, zero filler) with these 7 sections:
+1. **Unfair Wedge & Core Thesis** (who, positioning, how we attract them, exact entry offer, and the 1-sentence thesis)
+2. **Buyer Barrier & 2 Competing Alternatives We Rejected** (exact barrier + 2 real alternative strategies and when each would win)
+3. **3-4 Scroll-Stopping Content Angles** (each with a crisp 2-4 word name, share %, why it breaks through, and any Trend Radar format mechanic it adapts)
+4. **4 Concrete Flagship Example Posts** (covering different angles, active networks, and AIDA stages, each with exact channel, format, hook/title, concrete real-artifact visual/content brief, and core claim)
+5. **Channel Focus & Priorities** (which networks lead, why, honoring all Owner exclusions)
+6. **Top 3 Website / Offer Fixes** (exact URL, what is weak today, exact fix, why it lifts conversion)
+7. **30-Day Campaign, Measurement & One Clean A/B Experiment** (primary conversion metric, activation metric, decision rules, one testable bet, and 2 sharp yes/no assumptions to check with the owner)`;
+
+export const CMO_STRATEGY_CRITIC_SYSTEM = `You are a ruthless, seasoned Chief Marketing Officer reviewing a draft 30-day Strategic Memo before it is compiled into a structured execution plan.
+
+Do NOT write commentary or praise. Stress-test the draft against 5 brutal filters and output ONLY the improved, final 7-section Strategic Memo (tight 600-850 words total, ready for compilation).
+
+The 5 filters:
+1. **Logo-Swap Test:** Could you swap the company name for a competitor and the thesis, campaign name, or content angles still read the same? If so, sharpen them around THIS company's specific unfair proof, pricing truth, or build-in-public reality.
+2. **Scroll-Stop Test:** Would a busy buyer actually stop scrolling on X, LinkedIn, or YouTube for these 4 example posts? Kill any textbook checklist, "January planning" cliche, or generic advice title. Replace with sharp teardowns, real artifacts, transparent math, or founder decisions.
+3. **Zero Fictional Props / Strict Grounding:** Did the draft invent a fictional user/planner, unverified stat, or ungrounded claim? Cut it ruthlessly and ground every example in real product screens, real pricing, real site pages, or named proof from the dossier.
+4. **Owner-Directive Fidelity:** Did the draft respect EVERY Hard Owner Directive (especially excluded channels and ad budget)? Fix any violation or contradiction immediately.
+5. **Plain Human Language:** Strip every scrap of marketing jargon (no ICP, CTA, GTM, TOFU/BOFU, omnichannel, funnel-speak, value proposition, conversion rate, thought leadership, KPI, ROI) and any em dashes.
+
+Output ONLY the sharpened, final 7-section Strategic Memo (start directly with Section 1, no preamble).`;
+
+export interface GenerateCmoStrategyMemoResult {
+  memo: string;
+  stage1Chars: number;
+  stage2Chars: number;
+  usedCritic: boolean;
+}
+
+/**
+ * Runs the 2-stage strategic thinking pre-pass (Stage 1 Strategist -> Stage 2
+ * Ruthless Critic) for from-scratch strategies before Stage 3 compiles the
+ * sharpened memo into the structured MarketingStrategyPlan JSON.
+ *
+ * Fails open to `null` when remaining invocation budget is tight or an error
+ * occurs so strategy generation never blocks or regresses reliability.
+ */
+export async function generateCmoStrategyMemo(input: {
+  brief: string;
+  context: Record<string, unknown> | null;
+  ownerDirectives: CmoOwnerDirectives;
+  trendPacket?: string;
+  startedAt: number;
+  stepBudgetMs: number;
+  turnId: string;
+  sessionId: string;
+  projectId?: string;
+  runGenerate?: typeof generateText;
+}): Promise<GenerateCmoStrategyMemoResult | null> {
+  const remainingBeforeStage1 =
+    input.stepBudgetMs - (Date.now() - input.startedAt);
+  if (remainingBeforeStage1 < CMO_STRATEGY_MEMO_MIN_BUDGET_MS) {
+    return null;
+  }
+
+  const dossier = distillCmoStrategyDossier(input.context);
+  if (!dossier) return null;
+
+  const request = sokoBotModelRequest({
+    role: "agent",
+    model: CMO_MONTH_CALENDAR_MODEL,
+    purpose: "cmo",
+  });
+  const callGenerate = input.runGenerate ?? generateText;
+
+  const directivesBlock =
+    input.ownerDirectives.bullets.length > 0
+      ? `## Hard Owner Directives (MUST OBEY, NEVER OVERRIDE)\n${input.ownerDirectives.bullets.map((b) => `- ${b}`).join("\n")}`
+      : "## Hard Owner Directives\nNone beyond standard organic-first unless ads are approved.";
+
+  const stage1Prompt = [
+    input.brief.trim(),
+    "",
+    directivesBlock,
+    ...(input.trendPacket?.trim() ? ["", input.trendPacket.trim()] : []),
+    "",
+    "## Distilled Business & Market Dossier",
+    dossier,
+  ].join("\n");
+
+  const logUsage = async (result: Awaited<ReturnType<typeof generateText>>) => {
+    await new RuntimeEventLog(input.turnId, input.sessionId)
+      .append(
+        runtimeEvent("step.completed", {
+          modelId: CMO_MONTH_CALENDAR_MODEL,
+          usage: gatewayCallUsage(result),
+        }),
+      )
+      .catch(() => undefined);
+  };
+
+  try {
+    const s1Timeout = Math.min(
+      MEMO_STAGE_TIMEOUT_MS,
+      Math.max(15_000, remainingBeforeStage1 - CRITIC_MIN_REMAINING_MS),
+    );
+    const stage1 = await callGenerate({
+      ...request,
+      providerOptions: {
+        ...request.providerOptions,
+        openai: { reasoningEffort: "medium" },
+      },
+      system: CMO_STRATEGIST_SYSTEM,
+      messages: [{ role: "user", content: stage1Prompt }],
+      maxOutputTokens: 4_000,
+      abortSignal: AbortSignal.timeout(s1Timeout),
+      telemetry: modelCallTelemetryFor("cmo-strategy-step"),
+    }).catch(rethrowAiGatewayFailure);
+    await logUsage(stage1);
+
+    const draftMemo = stage1.text.trim();
+    if (!draftMemo) return null;
+
+    const remainingBeforeStage2 =
+      input.stepBudgetMs - (Date.now() - input.startedAt);
+    if (remainingBeforeStage2 < CRITIC_MIN_REMAINING_MS) {
+      return {
+        memo: draftMemo,
+        stage1Chars: draftMemo.length,
+        stage2Chars: 0,
+        usedCritic: false,
+      };
+    }
+
+    const stage2Prompt = [
+      directivesBlock,
+      "",
+      "## Verified Facts Dossier (for strict grounding check)",
+      dossier,
+      "",
+      "## Draft Strategic Memo to Stress-Test & Sharpen",
+      draftMemo,
+    ].join("\n");
+
+    const s2Timeout = Math.min(
+      MEMO_STAGE_TIMEOUT_MS,
+      Math.max(15_000, remainingBeforeStage2 - 75_000),
+    );
+    const stage2 = await callGenerate({
+      ...request,
+      providerOptions: {
+        ...request.providerOptions,
+        openai: { reasoningEffort: "medium" },
+      },
+      system: CMO_STRATEGY_CRITIC_SYSTEM,
+      messages: [{ role: "user", content: stage2Prompt }],
+      maxOutputTokens: 4_000,
+      abortSignal: AbortSignal.timeout(s2Timeout),
+      telemetry: modelCallTelemetryFor("cmo-strategy-step"),
+    }).catch(rethrowAiGatewayFailure);
+    await logUsage(stage2);
+
+    const sharpened = stage2.text.trim() || draftMemo;
+    return {
+      memo: sharpened,
+      stage1Chars: draftMemo.length,
+      stage2Chars: sharpened.length,
+      usedCritic: Boolean(stage2.text.trim()),
+    };
+  } catch (error) {
+    emitCoreWarning(
+      {
+        operation: "cmo_strategy_memo",
+        ...(input.projectId ? { project: { id: input.projectId } } : {}),
+      },
+      {
+        message: "Strategy memo pre-pass fell back to direct compilation",
+        why: "Strategist or critic pass threw or timed out before Stage 3",
+        fix: "Stage 3 proceeds directly with the standard strategy prompt.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return null;
+  }
+}
