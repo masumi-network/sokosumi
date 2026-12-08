@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findUniqueMock, updateManyMock } = vi.hoisted(() => ({
-  findUniqueMock: vi.fn(),
-  updateManyMock: vi.fn(),
-}));
+const { findUniqueMock, updateManyMock, vendorFindUniqueMock } = vi.hoisted(
+  () => ({
+    findUniqueMock: vi.fn(),
+    updateManyMock: vi.fn(),
+    vendorFindUniqueMock: vi.fn(),
+  }),
+);
 
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 
@@ -12,6 +15,9 @@ vi.mock("@/lib/db/prisma", () => ({
     coworkerApiKey: {
       findUnique: findUniqueMock,
       updateMany: updateManyMock,
+    },
+    vendor: {
+      findUnique: vendorFindUniqueMock,
     },
   },
 }));
@@ -46,6 +52,7 @@ describe("resolveAgentApiKeyAuthContext lastUsedAt", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     updateManyMock.mockResolvedValue({ count: 1 });
+    vendorFindUniqueMock.mockResolvedValue({ trustTier: "FIRST_PARTY" });
   });
 
   it("records the first use of a key", async () => {

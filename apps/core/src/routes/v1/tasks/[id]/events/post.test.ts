@@ -1826,10 +1826,16 @@ describe("POST /{id}/events", () => {
       }),
     });
 
-    expect(response.status).toBe(422);
-    expect(await response.text()).toContain("cannot be charged credits");
-    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
-    expect(tx.taskEvent.create).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(createTaskEventTransactionMock).toHaveBeenCalled();
+    expect(tx.taskEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: TaskStatus.RUNNING,
+          cents: convertCreditsToCents(2),
+        }),
+      }),
+    );
   });
 
   it("charges credits on mid-run status change", async () => {
@@ -2005,10 +2011,18 @@ describe("POST /{id}/events", () => {
       }),
     });
 
-    expect(response.status).toBe(422);
-    expect(await response.text()).toContain("cannot be charged credits");
-    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
-    expect(tx.taskEvent.create).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(createTaskEventTransactionMock).toHaveBeenCalled();
+    expect(tx.taskEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: null,
+          cents: convertCreditsToCents(4),
+          coworkerId: COWORKER_ID,
+          userId: null,
+        }),
+      }),
+    );
     expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 

@@ -271,7 +271,14 @@ function mountTaskEventRoute(
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
-        if (isRestrictedThirdPartyCoworker(authContext, scope.network)) {
+        if (
+          isCoworkerAuthContext(authContext) &&
+          getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
+          isRestrictedThirdPartyCoworker(
+            authContext,
+            isNetworkRoutingEnabled() ? scope.network : undefined,
+          )
+        ) {
           requireTaskStatusChargeable(task.status);
         }
         // SEO audits are Mainnet's: their billing reads Mainnet's ledger
@@ -507,7 +514,12 @@ function mountTaskEventRoute(
         },
         db: prisma,
       });
-      if (isRestrictedThirdPartyCoworker(authContext, preflightScope.network)) {
+      if (
+        isRestrictedThirdPartyCoworker(
+          authContext,
+          isNetworkRoutingEnabled() ? preflightScope.network : undefined,
+        )
+      ) {
         const verified = await verifyMasumiTaskPaymentCatalog({
           scope: preflightScope,
           authContext,

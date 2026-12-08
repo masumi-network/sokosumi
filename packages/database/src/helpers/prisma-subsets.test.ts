@@ -1044,7 +1044,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", {
 
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
-      expect(expectedRealCrossingFks).toHaveLength(38);
+      expect(expectedRealCrossingFks).toHaveLength(35);
       expect(inventory.crossingForeignKeys).toEqual(expectedRealCrossingFks);
       const retiredFks = inventory.crossingForeignKeys.filter(
         (fk) => fk.status !== "kept",

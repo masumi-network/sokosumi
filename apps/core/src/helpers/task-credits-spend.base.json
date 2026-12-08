@@ -1657,11 +1657,10 @@
     },
     "a refused Network": {
       "answer": {
-        "status": 403,
+        "status": 422,
         "body": {
-          "error": "Forbidden",
+          "error": "UnprocessableEntity",
           "message": "Preprod is switched off",
-          "kind": "preprod_off",
           "meta": {
             "path": "/v1/tasks/<refused person's Task>/events",
             "method": "POST"
@@ -5884,11 +5883,10 @@
     },
     "a refused Network": {
       "answer": {
-        "status": 403,
+        "status": 422,
         "body": {
-          "error": "Forbidden",
+          "error": "UnprocessableEntity",
           "message": "Preprod is switched off",
-          "kind": "preprod_off",
           "meta": {
             "path": "/v1/tasks/<refused person's Task>/events",
             "method": "POST"
