@@ -922,6 +922,7 @@ function RoomView({
     isStillSelectedRoom,
     messagesState: topLevelRoomMessages,
     setMessagesState,
+    threadMessages,
     setThreadMessages,
     threadParentMessage,
     setThreadParentMessage,
@@ -1266,6 +1267,7 @@ function RoomView({
         refreshLatestRef.current();
         return;
       }
+      const deletedAt = new Date();
 
       const route = routeRealtimeChatRoomMessage(
         {
@@ -1286,7 +1288,9 @@ function RoomView({
             return current;
           }
           return filterTopLevelChatRoomMessages(
-            mergeRoomMessages(current, [tombstoneChatRoomMessage(existing)]),
+            mergeRoomMessages(current, [
+              tombstoneChatRoomMessage(existing, deletedAt),
+            ]),
           );
         });
       }
@@ -1295,7 +1299,7 @@ function RoomView({
         if (current?.id !== action.messageId) {
           return current;
         }
-        return tombstoneChatRoomMessage(current);
+        return tombstoneChatRoomMessage(current, deletedAt);
       });
 
       if (route.mergeIntoOpenThread) {
@@ -1307,7 +1311,7 @@ function RoomView({
             return current;
           }
           return mergeRoomMessages(current, [
-            tombstoneChatRoomMessage(existing),
+            tombstoneChatRoomMessage(existing, deletedAt),
           ]);
         });
       }
