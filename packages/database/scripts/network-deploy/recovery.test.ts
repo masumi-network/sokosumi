@@ -2,6 +2,7 @@ import { appendFile, cp, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import * as session from "../network-rehearsal/placement-session.js";
+import * as deployArtifact from "./artifact.js";
 import { buildArtifact, packageRoot } from "./artifact.js";
 import { runReconcile } from "./recovery.js";
 
@@ -99,6 +100,9 @@ it("maps a busy, refused or unknown placement session to its exit code", async (
     env: environment,
     log: (line: string) => lines.push(line),
   };
+  const verify = vi
+    .spyOn(deployArtifact, "verifyArtifact")
+    .mockImplementation(async (value) => value);
   vi.spyOn(session, "withPlacement")
     .mockResolvedValueOnce({ outcome: "busy" })
     .mockResolvedValueOnce({ outcome: "refused", reason: canary })
@@ -106,6 +110,7 @@ it("maps a busy, refused or unknown placement session to its exit code", async (
   expect(await runReconcile([], options)).toBe(75);
   expect(await runReconcile(["--close"], options)).toBe(2);
   expect(await runReconcile(["--applied", "a"], options)).toBe(1);
+  expect(verify).toHaveBeenCalledTimes(3);
   expect(lines).toEqual([
     "step=reconcile status=refused placement busy",
     "step=reconcile status=refused placement refused",
