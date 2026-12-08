@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const coreRoot = fileURLToPath(new URL("../..", import.meta.url));
 const entry = join(coreRoot, "scripts/hono-cli-app.ts");
+const LOCAL_SOCKET = /^(127\.0\.0\.1|::1|localhost):\d+$|^\//;
 
 // Every host here is reserved (`.invalid`), so a leak fails DNS instead of
 // reaching anything; the harness records the attempt either way.
@@ -37,8 +38,13 @@ import { pathToFileURL } from "node:url";
 const hits = [];
 const connect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function (...args) {
-  const options = typeof args[0] === "object" && args[0] !== null ? args[0] : { port: args[0], host: args[1] };
-  hits.push(options.path ?? \`\${options.host ?? "localhost"}:\${options.port}\`);
+  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+  const options = typeof first === "object" && first !== null ? first : { port: first, host: args[1] };
+  const hit = options.path ?? \`\${options.host ?? "localhost"}:\${options.port}\`;
+  hits.push(hit);
+  if (!${LOCAL_SOCKET}.test(hit)) {
+    throw new Error(\`Unexpected socket connection to \${hit}\`);
+  }
   return connect.apply(this, args);
 };
 const lookup = dns.lookup;
@@ -46,6 +52,12 @@ dns.lookup = function (host, ...rest) {
   hits.push(\`dns:\${host}\`);
   return lookup.call(this, host, ...rest);
 };
+
+if (process.argv[5] === "--probe-socket") {
+  // Node rejects this port before sending traffic if the guard misses the probe.
+  net.connect({ host: "192.0.2.1", port: 65536 });
+  process.exit(0);
+}
 
 const { default: app } = await import(process.argv[2]);
 for (const path of ["/health", "/health/ready", "/v1/users/me", "/auth/get-session", "/.well-known/oauth-protected-resource"]) {
@@ -83,7 +95,7 @@ describe("hono-cli-app", () => {
     await rm(cwd, { recursive: true, force: true });
   });
 
-  const start = (env: Record<string, string>) =>
+  const start = (env: Record<string, string>, ...args: string[]) =>
     run(
       process.execPath,
       [
@@ -93,6 +105,7 @@ describe("hono-cli-app", () => {
         entry,
         join(coreRoot, "package.json"),
         JSON.stringify(HOSTILE),
+        ...args,
       ],
       {
         cwd,
@@ -104,6 +117,14 @@ describe("hono-cli-app", () => {
         timeout: 90_000,
       },
     );
+
+  it("refuses a numeric non-loopback destination before connecting", async () => {
+    await expect(start({}, "--probe-socket")).rejects.toMatchObject({
+      stderr: expect.stringContaining(
+        "Unexpected socket connection to 192.0.2.1:65536",
+      ),
+    });
+  });
 
   it("reaches no outside service from a hostile .env and inherited env", async () => {
     const { VERCEL_ENV: _refusedSeparately, ...inherited } = HOSTILE;
@@ -118,7 +139,7 @@ describe("hono-cli-app", () => {
       "postgresql://hono-cli@127.0.0.1:9/hono_cli",
     );
     for (const hit of result.hits as string[]) {
-      expect(hit).toMatch(/^(127\.0\.0\.1|::1|localhost):|^\//);
+      expect(hit).toMatch(LOCAL_SOCKET);
     }
   }, 120_000);
 
