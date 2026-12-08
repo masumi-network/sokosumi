@@ -441,7 +441,7 @@ interface RetainedTranscriptBinding {
   positionChanged: (position: TranscriptPosition) => void;
   dirty: () => void;
   /** Reads in flight read again; for a realtime change to a row not loaded. */
-  invalidateReads: () => void;
+  invalidateReadsForUnloadedMessage: (messageId: string) => void;
   readThenMerge: typeof readThenMerge;
   /** The click's open-at-unread read, when that click opened this visit. */
   takeUnreadWindow: () => Promise<RoomMessagesPage | null> | undefined;
@@ -548,7 +548,18 @@ function RetainedRoomsClient({
         refreshRef.current();
     },
     dirty: () => cacheRef.current.markDirty(roomId),
-    invalidateReads: () => cacheRef.current.invalidateReads(roomId, lifetime),
+    invalidateReadsForUnloadedMessage: (messageId) => {
+      const currentCache = cacheRef.current;
+      // A realtime event can change a row the transcript has not loaded, which no
+      // write records; a read in flight may still carry that row.
+      if (
+        !currentCache
+          .get(roomId)
+          ?.transcript.messages.some((message) => message.id === messageId)
+      ) {
+        currentCache.invalidateReads(roomId, lifetime);
+      }
+    },
     takeUnreadWindow: () => cacheRef.current.takeUnreadWindow(roomId),
     readThenMerge: (request) =>
       readThenMerge(
@@ -699,12 +710,6 @@ function RoomView({
     [],
   );
   const transcript = retained?.entry.transcript ?? localTranscript;
-  // A realtime event can change a row the transcript has not loaded, which no
-  // write records; a read in flight may still carry that row.
-  const invalidateTranscriptReads = () => {
-    if (retained) retained.invalidateReads();
-    else localRevisionRef.current += 1;
-  };
   const setTranscript = retained?.setTranscript ?? setFencedLocalTranscript;
   const readRoomTranscript = retained?.readThenMerge ?? readLocalTranscript;
   const messagesState = transcript.messages;
@@ -1344,15 +1349,13 @@ function RoomView({
     bumpThreadUnread();
   }, [bumpThreadUnread, retained]);
 
-  const handlePinnedMessageRealtime = useCallback(
-    (event: ChatRoomPinnedMessageEventData) => {
-      if (selectedRoomIdRef.current !== event.roomId) {
-        return;
-      }
-      applyPinnedMutation(event.messageId, event.action === "pin");
-    },
-    [applyPinnedMutation],
-  );
+  function handlePinnedMessageRealtime(event: ChatRoomPinnedMessageEventData) {
+    if (selectedRoomIdRef.current !== event.roomId) {
+      return;
+    }
+    retained?.invalidateReadsForUnloadedMessage(event.messageId);
+    applyPinnedMutation(event.messageId, event.action === "pin");
+  }
 
   function handleChatRoomRealtimeMessage(event: ChatRoomMessageEventData) {
     // Above the streaming guard, and above both message shapes: a reply
@@ -1393,7 +1396,7 @@ function RoomView({
       );
 
       if (route.mergeIntoRoomTimeline) {
-        invalidateTranscriptReads();
+        retained?.invalidateReadsForUnloadedMessage(action.messageId);
         setMessagesState((current) => {
           const existing = current.find(
             (message) => message.id === action.messageId,
@@ -1448,7 +1451,7 @@ function RoomView({
       );
 
       if (route.mergeIntoRoomTimeline) {
-        invalidateTranscriptReads();
+        retained?.invalidateReadsForUnloadedMessage(event.messageId);
         setMessagesState((current) => {
           const existing = current.find(
             (message) => message.id === event.messageId,
@@ -1502,7 +1505,9 @@ function RoomView({
       event.eventType === "delete" && message.deletedAt == null;
 
     if (route.mergeIntoRoomTimeline) {
-      invalidateTranscriptReads();
+      if (isHardDelete) {
+        retained?.invalidateReadsForUnloadedMessage(message.id);
+      }
       applyMessagesFlashingOutboundConfirms(setMessagesState, (current) => {
         return filterTopLevelChatRoomMessages(
           applyFullChatRoomMessageEvent(current, {

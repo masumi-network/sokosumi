@@ -403,23 +403,36 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
   });
 
   it("keeps an edit received while the settled stream reads the transcript", async () => {
-    await mountAndSwitchWorkspace();
+    fetchRoomMessagesMock.mockResolvedValue({
+      messages: coworkerMessages,
+      nextCursor: null,
+    });
+    await mountAndSwitchWorkspace(coworkerProps);
+    expect(stream().enabled).toBe(true);
     const pending =
       Promise.withResolvers<
         Awaited<ReturnType<typeof listRoomMessagesAction>>
       >();
-    const edited = { ...message("m2", 2), content: "edited m2" };
-    const savedReply = message("m4", 4);
+    const edited = {
+      ...message("m2", 2, coworkerRoomId),
+      content: "edited m2",
+    };
+    const savedReply = message("m4", 4, coworkerRoomId);
     listRoomMessagesAction
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue({
         ok: true,
         value: {
-          messages: [messages[0], edited, messages[2], savedReply],
+          messages: [
+            coworkerMessages[0],
+            edited,
+            coworkerMessages[2],
+            savedReply,
+          ],
           nextCursor: null,
         },
       });
-    const settling = stream().onStreamSettled("room-channel");
+    const settling = stream().onStreamSettled(coworkerRoomId);
     const event = chatRoomMessageEventDataSchema.parse(
       JSON.parse(JSON.stringify({ eventType: "update", message: edited })),
     );
@@ -431,7 +444,10 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     await act(async () => {
       pending.resolve({
         ok: true,
-        value: { messages: [...messages, savedReply], nextCursor: null },
+        value: {
+          messages: [...coworkerMessages, savedReply],
+          nextCursor: null,
+        },
       });
       expect(await settling).toBe(true);
     });
@@ -538,24 +554,31 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     }>();
     fetchRoomMessagesMock.mockImplementation(
       (_roomId, _parent, options?: { openAtUnread?: boolean }) =>
-        options?.openAtUnread
-          ? Promise.resolve({
-              messages: [message("m0", 0)],
-              nextCursor: null,
-              firstUnreadMessageId: "m0",
-            })
-          : head.promise,
+        options?.openAtUnread ? Promise.resolve(null) : head.promise,
     );
     const view = render(
       <Shell workspaceId="org-1" clientProps={unreadProps} />,
     );
     await act(async () => {});
 
-    // The head lands and the workspace switches in one render: the join
-    // runs during that render, before the switch's layout effects.
     await act(async () => {
       head.resolve({ messages, nextCursor: "m1" });
       await vi.waitFor(() => expect(entry("org-1")?.resolved).toBe(true));
+    });
+    const unreadQuery = queryClient.getQueryCache().find({
+      queryKey: chatQueryKeys.openAtUnread("room-channel", 0).slice(0, -1),
+      exact: false,
+    });
+    if (!unreadQuery) throw new Error("Open-at-unread query was not mounted");
+
+    // The unread window lands and the workspace switches in one render: the
+    // join runs during that render, before the switch's layout effects.
+    act(() => {
+      queryClient.setQueryData(unreadQuery.queryKey, {
+        messages: [message("m0", 0)],
+        nextCursor: null,
+        firstUnreadMessageId: "m0",
+      });
       view.rerender(<Shell workspaceId="org-2" clientProps={unreadProps} />);
     });
 
@@ -567,54 +590,105 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     ]);
   });
 
-  it("reads a jump window again when a realtime delete removes a row it has not loaded", async () => {
-    seedOrg1();
-    const view = render(<Shell workspaceId="org-1" />);
-    await act(async () => {});
-    vi.mocked(getRoomMessageAction).mockResolvedValue({
-      ok: true as const,
-      value: message("m0", 0),
-    });
-    const stale =
-      Promise.withResolvers<
-        Awaited<ReturnType<typeof listRoomMessagesAction>>
-      >();
-    const around = vi
-      .fn()
-      .mockReturnValueOnce(stale.promise)
-      .mockResolvedValue({ ok: true, value: { messages, nextCursor: null } });
-    listRoomMessagesAction.mockImplementation((_roomId, options) =>
-      options?.around === "m0"
-        ? around()
-        : Promise.resolve({ ok: true, value: { messages, nextCursor: null } }),
-    );
-    mockSearch.current = "message=m0";
-    view.rerender(<Shell workspaceId="org-1" />);
-    await waitFor(() => expect(around).toHaveBeenCalledOnce());
-
-    const deleted = chatRoomMessageEventDataSchema.parse(
-      JSON.parse(
-        JSON.stringify({ eventType: "delete", message: message("m0", 0) }),
-      ),
-    );
-    await act(async () => {
-      realtime().onMessage?.(deleted);
-    });
-    await act(async () => {
-      stale.resolve({
-        ok: true,
-        value: { messages: [message("m0", 0), ...messages], nextCursor: null },
+  it.each([
+    {
+      event: "a delete of an unloaded row",
+      deliver: () =>
+        realtime().onMessage?.(
+          chatRoomMessageEventDataSchema.parse(
+            JSON.parse(
+              JSON.stringify({
+                eventType: "delete",
+                message: message("m0", 0),
+              }),
+            ),
+          ),
+        ),
+      freshMessages: messages,
+      expectedReads: 2,
+    },
+    {
+      event: "a pin on an unloaded row",
+      deliver: () =>
+        realtime().onPinnedMessage?.({
+          action: "pin",
+          roomId: "room-channel",
+          messageId: "m0",
+          pinnedMessageCount: 1,
+        }),
+      freshMessages: [
+        { ...message("m0", 0), pinnedAt: new Date("2026-07-01T12:05:00Z") },
+        ...messages,
+      ],
+      expectedReads: 2,
+    },
+    {
+      event: "an unchanged reaction on a loaded row",
+      deliver: () =>
+        realtime().onMessage?.(
+          chatRoomMessageEventDataSchema.parse({
+            eventType: "reaction",
+            roomId: "room-channel",
+            messageId: "m2",
+            parentMessageId: null,
+            patch: { reactions: [] },
+          }),
+        ),
+      freshMessages: [message("m0", 0), ...messages],
+      expectedReads: 1,
+    },
+  ])(
+    "completes a jump after $event in $expectedReads read(s)",
+    async ({ deliver, freshMessages, expectedReads }) => {
+      fetchRoomMessagesMock.mockResolvedValue({ messages, nextCursor: "m1" });
+      seedOrg1();
+      const view = render(<Shell workspaceId="org-1" />);
+      await act(async () => {});
+      vi.mocked(getRoomMessageAction).mockResolvedValue({
+        ok: true as const,
+        value: message("m0", 0),
       });
-    });
+      const stale =
+        Promise.withResolvers<
+          Awaited<ReturnType<typeof listRoomMessagesAction>>
+        >();
+      const around = vi
+        .fn()
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValue({
+          ok: true,
+          value: { messages: freshMessages, nextCursor: null },
+        });
+      listRoomMessagesAction.mockImplementation((_roomId, options) =>
+        options?.around === "m0"
+          ? around()
+          : Promise.resolve({
+              ok: true,
+              value: { messages, nextCursor: null },
+            }),
+      );
+      mockSearch.current = "message=m0";
+      view.rerender(<Shell workspaceId="org-1" />);
+      await waitFor(() => expect(around).toHaveBeenCalledOnce());
 
-    await waitFor(() => expect(around).toHaveBeenCalledTimes(2));
-    expect(rowIds()).toEqual(["m1", "m2", "m3"]);
-    expect(entry("org-1")?.transcript.messages.map(({ id }) => id)).toEqual([
-      "m1",
-      "m2",
-      "m3",
-    ]);
-  });
+      await act(async () => deliver());
+      await act(async () => {
+        stale.resolve({
+          ok: true,
+          value: {
+            messages: [message("m0", 0), ...messages],
+            nextCursor: null,
+          },
+        });
+      });
+
+      expect(around).toHaveBeenCalledTimes(expectedReads);
+      await waitFor(() => {
+        expect(rowIds()).toEqual(freshMessages.map(({ id }) => id));
+      });
+      expect(entry("org-1")?.transcript.messages).toEqual(freshMessages);
+    },
+  );
 
   it("marks the room dirty in the cache the room moved to when continuity is lost", async () => {
     await mountAndSwitchWorkspace();
@@ -672,6 +746,8 @@ describe("RoomsClient without a room cache", () => {
     clearRoomReadOverlays();
     clearMembershipVisibleRoomsSnapshot();
     vi.clearAllMocks();
+    mockPathname.mockReturnValue(`/chat/rooms/${coworkerRoomId}`);
+    fetchRoomMessagesMock.mockReset().mockResolvedValue(null);
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -686,27 +762,36 @@ describe("RoomsClient without a room cache", () => {
   it("keeps an edit received while the settled stream reads the transcript", async () => {
     render(
       <QueryClientProvider client={queryClient}>
-        <RoomsClient {...props} />
+        <RoomsClient {...coworkerProps} />
       </QueryClientProvider>,
     );
     await act(async () => {});
     expect(rowIds()).toEqual(["m1", "m2", "m3"]);
+    expect(stream().enabled).toBe(true);
     const pending =
       Promise.withResolvers<
         Awaited<ReturnType<typeof listRoomMessagesAction>>
       >();
-    const edited = { ...message("m2", 2), content: "edited m2" };
-    const savedReply = message("m4", 4);
+    const edited = {
+      ...message("m2", 2, coworkerRoomId),
+      content: "edited m2",
+    };
+    const savedReply = message("m4", 4, coworkerRoomId);
     listRoomMessagesAction
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue({
         ok: true,
         value: {
-          messages: [messages[0], edited, messages[2], savedReply],
+          messages: [
+            coworkerMessages[0],
+            edited,
+            coworkerMessages[2],
+            savedReply,
+          ],
           nextCursor: null,
         },
       });
-    const settling = stream().onStreamSettled("room-channel");
+    const settling = stream().onStreamSettled(coworkerRoomId);
     const event = chatRoomMessageEventDataSchema.parse(
       JSON.parse(JSON.stringify({ eventType: "update", message: edited })),
     );
@@ -718,7 +803,10 @@ describe("RoomsClient without a room cache", () => {
     await act(async () => {
       pending.resolve({
         ok: true,
-        value: { messages: [...messages, savedReply], nextCursor: null },
+        value: {
+          messages: [...coworkerMessages, savedReply],
+          nextCursor: null,
+        },
       });
       expect(await settling).toBe(true);
     });
@@ -731,33 +819,40 @@ describe("RoomsClient without a room cache", () => {
   it("keeps a same-room server snapshot received while the settled stream reads the transcript", async () => {
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <RoomsClient {...props} />
+        <RoomsClient {...coworkerProps} />
       </QueryClientProvider>,
     );
     await act(async () => {});
+    expect(stream().enabled).toBe(true);
     const stale =
       Promise.withResolvers<
         Awaited<ReturnType<typeof listRoomMessagesAction>>
       >();
-    const edited = { ...message("m2", 2), content: "edited m2" };
-    const fresh = [messages[0], edited, messages[2]];
+    const edited = {
+      ...message("m2", 2, coworkerRoomId),
+      content: "edited m2",
+    };
+    const fresh = [coworkerMessages[0], edited, coworkerMessages[2]];
     listRoomMessagesAction
       .mockReturnValueOnce(stale.promise)
       .mockResolvedValue({
         ok: true,
         value: { messages: fresh, nextCursor: null },
       });
-    const settling = stream().onStreamSettled("room-channel");
+    const settling = stream().onStreamSettled(coworkerRoomId);
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <RoomsClient {...props} messages={fresh} />
+        <RoomsClient {...coworkerProps} messages={fresh} />
       </QueryClientProvider>,
     );
     await act(async () => {});
     expect(screen.getByText("edited m2")).toBeTruthy();
 
     await act(async () => {
-      stale.resolve({ ok: true, value: { messages, nextCursor: null } });
+      stale.resolve({
+        ok: true,
+        value: { messages: coworkerMessages, nextCursor: null },
+      });
       expect(await settling).toBe(true);
     });
 
@@ -767,12 +862,16 @@ describe("RoomsClient without a room cache", () => {
   });
 
   it("keeps the unread window joined while the settled stream reads the transcript", async () => {
-    const unreadProps = roomsClientBaseProps({
-      rooms: [channelRoom({ unreadCount: 1, channelUnreadCount: 1 })],
-      messages,
-    });
+    const unreadProps = {
+      ...coworkerProps,
+      rooms: coworkerProps.rooms.map((room) => ({
+        ...room,
+        unreadCount: 1,
+        channelUnreadCount: 1,
+      })),
+    };
     const edited = {
-      ...message("m2", 2),
+      ...message("m2", 2, coworkerRoomId),
       content: "edited m2",
       editedAt: new Date("2026-07-01T12:30:00.000Z"),
     };
@@ -787,6 +886,7 @@ describe("RoomsClient without a room cache", () => {
       </QueryClientProvider>,
     );
     await act(async () => {});
+    expect(stream().enabled).toBe(true);
     const stale =
       Promise.withResolvers<
         Awaited<ReturnType<typeof listRoomMessagesAction>>
@@ -796,14 +896,14 @@ describe("RoomsClient without a room cache", () => {
       .mockResolvedValue({
         ok: true,
         value: {
-          messages: [messages[0], edited, messages[2]],
+          messages: [coworkerMessages[0], edited, coworkerMessages[2]],
           nextCursor: null,
         },
       });
-    const settling = stream().onStreamSettled("room-channel");
+    const settling = stream().onStreamSettled(coworkerRoomId);
     await act(async () => {
       unreadWindow.resolve({
-        messages: [edited, messages[2]],
+        messages: [edited, coworkerMessages[2]],
         nextCursor: "m2",
         firstUnreadMessageId: "m2",
       });
@@ -811,7 +911,10 @@ describe("RoomsClient without a room cache", () => {
     await waitFor(() => expect(screen.getByText("edited m2")).toBeTruthy());
 
     await act(async () => {
-      stale.resolve({ ok: true, value: { messages, nextCursor: null } });
+      stale.resolve({
+        ok: true,
+        value: { messages: coworkerMessages, nextCursor: null },
+      });
       expect(await settling).toBe(true);
     });
 
