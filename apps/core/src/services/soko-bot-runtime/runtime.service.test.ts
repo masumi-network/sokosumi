@@ -877,6 +877,7 @@ beforeEach(() => {
         upsert: vi.fn().mockResolvedValue({}),
       },
       project: { findFirst: transactionProjectFindFirstMock },
+      coworker: { findFirst: vi.fn().mockResolvedValue(null) },
       workspace: { findFirst: transactionWorkspaceFindFirstMock },
       sokoBotTurn: {
         findUnique: turnFindUniqueMock,

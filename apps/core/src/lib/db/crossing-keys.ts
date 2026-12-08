@@ -68,6 +68,9 @@ export const NETWORK_TO_SHARED_KEYS = [
     true,
     ["organization"],
   ],
+  ["Transaction", ["coworkerId"], "coworker", "SetNull", "Cascade", true, []],
+  ["Transaction", ["workspaceId"], "workspace", "SetNull", "Cascade", true, []],
+  ["Transaction", ["taskId"], "task", "SetNull", "Cascade", true, []],
   [
     "Job",
     ["organizationId"],

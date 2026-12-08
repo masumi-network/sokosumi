@@ -70,11 +70,6 @@ describe("resolveProjectReaderAccess", () => {
       OR: [
         { visibility: TaskVisibility.PUBLIC },
         { visibility: TaskVisibility.PRIVATE, assigneeId: "coworker_123" },
-        {
-          visibility: TaskVisibility.PRIVATE,
-          assigneeId: { not: "coworker_123" },
-          assignee: { vendorId: TEST_VENDOR_ID },
-        },
       ],
     });
     expect(sqlValues(access.sqlWhere.task)).toEqual(
@@ -83,13 +78,11 @@ describe("resolveProjectReaderAccess", () => {
           coworkerId: "coworker_123",
           vendorId: TEST_VENDOR_ID,
           hasWorkspaceGrant: true,
+          allowVendorSiblings: false,
         }),
       ),
     );
-    expect(sqlValues(access.sqlWhere.job)).toEqual([
-      "coworker_123",
-      TEST_VENDOR_ID,
-    ]);
+    expect(sqlValues(access.sqlWhere.job)).toEqual(["coworker_123"]);
   });
 
   it("uses the baseline coworker dialects without a bound context", async () => {
@@ -105,13 +98,7 @@ describe("resolveProjectReaderAccess", () => {
     expect(hasGrantedWorkspaceAccess).not.toHaveBeenCalled();
     expect(access.prismaWhere.taskWhere).toEqual({
       status: { not: TaskStatus.DRAFT },
-      OR: [
-        { assigneeId: "coworker_123" },
-        {
-          assigneeId: { not: "coworker_123" },
-          assignee: { vendorId: TEST_VENDOR_ID },
-        },
-      ],
+      assigneeId: "coworker_123",
     });
     expect(sqlValues(access.sqlWhere.task)).toEqual(
       sqlValues(
@@ -119,9 +106,36 @@ describe("resolveProjectReaderAccess", () => {
           coworkerId: "coworker_123",
           vendorId: TEST_VENDOR_ID,
           hasWorkspaceGrant: false,
+          allowVendorSiblings: false,
         }),
       ),
     );
+  });
+
+  it("includes same-vendor sibling visibility only for legacyUnrestricted coworkers", async () => {
+    vi.mocked(hasGrantedWorkspaceAccess).mockResolvedValue(true);
+
+    const access = await resolveProjectReaderAccess(
+      { ...COWORKER_AUTH, legacyUnrestricted: true },
+      WORKSPACE_ID,
+    );
+
+    expect(access.prismaWhere.taskWhere).toEqual({
+      status: { not: TaskStatus.DRAFT },
+      OR: [
+        { visibility: TaskVisibility.PUBLIC },
+        { visibility: TaskVisibility.PRIVATE, assigneeId: "coworker_123" },
+        {
+          visibility: TaskVisibility.PRIVATE,
+          assigneeId: { not: "coworker_123" },
+          assignee: { vendorId: TEST_VENDOR_ID },
+        },
+      ],
+    });
+    expect(sqlValues(access.sqlWhere.job)).toEqual([
+      "coworker_123",
+      TEST_VENDOR_ID,
+    ]);
   });
 });
 

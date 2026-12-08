@@ -11,13 +11,7 @@ describe("buildVisibleTaskLinksInclude", () => {
       workspaceId: "ws_org",
       archivedAt: null,
       status: { not: TaskStatus.DRAFT },
-      OR: [
-        { assigneeId: "cow_agent" },
-        {
-          assigneeId: { not: "cow_agent" },
-          assignee: { vendorId: VENDOR_ID },
-        },
-      ],
+      assigneeId: "cow_agent",
     };
 
     const include = buildVisibleTaskLinksInclude(
@@ -46,13 +40,7 @@ describe("buildVisibleTaskLinksInclude", () => {
       ownerId: "user_delegated",
       archivedAt: null,
       status: { not: TaskStatus.DRAFT },
-      OR: [
-        { assigneeId: "cow_agent" },
-        {
-          assigneeId: { not: "cow_agent" },
-          assignee: { vendorId: VENDOR_ID },
-        },
-      ],
+      assigneeId: "cow_agent",
     };
 
     const include = buildVisibleTaskLinksInclude(
@@ -73,7 +61,28 @@ describe("buildVisibleTaskLinksInclude", () => {
     });
   });
 
-  it("scopes bare coworker peers to assignee or same-vendor siblings and excludes drafts", () => {
+  it("scopes bare coworker peers to assignee and excludes drafts", () => {
+    const peerWhere = {
+      archivedAt: null,
+      status: { not: TaskStatus.DRAFT },
+      assigneeId: "cow_agent",
+    };
+
+    const include = buildVisibleTaskLinksInclude(
+      {
+        actor: "coworker",
+        coworkerId: "cow_agent",
+        vendorId: VENDOR_ID,
+      },
+      "ws_should_be_ignored",
+    );
+
+    expect(include.linksFrom?.where).toEqual({
+      toTask: { is: peerWhere },
+    });
+  });
+
+  it("includes same-vendor sibling peers only for legacyUnrestricted coworkers", () => {
     const peerWhere = {
       archivedAt: null,
       status: { not: TaskStatus.DRAFT },
@@ -91,6 +100,7 @@ describe("buildVisibleTaskLinksInclude", () => {
         actor: "coworker",
         coworkerId: "cow_agent",
         vendorId: VENDOR_ID,
+        legacyUnrestricted: true,
       },
       "ws_should_be_ignored",
     );

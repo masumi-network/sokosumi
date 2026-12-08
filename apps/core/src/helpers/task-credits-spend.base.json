@@ -1648,11 +1648,10 @@
     },
     "a refused Network": {
       "answer": {
-        "status": 403,
+        "status": 422,
         "body": {
-          "error": "Forbidden",
+          "error": "UnprocessableEntity",
           "message": "Preprod is switched off",
-          "kind": "preprod_off",
           "meta": {
             "path": "/v1/tasks/<refused person's Task>/events",
             "method": "POST"
@@ -2147,25 +2146,178 @@
     "a Masumi payment and its claim": {
       "first": {
         "answer": {
-          "status": 422,
+          "status": 201,
           "body": {
-            "error": "UnprocessableEntity",
-            "message": "Masumi payment payByTime must be in the future",
-            "meta": {
-              "path": "/v1/tasks/<paying person's Task>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<paying person's Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": null
+            },
+            "meta": {}
           }
         },
-        "lowBalanceAlerts": [],
+        "lowBalanceAlerts": [
+          {
+            "userId": "<paying person>",
+            "organizationId": null
+          }
+        ],
         "statements": {
-          "transactions": [],
+          "transactions": [
+            [
+              {
+                "sql": "BEGIN",
+                "values": []
+              },
+              {
+                "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+                "values": []
+              },
+              {
+                "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"baseURL\" FROM \"public\".\"coworker\" WHERE (\"public\".\"coworker\".\"id\" = $1 AND \"public\".\"coworker\".\"archivedAt\" IS NULL AND \"public\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+                "values": ["<coworker>", ["tasks"], "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"task\".\"id\", \"public\".\"task\".\"createdAt\", \"public\".\"task\".\"updatedAt\", \"public\".\"task\".\"archivedAt\", \"public\".\"task\".\"ownerId\", \"public\".\"task\".\"organizationId\", \"public\".\"task\".\"name\", \"public\".\"task\".\"description\", \"public\".\"task\".\"automaticTags\", \"public\".\"task\".\"previousAutomaticTags\", \"public\".\"task\".\"manualTags\", \"public\".\"task\".\"rejectedTags\", \"public\".\"task\".\"tagContentRevision\", \"public\".\"task\".\"tagClassificationState\", \"public\".\"task\".\"tagClassificationAttempts\", \"public\".\"task\".\"tagClassificationLease\", \"public\".\"task\".\"tagClassificationAvailableAt\", \"public\".\"task\".\"tagVocabularyVersion\", \"public\".\"task\".\"status\"::text, \"public\".\"task\".\"visibility\"::text, \"public\".\"task\".\"priority\"::text, \"public\".\"task\".\"assigneeId\", \"public\".\"task\".\"assigneeSokoBotId\", \"public\".\"task\".\"assigneeUserId\", \"public\".\"task\".\"creatorUserId\", \"public\".\"task\".\"creatorCoworkerId\", \"public\".\"task\".\"creatorSokoBotId\", \"public\".\"task\".\"workspaceId\", \"public\".\"task\".\"pendingVendorGrantId\", \"public\".\"task\".\"grantResumeStatus\"::text, \"public\".\"task\".\"maxCents\", \"public\".\"task\".\"autoApproveSpendWithinCap\", \"public\".\"task\".\"ownerLastViewedAt\", \"public\".\"task\".\"projectId\", \"public\".\"task\".\"number\", \"public\".\"task\".\"scheduleId\", \"public\".\"task\".\"runAt\", \"public\".\"task\".\"dueOn\", \"public\".\"task\".\"parentTaskId\", \"public\".\"task\".\"position\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"id\" = $1 AND (\"public\".\"task\".\"status\" <> CAST($2::text AS \"public\".\"TaskStatus\") AND \"public\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+                "values": ["<paying person's Task>", "DRAFT", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"CreditCost\".\"id\", \"public\".\"CreditCost\".\"createdAt\", \"public\".\"CreditCost\".\"updatedAt\", \"public\".\"CreditCost\".\"unit\", \"public\".\"CreditCost\".\"centsPerUnit\" FROM \"public\".\"CreditCost\" WHERE 1=1 OFFSET $1",
+                "values": ["0"]
+              },
+              {
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "values": ["<paying person>", "<time>", "<time>", "10000000000"]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
+                "values": [
+                  "<id 2>",
+                  "<time>",
+                  "<time>",
+                  "-10000000000",
+                  "<paying person>",
+                  null,
+                  "<coworker>",
+                  "<paying person's workspace>",
+                  "<paying person's Task>"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+                "values": [
+                  "<time>",
+                  "<id 2>",
+                  ["<id 3>", "<id 4>"],
+                  ["5000000000", "5000000000"],
+                  [
+                    "<bucket expiring first of paying person>",
+                    "<bucket expiring later of paying person>"
+                  ]
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"public\".\"Channel\"),$8,$9,$10,$11) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "<paying person's Task>",
+                  null,
+                  "10000000000",
+                  "SOKOSUMI",
+                  null,
+                  "<coworker>",
+                  null,
+                  "mainnet"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"task_payment_claim\" (\"id\",\"createdAt\",\"updatedAt\",\"network\",\"blockchainIdentifier\",\"purchasePayload\",\"status\",\"attemptCount\",\"nextAttemptAt\",\"taskEventId\",\"agentId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"public\".\"TaskPaymentClaimStatus\"),$8,$9,$10,$11,$12) RETURNING \"public\".\"task_payment_claim\".\"id\"",
+                "values": [
+                  "<id 5>",
+                  "<time>",
+                  "<time>",
+                  "Mainnet",
+                  "<payment>",
+                  "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 1>\\\"}\"}",
+                  "PENDING",
+                  "0",
+                  "<time>",
+                  "<id 1>",
+                  null,
+                  "<id 2>"
+                ]
+              },
+              {
+                "sql": "SELECT \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\" FROM \"public\".\"taskEvent\" WHERE (\"public\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<id 1>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" = $1 OFFSET $2",
+                "values": [null, "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" = $1 OFFSET $2",
+                "values": ["<coworker>", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
+                "values": [null, "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+                "values": ["<id 1>", "mainnet", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+                "values": ["0"]
+              },
+              {
+                "sql": "COMMIT",
+                "values": []
+              }
+            ]
+          ],
           "outsideTransactions": {
             "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"archivedAt\", \"public\".\"coworker\".\"vendorId\", \"public\".\"coworker\".\"legacyUnrestricted\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"baseURL\" FROM \"public\".\"coworker\" WHERE (\"public\".\"coworker\".\"id\" = $1 AND \"public\".\"coworker\".\"archivedAt\" IS NULL AND \"public\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4": 1,
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"public\".\"task\".\"id\", \"public\".\"task\".\"createdAt\", \"public\".\"task\".\"updatedAt\", \"public\".\"task\".\"archivedAt\", \"public\".\"task\".\"ownerId\", \"public\".\"task\".\"organizationId\", \"public\".\"task\".\"name\", \"public\".\"task\".\"description\", \"public\".\"task\".\"automaticTags\", \"public\".\"task\".\"previousAutomaticTags\", \"public\".\"task\".\"manualTags\", \"public\".\"task\".\"rejectedTags\", \"public\".\"task\".\"tagContentRevision\", \"public\".\"task\".\"tagClassificationState\", \"public\".\"task\".\"tagClassificationAttempts\", \"public\".\"task\".\"tagClassificationLease\", \"public\".\"task\".\"tagClassificationAvailableAt\", \"public\".\"task\".\"tagVocabularyVersion\", \"public\".\"task\".\"status\"::text, \"public\".\"task\".\"visibility\"::text, \"public\".\"task\".\"priority\"::text, \"public\".\"task\".\"assigneeId\", \"public\".\"task\".\"assigneeSokoBotId\", \"public\".\"task\".\"assigneeUserId\", \"public\".\"task\".\"creatorUserId\", \"public\".\"task\".\"creatorCoworkerId\", \"public\".\"task\".\"creatorSokoBotId\", \"public\".\"task\".\"workspaceId\", \"public\".\"task\".\"pendingVendorGrantId\", \"public\".\"task\".\"grantResumeStatus\"::text, \"public\".\"task\".\"maxCents\", \"public\".\"task\".\"autoApproveSpendWithinCap\", \"public\".\"task\".\"ownerLastViewedAt\", \"public\".\"task\".\"projectId\", \"public\".\"task\".\"number\", \"public\".\"task\".\"scheduleId\", \"public\".\"task\".\"runAt\", \"public\".\"task\".\"dueOn\", \"public\".\"task\".\"parentTaskId\", \"public\".\"task\".\"position\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"id\" = $1 AND (\"public\".\"task\".\"status\" <> CAST($2::text AS \"public\".\"TaskStatus\") AND \"public\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
             "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
           }
@@ -2178,7 +2330,12 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of paying person>",
@@ -2186,19 +2343,107 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
-          "claims": [],
+          "debits": [
+            {
+              "id": "<id 2>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<paying person>",
+              "organizationId": null,
+              "coworkerId": "<coworker>",
+              "workspaceId": "<paying person's workspace>",
+              "taskId": "<paying person's Task>"
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 3>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of paying person>",
+              "transactionId": "<id 2>"
+            },
+            {
+              "id": "<id 4>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of paying person>",
+              "transactionId": "<id 2>"
+            }
+          ],
+          "claims": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "network": "Mainnet",
+              "blockchainIdentifier": "<payment>",
+              "purchasePayload": {
+                "Amounts": [
+                  {
+                    "unit": "<unit of payment>",
+                    "amount": "1"
+                  }
+                ],
+                "metadata": "{\"taskId\":\"<paying person's Task>\",\"taskEventId\":\"<id 1>\"}",
+                "inputHash": "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+                "payByTime": "1775737949000",
+                "sellerVkey": "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+                "unlockTime": "1775763149000",
+                "agentIdentifier": "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+                "submitResultTime": "1775681853000",
+                "blockchainIdentifier": "<payment>",
+                "identifierFromPurchaser": "aabbccddeeff00112233",
+                "externalDisputeUnlockTime": "1775784749000"
+              },
+              "status": "PENDING",
+              "externalPurchaseId": null,
+              "failureReason": null,
+              "attemptCount": 0,
+              "lastAttemptAt": null,
+              "nextAttemptAt": "<time>",
+              "processingStartedAt": null,
+              "processingToken": null,
+              "reviewRequiredAt": null,
+              "taskEventId": "<id 1>",
+              "agentId": null,
+              "disputeRequestedAt": null,
+              "disputeRequestedById": null,
+              "disputeReason": null,
+              "disputeReminderSentAt": null,
+              "transactionId": "<id 2>",
+              "refundTransactionId": null
+            }
+          ],
           "tasks": [
             {
               "id": "<paying person's Task>",
               "status": "RUNNING"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 1>",
+              "taskId": "<paying person's Task>",
+              "status": null,
+              "comment": null,
+              "cents": "10000000000",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI",
+              "transactionId": "<id 2>"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -2207,10 +2452,10 @@
       },
       "replay": {
         "answer": {
-          "status": 422,
+          "status": 409,
           "body": {
-            "error": "UnprocessableEntity",
-            "message": "Masumi payment payByTime must be in the future",
+            "error": "Conflict",
+            "message": "A task payment with this blockchainIdentifier already exists",
             "meta": {
               "path": "/v1/tasks/<paying person's Task>/events",
               "method": "POST"
@@ -2219,13 +2464,107 @@
         },
         "lowBalanceAlerts": [],
         "statements": {
-          "transactions": [],
+          "transactions": [
+            [
+              {
+                "sql": "BEGIN",
+                "values": []
+              },
+              {
+                "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+                "values": []
+              },
+              {
+                "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"baseURL\" FROM \"public\".\"coworker\" WHERE (\"public\".\"coworker\".\"id\" = $1 AND \"public\".\"coworker\".\"archivedAt\" IS NULL AND \"public\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+                "values": ["<coworker>", ["tasks"], "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"task\".\"id\", \"public\".\"task\".\"createdAt\", \"public\".\"task\".\"updatedAt\", \"public\".\"task\".\"archivedAt\", \"public\".\"task\".\"ownerId\", \"public\".\"task\".\"organizationId\", \"public\".\"task\".\"name\", \"public\".\"task\".\"description\", \"public\".\"task\".\"automaticTags\", \"public\".\"task\".\"previousAutomaticTags\", \"public\".\"task\".\"manualTags\", \"public\".\"task\".\"rejectedTags\", \"public\".\"task\".\"tagContentRevision\", \"public\".\"task\".\"tagClassificationState\", \"public\".\"task\".\"tagClassificationAttempts\", \"public\".\"task\".\"tagClassificationLease\", \"public\".\"task\".\"tagClassificationAvailableAt\", \"public\".\"task\".\"tagVocabularyVersion\", \"public\".\"task\".\"status\"::text, \"public\".\"task\".\"visibility\"::text, \"public\".\"task\".\"priority\"::text, \"public\".\"task\".\"assigneeId\", \"public\".\"task\".\"assigneeSokoBotId\", \"public\".\"task\".\"assigneeUserId\", \"public\".\"task\".\"creatorUserId\", \"public\".\"task\".\"creatorCoworkerId\", \"public\".\"task\".\"creatorSokoBotId\", \"public\".\"task\".\"workspaceId\", \"public\".\"task\".\"pendingVendorGrantId\", \"public\".\"task\".\"grantResumeStatus\"::text, \"public\".\"task\".\"maxCents\", \"public\".\"task\".\"autoApproveSpendWithinCap\", \"public\".\"task\".\"ownerLastViewedAt\", \"public\".\"task\".\"projectId\", \"public\".\"task\".\"number\", \"public\".\"task\".\"scheduleId\", \"public\".\"task\".\"runAt\", \"public\".\"task\".\"dueOn\", \"public\".\"task\".\"parentTaskId\", \"public\".\"task\".\"position\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"id\" = $1 AND (\"public\".\"task\".\"status\" <> CAST($2::text AS \"public\".\"TaskStatus\") AND \"public\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+                "values": ["<paying person's Task>", "DRAFT", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"public\".\"CreditCost\".\"id\", \"public\".\"CreditCost\".\"createdAt\", \"public\".\"CreditCost\".\"updatedAt\", \"public\".\"CreditCost\".\"unit\", \"public\".\"CreditCost\".\"centsPerUnit\" FROM \"public\".\"CreditCost\" WHERE 1=1 OFFSET $1",
+                "values": ["0"]
+              },
+              {
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "values": ["<paying person>", "<time>", "<time>", "10000000000"]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "-10000000000",
+                  "<paying person>",
+                  null,
+                  "<coworker>",
+                  "<paying person's workspace>",
+                  "<paying person's Task>"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+                "values": [
+                  "<time>",
+                  "<id 1>",
+                  ["<id 2>"],
+                  ["10000000000"],
+                  ["<bucket expiring later of paying person>"]
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"public\".\"Channel\"),$8,$9,$10,$11) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
+                "values": [
+                  "<id 3>",
+                  "<time>",
+                  "<time>",
+                  "<paying person's Task>",
+                  null,
+                  "10000000000",
+                  "SOKOSUMI",
+                  null,
+                  "<coworker>",
+                  null,
+                  "mainnet"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"public\".\"task_payment_claim\" (\"id\",\"createdAt\",\"updatedAt\",\"network\",\"blockchainIdentifier\",\"purchasePayload\",\"status\",\"attemptCount\",\"nextAttemptAt\",\"taskEventId\",\"agentId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"public\".\"TaskPaymentClaimStatus\"),$8,$9,$10,$11,$12) RETURNING \"public\".\"task_payment_claim\".\"id\"",
+                "values": [
+                  "<id 4>",
+                  "<time>",
+                  "<time>",
+                  "Mainnet",
+                  "<payment>",
+                  "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 3>\\\"}\"}",
+                  "PENDING",
+                  "0",
+                  "<time>",
+                  "<id 3>",
+                  null,
+                  "<id 1>"
+                ]
+              },
+              {
+                "sql": "ROLLBACK",
+                "values": []
+              }
+            ]
+          ],
           "outsideTransactions": {
             "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"archivedAt\", \"public\".\"coworker\".\"vendorId\", \"public\".\"coworker\".\"legacyUnrestricted\" FROM \"public\".\"coworker\" WHERE \"public\".\"coworker\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"baseURL\" FROM \"public\".\"coworker\" WHERE (\"public\".\"coworker\".\"id\" = $1 AND \"public\".\"coworker\".\"archivedAt\" IS NULL AND \"public\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4": 1,
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"public\".\"task\".\"id\", \"public\".\"task\".\"createdAt\", \"public\".\"task\".\"updatedAt\", \"public\".\"task\".\"archivedAt\", \"public\".\"task\".\"ownerId\", \"public\".\"task\".\"organizationId\", \"public\".\"task\".\"name\", \"public\".\"task\".\"description\", \"public\".\"task\".\"automaticTags\", \"public\".\"task\".\"previousAutomaticTags\", \"public\".\"task\".\"manualTags\", \"public\".\"task\".\"rejectedTags\", \"public\".\"task\".\"tagContentRevision\", \"public\".\"task\".\"tagClassificationState\", \"public\".\"task\".\"tagClassificationAttempts\", \"public\".\"task\".\"tagClassificationLease\", \"public\".\"task\".\"tagClassificationAvailableAt\", \"public\".\"task\".\"tagVocabularyVersion\", \"public\".\"task\".\"status\"::text, \"public\".\"task\".\"visibility\"::text, \"public\".\"task\".\"priority\"::text, \"public\".\"task\".\"assigneeId\", \"public\".\"task\".\"assigneeSokoBotId\", \"public\".\"task\".\"assigneeUserId\", \"public\".\"task\".\"creatorUserId\", \"public\".\"task\".\"creatorCoworkerId\", \"public\".\"task\".\"creatorSokoBotId\", \"public\".\"task\".\"workspaceId\", \"public\".\"task\".\"pendingVendorGrantId\", \"public\".\"task\".\"grantResumeStatus\"::text, \"public\".\"task\".\"maxCents\", \"public\".\"task\".\"autoApproveSpendWithinCap\", \"public\".\"task\".\"ownerLastViewedAt\", \"public\".\"task\".\"projectId\", \"public\".\"task\".\"number\", \"public\".\"task\".\"scheduleId\", \"public\".\"task\".\"runAt\", \"public\".\"task\".\"dueOn\", \"public\".\"task\".\"parentTaskId\", \"public\".\"task\".\"position\" FROM \"public\".\"task\" WHERE (\"public\".\"task\".\"id\" = $1 AND (\"public\".\"task\".\"status\" <> CAST($2::text AS \"public\".\"TaskStatus\") AND \"public\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
             "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
           }
@@ -2238,7 +2577,12 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 5>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of paying person>",
@@ -2246,19 +2590,107 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 5>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
-          "claims": [],
+          "debits": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<paying person>",
+              "organizationId": null,
+              "coworkerId": "<coworker>",
+              "workspaceId": "<paying person's workspace>",
+              "taskId": "<paying person's Task>"
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 6>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of paying person>",
+              "transactionId": "<id 5>"
+            },
+            {
+              "id": "<id 7>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of paying person>",
+              "transactionId": "<id 5>"
+            }
+          ],
+          "claims": [
+            {
+              "id": "<id 8>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "network": "Mainnet",
+              "blockchainIdentifier": "<payment>",
+              "purchasePayload": {
+                "Amounts": [
+                  {
+                    "unit": "<unit of payment>",
+                    "amount": "1"
+                  }
+                ],
+                "metadata": "{\"taskId\":\"<paying person's Task>\",\"taskEventId\":\"<id 9>\"}",
+                "inputHash": "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+                "payByTime": "1775737949000",
+                "sellerVkey": "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+                "unlockTime": "1775763149000",
+                "agentIdentifier": "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+                "submitResultTime": "1775681853000",
+                "blockchainIdentifier": "<payment>",
+                "identifierFromPurchaser": "aabbccddeeff00112233",
+                "externalDisputeUnlockTime": "1775784749000"
+              },
+              "status": "PENDING",
+              "externalPurchaseId": null,
+              "failureReason": null,
+              "attemptCount": 0,
+              "lastAttemptAt": null,
+              "nextAttemptAt": "<time>",
+              "processingStartedAt": null,
+              "processingToken": null,
+              "reviewRequiredAt": null,
+              "taskEventId": "<id 9>",
+              "agentId": null,
+              "disputeRequestedAt": null,
+              "disputeRequestedById": null,
+              "disputeReason": null,
+              "disputeReminderSentAt": null,
+              "transactionId": "<id 5>",
+              "refundTransactionId": null
+            }
+          ],
           "tasks": [
             {
               "id": "<paying person's Task>",
               "status": "RUNNING"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 9>",
+              "taskId": "<paying person's Task>",
+              "status": null,
+              "comment": null,
+              "cents": "10000000000",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI",
+              "transactionId": "<id 5>"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5433,11 +5865,10 @@
     },
     "a refused Network": {
       "answer": {
-        "status": 403,
+        "status": 422,
         "body": {
-          "error": "Forbidden",
+          "error": "UnprocessableEntity",
           "message": "Preprod is switched off",
-          "kind": "preprod_off",
           "meta": {
             "path": "/v1/tasks/<refused person's Task>/events",
             "method": "POST"
@@ -5932,25 +6363,176 @@
     "a Masumi payment and its claim": {
       "first": {
         "answer": {
-          "status": 422,
+          "status": 201,
           "body": {
-            "error": "UnprocessableEntity",
-            "message": "Masumi payment payByTime must be in the future",
-            "meta": {
-              "path": "/v1/tasks/<paying person's Task>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<paying person's Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": null
+            },
+            "meta": {}
           }
         },
-        "lowBalanceAlerts": [],
+        "lowBalanceAlerts": [
+          {
+            "userId": "<paying person>",
+            "organizationId": null
+          }
+        ],
         "statements": {
-          "transactions": [],
+          "transactions": [
+            [
+              {
+                "sql": "BEGIN",
+                "values": []
+              },
+              {
+                "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+                "values": []
+              },
+              {
+                "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+                "values": ["<coworker>", ["tasks"], "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+                "values": ["<paying person's Task>", "DRAFT", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
+                "values": []
+              },
+              {
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "values": ["<paying person>", "<time>", "<time>", "10000000000"]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
+                "values": [
+                  "<id 2>",
+                  "<time>",
+                  "<time>",
+                  "-10000000000",
+                  "<paying person>",
+                  null,
+                  "<coworker>",
+                  "<paying person's workspace>",
+                  "<paying person's Task>"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+                "values": [
+                  "<time>",
+                  "<id 2>",
+                  ["<id 3>", "<id 4>"],
+                  ["5000000000", "5000000000"],
+                  [
+                    "<bucket expiring first of paying person>",
+                    "<bucket expiring later of paying person>"
+                  ]
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "<paying person's Task>",
+                  null,
+                  "10000000000",
+                  "SOKOSUMI",
+                  null,
+                  "<coworker>",
+                  null,
+                  "mainnet"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"task_payment_claim\" (id, \"createdAt\", \"updatedAt\", \"network\", \"blockchainIdentifier\", \"purchasePayload\", \"nextAttemptAt\", \"taskEventId\", \"transactionId\", \"agentId\") VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10) ON CONFLICT (\"network\", \"blockchainIdentifier\") DO NOTHING RETURNING id",
+                "values": [
+                  "<id 5>",
+                  "<time>",
+                  "<time>",
+                  "Mainnet",
+                  "<payment>",
+                  "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 1>\\\"}\"}",
+                  "<time>",
+                  "<id 1>",
+                  "<id 2>",
+                  null
+                ]
+              },
+              {
+                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<id 1>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
+                "values": [null, "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
+                "values": ["<coworker>", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
+                "values": [null, "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
+                "values": ["0"]
+              },
+              {
+                "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+                "values": ["<id 1>"]
+              },
+              {
+                "sql": "COMMIT",
+                "values": []
+              }
+            ]
+          ],
           "outsideTransactions": {
             "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"archivedAt\", \"shared\".\"coworker\".\"vendorId\", \"shared\".\"coworker\".\"legacyUnrestricted\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4": 1,
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
             "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
           }
@@ -5963,7 +6545,12 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of paying person>",
@@ -5971,19 +6558,107 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
-          "claims": [],
+          "debits": [
+            {
+              "id": "<id 2>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<paying person>",
+              "organizationId": null,
+              "coworkerId": "<coworker>",
+              "workspaceId": "<paying person's workspace>",
+              "taskId": "<paying person's Task>"
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 3>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of paying person>",
+              "transactionId": "<id 2>"
+            },
+            {
+              "id": "<id 4>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of paying person>",
+              "transactionId": "<id 2>"
+            }
+          ],
+          "claims": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "network": "Mainnet",
+              "blockchainIdentifier": "<payment>",
+              "purchasePayload": {
+                "Amounts": [
+                  {
+                    "unit": "<unit of payment>",
+                    "amount": "1"
+                  }
+                ],
+                "metadata": "{\"taskId\":\"<paying person's Task>\",\"taskEventId\":\"<id 1>\"}",
+                "inputHash": "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+                "payByTime": "1775737949000",
+                "sellerVkey": "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+                "unlockTime": "1775763149000",
+                "agentIdentifier": "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+                "submitResultTime": "1775681853000",
+                "blockchainIdentifier": "<payment>",
+                "identifierFromPurchaser": "aabbccddeeff00112233",
+                "externalDisputeUnlockTime": "1775784749000"
+              },
+              "status": "PENDING",
+              "externalPurchaseId": null,
+              "failureReason": null,
+              "attemptCount": 0,
+              "lastAttemptAt": null,
+              "nextAttemptAt": "<time>",
+              "processingStartedAt": null,
+              "processingToken": null,
+              "reviewRequiredAt": null,
+              "taskEventId": "<id 1>",
+              "agentId": null,
+              "disputeRequestedAt": null,
+              "disputeRequestedById": null,
+              "disputeReason": null,
+              "disputeReminderSentAt": null,
+              "transactionId": "<id 2>",
+              "refundTransactionId": null
+            }
+          ],
           "tasks": [
             {
               "id": "<paying person's Task>",
               "status": "RUNNING"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 1>",
+              "taskId": "<paying person's Task>",
+              "status": null,
+              "comment": null,
+              "cents": "10000000000",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI",
+              "transactionId": "<id 2>"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5992,10 +6667,10 @@
       },
       "replay": {
         "answer": {
-          "status": 422,
+          "status": 409,
           "body": {
-            "error": "UnprocessableEntity",
-            "message": "Masumi payment payByTime must be in the future",
+            "error": "Conflict",
+            "message": "A task payment with this blockchainIdentifier already exists",
             "meta": {
               "path": "/v1/tasks/<paying person's Task>/events",
               "method": "POST"
@@ -6004,13 +6679,105 @@
         },
         "lowBalanceAlerts": [],
         "statements": {
-          "transactions": [],
+          "transactions": [
+            [
+              {
+                "sql": "BEGIN",
+                "values": []
+              },
+              {
+                "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+                "values": []
+              },
+              {
+                "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+                "values": ["<coworker>", ["tasks"], "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+                "values": ["<paying person's Task>", "DRAFT", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<paying person's Task>", "1", "0"]
+              },
+              {
+                "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
+                "values": []
+              },
+              {
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "values": ["<paying person>", "<time>", "<time>", "10000000000"]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "-10000000000",
+                  "<paying person>",
+                  null,
+                  "<coworker>",
+                  "<paying person's workspace>",
+                  "<paying person's Task>"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+                "values": [
+                  "<time>",
+                  "<id 1>",
+                  ["<id 2>"],
+                  ["10000000000"],
+                  ["<bucket expiring later of paying person>"]
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+                "values": [
+                  "<id 3>",
+                  "<time>",
+                  "<time>",
+                  "<paying person's Task>",
+                  null,
+                  "10000000000",
+                  "SOKOSUMI",
+                  null,
+                  "<coworker>",
+                  null,
+                  "mainnet"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"task_payment_claim\" (id, \"createdAt\", \"updatedAt\", \"network\", \"blockchainIdentifier\", \"purchasePayload\", \"nextAttemptAt\", \"taskEventId\", \"transactionId\", \"agentId\") VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10) ON CONFLICT (\"network\", \"blockchainIdentifier\") DO NOTHING RETURNING id",
+                "values": [
+                  "<id 4>",
+                  "<time>",
+                  "<time>",
+                  "Mainnet",
+                  "<payment>",
+                  "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 3>\\\"}\"}",
+                  "<time>",
+                  "<id 3>",
+                  "<id 1>",
+                  null
+                ]
+              },
+              {
+                "sql": "ROLLBACK",
+                "values": []
+              }
+            ]
+          ],
           "outsideTransactions": {
             "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"archivedAt\", \"shared\".\"coworker\".\"vendorId\", \"shared\".\"coworker\".\"legacyUnrestricted\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4": 1,
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
-            "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
             "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
           }
@@ -6023,7 +6790,12 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 5>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of paying person>",
@@ -6031,19 +6803,107 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 5>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
-          "claims": [],
+          "debits": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<paying person>",
+              "organizationId": null,
+              "coworkerId": "<coworker>",
+              "workspaceId": "<paying person's workspace>",
+              "taskId": "<paying person's Task>"
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 6>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of paying person>",
+              "transactionId": "<id 5>"
+            },
+            {
+              "id": "<id 7>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of paying person>",
+              "transactionId": "<id 5>"
+            }
+          ],
+          "claims": [
+            {
+              "id": "<id 8>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "network": "Mainnet",
+              "blockchainIdentifier": "<payment>",
+              "purchasePayload": {
+                "Amounts": [
+                  {
+                    "unit": "<unit of payment>",
+                    "amount": "1"
+                  }
+                ],
+                "metadata": "{\"taskId\":\"<paying person's Task>\",\"taskEventId\":\"<id 9>\"}",
+                "inputHash": "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+                "payByTime": "1775737949000",
+                "sellerVkey": "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+                "unlockTime": "1775763149000",
+                "agentIdentifier": "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+                "submitResultTime": "1775681853000",
+                "blockchainIdentifier": "<payment>",
+                "identifierFromPurchaser": "aabbccddeeff00112233",
+                "externalDisputeUnlockTime": "1775784749000"
+              },
+              "status": "PENDING",
+              "externalPurchaseId": null,
+              "failureReason": null,
+              "attemptCount": 0,
+              "lastAttemptAt": null,
+              "nextAttemptAt": "<time>",
+              "processingStartedAt": null,
+              "processingToken": null,
+              "reviewRequiredAt": null,
+              "taskEventId": "<id 9>",
+              "agentId": null,
+              "disputeRequestedAt": null,
+              "disputeRequestedById": null,
+              "disputeReason": null,
+              "disputeReminderSentAt": null,
+              "transactionId": "<id 5>",
+              "refundTransactionId": null
+            }
+          ],
           "tasks": [
             {
               "id": "<paying person's Task>",
               "status": "RUNNING"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 9>",
+              "taskId": "<paying person's Task>",
+              "status": null,
+              "comment": null,
+              "cents": "10000000000",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI",
+              "transactionId": "<id 5>"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],

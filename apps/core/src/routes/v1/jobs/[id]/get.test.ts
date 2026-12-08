@@ -33,6 +33,8 @@ const {
           actor: "coworker";
           coworkerId: string;
           vendorId?: string;
+          trustTier?: "FIRST_PARTY" | "VERIFIED" | "THIRD_PARTY";
+          legacyUnrestricted?: boolean;
           context?: { userId: string; organizationId: string | null };
         }
       | null,
@@ -483,6 +485,7 @@ describe("GET /jobs/{id}", () => {
       actor: "coworker",
       coworkerId: "cow_123",
       vendorId: TEST_VENDOR_ID,
+      trustTier: "FIRST_PARTY",
       context: { userId: "user_123", organizationId: "org_123" },
     };
     coworkerFindFirstMock.mockResolvedValue({
@@ -508,6 +511,7 @@ describe("GET /jobs/{id}", () => {
         coworkerId: "cow_123",
         vendorId: TEST_VENDOR_ID,
         workspaceId: ORGANIZATION_WORKSPACE_ID,
+        allowVendorSiblings: false,
       }),
     });
   });
@@ -517,6 +521,8 @@ describe("GET /jobs/{id}", () => {
       actor: "coworker",
       coworkerId: "cow_123",
       vendorId: TEST_VENDOR_ID,
+      trustTier: "FIRST_PARTY",
+      legacyUnrestricted: true,
       context: { userId: "user_123", organizationId: "org_123" },
     };
     coworkerFindFirstMock.mockResolvedValue({
@@ -543,6 +549,7 @@ describe("GET /jobs/{id}", () => {
       actor: "coworker",
       coworkerId: "cow_123",
       vendorId: TEST_VENDOR_ID,
+      trustTier: "FIRST_PARTY",
       context: { userId: "user_123", organizationId: "org_123" },
     };
     coworkerFindFirstMock.mockResolvedValue({

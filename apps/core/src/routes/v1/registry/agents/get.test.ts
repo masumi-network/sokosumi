@@ -123,7 +123,12 @@ describe("GET /registry/agents", () => {
     ["a user API key", USER_API_KEY],
     [
       "a Coworker key",
-      { actor: "coworker", coworkerId: "cow_1", vendorId: "vendor_1" },
+      {
+        actor: "coworker",
+        coworkerId: "cow_1",
+        vendorId: "vendor_1",
+        trustTier: "FIRST_PARTY",
+      },
     ],
   ])("serves %s", async (_, auth) => {
     const response = await createApp(auth).request("/");
@@ -244,7 +249,12 @@ describe("GET /registry/agents", () => {
     ["a user", USER_API_KEY, "registry:agents-read:user:user_1"],
     [
       "a Coworker",
-      { actor: "coworker", coworkerId: "cow_1", vendorId: "vendor_1" },
+      {
+        actor: "coworker",
+        coworkerId: "cow_1",
+        vendorId: "vendor_1",
+        trustTier: "FIRST_PARTY",
+      },
       "registry:agents-read:coworker:cow_1",
     ],
   ])(

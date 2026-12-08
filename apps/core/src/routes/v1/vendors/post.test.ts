@@ -140,6 +140,7 @@ describe("POST /vendors", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
       name: "Acme Labs",
       slug: "acme-labs",
+      trustTier: "THIRD_PARTY",
       logos: emptyVendorLogos,
       role: "admin",
     });

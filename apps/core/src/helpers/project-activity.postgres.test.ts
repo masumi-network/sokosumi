@@ -177,6 +177,7 @@ describe.skipIf(!enabled)("project activity SQL against PostgreSQL", () => {
             actor: "coworker",
             coworkerId: "cow",
             vendorId,
+            legacyUnrestricted: true,
             context: { userId: "reader", organizationId: null },
           },
           workspaceId,
@@ -188,7 +189,12 @@ describe.skipIf(!enabled)("project activity SQL against PostgreSQL", () => {
         // another owner's private work or unassigned jobs.
         expect(coworkerIds.slice(0, 6)).toEqual([8, 6, 2, 1, 25, 24].map(id));
         const { sqlWhere: ungranted } = await resolveProjectReaderAccess(
-          { actor: "coworker", coworkerId: "cow", vendorId },
+          {
+            actor: "coworker",
+            coworkerId: "cow",
+            vendorId,
+            legacyUnrestricted: true,
+          },
           workspaceId,
         );
         expect(

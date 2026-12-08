@@ -244,6 +244,14 @@ vi.mock("@/services/task-payment-claim.service", () => ({
   syncPendingTaskPaymentClaims: syncPendingTaskPaymentClaimsMock,
 }));
 
+vi.mock("@/helpers/coworker-spend-notices", () => ({
+  sweepMasumiDisputesAndReminders: vi.fn(async () => ({
+    disputesChecked: 0,
+    disputesRefunded: 0,
+    remindersSent: 0,
+  })),
+}));
+
 vi.mock("@/services/task-schedule-runs.service", () => ({
   taskScheduleReleaseService: {
     releaseDueSchedules: releaseDueTaskSchedulesMock,

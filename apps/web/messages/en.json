@@ -1267,7 +1267,7 @@
       "capPerCharge": "Per charge",
       "capDaily": "Rolling 24h",
       "capMonthly": "Rolling 30d",
-      "capDefaultTask": "Default per Task",
+      "capDefaultTask": "Default per task",
       "capNonePlaceholder": "No limit",
       "scopesHeading": "Workspace scopes",
       "usageBlockedForThirdParty": "Disabled for third-party Coworkers.",
@@ -2432,7 +2432,7 @@
         "attachingSeoReport": "Finalizing your SEO report and attaching files…",
         "SpendApproval": {
           "regionLabel": "Coworker spend approval",
-          "unknownCoworker": "This Coworker",
+          "unknownCoworker": "This coworker",
           "unknownAgent": "this agent",
           "factLineMasumi": "{coworkerName} wants to spend {credits} credits on {agentName} · Masumi 7-day escrow",
           "factLineStandard": "{coworkerName} wants to spend {credits} credits on {agentName}",
@@ -2568,7 +2568,7 @@
         "discard": "Discard",
         "CoworkerSafety": {
           "regionLabel": "Third-party Coworker safety",
-          "thirdPartyHeading": "Third-party Coworker · {vendorName}",
+          "thirdPartyHeading": "Third-party coworker · {vendorName}",
           "policyPaused": "Paused",
           "policyNone": "No spending",
           "policyApproveEach": "Approve each spend",
