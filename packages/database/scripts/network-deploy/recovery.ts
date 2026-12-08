@@ -154,7 +154,7 @@ async function reconcile(
         return end(db, record, step, drifted, false);
       }
       if (before.state !== "L-UNFINISHED")
-        return [2, "refused not unfinished"] as Outcome;
+        return [2, `refused ledger ${before.state}`] as Outcome;
       if (!before.prefixMatches)
         return [2, "refused finished prefix mismatch"] as Outcome;
       if (

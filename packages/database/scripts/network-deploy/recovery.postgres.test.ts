@@ -616,6 +616,25 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       deadline,
     );
 
+    it.each(["--rolled-back", "--applied", "--close"])(
+      "refuses %s over a corrupt ledger that holds the named attempt",
+      async (flag) => {
+        await failedMainnet();
+        await sql(
+          `INSERT INTO ${ledger("mainnet")}(id,checksum,migration_name,rolled_back_at) VALUES($1,upper(repeat('a',64)),'corrupt',now())`,
+          [randomUUID()],
+        );
+        const before = await takeSnapshot();
+        expect(
+          await reconcile(flag === "--close" ? [flag] : [flag, next]),
+        ).toBe(2);
+        expect(lines.at(-1)).toContain("L-CORRUPT");
+        expect(await takeSnapshot()).toBe(before);
+        expect(await checkpointRole()).toBe("mainnet");
+      },
+      deadline,
+    );
+
     it(
       "rolls back a failed attempt with a repaired artifact and lets the next deployment apply it",
       async () => {
