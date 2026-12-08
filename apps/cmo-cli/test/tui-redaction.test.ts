@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import { render } from "ink";
 import { createElement } from "react";
 import { expect, it, vi } from "vitest";
@@ -36,18 +37,23 @@ it("never shows or keeps a /login secret: live input, transcript and history", a
   let output = "";
   let everything = "";
   stdout.on("data", (chunk) => {
-    output += String(chunk);
-    everything += String(chunk);
+    const text = stripVTControlCharacters(String(chunk));
+    output += text;
+    everything += text;
   });
 
-  const instance = render(createElement(CmoTuiApp, { harness, cwd: "." }), {
-    debug: true,
-    stdin,
-    stdout,
-    exitOnCtrlC: false,
-    patchConsole: false,
-    interactive: true,
-  });
+  // Signed-out CmoTuiApp auto-launches the onboarding wizard unless disabled.
+  const instance = render(
+    createElement(CmoTuiApp, { harness, cwd: ".", autoWizard: false }),
+    {
+      debug: true,
+      stdin,
+      stdout,
+      exitOnCtrlC: false,
+      patchConsole: false,
+      interactive: true,
+    },
+  );
   /** Clears the captured frames, acts, then waits for a frame showing `text`. */
   async function step(act: () => void, text: string) {
     output = "";
