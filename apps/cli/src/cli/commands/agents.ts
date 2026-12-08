@@ -124,6 +124,8 @@ export async function runAgentsCommand({
           `agents x402-hire does not accept --${name}; it charges your workspace, or a Project with --project-id`,
         );
     const projectId = optionString(options, "project-id")?.trim();
+    if (option(options, "project-id") !== undefined && !projectId)
+      throw new Error("--project-id needs a Project ID");
     const request = {
       ...(await readX402JobRequest(options, "`agents x402-hire`")),
       ...(projectId ? { projectId } : {}),

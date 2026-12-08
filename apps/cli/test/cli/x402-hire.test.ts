@@ -180,6 +180,15 @@ test("agents x402-hire charges the Project given with --project-id", async () =>
   ]);
   assert.match(refused.error?.message ?? "", /does not accept --workspace-id/);
   assert.equal(refused.sent.length, 0);
+  const blank = await run([
+    ...AGENT_HIRE,
+    "--max-credits",
+    "2",
+    "--project-id",
+    "   ",
+  ]);
+  assert.match(blank.error?.message ?? "", /--project-id needs a Project ID/);
+  assert.equal(blank.sent.length, 0);
 });
 
 test("a reused-key 409 does not advise a retry with the same key", async () => {
@@ -187,12 +196,22 @@ test("a reused-key 409 does not advise a retry with the same key", async () => {
     [...AGENT_HIRE, "--max-credits", "2", "--idempotency-key", "key-used"],
     () =>
       Response.json(
-        { error: { code: "x402_job_key_reused", message: "use a new key" } },
+        { message: "Use a new key.", kind: "x402_job_key_reused" },
         { status: 409 },
       ),
   );
   assert.ok(error);
   assert.doesNotMatch(error.message, /Retry with --idempotency-key/);
+
+  const busy = await run(
+    [...AGENT_HIRE, "--max-credits", "2", "--idempotency-key", "key-busy"],
+    () =>
+      Response.json(
+        { message: "Please retry.", kind: "concurrency_conflict" },
+        { status: 409 },
+      ),
+  );
+  assert.match(busy.error?.message ?? "", /--idempotency-key key-busy/);
 });
 
 test("runtime x402-hire posts the agent id to the Task's x402 jobs as the Coworker", async () => {

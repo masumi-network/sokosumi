@@ -85,8 +85,9 @@ export async function runX402Hire(
   try {
     result = await hire(request);
   } catch (error) {
-    // 409 means the key was used for a different hire: a retry with it fails.
-    if (error instanceof Error && (error as { status?: number }).status !== 409)
+    // A key that hired another agent cannot be retried; every other failure can.
+    const kind = (error as { body?: { kind?: unknown } }).body?.kind;
+    if (error instanceof Error && kind !== "x402_job_key_reused")
       error.message += `\nRetry with --idempotency-key ${request.idempotencyKey} so a charged hire is not charged twice.`;
     throw error;
   }
