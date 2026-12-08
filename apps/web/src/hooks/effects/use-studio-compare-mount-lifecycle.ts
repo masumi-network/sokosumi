@@ -16,5 +16,5 @@ export function useStudioCompareMountLifecycle(
       active.current = false;
       if (advanceTimer.current) clearTimeout(advanceTimer.current);
     };
-  }, []);
+  }, [active, advanceTimer]);
 }

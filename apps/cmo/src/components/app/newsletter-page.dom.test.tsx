@@ -269,3 +269,21 @@ it("sends a test preview email to the owner even with zero active subscribers an
     "Test email sent to owner@acme.example.",
   );
 });
+
+it("shows retry UI when loading newsletter fails and reloads on Retry", async () => {
+  const state = sampleState();
+  const actions = makeActions(state);
+  actions.loadNewsletter = vi
+    .fn<() => Promise<CmoNewsletterState | null>>()
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValueOnce(state);
+
+  const host = await mount(actions);
+  expect(host.textContent).toContain("Could not load your newsletter.");
+
+  await act(async () => {
+    buttonNamed(host, "Retry").click();
+  });
+  expect(actions.loadNewsletter).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("November product notes");
+});

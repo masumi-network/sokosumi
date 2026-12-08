@@ -6,8 +6,8 @@ import type {
   CreateCmoMetaCampaignForProjectData,
 } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
-import { useAdCampaigns } from "../hooks/effects/use-ad-campaigns";
+import { useMemo, useState } from "react";
+import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
 import { channelKey } from "../lib/channels";
 import { adsReturnErrorFromCode } from "../lib/connect-return";
@@ -402,7 +402,12 @@ export function AdsPanel({
   const planAds = (overview.approvedStrategy ?? overview.strategy)?.ads;
   const currency = planAds?.currency?.toUpperCase() ?? "USD";
   const { loadAdCampaigns } = actions;
-  const [accounts, setAccounts] = useAdCampaigns(connected, loadAdCampaigns);
+  const loadCampaigns = useMemo(
+    () =>
+      connected ? () => loadAdCampaigns("LAST_7_DAYS").catch(() => []) : null,
+    [connected, loadAdCampaigns],
+  );
+  const { value: accounts, setValue: setAccounts } = useLoaded(loadCampaigns);
 
   return (
     <section className="card">

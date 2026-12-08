@@ -8,14 +8,15 @@ import type {
 } from "@sokosumi/core-client";
 import { type ReactNode, useId, useRef, useState } from "react";
 import type { CompetitorResult } from "../../app/cmo-actions";
-import {
-  type CompetitorChange,
-  useCompetitorsData,
-} from "../../hooks/effects/use-competitors-data";
 import { AGENT_NAME } from "../../lib/agent";
 import type { BrandBrain } from "../../lib/brand-sections";
 import { competitorsLead } from "../../lib/page-lead";
-import { type WatchActions, WatchList } from "../competitor-watch";
+import {
+  type CompetitorChange,
+  useCompetitors,
+  type WatchActions,
+  WatchList,
+} from "../competitor-watch";
 import { MarketMap } from "../onboarding/market-map";
 import { StatusText } from "../status";
 import { PageLead } from "./page-lead";
@@ -74,7 +75,7 @@ export function CompetitorsPage({
     failed,
     reload: load,
     change,
-  } = useCompetitorsData(loadCompetitors);
+  } = useCompetitors(loadCompetitors);
 
   if (failed) {
     return (

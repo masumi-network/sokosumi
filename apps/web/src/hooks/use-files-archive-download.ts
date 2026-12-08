@@ -1,8 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
+import { useAbortController } from "@/hooks/effects/use-abort-controller";
 import {
   type ArchiveFile,
   createFilesArchive,
@@ -13,6 +14,11 @@ import {
 
 const LISTED_MISSING_NAMES = 5;
 
+/** Where the failed, partial and empty messages come from; a caller with its own wording passes its namespace. */
+type ArchiveMessages =
+  | "Components.FilesArchive"
+  | "App.Projects.Detail.design.brandKitArchive";
+
 /**
  * Builds a zip in the browser, saves it, and says which files were left out.
  * Resolves true once the folder was handled (zip saved, or nothing to zip).
@@ -20,33 +26,26 @@ const LISTED_MISSING_NAMES = 5;
  * Next keeps a left page in Activity: its effects clean up but its state
  * stays, so a running download is cancelled and the button freed.
  */
-/** Where the failed, partial and empty messages come from; a caller with its own wording passes its namespace. */
-type ArchiveMessages =
-  | "Components.FilesArchive"
-  | "App.Projects.Detail.design.brandKitArchive";
-
 export function useFilesArchiveDownload(
   messages: ArchiveMessages = "Components.FilesArchive",
 ) {
   const t = useTranslations(messages);
   const [downloading, setDownloading] = useState(false);
-  const active = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      active.current?.abort();
-      active.current = null;
-      setDownloading(false);
-    },
-    [],
-  );
+  const pending = useAbortController();
 
   async function download(
     name: string,
     loadFiles: (signal: AbortSignal) => ArchiveFile[] | Promise<ArchiveFile[]>,
     maxFiles = MAX_ARCHIVE_FILES,
   ): Promise<boolean> {
-    const controller = new AbortController();
-    active.current = controller;
+    const controller = pending.start();
+    controller.signal.addEventListener(
+      "abort",
+      () => {
+        if (!pending.isActive()) setDownloading(false);
+      },
+      { once: true },
+    );
     setDownloading(true);
     try {
       const files = await loadFiles(controller.signal);
@@ -84,8 +83,7 @@ export function useFilesArchiveDownload(
       if (!controller.signal.aborted) toast.error(t("failed"));
       return false;
     } finally {
-      if (active.current === controller) {
-        active.current = null;
+      if (pending.release(controller)) {
         setDownloading(false);
       }
     }

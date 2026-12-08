@@ -1,8 +1,12 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useJobsTwoPaneFitObserver } from "./use-jobs-two-pane-fit-observer";
+import {
+  JOBS_PANES_ATTRIBUTE,
+  JOBS_TWO_PANE_MIN_WIDTH,
+  useJobsTwoPaneFit,
+} from "./use-jobs-two-pane-fit";
 
-describe("useJobsTwoPaneFitObserver", () => {
+describe("useJobsTwoPaneFit", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     document.body.innerHTML = "";
@@ -11,7 +15,7 @@ describe("useJobsTwoPaneFitObserver", () => {
 
   it("observes the marked jobs panes row, updates fit state from contentRect.width, and disconnects on unmount", () => {
     const row = document.createElement("div");
-    row.setAttribute("data-jobs-panes", "");
+    row.setAttribute(JOBS_PANES_ATTRIBUTE, "");
     document.body.appendChild(row);
 
     const observers: Array<{
@@ -46,7 +50,7 @@ describe("useJobsTwoPaneFitObserver", () => {
 
     const captured: { fits: boolean | null } = { fits: null };
     function Probe() {
-      captured.fits = useJobsTwoPaneFitObserver();
+      captured.fits = useJobsTwoPaneFit();
       return null;
     }
 
@@ -56,12 +60,12 @@ describe("useJobsTwoPaneFitObserver", () => {
     expect(observers[0]?.observe).toHaveBeenCalledWith(row);
 
     act(() => {
-      observers[0]?.fire(895);
+      observers[0]?.fire(JOBS_TWO_PANE_MIN_WIDTH - 1);
     });
     expect(captured.fits).toBe(false);
 
     act(() => {
-      observers[0]?.fire(896);
+      observers[0]?.fire(JOBS_TWO_PANE_MIN_WIDTH);
     });
     expect(captured.fits).toBe(true);
 
