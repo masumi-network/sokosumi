@@ -48,6 +48,7 @@ import {
 } from "./placement.js";
 
 import {
+  createCanonicalSchemas,
   createRecord,
   type MoveDelta,
   placementRecord,
@@ -871,14 +872,7 @@ export async function move(
         `Preprod: ${clone.length} DDL statements. Native key creation also locks referenced shared tables (SHARE ROW EXCLUSIVE).`,
       );
     }
-    await time("Create schemas", async () => {
-      for (const schema of ["shared", "mainnet", "preprod"]) {
-        await db.query(
-          `CREATE SCHEMA ${quote(schema)} AUTHORIZATION pg_database_owner`,
-        );
-        await db.query(`GRANT USAGE ON SCHEMA ${quote(schema)} TO PUBLIC`);
-      }
-    });
+    await time("Create schemas", () => createCanonicalSchemas(db));
     await time("Relocate objects in place", async () => {
       for (const row of objects) {
         try {

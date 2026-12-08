@@ -13,6 +13,7 @@ import {
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
   cmoUsesGtmChannelWeighting,
+  cmoUsesTrendRadar,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   normalizeCmoChannelKey,
@@ -112,6 +113,7 @@ import {
   readCmoSitePages,
 } from "@/services/cmo-site-pages.service";
 import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
+import { buildChannelTrendFormatMap } from "@/services/cmo-trend-packet.service";
 import {
   findStyleReferences,
   infographicSuits,
@@ -562,6 +564,8 @@ export interface ChunkExtras {
   skill?: string;
   /** Opt-in GTM buyer archetype and channel-tier focus for this chunk's network. */
   gtmGuidance?: string;
+  /** Opt-in Trend Radar rising formats and breakout structures for this chunk's network. */
+  trendGuidance?: string;
   /** Each offer piece's line: its action and where its link goes. */
   offers?: ReadonlyMap<string, string>;
 }
@@ -577,6 +581,7 @@ export function cmoChunkPrompt(
   return [
     extras.skill ?? "",
     extras.gtmGuidance ?? "",
+    extras.trendGuidance ?? "",
     lead.length > 0
       ? [
           "Lead with this proof in these pieces, so the month spreads its customers and results (any other proof in your brief may follow):",
@@ -1227,6 +1232,28 @@ export async function writeCmoMonthPieces(
             role: channelRoleOf.get(normalizeCmoChannelKey(channel)),
           }) || undefined
         : undefined;
+    const channelTrendFormats = cmoUsesTrendRadar(botVersion)
+      ? await buildChannelTrendFormatMap({
+          projectId: cuso.projectId,
+          channels: [...new Set(batch.map((piece) => piece.channel))],
+        }).catch((error) => {
+          emitCoreWarning(
+            {
+              operation: "cmo_writer_trend_formats",
+              project: { id: cuso.projectId },
+            },
+            {
+              message: "Could not build channel trend format guidance",
+              why: "Trend Radar channel format query threw",
+              fix: "Month writer continues without Trend Radar format guidance.",
+            },
+            { failure: messageSafeErrorFields(error) },
+          );
+          return new Map<string, string>();
+        })
+      : new Map<string, string>();
+    const trendGuidanceOf = (channel: string) =>
+      channelTrendFormats.get(normalizeCmoChannelKey(channel)) || undefined;
     const byId = new Map(batch.map((piece) => [piece.id, piece]));
     // Every style reference the month already uses: each piece gets its own.
     const usedStyles = new Set(
@@ -1942,6 +1969,7 @@ export async function writeCmoMonthPieces(
           cmoChunkPrompt(chunk, failedMedia, none, chunkLead, said, {
             skill: skillOf(chunk[0]!.channel),
             gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
+            trendGuidance: trendGuidanceOf(chunk[0]!.channel),
             offers,
           }),
           deadline,
@@ -1982,6 +2010,7 @@ export async function writeCmoMonthPieces(
             cmoChunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
               skill: skillOf(chunk[0]!.channel),
               gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
+              trendGuidance: trendGuidanceOf(chunk[0]!.channel),
               offers,
             }),
             deadline,
@@ -2075,6 +2104,7 @@ export async function writeCmoMonthPieces(
             cmoChunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
               skill: skillOf(chunk[0]!.channel),
               gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
+              trendGuidance: trendGuidanceOf(chunk[0]!.channel),
               offers,
             }),
             deadline,

@@ -3811,4 +3811,21 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
       },
     });
   });
+
+  it("renders per-channel Trend Radar format guidance in cmoChunkPrompt when supplied", () => {
+    const prompt = cmoChunkPrompt(
+      [piece("t1", { channel: "tiktok", format: "video" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        trendGuidance:
+          "Proven formats working right now on tiktok: split_screen + before_after",
+      },
+    );
+    expect(prompt).toContain(
+      "Proven formats working right now on tiktok: split_screen + before_after",
+    );
+  });
 });

@@ -30,6 +30,9 @@ vi.mock("@sokosumi/soko-bot", async (importOriginal) => {
 const recentCompetitorMoves = vi.hoisted(() =>
   vi.fn(async () => [] as unknown[]),
 );
+const buildDailyTrendPacket = vi.hoisted(() =>
+  vi.fn(async () => ({ markdown: "", breakoutCount: 0, risingFormatCount: 0 })),
+);
 const buildMonthlyTrendPacket = vi.hoisted(() =>
   vi.fn(async () => ({ markdown: "", breakoutCount: 0, risingFormatCount: 0 })),
 );
@@ -40,6 +43,7 @@ vi.mock("@/services/competitor-feed.service", () => ({
   recentCompetitorMoves,
 }));
 vi.mock("@/services/cmo-trend-packet.service", () => ({
+  buildDailyTrendPacket,
   buildMonthlyTrendPacket,
   buildWeeklyTrendPacket,
 }));
@@ -471,6 +475,32 @@ describe("buildCmoBeatPacket", () => {
       );
       expect(failOpenMonthly.skip).toBe(false);
       expect(failOpenMonthly.packet).not.toContain("What's Working Right Now");
+
+      buildDailyTrendPacket.mockResolvedValueOnce({
+        markdown:
+          "## Breaking Formats (last 72h)\n- [tiktok · global] @duolingo (6.4x baseline)",
+        breakoutCount: 1,
+        risingFormatCount: 0,
+      });
+      const onDaily = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(onDaily.skip).toBe(false);
+      expect(onDaily.packet).toContain("## Breaking Formats (last 72h)");
+      expect(buildDailyTrendPacket).toHaveBeenCalledWith({
+        projectId: "project-1",
+        now,
+      });
+
+      expectCoreLog("warn", "Could not build daily trend packet");
+      buildDailyTrendPacket.mockRejectedValueOnce(new Error("db timeout"));
+      const failOpenDaily = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-daily-run",
+      );
+      expect(failOpenDaily.skip).toBe(false);
+      expect(failOpenDaily.packet).not.toContain(
+        "## Breaking Formats (last 72h)",
+      );
     } finally {
       versionOverride.current = null;
     }

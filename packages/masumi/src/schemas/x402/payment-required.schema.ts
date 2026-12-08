@@ -382,14 +382,16 @@ export function normalizeX402PaymentRequired(
  * Rebuilds the forwarded 402 with a SINGLE `accepts` entry — the one Soko
  * verified against the agent's registered payment sources.
  *
- * Fund-diversion defence in depth, not a live-exploit fix. `POST /x402/pay`
- * receives the whole `paymentRequired` payload and the NODE decides which
- * entry it signs; nothing node-side constrains `payTo`. Two Soko-side fences
+ * Fund-diversion defence. `POST /x402/pay` receives the whole
+ * `paymentRequired` payload and the NODE decides which entry it signs;
+ * nothing node-side constrains `payTo`. On the task paths two Soko-side fences
  * already narrow that: `verifyX402DemandAgainstAgentSources` refuses a 402
  * whose same-`(network, asset)` entries disagree on `payTo`/`amount`, and the
- * pay call sends `preferredNetwork` + `preferredAsset`. The residual gap is
- * an entry for a DIFFERENT asset on the same chain: it never meets the
- * same-pair fence, so it is filtered only if the node honours
+ * pay call sends `preferredNetwork` + `preferredAsset`. The Job hire lets the
+ * verifier ignore same-pair entries for another `payTo`, so there this
+ * narrowing is the only pre-sign fence against them: do not remove it. The
+ * residual gap is an entry for a DIFFERENT asset on the same chain: it never
+ * meets the same-pair fence, so it is filtered only if the node honours
  * `preferredAsset` — a fail-open-on-version-skew dependency on a node the
  * caller does not deploy. Handing the node one entry makes its selection rule
  * irrelevant.

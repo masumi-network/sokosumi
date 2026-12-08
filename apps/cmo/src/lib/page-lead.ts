@@ -326,8 +326,8 @@ export function trendsLead(data: {
   if (data.breakoutsCount > 0) {
     const line =
       data.risingCount > 0
-        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across multiple accounts right now.`
-        : `Repeatable formats from your market, ready for ${AGENT_NAME} to adapt for your business.`;
+        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across networks and in your market right now.`
+        : `Repeatable formats working across networks and in your market, ready for ${AGENT_NAME} to adapt for your business.`;
     return {
       kicker: scope,
       title: `${count(data.breakoutsCount, "breakout post", "breakout posts")} right now.`,

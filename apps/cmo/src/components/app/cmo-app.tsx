@@ -135,6 +135,11 @@ export interface CmoAppActions
     overview: CmoOverview | null;
     error: string | null;
   }>;
+  /** Returns a public read-only link for sharing the current strategy. */
+  shareStrategy?: () => Promise<{
+    shareUrl: string | null;
+    error: string | null;
+  }>;
   /** The owner's own monthly ad budget; Cuso re-plans around it. */
   setAdBudget: (
     monthly: number,
@@ -931,6 +936,7 @@ export function CmoApp({
                       if (result.overview) setOverview(result.overview);
                       return result.error;
                     }}
+                    onShare={actions.shareStrategy}
                   />
                 ) : view === "seo" ? (
                   <SeoPage

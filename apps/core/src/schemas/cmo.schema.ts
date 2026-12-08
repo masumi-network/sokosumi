@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import {
   CMO_BRAND_SECTION_KEYS,
+  CMO_GTM_MODELS,
   cmoReportUpdateInputSchema,
   cmoVideoSettingsSchema,
   marketingStrategyPlanSchema,
@@ -1229,3 +1230,30 @@ export const cmoResultsSchema = z
   })
   .openapi("CmoResults");
 export type CmoResults = z.infer<typeof cmoResultsSchema>;
+
+export const cmoStrategyShareSchema = z
+  .object({
+    token: z.string(),
+    shareUrl: z.string().url(),
+  })
+  .openapi("CmoStrategyShare");
+
+export const sharedCmoStrategySchema = z
+  .object({
+    businessName: z.string(),
+    websiteUrl: z.string(),
+    brandSummary: z.union([z.string(), z.null()]),
+    gtmModel: z.union([z.enum(CMO_GTM_MODELS), z.null()]),
+    alternatives: z.array(
+      z.object({
+        name: z.string(),
+        url: z.string().optional(),
+        note: z.string().optional(),
+      }),
+    ),
+    approved: z.boolean(),
+    createdAt: dateTimeSchema,
+    strategy: cmoPlanSchema,
+  })
+  .openapi("SharedCmoStrategy");
+export type SharedCmoStrategy = z.infer<typeof sharedCmoStrategySchema>;

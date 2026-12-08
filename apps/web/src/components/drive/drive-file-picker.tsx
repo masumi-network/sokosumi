@@ -18,6 +18,7 @@ import Image from "next/image";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
+import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,7 +32,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { canUseNextImageSrc } from "@/config/next-image";
-import { useDriveOrganizationName } from "@/hooks/effects/use-drive-organization-name";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import {

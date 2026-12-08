@@ -1226,6 +1226,8 @@ src/queries/push-devices.ts#refreshPushDevices|query-client|invalidateQueries|1
 src/queries/scoped-queries.ts#useScopedInfiniteQuery|query|useInfiniteQuery|1
 src/queries/scoped-queries.ts#useScopedQuery|query|useQuery|1
 src/queries/workspace-tags.ts#useWorkspaceTags|query-wrapper|useScopedQuery|1
+src/app/(app)/drive/components/use-drive-tasks-filter-coworkers.ts#useDriveTasksFilterCoworkers|query-wrapper|useScopedQuery|1
+src/components/drive/use-drive-organization-name.ts#useDriveOrganizationName|query-wrapper|useScopedQuery|1
 `,
   request: `
 src/app/(app)/documents/[id]/_lib/private-cached-document.ts#getPrivateCachedDocument|use cache: private|use cache: private|1
