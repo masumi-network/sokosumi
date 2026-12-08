@@ -105,12 +105,18 @@ for (const { name: size, ...viewport } of PROJECTS) {
 
       // The sentence was parsed: the title alone, tomorrow 10–11 AM.
       await entry.first().click();
+      // Tomorrow's calendar day in Los Angeles, safe across a DST change.
+      const today = new Date().toLocaleDateString("en-CA", {
+        timeZone: "America/Los_Angeles",
+      });
+      const next = new Date(`${today}T12:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
       const tomorrow = new Intl.DateTimeFormat("en-US", {
         weekday: "long",
         month: "short",
         day: "numeric",
-        timeZone: "America/Los_Angeles",
-      }).format(Date.now() + 24 * 60 * 60 * 1000);
+        timeZone: "UTC",
+      }).format(next);
       const details = page.getByRole("complementary", {
         name: "Entry details",
       });
