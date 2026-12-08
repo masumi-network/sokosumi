@@ -4,7 +4,7 @@ import {
   VendorGrantStatus,
 } from "@sokosumi/database";
 import { Hono } from "hono";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EnvVariables } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
@@ -143,7 +143,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-let workspacesRouter: Hono<EnvVariables>;
+const { default: workspacesRouter } = await import("./index");
 
 function createApp(authContext: AuthenticationContext) {
   const app = new Hono<EnvVariables>();
@@ -158,11 +158,6 @@ function createApp(authContext: AuthenticationContext) {
 }
 
 describe("GET /workspaces/calendar", () => {
-  beforeAll(async () => {
-    const module = await import("./index");
-    workspacesRouter = module.default;
-  });
-
   beforeEach(() => {
     vi.clearAllMocks();
     coworkerFindFirstMock.mockResolvedValue({ id: "coworker_123" });
