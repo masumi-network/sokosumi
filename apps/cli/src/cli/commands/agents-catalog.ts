@@ -11,6 +11,11 @@ export const AGENTS_COMMAND_CATALOG = [
     usage:
       "AGENT_ID --input-json JSON|--input-file FILE [--max-credits N] [--name NAME]",
   },
+  {
+    command: "agents x402-hire",
+    usage:
+      "AGENT_ID --resource URL --max-credits N [--method GET|POST] [--input-json JSON|--input-file FILE] [--idempotency-key KEY] [--name NAME]",
+  },
   { command: "agents get", usage: "AGENT_ID", operation: "GET /agents/{id}" },
   {
     command: "agents jobs",
