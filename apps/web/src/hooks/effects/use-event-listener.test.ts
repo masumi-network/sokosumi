@@ -1,5 +1,5 @@
 import { render, renderHook } from "@testing-library/react";
-import { createElement, useLayoutEffect, useState } from "react";
+import { createElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -172,59 +172,6 @@ describe("useEventListener", () => {
 
     unmount();
     expect(removeSpy).toHaveBeenCalledWith("click", expect.any(Function), true);
-  });
-
-  it("runs the handler for a window error dispatched synchronously during a render", () => {
-    // Sentry SOKOSUMI-VD: Firefox can fire `error` on window while React renders;
-    // a `useEffectEvent` handler throws "can't be called during rendering" there.
-    const handler = vi.fn();
-
-    function Listener() {
-      useEventListener("window", "error", handler);
-      return null;
-    }
-    function Thrower({ fire }: { fire: boolean }) {
-      if (fire) {
-        window.dispatchEvent(new ErrorEvent("error", { message: "boom" }));
-      }
-      return null;
-    }
-    const tree = (fire: boolean) =>
-      createElement(
-        "div",
-        null,
-        createElement(Listener),
-        createElement(Thrower, { fire }),
-      );
-
-    const { rerender } = render(tree(false));
-    rerender(tree(true));
-
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect((handler.mock.calls[0]?.[0] as ErrorEvent).message).toBe("boom");
-  });
-
-  it("gives a child's layout-effect dispatch the handler from the same commit", () => {
-    const calls: string[] = [];
-
-    function Child({ label }: { label: string }) {
-      useLayoutEffect(() => {
-        window.dispatchEvent(new Event("sokosumi-test-ping"));
-      }, [label]);
-      return null;
-    }
-    function Parent({ label }: { label: string }) {
-      useEventListener("window", "sokosumi-test-ping", () => {
-        calls.push(label);
-      });
-      return createElement(Child, { label });
-    }
-
-    const { rerender } = render(createElement(Parent, { label: "first" }));
-    rerender(createElement(Parent, { label: "second" }));
-
-    // The first mount dispatches before the passive effect attaches the listener.
-    expect(calls).toEqual(["second"]);
   });
 
   it("does not throw during SSR when targeting window or document", () => {

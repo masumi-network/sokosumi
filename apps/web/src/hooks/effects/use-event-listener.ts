@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-
-import { useLatestRef } from "./use-latest-ref";
+import { useEffect, useEffectEvent } from "react";
 
 export type EventListenerTarget =
   | "window"
@@ -58,10 +56,7 @@ export function useEventListener(
   handler: (event: never) => void,
   options?: boolean | AddEventListenerOptions,
 ): void {
-  // Not `useEffectEvent`: the browser can dispatch some events synchronously
-  // while React renders (Firefox fires window `error` mid-render), and a
-  // `useEffectEvent` function throws when called during rendering.
-  const handlerRef = useLatestRef(handler);
+  const onEvent = useEffectEvent(handler);
   const isBooleanOptions = typeof options === "boolean";
   const capture = isBooleanOptions ? options : options?.capture;
   const passive = isBooleanOptions ? undefined : options?.passive;
@@ -73,7 +68,7 @@ export function useEventListener(
     if (!resolved) return;
 
     const listener: EventListener = (evt) => {
-      handlerRef.current(evt as never);
+      onEvent(evt as never);
     };
 
     let listenerOptions: boolean | AddEventListenerOptions | undefined;
@@ -105,14 +100,5 @@ export function useEventListener(
         resolved.removeEventListener(event, listener, capture);
       }
     };
-  }, [
-    target,
-    event,
-    isBooleanOptions,
-    capture,
-    passive,
-    once,
-    signal,
-    handlerRef,
-  ]);
+  }, [target, event, isBooleanOptions, capture, passive, once, signal]);
 }

@@ -37,7 +37,7 @@ describe("useLatestRef", () => {
 
     rerender(<Probe value="second" />);
     // During the second render the ref still held the previous committed value;
-    // the insertion effect updated it only once the render committed.
+    // the layout effect updated it only once the render committed.
     expect(observedDuringRender).toEqual(["first", "first"]);
     expect(exposed.ref?.current).toBe("second");
   });
