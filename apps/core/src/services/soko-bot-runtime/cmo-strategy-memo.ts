@@ -35,8 +35,15 @@ export function extractCmoOwnerDirectives(
 ): CmoOwnerDirectives {
   if (!prior) return { bullets: [], ownerLeftOut: [] };
   const bullets: string[] = [];
+  const activeChannels = new Set(
+    (prior.channels ?? []).map((item) => item.channel.toLowerCase()),
+  );
   const ownerLeftOut = (prior.leftOut ?? [])
-    .filter((item) => OWNER_LEFT_OUT_RE.test(item.why))
+    .filter(
+      (item) =>
+        OWNER_LEFT_OUT_RE.test(item.why) &&
+        !activeChannels.has(item.channel.toLowerCase()),
+    )
     .map((item) => ({
       channel: item.channel.toLowerCase(),
       why: item.why.trim(),
