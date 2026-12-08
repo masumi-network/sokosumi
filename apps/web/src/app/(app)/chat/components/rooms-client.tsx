@@ -99,6 +99,7 @@ import { formatDaySeparator } from "@/app/chat/utils/date-utils";
 import {
   applyFullChatRoomMessageEvent,
   applyThreadUnreadReplyCounts,
+  keepKnownSignal,
   mergeMessagesWithStreamOverlay,
   mergeRoomMessages,
 } from "@/app/chat/utils/merge-room-messages";
@@ -1471,7 +1472,7 @@ function RoomView({
         if (current?.id !== message.id) {
           return current;
         }
-        return isHardDelete ? null : message;
+        return isHardDelete ? null : keepKnownSignal(current, message);
       });
 
       if (route.mergeIntoOpenThread) {

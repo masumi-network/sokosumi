@@ -31,6 +31,78 @@ const baseMessage = {
 const fullEventTypes = ["create", "update", "delete"] as const;
 
 describe("chatRoomMessageEventDataSchema", () => {
+  const signal = {
+    tags: ["commitment"],
+    probabilities: { commitment: 0.91 },
+    addressedUserIds: [],
+    commitmentDueAt: "2026-08-07T23:59:59.999Z",
+    loopClosedAt: null,
+    loopTaskId: null,
+    correctedTags: [],
+  };
+  function applyUpdate(
+    rows: ReturnType<typeof hydrateChatRoomMessageFromRealtime>[],
+    data: unknown,
+  ) {
+    const parsed = chatRoomMessageEventDataSchema.parse(data);
+    if (!("message" in parsed)) throw new Error("Expected full update");
+    return applyFullChatRoomMessageEvent(rows, {
+      eventType: "update",
+      message: hydrateChatRoomMessageFromRealtime(parsed.message),
+    });
+  }
+
+  it("shows the tags Core sends once it has tagged a message", () => {
+    const [row] = applyUpdate(
+      [hydrateChatRoomMessageFromRealtime(baseMessage)],
+      {
+        eventType: "update",
+        message: { ...baseMessage, signal },
+      },
+    );
+    expect(row?.signal).toEqual({
+      ...signal,
+      commitmentDueAt: new Date(signal.commitmentDueAt),
+    });
+  });
+
+  it("keeps a message's tags when an update carries a malformed signal", () => {
+    const [tagged] = applyUpdate(
+      [hydrateChatRoomMessageFromRealtime(baseMessage)],
+      {
+        eventType: "update",
+        message: { ...baseMessage, signal },
+      },
+    );
+    const [row] = applyUpdate([tagged], {
+      eventType: "update",
+      message: {
+        ...baseMessage,
+        content: "edited",
+        signal: { commitmentDueAt: null, loopClosedAt: null },
+      },
+    });
+    expect(row?.content).toBe("edited");
+    expect(row?.signal?.tags).toEqual(["commitment"]);
+  });
+
+  it("keeps a message's open loop when an update carries a date that is not one", () => {
+    const [tagged] = applyUpdate(
+      [hydrateChatRoomMessageFromRealtime(baseMessage)],
+      { eventType: "update", message: { ...baseMessage, signal } },
+    );
+    const [row] = applyUpdate([tagged], {
+      eventType: "update",
+      message: {
+        ...baseMessage,
+        content: "edited",
+        signal: { ...signal, loopClosedAt: "soon" },
+      },
+    });
+    expect(row?.content).toBe("edited");
+    expect(row?.signal?.loopClosedAt).toBeNull();
+  });
+
   it("replaces a live placeholder with its completed result cards", () => {
     const resultPreviews = [
       {

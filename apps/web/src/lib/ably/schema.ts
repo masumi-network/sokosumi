@@ -1,4 +1,5 @@
 import {
+  ChatSignalTag,
   NotificationKind,
   SokosumiJobStatus,
   SokosumiNetwork,
@@ -78,6 +79,18 @@ const chatRoomMessageUnfurlEventSchema = z.object({
   siteName: z.string().nullable(),
 });
 
+const chatSignalTagSchema = z.enum(ChatSignalTag);
+
+const chatMessageSignalEventSchema = z.object({
+  tags: z.array(chatSignalTagSchema),
+  probabilities: z.partialRecord(chatSignalTagSchema, z.number()),
+  addressedUserIds: z.array(z.string()),
+  commitmentDueAt: z.iso.datetime().nullable(),
+  loopClosedAt: z.iso.datetime().nullable(),
+  loopTaskId: z.string().nullable(),
+  correctedTags: z.array(chatSignalTagSchema),
+});
+
 /** Full message DTO carried on create / update / delete Ably events. */
 const chatRoomMessageFullEventMessageSchema = z
   .object({
@@ -108,6 +121,10 @@ const chatRoomMessageFullEventMessageSchema = z
     // Group names must still parse.
     groupNameChange: z.unknown().nullable().optional(),
     unfurls: z.array(chatRoomMessageUnfurlEventSchema).max(3).nullable(),
+    // Jev's tags. Core sends an update once a message is tagged. A signal this
+    // Web cannot read (an older Core, a tag it does not know yet) counts as
+    // left out, so the row keeps the tags it has.
+    signal: chatMessageSignalEventSchema.nullable().optional().catch(undefined),
   })
   .passthrough();
 
