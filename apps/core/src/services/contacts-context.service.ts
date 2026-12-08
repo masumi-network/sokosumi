@@ -9,11 +9,6 @@ import prisma from "@/lib/db/prisma";
 
 const MAX_KNOWN_BY = 3;
 
-interface MeetingContact {
-  id: string;
-  role: string | null;
-}
-
 export interface MeetingParticipantContact {
   id: string;
   name: string;
@@ -64,29 +59,6 @@ export function inviteNamesPerson(
     contact.kind === "PERSON" &&
     inviteName.trim().toLowerCase() === contact.name.trim().toLowerCase()
   );
-}
-
-/** Add a role and detail link only when Contacts and this invitation identify the same person. */
-export async function confirmedMeetingContacts(
-  workspaceId: string,
-  guests: readonly MailAddress[],
-): Promise<Map<string, MeetingContact>> {
-  const names = new Map(
-    guests.flatMap(({ email, name }) => (name ? [[email, name] as const] : [])),
-  );
-  const matches = new Map<string, MeetingContact>();
-  if (!names.size) return matches;
-  const channels = await meetingContactMailboxes(workspaceId, [
-    ...names.keys(),
-  ]);
-  for (const { value, contact } of channels) {
-    if (!inviteNamesPerson(names.get(value), contact)) continue;
-    const role = [contact.role, contact.organization]
-      .filter(Boolean)
-      .join(" @ ");
-    matches.set(value, { id: contact.id, role: role || null });
-  }
-  return matches;
 }
 
 /**

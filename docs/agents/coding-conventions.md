@@ -36,7 +36,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
 - **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.
-- **Dead exports.** Check runtime callers before removing an export, including dynamic imports and package entry points that can escape a symbol search. Keep test-only aliases in tests and preserve assertions on production behavior.
+- **Dead exports.** Check runtime callers before removing an export, including dynamic imports and package entry points that can escape a symbol search. Keep test-only aliases in tests and preserve assertions on production behavior. An export whose only caller is its own test is dead: delete both, plus whatever only it called, and move any assertion on a shared path to a live caller.
 - **Promise ownership.** Return or await promises so the caller can handle failures. Handle background rejections where the work starts, clear failed cached initializations so callers can retry, and deliver upstream read failures to the stream consumer.
 
 ### Linting & Formatting
