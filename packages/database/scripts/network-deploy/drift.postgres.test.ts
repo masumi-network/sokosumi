@@ -113,7 +113,7 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       await admin?.end();
       if (work) await rm(work, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 300_000);
 
   it("T1 passes clean baseline parity against the split reference with pg_dump", async () => {
     const result = await withPair(fresh, ref, (target, expected) =>

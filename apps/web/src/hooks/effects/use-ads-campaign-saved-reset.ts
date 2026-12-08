@@ -1,12 +1,13 @@
 "use client";
 
-import { type RefObject, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-export function useAdsCampaignSavedReset(
-  savedRef: RefObject<boolean>,
-  onStartOver?: () => void,
-) {
+export function useAdsCampaignSavedReset(onStartOver?: () => void) {
   const [saved, setSaved] = useState(false);
+  const savedRef = useRef(false);
+  const startOver = useEffectEvent(() => {
+    onStartOver?.();
+  });
 
   // Next keeps a visited page mounted but hidden and re-runs its effects when
   // it shows again. After a save, the page starts over (a create empty, an
@@ -15,7 +16,7 @@ export function useAdsCampaignSavedReset(
     if (!savedRef.current) return;
     savedRef.current = false;
     setSaved(false);
-    onStartOver?.();
+    startOver();
   }, []);
 
   function markSaved() {
