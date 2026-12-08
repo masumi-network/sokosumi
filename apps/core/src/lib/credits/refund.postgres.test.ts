@@ -795,6 +795,14 @@ async function observe(
   act: () => Promise<unknown>,
 ) {
   const before = await world.rows();
+  // The call window starts strictly after every earlier row.
+  const latestBefore = Math.max(
+    0,
+    ...before.transactions.map((row) => row.createdAt.getTime()),
+  );
+  while (Date.now() <= latestBefore) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
   const call = { start: new Date(), end: new Date() };
   const { outcome, log: sentWithProbe } = await loaded.observing(async () => {
     call.start = new Date();
@@ -1555,12 +1563,22 @@ async function waiterOn(heldPid: number): Promise<string> {
   await client.connect();
   try {
     for (let tries = 0; tries < 120; tries += 1) {
-      const { rows } = await client.query<{ query: string }>(
-        `SELECT query FROM pg_stat_activity WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
+      const { rows: blocked } = await client.query<{ pid: number }>(
+        `SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
         [heldPid],
       );
-      const [row] = rows;
-      if (row) return row.query.replace(/\s+/g, " ").slice(0, 60);
+      const [waiter] = blocked;
+      if (waiter) {
+        // Read `query` in a new snapshot after `pg_blocking_pids` observed the
+        // block, so a single `pg_stat_activity` scan cannot pair the live lock
+        // wait with the previous statement.
+        const { rows } = await client.query<{ query: string }>(
+          `SELECT query FROM pg_stat_activity WHERE pid = $1::int AND state = 'active' AND wait_event_type = 'Lock' AND $2::int = ANY(pg_blocking_pids(pid))`,
+          [waiter.pid, heldPid],
+        );
+        const [row] = rows;
+        if (row) return row.query.replace(/\s+/g, " ").slice(0, 60);
+      }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error("Nobody waited for the held transaction");
