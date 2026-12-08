@@ -23,7 +23,10 @@ import {
 } from "@/lib/utils/drive-file-upload.client";
 import { fetchFileResource } from "@/lib/utils/file-search.client";
 import { invalidateDrive } from "@/queries/drive";
-import { taskResultDocumentName } from "./task-result-document-name";
+import {
+  demoteHeadings,
+  taskResultDocumentName,
+} from "./task-result-document-text";
 
 /**
  * The Task a saved Document comes from: its name titles the file, the file joins its project, and it goes to
@@ -97,7 +100,7 @@ export function TaskResultDocument({
         link,
         date: format.dateTime(new Date(), { dateStyle: "medium" }),
       });
-      const body = `_${sourceLine}_\n\n${markdown.trim()}\n`;
+      const body = `_${sourceLine}_\n\n${demoteHeadings(markdown.trim())}\n`;
       for (let copy = 1; copy <= MAX_NAMES; copy += 1) {
         const name = taskResultDocumentName(
           source.title,
@@ -127,12 +130,15 @@ export function TaskResultDocument({
         if (!id) throw new Error("Document not finalized");
         setSavedId(id);
         const documentId = id;
-        toast.success(t(existed ? "exists" : "saved", { name }), {
-          action: {
-            label: t("open"),
-            onClick: () => router.push(`/documents/${documentId}`),
+        toast.success(
+          t(existed ? "exists" : "saved", { name: name.slice(0, -3) }),
+          {
+            action: {
+              label: t("open"),
+              onClick: () => router.push(`/documents/${documentId}`),
+            },
           },
-        });
+        );
         return;
       }
       throw new Error("No free name for the document");

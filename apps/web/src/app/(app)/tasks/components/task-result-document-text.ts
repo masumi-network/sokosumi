@@ -16,3 +16,18 @@ export function taskResultDocumentName(
   const suffix = copy > 1 ? ` ${copy}` : "";
   return `${identifier ? `${name} (${identifier})` : name}${suffix}.md`;
 }
+
+/**
+ * The result's headings one level deeper (`#` becomes `##`, `######` stays), so the Document title stays the
+ * top heading. Lines inside fenced code blocks are left as written.
+ */
+export function demoteHeadings(markdown: string): string {
+  let fenced = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced ? line : line.replace(/^(#{1,5}) /, "#$1 ");
+    })
+    .join("\n");
+}

@@ -25,7 +25,6 @@ const CORE = (() => {
 if (CORE.skip) process.stderr.write(`${CORE.skip}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const TASK_NAME = "Plan our spring launch week";
-const FILE_NAME = `${TASK_NAME}.md`;
 const RESULT = `# Launch week plan
 
 Here is a plan for the **spring launch week**.
@@ -148,7 +147,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
 
       await page.reload();
       const open = await saveAsDocument(page);
-      await page.getByText(`Saved “${FILE_NAME}” to Files.`).waitFor();
+      await page.getByText(`Saved “${TASK_NAME}” to Files.`).waitFor();
       const href = await open.getAttribute("href");
       assert.match(href ?? "", /^\/documents\/[^/]+$/);
       await page.screenshot({
@@ -158,7 +157,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       // After a reload the action is back; saving again finds the same file.
       await page.reload();
       const again = await saveAsDocument(page);
-      await page.getByText(`“${FILE_NAME}” is already in Files.`).waitFor();
+      await page.getByText(`“${TASK_NAME}” is already in Files.`).waitFor();
       assert.equal(await again.getAttribute("href"), href, "second copy");
 
       await again.click();

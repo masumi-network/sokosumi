@@ -8,7 +8,10 @@ import { TestQueryProvider } from "@/test/query-provider";
 import messages from "../../../../../messages/en.json";
 import { TaskResultAction } from "./task-result-action";
 import { TaskResultDocument } from "./task-result-document";
-import { taskResultDocumentName } from "./task-result-document-name";
+import {
+  demoteHeadings,
+  taskResultDocumentName,
+} from "./task-result-document-text";
 
 const m = vi.hoisted(() => ({
   success: vi.fn(),
@@ -79,6 +82,16 @@ it("names the file after the Task without path separators", () => {
   );
 });
 
+it("puts the result's headings one level under the Document title, code blocks untouched", () => {
+  expect(
+    demoteHeadings(
+      "# Plan\n\n## Goals\n\n###### Deep\n\n```sh\n# a comment\n```\n\nNot #a heading",
+    ),
+  ).toBe(
+    "## Plan\n\n### Goals\n\n###### Deep\n\n```sh\n# a comment\n```\n\nNot #a heading",
+  );
+});
+
 it("saves the result as a Markdown Document in the Task's workspace Files and then links to it", async () => {
   m.upload.mockResolvedValue({ resourceId: "doc-1" });
   renderAction();
@@ -92,7 +105,7 @@ it("saves the result as a Markdown Document in the Task's workspace Files and th
   expect(file.type).toBe("text/markdown");
   const text = await file.text();
   expect(text).toMatch(
-    /^_Saved from the task \[Q3 \\\[draft\\\] \\\\\]\(http:\/\/[^)]+\/tasks\/task-1\) on .+\._\n\n# Plan\n\n- ship\n$/,
+    /^_Saved from the task \[Q3 \\\[draft\\\] \\\\\]\(http:\/\/[^)]+\/tasks\/task-1\) on .+\._\n\n## Plan\n\n- ship\n$/,
   );
   expect(options).toEqual({
     scope: "org",
@@ -101,7 +114,7 @@ it("saves the result as a Markdown Document in the Task's workspace Files and th
     sourceTaskId: "task-1",
   });
   expect(m.success).toHaveBeenCalledWith(
-    `Saved “${NAME}” to Files.`,
+    "Saved “Q3 [draft] - (SOK-12)” to Files.",
     expect.anything(),
   );
   expect(screen.getByRole("link", { name: "Open document" })).toHaveAttribute(
@@ -132,7 +145,7 @@ it("opens this Task's Document already saved under that name instead of adding a
     resourceId: "doc-0",
   });
   expect(m.success).toHaveBeenCalledWith(
-    `“${NAME}” is already in Files.`,
+    "“Q3 [draft] - (SOK-12)” is already in Files.",
     expect.anything(),
   );
   expect(screen.getByRole("link", { name: "Open document" })).toHaveAttribute(
