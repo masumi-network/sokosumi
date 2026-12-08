@@ -2139,7 +2139,7 @@ export async function saveCmoStrategy(
       fitted: undefined,
       applyLog: undefined,
     });
-    // A channel the plan now runs is no longer a proposal.
+    // A channel the plan now runs is no longer a proposal or left out.
     const running = new Set(whole.channels.map((channel) => channel.channel));
     // The ad budget the owner set is theirs: Cuso's saves plan around it.
     const parsed = keepOwnerAds({
@@ -2158,6 +2158,7 @@ export async function saveCmoStrategy(
       proposals: whole.proposals.filter(
         (proposal) => !running.has(proposal.channel),
       ),
+      leftOut: prunePlannedFromLeftOut(whole.leftOut, whole.channels),
     });
     const previous = options.turnId ? before : null;
     const merged = previous
@@ -2430,6 +2431,17 @@ async function canonicalizePatchCalendarIds<
 
 function nonEmptyPatchString(value: string | undefined): string | undefined {
   return value !== undefined && value.trim().length > 0 ? value : undefined;
+}
+
+function prunePlannedFromLeftOut(
+  leftOut: MarketingStrategyPlan["leftOut"],
+  channels: MarketingStrategyPlan["channels"],
+): MarketingStrategyPlan["leftOut"] {
+  if (!leftOut || leftOut.length === 0) return leftOut;
+  const running = new Set(
+    channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  return leftOut.filter((item) => !running.has(item.channel.toLowerCase()));
 }
 
 function patchArrayField<T>(
@@ -2786,7 +2798,7 @@ export function patchPlan(
   const mergedBudget = mergePatchBudget(before.budget, budget, clearSet);
   const mergedFocus = mergePatchFocus(before.focus, focus, clearSet);
   const mergedStart = mergePatchStart(before.start, start, clearSet);
-  return marketingStrategyPlanSchema.parse({
+  const mergedPlan = marketingStrategyPlanSchema.parse({
     ...before,
     ...fields,
     ...(mergedMeasurement !== undefined
@@ -2802,6 +2814,10 @@ export function patchPlan(
     patched: [...patched.values()],
     applyLog: undefined,
   });
+  return {
+    ...mergedPlan,
+    leftOut: prunePlannedFromLeftOut(mergedPlan.leftOut, mergedPlan.channels),
+  };
 }
 
 /**

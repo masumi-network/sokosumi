@@ -182,26 +182,32 @@ const CHECKS_RESERVE_MS = 15_000;
 /** A repair round starts only while a chunk call and its saves still fit. */
 const REPAIR_START_MS = 60_000;
 
+const VOLUME_CHANNEL_ROLES = new Set(["supporting", "syndicated", "side"]);
+
 /**
  * Resolves the model, reasoning effort, and per-chunk timeout for
  * `write_month_pieces`. Frozen shipped versions keep `version.model` at `low`;
- * versions opted into `strongPostWriter: true` (with `strongModel`) run post
- * copywriting on `version.strongModel` at `medium`.
+ * versions opted into `strongPostWriter: true` (with `strongModel`) run
+ * primary/unspecified channel chunks on `version.strongModel` at `medium` and
+ * route supporting/syndicated volume channels to `version.model` at `low`.
  */
 export function cmoWriterModelConfig(
   version: Pick<
     SokoBotVersion,
     "model" | "strongModel" | "profile" | "strongPostWriter"
   >,
+  channelRole?: string | null,
 ): {
   modelId: string;
   reasoningEffort: "low" | "medium";
   chunkTimeoutMs: number;
 } {
+  const normalizedRole = channelRole?.trim().toLowerCase() ?? "";
   if (
     version.profile === "cmo" &&
     version.strongPostWriter === true &&
-    version.strongModel
+    version.strongModel &&
+    !VOLUME_CHANNEL_ROLES.has(normalizedRole)
   ) {
     return {
       modelId: version.strongModel,
@@ -1181,18 +1187,29 @@ export async function writeCmoMonthPieces(
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
     const proof = praise.points;
     const styles = referenceLibraryAvailable();
-    const writerConfig = cmoWriterModelConfig(
-      getSokoBotVersion(authorized.turn.versionId),
-    );
+    const botVersion = getSokoBotVersion(authorized.turn.versionId);
+    const writerConfig = cmoWriterModelConfig(botVersion);
     const { modelId, reasoningEffort, chunkTimeoutMs } = writerConfig;
-    const request = sokoBotModelRequest({
-      role: "agent",
-      model: modelId,
-      purpose: sokoBotTurnPurpose({
-        clientTurnId: turn.clientTurnId,
-        versionId: authorized.turn.versionId,
-      }),
+    const turnPurpose = sokoBotTurnPurpose({
+      clientTurnId: turn.clientTurnId,
+      versionId: authorized.turn.versionId,
     });
+    const requestByModel = new Map<
+      string,
+      ReturnType<typeof sokoBotModelRequest>
+    >();
+    const modelRequestFor = (targetModelId: string) => {
+      const cached = requestByModel.get(targetModelId);
+      if (cached) return cached;
+      const built = sokoBotModelRequest({
+        role: "agent",
+        model: targetModelId,
+        purpose: turnPurpose,
+      });
+      requestByModel.set(targetModelId, built);
+      return built;
+    };
+    const request = modelRequestFor(modelId);
     // cmo-v20: each piece's point and the offer pieces, before any chunk runs.
     const points = cmoMarksPoints(authorized.turn.versionId);
     const scopedOfferOnlyIds =
@@ -1237,7 +1254,6 @@ export async function writeCmoMonthPieces(
           writerInputFailed(null, authorized.turn.id, "industry"),
         )
       : null;
-    const botVersion = getSokoBotVersion(authorized.turn.versionId);
     const versionSkills = botVersion.skills;
     const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
     const channelRoleOf = new Map(
@@ -1246,6 +1262,16 @@ export async function writeCmoMonthPieces(
         channel.role,
       ]),
     );
+    const chunkModelFor = (channel: string) => {
+      const cfg = cmoWriterModelConfig(
+        botVersion,
+        channelRoleOf.get(normalizeCmoChannelKey(channel)),
+      );
+      return {
+        ...cfg,
+        request: modelRequestFor(cfg.modelId),
+      };
+    };
     const ownerPresenter = await hasConsentedCmoPresenter(cuso.projectId).catch(
       () => false,
     );
@@ -2024,12 +2050,13 @@ export async function writeCmoMonthPieces(
         const chunkIds = new Set(chunk.map((piece) => piece.id));
         const chunkLead = cmoChunkProof(proof, index, totalChunks);
         const channel = chunk[0]!.channel;
+        const chunkModel = chunkModelFor(channel);
         chunkProofByKey.set(index, chunkLead);
         for (const piece of chunk) pieceChunkKey.set(piece.id, index);
         return writeChunkWithRetry(
           input,
-          request,
-          modelId,
+          chunkModel.request,
+          chunkModel.modelId,
           system,
           cmoChunkPrompt(
             chunk,
@@ -2045,7 +2072,10 @@ export async function writeCmoMonthPieces(
             },
           ),
           deadline,
-          { reasoningEffort, chunkTimeoutMs },
+          {
+            reasoningEffort: chunkModel.reasoningEffort,
+            chunkTimeoutMs: chunkModel.chunkTimeoutMs,
+          },
         )
           .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
@@ -2079,12 +2109,13 @@ export async function writeCmoMonthPieces(
           const chunkKey = primaryChunks.length + index;
           const chunkLead = cmoChunkProof(proof, chunkKey, totalChunks);
           const channel = chunk[0]!.channel;
+          const chunkModel = chunkModelFor(channel);
           chunkProofByKey.set(chunkKey, chunkLead);
           for (const piece of chunk) pieceChunkKey.set(piece.id, chunkKey);
           return writeChunkWithRetry(
             input,
-            request,
-            modelId,
+            chunkModel.request,
+            chunkModel.modelId,
             system,
             cmoChunkPrompt(
               chunk,
@@ -2100,7 +2131,10 @@ export async function writeCmoMonthPieces(
               },
             ),
             deadline,
-            { reasoningEffort, chunkTimeoutMs },
+            {
+              reasoningEffort: chunkModel.reasoningEffort,
+              chunkTimeoutMs: chunkModel.chunkTimeoutMs,
+            },
           )
             .catch(chunkFailed(input.turnId, recordChunkFailure))
             .then((results) => saveInTurn(results, chunkIds));
@@ -2181,10 +2215,11 @@ export async function writeCmoMonthPieces(
       const repaired = await Promise.all(
         repairSpecs.map(({ chunk, lead }) => {
           const channel = chunk[0]!.channel;
+          const chunkModel = chunkModelFor(channel);
           return writeChunk(
             input,
-            request,
-            modelId,
+            chunkModel.request,
+            chunkModel.modelId,
             system,
             cmoChunkPrompt(
               chunk,
@@ -2200,7 +2235,10 @@ export async function writeCmoMonthPieces(
               },
             ),
             deadline,
-            { reasoningEffort, chunkTimeoutMs },
+            {
+              reasoningEffort: chunkModel.reasoningEffort,
+              chunkTimeoutMs: chunkModel.chunkTimeoutMs,
+            },
           )
             .catch(chunkFailed(input.turnId, recordChunkFailure))
             .then((results) => ({

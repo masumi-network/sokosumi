@@ -174,6 +174,7 @@ pnpm --filter @masumi_network/sokosumi sokosumi -- discover --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents input-schema AGENT_ID
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents hire AGENT_ID --input-json '{"query":"hello"}' --json
+pnpm --filter @masumi_network/sokosumi sokosumi -- agents x402-hire AGENT_ID --resource https://api.example.com/search --input-json '{"query":"hello"}' --max-credits 20 --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- coworkers list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- tasks list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- jobs list --json

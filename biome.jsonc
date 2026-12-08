@@ -52,7 +52,8 @@
       "preset": "none",
       "correctness": {
         "noUnusedImports": "error",
-        "noUnusedVariables": "error"
+        "noUnusedVariables": "error",
+        "useExhaustiveDependencies": "error"
       },
       "nursery": {
         "noFloatingPromises": "error",

@@ -349,7 +349,6 @@ async function hireAdmitted(
     normalized.accepts,
     resourceSources,
     listed.network,
-    { ignoreOtherPayTo: true },
   );
   if (demand.entry.scheme !== SUPPORTED_X402_SCHEME) {
     throw unprocessableEntity("Only the exact x402 scheme is supported");

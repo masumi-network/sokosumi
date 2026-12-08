@@ -6910,6 +6910,17 @@
           "registryName": "Nombre del registro",
           "registryDescription": "Descripción del registro",
           "blockchainIdentifier": "Identificador blockchain",
+          "visibility": {
+            "label": "Mostrar en el catálogo",
+            "shown": "Mostrado",
+            "hidden": "Oculto",
+            "saving": "Guardando…",
+            "shownSuccess": "Agente marcado como mostrado",
+            "hiddenSuccess": "Agente marcado como oculto",
+            "notOnlineHint": "No aparece mientras el agente está {status, select, OFFLINE {fuera de línea} DEREGISTERED {dado de baja} INVALID {en estado no válido} other {sin conexión}}.",
+            "preprodHint": "En Preprod, este interruptor no afecta a los agentes x402 y OpenAPI.",
+            "error": "No se pudo cambiar la visibilidad del agente"
+          },
           "overrideTitle": "Overrides de Sokosumi",
           "overrideDescription": "Deja un campo vacío para usar el valor del registro. Guardar aplica overrides; Borrar todo elimina la fila de override.",
           "resolvedTitle": "Vista previa resuelta",

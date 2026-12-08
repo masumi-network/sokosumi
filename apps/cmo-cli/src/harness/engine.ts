@@ -179,6 +179,25 @@ export interface CmoHarnessOptions {
   maxChatWaitRounds?: number;
 }
 
+/** The one split of a slash command line, shared by dispatch and masking. */
+export function parseSlashCommand(
+  line: string,
+): { cmd: string; rest: string } | null {
+  const match = /^(\/\S*)(?:\s+([\s\S]*))?$/.exec(line.trim());
+  if (!match?.[1]) return null;
+  return { cmd: match[1].toLowerCase(), rest: match[2]?.trim() ?? "" };
+}
+
+/**
+ * The line as the TUI shows it, live and in the transcript. Every argument of
+ * a command that takes a secret is masked, whatever its form; such a line is
+ * never kept in input history.
+ */
+export function redactInput(line: string): string {
+  const command = parseSlashCommand(line);
+  return command?.cmd === "/login" && command.rest ? "/login [redacted]" : line;
+}
+
 export function formatHelpText(): string {
   const rows = SLASH_COMMANDS.map(
     (cmd) => `  ${cmd.usage.padEnd(28)} ${cmd.description}`,
@@ -602,11 +621,7 @@ export class CmoHarness {
     line: string,
     callbacks: HarnessCallbacks,
   ): Promise<HarnessTurnResult> {
-    const spaceIdx = line.indexOf(" ");
-    const cmd = (
-      spaceIdx === -1 ? line : line.slice(0, spaceIdx)
-    ).toLowerCase();
-    const rest = spaceIdx === -1 ? "" : line.slice(spaceIdx + 1).trim();
+    const { cmd, rest } = parseSlashCommand(line) ?? { cmd: "", rest: "" };
 
     if (cmd === "/help" || cmd === "/?") {
       return { kind: "system", title: "Help", text: formatHelpText() };
@@ -644,7 +659,9 @@ export class CmoHarness {
       };
     }
     if (cmd === "/login") {
-      const tokenMatch = /^--token\s+(.+)$/.exec(rest);
+      const tokenMatch = /^--token(?:\s+|=)(.+)$/s.exec(rest);
+      if (rest && !tokenMatch?.[1])
+        throw new Error("Usage: /login [--token <token>]");
       const cusos = tokenMatch?.[1]
         ? await this.loginWithToken(tokenMatch[1])
         : await this.loginWithBrowser(callbacks);

@@ -4485,4 +4485,53 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(byId.get("new-launch-slot")?.draft).toBeUndefined();
     expect(byId.get("new-spoofed-social-id")?.status).toBe("idea");
   });
+
+  it("prunes restored channels from inherited leftOut on a whole-strategy turn save with empty leftOut", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({
+      ...strategy,
+      channels: [
+        { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+        { channel: "x", cadence: "6 a day", why: "Primary." },
+      ],
+      leftOut: [
+        { channel: "youtube", why: "Owner: Prioritize LinkedIn and X." },
+        { channel: "tiktok", why: "Owner: Prioritize LinkedIn and X." },
+        { channel: "facebook", why: "Owner: No Facebook for now." },
+      ],
+    });
+    turnFindUnique.mockResolvedValue({
+      clientTurnId: null,
+      userMessage: "Bring YouTube and TikTok back into the strategy.",
+      source: "CHAT",
+    });
+
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        channels: [
+          { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+          { channel: "x", cadence: "6 a day", why: "Primary." },
+          { channel: "youtube", cadence: "3 a week", why: "Restored." },
+          { channel: "tiktok", cadence: "3 a week", why: "Restored." },
+        ],
+        leftOut: [],
+      },
+      { turnId: "turn-restore-channels" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(
+      strategyRows.at(-1)?.plan,
+    );
+    expect(savedPlan.channels.map((item) => item.channel)).toEqual([
+      "linkedin",
+      "x",
+      "youtube",
+      "tiktok",
+    ]);
+    expect(savedPlan.leftOut).toEqual([
+      { channel: "facebook", why: "Owner: No Facebook for now." },
+    ]);
+  });
 });
