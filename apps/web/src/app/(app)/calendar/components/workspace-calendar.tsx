@@ -92,6 +92,7 @@ import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { CalendarAgenda } from "./calendar-agenda";
+import { CalendarCopyFreeTimes } from "./calendar-copy-free-times";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
 import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
 import { CalendarFoldPanel } from "./calendar-fold-panel";
@@ -1450,6 +1451,15 @@ function WorkspaceCalendarView({
               <Search aria-hidden className="size-4" />
             </Button>
           )}
+          {!embed && freeTimeRange && currentUserId ? (
+            <CalendarCopyFreeTimes
+              entries={items}
+              range={freeTimeRange}
+              timeZone={timeZone}
+              today={todayKey}
+              viewerId={currentUserId}
+            />
+          ) : null}
           {!embed ? (
             <CalendarShow
               agenda={view === "agenda"}

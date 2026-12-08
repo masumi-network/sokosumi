@@ -12728,6 +12728,15 @@
         "newEvent": "Neuer Termin",
         "clearSearch": "Suche leeren"
       },
+      "freeTimes": {
+        "title": "Freie Zeiten kopieren",
+        "hint": "Deine freie Zeit an Werktagen, 08:00–18:00, in den angezeigten Tagen. Es zählen nur Kalender, die Sokosumi sieht.",
+        "length": "{minutes, plural, =60 {1 Stunde} other {# Min.}}",
+        "zone": "Zeiten in {zone}",
+        "copied": "Freie Zeiten kopiert",
+        "copyFailed": "Freie Zeiten konnten nicht kopiert werden",
+        "none": "Keine freie Zeit in den angezeigten Tagen. Versuch die nächste Woche."
+      },
       "rail": {
         "manageCalendars": "Kalender verwalten",
         "people": "People",
