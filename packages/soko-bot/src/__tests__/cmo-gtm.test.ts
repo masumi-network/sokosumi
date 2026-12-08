@@ -201,7 +201,8 @@ describe("GTM-model channel weighting (opt-in)", () => {
       expect(version.gtmChannelWeighting, version.id).toBe(
         version.id === "cmo-v30" ||
           version.id === "cmo-v31" ||
-          version.id === "cmo-v32"
+          version.id === "cmo-v32" ||
+          version.id === "cmo-v33"
           ? true
           : undefined,
       );

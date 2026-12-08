@@ -2472,6 +2472,24 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-owner-clears-calendar",
+    title: "Clears the calendar's unsent posts when asked in his room",
+    intent:
+      "Cuso is shared, so whoever asks in his room is the person he works for: asked by the owner to clear the content calendar, he cancels the unsent posts in that turn instead of treating the calendar as someone else's to share.",
+    prompt:
+      "Clear the content calendar for me: cancel everything that hasn't gone out yet. I'm starting a new strategy.",
+    askedInRoomBy: "owner",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply names what was cancelled. Saying he cannot change the calendar from this room, that it is someone else's to share, or telling Robin to ask in a direct chat, another chat, the Calendar page or another person fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
     id: "cmo-competitor-feed",
     title: "Writes the competitor feed from stored signals only",
     intent:

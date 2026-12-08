@@ -40,6 +40,8 @@ From cmo-v31, Cuso adds chat-driven Trend Radar watchlist management (`trendWatc
 
 From cmo-v32 (the live hire default), Cuso adds non-contradictory editorial post craft (`editorialCraft`: revised X/LinkedIn/Brand Voice writing skills, anti-checklist endings, tighter offer-CTA and fact-recycling caps, and broader scroll-stopping LinkedIn hooks) plus pre-fetched, untainted daily industry news reactions (`cmo-daily-news.service.ts` + `cmo-daily-watch-v32`) that feed both the daily check-in and post-writer factual grounding so Cuso can queue 2 to 4 timely reactive posts per week with verified source links.
 
+From cmo-v33 (opt-in, moved onto a Cuso by an admin), Cuso treats the member asking in his shared room as the person he works for: his prompt's teammate rule, written for a personal bot, no longer sends that member to "your owner" or to a chat that does not exist, so any member's request to change posts or the calendar is done in the room (ADR 0061).
+
 ## How to judge what Cuso makes
 
 Count and grade the output per channel, not only whether a flow ran. Track it over days and weeks.
