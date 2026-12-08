@@ -162,15 +162,15 @@ body:has(.cookie-panel) .ob-hire {
     color 120ms;
 }
 
-.ob-who-button:hover,
+.ob-who-button:hover:not(:disabled),
 .ob-who-button[aria-expanded="true"] {
   border-color: var(--line);
   background: var(--surface);
   color: var(--foreground);
 }
 
-.ob-who-button:active {
-  background: var(--border);
+.ob-who-button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-who-button:focus-visible,
@@ -221,7 +221,7 @@ body:has(.cookie-panel) .ob-hire {
   padding: 8px 10px;
 }
 
-.ob-who-item:hover {
+.ob-who-item:hover:not(:disabled) {
   background: var(--surface);
 }
 
@@ -865,14 +865,14 @@ body:has(.cookie-panel) .ob-hire {
   transition: background-color 150ms;
 }
 
-.ob-tile:hover,
+.ob-tile:hover:not(:disabled),
 .ob-tile.open {
   background: var(--card);
 }
 
 /* Pressed, the row answers before the sheet does. */
-.ob-tile:active {
-  background: var(--border);
+.ob-tile:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-tile:focus-visible {
@@ -1002,20 +1002,27 @@ body:has(.cookie-panel) .ob-hire {
   cursor: pointer;
 }
 
-.ob-side-close:hover {
+.ob-side-close:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.ob-side-close:active {
+.ob-side-close:active:not(:disabled) {
   transform: translate(var(--offset), var(--offset));
   box-shadow: none;
-  background: var(--border);
+  background: var(--press);
 }
 
 .ob-side-close:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 3px;
+}
+
+.ob-side-close:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
 }
 
 .ob-side-body {
@@ -1382,8 +1389,8 @@ body:has(.cookie-panel) .ob-hire {
   transform: rotate(-135deg);
 }
 
-.ob-fullplan-head button:active {
-  background: var(--border);
+.ob-fullplan-head button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-fullplan-head button:focus-visible {
@@ -2125,14 +2132,19 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 /* A plan is a picker: no shadow; hover and the picked one draw the strong line and the tint. */
-.ob-plan-option:hover {
+.ob-plan-option:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.ob-plan-option:active {
+.ob-plan-option:active:not(:disabled) {
   transform: translate(1px, 1px);
-  background: var(--border);
+  background: var(--press);
+}
+
+.ob-plan-option:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .ob-plan-head {
