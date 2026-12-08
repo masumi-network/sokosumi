@@ -1578,6 +1578,12 @@ export const AdminAgentListItemSchema = {
                 'null'
             ]
         },
+        type: {
+            $ref: '#/components/schemas/AgentEntryType'
+        },
+        paymentType: {
+            $ref: '#/components/schemas/PaymentType'
+        },
         status: {
             $ref: '#/components/schemas/AgentStatus'
         },
@@ -1602,10 +1608,32 @@ export const AdminAgentListItemSchema = {
         'hasOverride',
         'displayName',
         'displayImage',
+        'type',
+        'paymentType',
         'status',
         'isShown',
         'createdAt',
         'updatedAt'
+    ]
+} as const;
+
+export const AgentEntryTypeSchema = {
+    type: 'string',
+    enum: [
+        'STANDARD',
+        'OPEN_API',
+        'X402',
+        'UNKNOWN'
+    ]
+} as const;
+
+export const PaymentTypeSchema = {
+    type: 'string',
+    enum: [
+        'WEB3_CARDANO_V1',
+        'WEB3_CARDANO_V2',
+        'NONE',
+        'UNKNOWN'
     ]
 } as const;
 
@@ -1920,26 +1948,6 @@ export const AdminAgentRegistrySchema = {
         'isShown',
         'createdAt',
         'updatedAt'
-    ]
-} as const;
-
-export const AgentEntryTypeSchema = {
-    type: 'string',
-    enum: [
-        'STANDARD',
-        'OPEN_API',
-        'X402',
-        'UNKNOWN'
-    ]
-} as const;
-
-export const PaymentTypeSchema = {
-    type: 'string',
-    enum: [
-        'WEB3_CARDANO_V1',
-        'WEB3_CARDANO_V2',
-        'NONE',
-        'UNKNOWN'
     ]
 } as const;
 

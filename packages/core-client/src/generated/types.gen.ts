@@ -289,11 +289,31 @@ export type AdminAgentListItem = {
     hasOverride: boolean;
     displayName: string;
     displayImage: string | null;
+    type: AgentEntryType;
+    paymentType: PaymentType;
     status: AgentStatus;
     isShown: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
+
+export const AgentEntryType = {
+    STANDARD: 'STANDARD',
+    OPEN_API: 'OPEN_API',
+    X402: 'X402',
+    UNKNOWN: 'UNKNOWN'
+} as const;
+
+export type AgentEntryType = typeof AgentEntryType[keyof typeof AgentEntryType];
+
+export const PaymentType = {
+    WEB3_CARDANO_V1: 'WEB3_CARDANO_V1',
+    WEB3_CARDANO_V2: 'WEB3_CARDANO_V2',
+    NONE: 'NONE',
+    UNKNOWN: 'UNKNOWN'
+} as const;
+
+export type PaymentType = typeof PaymentType[keyof typeof PaymentType];
 
 export const AgentStatus = {
     ONLINE: 'ONLINE',
@@ -356,24 +376,6 @@ export type AdminAgentRegistry = {
     createdAt: Date;
     updatedAt: Date;
 };
-
-export const AgentEntryType = {
-    STANDARD: 'STANDARD',
-    OPEN_API: 'OPEN_API',
-    X402: 'X402',
-    UNKNOWN: 'UNKNOWN'
-} as const;
-
-export type AgentEntryType = typeof AgentEntryType[keyof typeof AgentEntryType];
-
-export const PaymentType = {
-    WEB3_CARDANO_V1: 'WEB3_CARDANO_V1',
-    WEB3_CARDANO_V2: 'WEB3_CARDANO_V2',
-    NONE: 'NONE',
-    UNKNOWN: 'UNKNOWN'
-} as const;
-
-export type PaymentType = typeof PaymentType[keyof typeof PaymentType];
 
 export type AdminAgentMetadataOverride = {
     name: string | null;
