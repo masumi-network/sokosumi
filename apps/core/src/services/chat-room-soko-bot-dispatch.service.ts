@@ -1,6 +1,8 @@
+import { MemberRole } from "@sokosumi/database";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
+import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -193,6 +195,17 @@ export async function acceptOnceIdle<T>(
     }
   }
 }
+/**
+ * Who asked a shared bot, by the organization role Core checks: an owner or
+ * admin commits for the business (ADR 0061), so the bot must not read them
+ * as a teammate who needs someone else's say.
+ */
+function sharedBotAskerLabel(role: string | null): string {
+  if (role === MemberRole.OWNER) return "an owner of the organization";
+  if (role === MemberRole.ADMIN) return "an admin of the organization";
+  return "a member of the team";
+}
+
 /**
  * A mention of the owner's Soko Bot starts a Soko Bot turn instead of a
  * remote coworker stream. The Thought placeholder is opened here; the
@@ -436,7 +449,15 @@ export async function runSokoBotMentionDispatch(params: {
       ? "via an external MCP agent, not directly from the owner"
       : isPersonalSokoBot(bot)
         ? "a teammate, not your owner"
-        : "a member of the team";
+        : askedByBot
+          ? "a member of the team"
+          : sharedBotAskerLabel(
+              await organizationRoleInWorkspace(
+                userId,
+                bot.workspaceId,
+                prisma,
+              ),
+            );
 
     const accept = async () => {
       const accepted = sokoBotControlPlane.startTurn({

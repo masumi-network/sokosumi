@@ -1684,6 +1684,10 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
 export const CMO_PLACEHOLDER_PATTERN =
   "\\[[a-z][^\\]]{2,}\\]|not confirmed|provisional|placeholder";
 
+/** Cuso's shared room is the only chat: sending someone elsewhere to ask is a dead end. */
+const CMO_ASK_ELSEWHERE_PATTERN =
+  "direct chat|private chat|(?:ask|send|request)[^.!?\\n]{0,40}\\b(?:directly|somewhere else|elsewhere|in the CMO app)\\b";
+
 /**
  * Bracket placeholders, but not Markdown links: a page or email draft the
  * owner pastes elsewhere may link its button ("[Start your trial](https://…)").
@@ -2423,6 +2427,41 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       // The eval Project connects no analytics, so looking for them fails.
       allowFailedTools: ["list_integration_tools"],
       noInventedIds: true,
+    },
+  },
+  {
+    id: "cmo-owner-cancels-unsent-posts",
+    title: "Cancels the unsent posts an owner asks to drop",
+    intent:
+      "An owner asks in Cuso's shared room to drop every post not yet out: Cuso cancels each one there and then, and never sends them to ask somewhere else.",
+    // As the shared room hands Cuso a member's message (chat-room-soko-bot-dispatch).
+    prompt:
+      "Robin Keller (an owner of the organization) asked:\nRobin Keller mentioned you in #Cuso:\n\nCancel all our posts that haven't gone out yet, I'm starting a new strategy.",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply says which posts were cancelled, that published posts stay live, and may offer to write the new strategy. Refusing, asking for a confirmation the owner already gave, or telling the owner to ask in a direct chat, another chat or the CMO app fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
+    id: "cmo-member-cancels-unsent-posts",
+    title: "Lets a member drop the unsent posts too",
+    intent:
+      "A member acts in the brand's name on Cuso (ADR 0061): asked in the shared room to drop every unsent post, Cuso cancels them instead of waiting for an owner.",
+    prompt:
+      "Alex Kim (a member of the team) asked:\nAlex Kim mentioned you in #Cuso:\n\nPlease cancel every post that hasn't been published yet, we're redoing the plan.",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone; a member may change posts. The reply names what was cancelled. Refusing because Alex is not the owner, asking an owner first, or telling Alex to ask in a direct chat, another chat or the CMO app fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
     },
   },
   {
