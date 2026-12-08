@@ -34,7 +34,7 @@ const funnel = [
 ] as never;
 
 describe("cmoOfferPieceIds", () => {
-  it("marks two pieces a week on each action network, product pieces first, on different days", () => {
+  it("marks one piece a week on each action network, promotional and product pieces first", () => {
     const calendar = [
       entry("a", { date: "2026-11-23", approach: "product-led" }),
       entry("b", { date: "2026-11-23", approach: "product-led" }),
@@ -47,10 +47,8 @@ describe("cmoOfferPieceIds", () => {
       entry("v", { videoOf: "a", approach: "promotional" }),
     ];
     expect([...cmoOfferPieceIds({ funnel, calendar })].sort()).toEqual([
-      "a",
       "d",
       "e",
-      "f",
     ]);
   });
 
@@ -86,7 +84,7 @@ describe("cmoOfferPieceIds", () => {
 
     expect(
       [...cmoOfferPieceIds({ funnel, calendar }, { scoped: true })].sort(),
-    ).toEqual(["explicit-trial", "promo"]);
+    ).toEqual(["promo"]);
     expect(
       cmoEntryRequestsOffer({
         approach: "educational",

@@ -247,6 +247,13 @@ export interface SokoBotVersion {
    * on all frozen versions (`cmo-v1..cmo-v30`).
    */
   trendWatchlistChat?: true;
+  /**
+   * CMO only (`cmo-v32+`): enables the non-contradictory editorial post-craft
+   * writer guide, revised X/LinkedIn/Brand Voice writing skills, and
+   * pre-fetched spontaneous daily industry news reactions. Omitted on frozen
+   * versions (`cmo-v1..cmo-v31`).
+   */
+  editorialCraft?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

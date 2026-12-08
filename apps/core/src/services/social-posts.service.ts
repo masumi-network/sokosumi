@@ -1144,7 +1144,7 @@ export async function linkedInOpeningProblem(
     return {
       problem: passed
         ? null
-        : `${OPENING_REFUSAL}: "${opening}" gives no reason to tap "see more". Open with the most surprising true thing in the piece: a result with its number, a price or another number from the business, a named customer and what they did, or a decision that sounds wrong at first. Advice or a question is not an opening.`,
+        : `${OPENING_REFUSAL}: "${opening}" gives no reason to tap "see more". Open with the sharpest hook in the piece: a contrarian take or myth-buster, a concrete failure or cost teardown, a surprising decision, a named customer and what they did, or a real number with stakes. Generic advice or a definition is not an opening.`,
       costUsd: costUsd + compared,
     };
   } catch {

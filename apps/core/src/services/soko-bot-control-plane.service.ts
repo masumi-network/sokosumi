@@ -12,6 +12,7 @@ import { netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyVersionCapabilities,
   CMO_PRODUCTION_TURN_PREFIX,
+  CMO_SOKO_BOT_VERSION_IDS,
   capabilitiesForClassification,
   composeSokoBotVersionNotice,
   createEmptySokoBotMemory,
@@ -1144,7 +1145,15 @@ function storedContinuation(classification: unknown): string | null {
  */
 export async function fleetBotsToMove(
   fromVersionId?: string,
+  options?: { profile?: "cmo" | "soko_bot" },
 ): Promise<{ id: string; versionId: string | null }[]> {
+  const cmoIds = [...CMO_SOKO_BOT_VERSION_IDS];
+  const profileFilter =
+    options?.profile === "cmo"
+      ? PrismaRaw.sql`AND b."versionId" = ANY(${cmoIds}::text[])`
+      : options?.profile === "soko_bot"
+        ? PrismaRaw.sql`AND (b."versionId" IS NULL OR NOT (b."versionId" = ANY(${cmoIds}::text[])))`
+        : PrismaRaw.empty;
   return prisma.$queryRaw<{ id: string; versionId: string | null }[]>`
     SELECT b."id", b."versionId"
     FROM ${sharedTable("soko_bot")} b
@@ -1153,6 +1162,7 @@ export async function fleetBotsToMove(
         SELECT 1 FROM ${sharedTable("eval_lane")} e WHERE e."workspaceId" = b."workspaceId"
       )
       ${fromVersionId ? PrismaRaw.sql`AND b."versionId" = ${fromVersionId}` : PrismaRaw.empty}
+      ${profileFilter}
     ORDER BY b."id" ASC
   `;
 }
@@ -5449,6 +5459,15 @@ export class SokoBotControlPlane {
       );
     }
     const target = await resolveSokoBotVersion(input.toVersionId);
+    const targetIsCmo = target.profile === "cmo";
+    if (input.fromVersionId) {
+      const fromIsCmo = CMO_SOKO_BOT_VERSION_IDS.includes(input.fromVersionId);
+      if (fromIsCmo !== targetIsCmo) {
+        throw new SokoBotValidationError(
+          `Cannot bulk-migrate ${input.fromVersionId} onto ${input.toVersionId} across CMO and Soko Bot profiles`,
+        );
+      }
+    }
     const notice = composeSokoBotVersionNotice(target);
     const euPinned = new Map<string | null, boolean>();
     // Moving a bot off EU-pinned inference changes where its owner's data is
@@ -5467,7 +5486,9 @@ export class SokoBotControlPlane {
       }
       return pinned;
     };
-    const bots = await fleetBotsToMove(input.fromVersionId);
+    const bots = await fleetBotsToMove(input.fromVersionId, {
+      profile: targetIsCmo ? "cmo" : "soko_bot",
+    });
     // One base per run, not one supplied by the caller. A caller-supplied id
     // would make a retry replay each bot's recorded outcome, which is exactly
     // backwards: the bots worth retrying are the ones that failed.

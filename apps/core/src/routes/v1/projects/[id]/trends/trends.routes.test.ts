@@ -53,6 +53,7 @@ import {
   TrendWatchlistCapError,
 } from "@/services/trend-watchlist.service";
 import { cmoProjectLock } from "../../cmo-project-lock";
+import projectsRouter from "../../index";
 import mountListBreakouts from "./breakouts/get";
 import mountGetPost from "./posts/[postId]/get";
 import mountRefresh from "./refresh/post";
@@ -395,7 +396,6 @@ describe("Project Trend Radar routes", () => {
   });
 
   it("rejects Preprod requests on /projects/:id/trends/* via mainnetOnly before invoking handlers", async () => {
-    const { default: projectsRouter } = await import("../../index");
     const mounted = new OpenAPIHono<EnvVariables>({
       defaultHook: defaultValidationHook,
     });
