@@ -162,7 +162,7 @@ export function SeoPlanDemandSample({
                     title={row.keyword}
                     onClick={() => {
                       model.setKeywordSearch(row.keyword);
-                      void model.setFilters({ tab: "rankings" });
+                      void model.setFilters({ tab: "keywords" });
                       onSelectKeyword?.();
                     }}
                     className="text-foreground focus-visible:ring-ring hit-area min-w-0 truncate rounded-sm text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2"

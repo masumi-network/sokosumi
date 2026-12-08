@@ -1,6 +1,6 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { Play, Radar, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,6 @@ import {
 } from "./seo-agent-steps";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { useSeoChatIdentity } from "./seo-chat-panel";
-import { SeoAgentOrb } from "./seo-chat-turn";
 import { SeoGettingStarted } from "./seo-getting-started";
 import { SeoAutomation } from "./seo-monitors";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -212,6 +211,13 @@ function SeoAgentPanel({
       );
   // The lead step opens the list of steps in the verdict card. With a written plan there is no verdict card.
   const lead = message || primary === -1 ? undefined : steps[primary];
+  const hasInteractiveStep = steps.some((step) =>
+    step.kind === "refresh"
+      ? false
+      : step.kind === "competitors"
+        ? canEdit && (canRequestAnalysis || !step.available)
+        : true,
+  );
   // A viewer who cannot edit has no lead step, yet the rows still belong under the headline that counts them.
   const stepsInCard =
     lead !== undefined || (!canEdit && !setup && !message && steps.length > 0);
@@ -559,31 +565,55 @@ function SeoAgentPanel({
         {stepsInCard ||
         ((setup || banner) && !steps.length) ? null : steps.length ? (
           message ? (
-            <div className="space-y-2 pt-2 sm:pe-12 lg:pe-20">
-              <h3
-                lang="en"
-                className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12"
-              >
-                <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
-                <span>{report("agent.nextTitle")}</span>
-              </h3>
-              <div className="flex items-start gap-3.5">
-                <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
-                <div className="bg-background border-border relative min-w-0 flex-1 rounded-3xl border shadow-xs sm:rounded-tl-xs">
-                  <span
-                    aria-hidden
-                    className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
-                  />
+            hasInteractiveStep ? (
+              <div className="sm:ps-12 sm:pe-12 lg:pe-20">
+                <div className="bg-card-background border-border overflow-hidden rounded-xl border">
+                  <h3
+                    lang="en"
+                    className="border-border text-muted-foreground border-b px-4 py-2 text-xs font-medium"
+                  >
+                    {report("agent.nextTitle")}
+                  </h3>
                   <ul
                     role="list"
                     aria-label={report("agent.nextTitle")}
-                    className="divide-border divide-y overflow-hidden rounded-3xl sm:rounded-tl-xs [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:shadow-none"
+                    className="divide-border divide-y [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:px-4 [&>li]:py-3 [&>li]:shadow-none"
                   >
                     {steps.map((step, index) => stepItem(step, index))}
                   </ul>
                 </div>
               </div>
-            </div>
+            ) : (
+              <ul
+                role="list"
+                aria-label={report("agent.nextTitle")}
+                className="space-y-1.5 sm:ps-12 sm:pe-12 lg:pe-20"
+              >
+                {steps.map((step) => {
+                  const Icon = step.kind === "refresh" ? RefreshCw : Radar;
+                  const text =
+                    step.kind === "refresh"
+                      ? t(`agent.steps.refresh.${step.reason}`)
+                      : step.kind === "competitors"
+                        ? t(
+                            step.available
+                              ? "agent.steps.competitors.available"
+                              : "agent.steps.competitors.unavailable",
+                          )
+                        : null;
+                  if (!text) return null;
+                  return (
+                    <li
+                      key={`${step.kind}:${"reason" in step ? step.reason : ""}`}
+                      className="text-muted-foreground flex items-center gap-2 px-1 text-xs"
+                    >
+                      <Icon aria-hidden className="size-3.5 shrink-0" />
+                      <span>{text}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
           ) : (
             <div className="space-y-2">
               {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}

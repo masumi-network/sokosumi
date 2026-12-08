@@ -35,8 +35,12 @@ const DATED_TABS: Partial<
 > = {
   traffic: (data) => data.metrics.length > 0,
   // One check has one date: a date filter can only show it or hide it. Search statistics span many days.
-  rankings: (data) =>
-    (data.keywords.length > 0 || data.competitors.length > 0) &&
+  keywords: (data) =>
+    data.keywords.length > 0 &&
+    (data.observations.length > 1 || data.metrics.length > 0),
+  competitors: (data) =>
+    (data.competitors.length > 0 ||
+      (data.productCompetitors?.length ?? 0) > 0) &&
     (data.observations.length > 1 || data.metrics.length > 0),
   // Statistics syncs alone give the filter nothing worth a control: a routine one is no timeline row, and failures fold into one.
   actions: (data) =>

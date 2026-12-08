@@ -1349,12 +1349,11 @@ describe("SEO audit first run", () => {
       network(workspace);
       await renderWorkspace(workspace, "?tab=rankings");
       expect(screen.getByText(keywords)).toBeVisible();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Competitors" }),
+      await userEvent.click(screen.getByRole("tab", { name: "Competitors" }));
+      expect(screen.getByRole("tab", { name: "Competitors" })).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(
-        screen.getByRole("button", { name: "Competitors" }),
-      ).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByText(competitors)).toBeVisible();
     },
   );

@@ -9,7 +9,11 @@ import {
 import { type SeoTab, seoTab } from "@/app/seo/seo-query";
 import { SEO_KEYWORD_STATUS_FILTERS } from "./seo-keyword-sort";
 import { SEO_PLAN_LEVERS } from "./seo-plan-message-model";
-import { SEO_RANKINGS_SECTIONS } from "./seo-shared";
+import {
+  SEO_COMPETITOR_SECTIONS,
+  SEO_KEYWORD_SECTIONS,
+  SEO_RANKINGS_SECTIONS,
+} from "./seo-shared";
 import { SEO_SEARCH_TYPES, SEO_TRAFFIC_CHANNELS } from "./seo-traffic-model";
 import { seoFilterDayValid } from "./seo-workspace-selection";
 
@@ -45,16 +49,42 @@ export function useSeoFilters(onLeaveActions: () => void) {
       searchType: parseAsStringLiteral(SEO_SEARCH_TYPES),
       focus: parseAsStringLiteral(SEO_PLAN_LEVERS),
       rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+      keywords: parseAsStringLiteral(SEO_KEYWORD_SECTIONS),
+      competitors: parseAsStringLiteral(SEO_COMPETITOR_SECTIONS),
       keywordStatus: parseAsStringLiteral(SEO_KEYWORD_STATUS_FILTERS),
     },
     { history: "push" },
   );
-  // Traffic controls live only on Traffic; focus lives only on Actions. Rankings params clear on tab leave below.
+  // Support legacy `?tab=rankings&rankings=competitors|serp|ideas|keywords` links seamlessly.
+  const legacyCompetitorTab =
+    urlFilters.tab === "keywords" &&
+    (urlFilters.rankings === "competitors" || urlFilters.rankings === "serp");
+  const resolvedTab: SeoTab = legacyCompetitorTab
+    ? "competitors"
+    : urlFilters.tab;
+  const resolvedKeywords =
+    urlFilters.keywords ??
+    (urlFilters.rankings === "ideas"
+      ? "ideas"
+      : urlFilters.rankings === "keywords"
+        ? "tracked"
+        : null);
+  const resolvedCompetitors =
+    urlFilters.competitors ??
+    (urlFilters.rankings === "serp"
+      ? "serp"
+      : urlFilters.rankings === "competitors"
+        ? "product"
+        : null);
+  // Traffic controls live only on Traffic; focus lives only on Actions. Section params clear on tab leave below.
   const filters = {
     ...urlFilters,
-    searchType: urlFilters.tab === "traffic" ? urlFilters.searchType : null,
-    channel: urlFilters.tab === "traffic" ? urlFilters.channel : null,
-    focus: urlFilters.tab === "actions" ? urlFilters.focus : null,
+    tab: resolvedTab,
+    keywords: resolvedTab === "keywords" ? resolvedKeywords : null,
+    competitors: resolvedTab === "competitors" ? resolvedCompetitors : null,
+    searchType: resolvedTab === "traffic" ? urlFilters.searchType : null,
+    channel: resolvedTab === "traffic" ? urlFilters.channel : null,
+    focus: resolvedTab === "actions" ? urlFilters.focus : null,
   };
   const setFilters: typeof setUrlFilters = (values, options) => {
     if (
@@ -72,9 +102,11 @@ export function useSeoFilters(onLeaveActions: () => void) {
               ? { searchType: null, channel: null }
               : {}),
             ...(values.tab !== "actions" ? { focus: null } : {}),
-            ...(values.tab !== "rankings"
-              ? { rankings: null, keywordStatus: null }
+            ...(values.tab !== "keywords"
+              ? { keywords: null, keywordStatus: null }
               : {}),
+            ...(values.tab !== "competitors" ? { competitors: null } : {}),
+            ...(values.rankings === undefined ? { rankings: null } : {}),
           }
         : values;
     return setUrlFilters(nextValues, options);

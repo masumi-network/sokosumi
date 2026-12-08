@@ -14684,7 +14684,9 @@
         "actions": "Acciones",
         "agent": "Agente",
         "traffic": "Tráfico",
-        "rankings": "Posiciones"
+        "rankings": "Posiciones",
+        "keywords": "Palabras clave",
+        "competitors": "Competidores"
       },
       "overview": {
         "privateFinding": "Solo tú puedes ver este hallazgo.",
@@ -14995,9 +14997,9 @@
           "clarify": "Aclara esta tarea en la página: {task}",
           "inspect": "Revisa cómo responde la página a esta pregunta: {task}",
           "inspectIntent": "Define la pregunta detrás de «{keyword}». Compárala con la respuesta actual para elegir entre mejorar una sección o crear una guía.",
-          "singleSignal": "En un ciclo observado, las búsquedas estimadas en {month} superaron la mediana de comparación en un {rise, number}%.",
-          "repeatSignal": "En {month}, las búsquedas estimadas superaron la mediana de comparación en un {rise, number} %. También hubo un aumento en el ciclo anual anterior.",
-          "zeroSignal": "En {month}, la estimación alcanzó {count, number} búsquedas frente a una mediana de comparación de cero.",
+          "singleSignal": "Las búsquedas subieron un {rise, number} % sobre un mes típico en {month} (según 1 año de datos).",
+          "repeatSignal": "Las búsquedas subieron un {rise, number} % sobre un mes típico en {month}, repitiendo el aumento del año anterior.",
+          "zeroSignal": "Las búsquedas subieron a {count, number}/mes en {month} tras casi no tener actividad en meses típicos.",
           "trendsAgree": "Google Trends también mostró un interés relativo alto en {month}.",
           "trendsDiffer": "Google Trends no señaló un pico en {month}. Mantén flexible la fecha de publicación.",
           "prepareNow": "Empieza ahora el borrador para {months}",
@@ -15007,7 +15009,7 @@
           "whyTest": "¿Por qué probar esta idea de contenido?",
           "checkOutcome": "Cómo comprobarla: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Fuente de la página y datos de demanda",
+          "evidence": "Ver por qué",
           "above_baseline": "El año pasado, las búsquedas locales superaron la mediana anterior.",
           "no_observed_rise": "El año pasado, las búsquedas locales no superaron la mediana anterior.",
           "windowOther": "Para {target}, en {prior} hubo unas {volume, number} búsquedas locales. La mediana de los demás meses observados ({months}) fue de {baseline, number}.",
@@ -15032,7 +15034,10 @@
             "now": "Preparar ahora",
             "upcoming": "Próximo",
             "passed": "Pasado"
-          }
+          },
+          "whyThisPage": "Por qué esta página",
+          "lastYearsDemand": "Demanda del año pasado",
+          "peakVsTypical": "Pico: {peak, number}/mes · Típico: {typical, number}/mes"
         },
         "ideas": {
           "title": "{count, plural, one {# idea de palabra clave} other {# ideas de palabras clave}}",
@@ -15051,7 +15056,13 @@
             "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?",
             "other": "Otras"
           },
-          "searchPlaceholder": "Filtrar ideas de palabras clave"
+          "searchPlaceholder": "Filtrar ideas de palabras clave",
+          "contentMoveTag": "Acción de contenido",
+          "seasonalNowTag": "Estacional · Preparar ahora",
+          "seasonalUpcomingTag": "Estacional · Próxima",
+          "movesStrip": "{count, plural, one {# acción de contenido o estacional lista} other {# acciones de contenido y estacionales listas}}",
+          "viewInActions": "Ver en Acciones",
+          "includesSeasonal": "{count, plural, one {Incluye # estacional} other {Incluye # estacionales}}"
         },
         "addButton": "Añadir una palabra clave",
         "keywordAndPage": "Palabra clave y su página",
@@ -15083,7 +15094,18 @@
           "ask": "Preguntar al agente SEO",
           "brief": "Escribe contenido web{site, select, none {} other { para {site}}} que pueda posicionarse en Google para la búsqueda «{keyword}».{measured, select, yes { La búsqueda tiene {volume, number} consultas al mes (mercado: {market}) y su dificultad es {difficulty} ({value} de 100).} other { Mercado: {market}.}}{feature, select, none {} other { Destaca esta función del producto: {feature}.}}",
           "question": "¿Cómo puede {site, select, none {mi sitio} other {{site}}} posicionarse en Google para la búsqueda «{keyword}»?{measured, select, yes { La búsqueda tiene {volume, number} consultas al mes (mercado: {market}) y su dificultad es {difficulty} ({value} de 100).} other { Mercado: {market}.}}{feature, select, none {} other { La función del producto que encaja: {feature}.}}",
-          "noGain": "Desconocido"
+          "noGain": "Desconocido",
+          "mode": {
+            "label": "Modo de comparación del mapa",
+            "compare": "Comparar",
+            "recommended": "Recomendadas",
+            "all": "Todas ({count, number})"
+          },
+          "legend": {
+            "recommended": "Recomendadas ({count, number})",
+            "seasonal": "Estacionales ({count, number})",
+            "otherShown": "Otras ideas ({count, number} mostradas)"
+          }
         },
         "historyShow": "Historial",
         "historyPaidTitle": "Posiciones en comprobaciones de pago",
@@ -15200,7 +15222,8 @@
           "ranked": "Posicionadas",
           "notFound": "No encontradas",
           "firstPage": "Página 1"
-        }
+        },
+        "trackedTab": "Seguidas"
       },
       "competitors": {
         "title": "Competidores",
@@ -15292,7 +15315,8 @@
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Suscripción",
         "priceModelOneTime": "Pago único",
-        "serpTab": "Sitios SERP"
+        "serpTab": "Sitios SERP",
+        "productTab": "Producto"
       },
       "actions": {
         "title": "Acciones",
@@ -15431,7 +15455,9 @@
           "emptyTitle": "No hay acciones abiertas en {lever}",
           "emptyBody": "Todas las recomendaciones de esta categoría ya están resueltas o descartadas.",
           "showAll": "Ver todas las acciones"
-        }
+        },
+        "contentMovesTitle": "Acciones de contenido y estacionales",
+        "contentMovesDescription": "Oportunidades editoriales y picos estacionales próximos detectados en tu investigación de palabras clave."
       },
       "pages": {
         "title": "Páginas",
@@ -16084,7 +16110,9 @@
           "quip1": "Mejora rápida detectada",
           "quip2": "Rastreando pistas",
           "quip3": "Listo para posicionar"
-        }
+        },
+        "tryAsking": "Prueba a preguntar",
+        "openPdfShort": "PDF de auditoría"
       },
       "connections": {
         "connect": "Conectar {provider}",

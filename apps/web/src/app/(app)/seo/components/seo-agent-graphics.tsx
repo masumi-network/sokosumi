@@ -199,9 +199,9 @@ export function SeoAgentGraphics({
             demand={demand}
             compact={compact}
             onOpenKeyword={(keyword) => {
-              // The Rankings tab opens filtered to the keyword.
+              // The Keywords tab opens filtered to the keyword.
               model.setKeywordSearch(keyword);
-              void model.setFilters({ tab: "rankings", rankings: "keywords" });
+              void model.setFilters({ tab: "keywords", keywords: "tracked" });
             }}
           />
         )}

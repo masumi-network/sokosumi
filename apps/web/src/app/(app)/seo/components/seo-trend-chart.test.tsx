@@ -814,4 +814,39 @@ describe("SEO trend chart site events", () => {
       ),
     ).toBeNull();
   });
+
+  it("reserves a fixed single-line readout slot so hovering never shifts the chart", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 4 },
+            { date: "2026-12-02", value: 9 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+        />
+      </NextIntlClientProvider>,
+    );
+    const readout = screen.getByTestId("seo-trend-readout");
+    expect(readout).toBeEmptyDOMElement();
+    expect(readout).toHaveClass(
+      "h-6",
+      "truncate",
+      "pb-2",
+      "text-xs",
+      "leading-4",
+    );
+    const plot = screen.getByRole("group", { name: "Search clicks" });
+    fireEvent.focus(plot);
+    expect(readout).toHaveTextContent("Dec 2: 9");
+  });
 });

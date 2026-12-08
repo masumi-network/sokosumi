@@ -440,7 +440,7 @@ describe("SEO Traffic search type", () => {
     expect(
       await screen.findByText("Could not read traffic for this selection."),
     ).toBeVisible();
-    await userEvent.click(screen.getByText("Saved reports for tracked pages"));
+    // Saved reports stay open by default when live traffic fails so users immediately see saved data.
     const failed = await screen.findByText("Could not check this connection.");
     expect(failed).toBeVisible();
     // One owner for the one failed read: the Traffic report's button, not a second one here.
@@ -718,7 +718,7 @@ describe("SEO Traffic search type", () => {
       }),
     );
     renderTraffic(workspace, "&searchType=discover");
-    await user.click(screen.getByRole("tab", { name: "Rankings" }));
+    await user.click(screen.getByRole("tab", { name: "Keywords" }));
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.at(-1)?.[0]).not.toContain(
         "searchType",

@@ -5,17 +5,21 @@ import {
 } from "./components/seo-traffic-model";
 
 /**
- * Tab order: the agent first, then its approvals with the site's health, then the two tools. Actions stays in view
- * on a phone.
+ * Tab order: the agent first, then its approvals with the site's health, then traffic, keywords, and competitors.
  */
-export const SEO_TABS = ["agent", "actions", "traffic", "rankings"] as const;
+export const SEO_TABS = [
+  "agent",
+  "actions",
+  "traffic",
+  "keywords",
+  "competitors",
+] as const;
 export type SeoTab = (typeof SEO_TABS)[number];
 
-/** Links saved before the agent layout keep opening the tab that now holds their content. */
+/** Links saved before the split layout keep opening the tab that now holds their content. */
 const LEGACY_SEO_TABS = new Map<string, SeoTab>([
   ["overview", "agent"],
-  ["keywords", "rankings"],
-  ["competitors", "rankings"],
+  ["rankings", "keywords"],
   ["pages", "actions"],
   // Health was a tab of its own: its issues and pages now stand under the fixes.
   ["health", "actions"],

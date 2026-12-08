@@ -825,3 +825,15 @@ it("names the fix groups by what they hold, so a fix without a rated issue is no
   expect(dialog.queryByText(/cannot appear in search results/)).toBeNull();
   expect(dialog.getByText(/not measured/)).toBeVisible();
 });
+
+it("renders Create draft task with the crisp outline button surface rather than flat grey secondary", async () => {
+  const user = userEvent.setup();
+  render(view([high]));
+  await user.click(screen.getByRole("button", { name: "Fix the price" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const createButton = dialog.getByRole("button", {
+    name: messages.App.Seo.actions.createTask,
+  });
+  expect(createButton).toHaveClass("bg-background", "border-control-border");
+  expect(createButton).not.toHaveClass("bg-quinary");
+});

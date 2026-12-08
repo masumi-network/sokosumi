@@ -3,7 +3,6 @@
 import { ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Fragment, useState } from "react";
-import { PageSearchField } from "@/components/page-search-field";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -31,7 +30,6 @@ import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoCompetitorsExport } from "./seo-export-model";
 import { seoStrategyRows } from "./seo-places-model";
-import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
 import { SeoRankPill } from "./seo-rank-pill";
 import { SeoRowMenu } from "./seo-row-menu";
 import { seoRunsNameSpan } from "./seo-runs-model";
@@ -55,13 +53,7 @@ import {
 import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-export function SeoCompetitors({
-  model,
-  hideInlineSearch = false,
-}: {
-  model: SeoWorkspaceModel;
-  hideInlineSearch?: boolean;
-}) {
+export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const [expanded, setExpanded] = useState(false);
@@ -226,21 +218,6 @@ export function SeoCompetitors({
           </SeoSource>
         </p>
       ) : null}
-      {/* A list that shows every site needs no filter. Suppressed when the parent tab renders a unified search bar. */}
-      {!hideInlineSearch &&
-      (sites.length > visible || model.competitorSearch) ? (
-        <div className="px-2 pb-3">
-          <PageSearchField
-            id="seo-competitor-search"
-            aria-label={t("search")}
-            value={model.competitorSearch}
-            onValueChange={model.setCompetitorSearch}
-            placeholder={t("competitors.searchPlaceholder")}
-            className="w-full sm:max-w-sm"
-            inputClassName={SEO_SEARCH_INPUT_CLASS}
-          />
-        </div>
-      ) : null}
       {own.length === 1 ? (
         <dl className={cn(HOLDER_ITEM_CLASS, "space-y-1 px-4 py-3 text-sm")}>
           <dt className="font-medium">
@@ -293,6 +270,8 @@ export function SeoCompetitors({
         </details>
       ) : null}
       <SeoSearchCompetitorsFilters
+        search={model.competitorSearch}
+        onSearchChange={model.setCompetitorSearch}
         filters={effectiveFacets}
         onChange={(next) => {
           setFacets(next);

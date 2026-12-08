@@ -15,6 +15,13 @@ const rankings = lazyChunk(
   dynamic(() => import("./seo-rankings").then((module) => module.SeoRankings)),
   () => import("./seo-rankings").then((module) => module.SeoRankings),
 );
+const competitors = lazyChunk(
+  dynamic(() =>
+    import("./seo-competitors-tab").then((module) => module.SeoCompetitorsTab),
+  ),
+  () =>
+    import("./seo-competitors-tab").then((module) => module.SeoCompetitorsTab),
+);
 const actions = lazyChunk(
   dynamic(() => import("./seo-actions").then((module) => module.SeoActions)),
   () => import("./seo-actions").then((module) => module.SeoActions),
@@ -72,6 +79,7 @@ const improveDialog = lazyChunk(
 );
 export const SeoTraffic = traffic.Component;
 export const SeoRankings = rankings.Component;
+export const SeoCompetitorsTab = competitors.Component;
 export const SeoActions = actions.Component;
 export const SeoHealth = health.Component;
 export const SeoBriefDialog = briefDialog.Component;
@@ -83,9 +91,10 @@ export const SeoImproveDialog = improveDialog.Component;
 
 export const SEO_TAB_CHUNKS = {
   agent: [],
-  traffic: [traffic],
-  rankings: [rankings],
   actions: [actions, health],
+  traffic: [traffic],
+  keywords: [rankings],
+  competitors: [competitors],
 } satisfies Record<SeoTab, { preload: () => unknown; reset: () => void }[]>;
 const SEO_DIALOG_CHUNKS = [
   briefDialog,
@@ -123,6 +132,10 @@ export const SEO_DIALOG_CHUNK: Record<
   statistics: statisticsDialog,
   improve: improveDialog,
 };
+
+export function isSeoEditDialog(dialog: SeoDialog) {
+  return dialog !== null && SEO_DIALOG_CHUNK[dialog] === editDialog;
+}
 
 let seoDialogsPreloaded = false;
 /** A reader reaching for a control may open a dialog: its chunks load then, one after another, once a page. */

@@ -100,10 +100,10 @@ export function SeoAgentFigures({
   const open =
     (
       next:
-        | { tab: Exclude<SeoTab, "rankings"> }
+        | { tab: Exclude<SeoTab, "keywords"> }
         | {
-            tab: "rankings";
-            rankings: "keywords";
+            tab: "keywords";
+            keywords: "tracked";
             keywordStatus?: "ranked" | "all";
           },
     ) =>
@@ -141,8 +141,8 @@ export function SeoAgentFigures({
           iconClass="text-muted-foreground"
           title={rankingsTitle}
           onOpen={open({
-            tab: "rankings",
-            rankings: "keywords",
+            tab: "keywords",
+            keywords: "tracked",
             keywordStatus: keywords.found > 0 ? "ranked" : "all",
           })}
           testId="seo-agent-rankings"
@@ -171,8 +171,8 @@ export function SeoAgentFigures({
           // Sand is 1.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
           iconClass="text-muted-foreground"
           onOpen={open({
-            tab: "rankings",
-            rankings: "keywords",
+            tab: "keywords",
+            keywords: "tracked",
             keywordStatus: "all",
           })}
         >

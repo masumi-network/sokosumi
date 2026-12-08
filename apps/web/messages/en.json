@@ -14684,7 +14684,9 @@
         "actions": "Actions",
         "agent": "Agent",
         "traffic": "Traffic",
-        "rankings": "Rankings"
+        "rankings": "Rankings",
+        "keywords": "Keywords",
+        "competitors": "Competitors"
       },
       "overview": {
         "privateFinding": "Only you can see this finding.",
@@ -14995,9 +14997,9 @@
           "clarify": "Clarify this task on the page: {task}",
           "inspect": "Check how the page answers this question: {task}",
           "inspectIntent": "Outline the reader’s question behind “{keyword}”. Compare it with the existing answer to choose a section to improve or a separate guide.",
-          "singleSignal": "Estimated searches in {month} were {rise, number}% above their comparison median in one observed cycle.",
-          "repeatSignal": "Estimated searches in {month} were {rise, number}% above their comparison median. A rise also appeared in the preceding annual cycle.",
-          "zeroSignal": "In {month}, the estimate reached {count, number} searches from a comparison median of zero.",
+          "singleSignal": "Searches jumped {rise, number}% above typical months in {month} (based on 1 year of search data).",
+          "repeatSignal": "Searches jumped {rise, number}% above typical months in {month}, repeating the same rise from the year before.",
+          "zeroSignal": "Searches rose to {count, number}/mo in {month} after almost no activity in typical months.",
           "trendsAgree": "Google Trends also showed high relative interest in {month}.",
           "trendsDiffer": "Google Trends did not identify {month} as a peak. Keep the publishing date flexible.",
           "prepareNow": "Start the brief now for {months}",
@@ -15007,7 +15009,7 @@
           "whyTest": "Why try this content idea?",
           "checkOutcome": "How to test it: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Page and demand evidence",
+          "evidence": "See why",
           "above_baseline": "Local searches exceeded the earlier median last year.",
           "no_observed_rise": "Local searches did not rise above the earlier median last year.",
           "windowOther": "For {target}, {prior} had {volume, number} estimated local searches. The median was {baseline, number} across the other observed months ({months}).",
@@ -15032,7 +15034,10 @@
             "now": "Prepare now",
             "upcoming": "Upcoming",
             "passed": "Passed"
-          }
+          },
+          "whyThisPage": "Why this page",
+          "lastYearsDemand": "Last year’s demand",
+          "peakVsTypical": "Peak: {peak, number}/mo · Typical: {typical, number}/mo"
         },
         "ideas": {
           "title": "{count, plural, one {# keyword idea} other {# keyword ideas}}",
@@ -15051,7 +15056,13 @@
             "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?",
             "other": "Other"
           },
-          "searchPlaceholder": "Filter keyword ideas"
+          "searchPlaceholder": "Filter keyword ideas",
+          "contentMoveTag": "Content move",
+          "seasonalNowTag": "Seasonal · prepare now",
+          "seasonalUpcomingTag": "Seasonal · upcoming",
+          "movesStrip": "{count, plural, one {# content or seasonal move ready to brief} other {# content & seasonal moves ready to brief}}",
+          "viewInActions": "View in actions",
+          "includesSeasonal": "{count, plural, one {Includes # seasonal} other {Includes # seasonal}}"
         },
         "addButton": "Add a keyword",
         "keywordAndPage": "Keyword and its page",
@@ -15083,7 +15094,18 @@
           "ask": "Ask the SEO agent",
           "brief": "Write web content{site, select, none {} other { for {site}}} that can rank on Google for the search \"{keyword}\".{measured, select, yes { The keyword has {volume, number} searches a month (market: {market}), and its difficulty is {difficulty} ({value} of 100).} other { Market: {market}.}}{feature, select, none {} other { Lead with this product feature: {feature}.}}",
           "question": "How can {site, select, none {my site} other {{site}}} rank on Google for the search \"{keyword}\"?{measured, select, yes { The keyword has {volume, number} searches a month (market: {market}), and its difficulty is {difficulty} ({value} of 100).} other { Market: {market}.}}{feature, select, none {} other { The product feature it fits: {feature}.}}",
-          "noGain": "Unknown"
+          "noGain": "Unknown",
+          "mode": {
+            "label": "Map comparison mode",
+            "compare": "Compare",
+            "recommended": "Recommended",
+            "all": "All ({count, number})"
+          },
+          "legend": {
+            "recommended": "Recommended ({count, number})",
+            "seasonal": "Seasonal ({count, number})",
+            "otherShown": "Other ideas ({count, number} shown)"
+          }
         },
         "historyShow": "History",
         "historyPaidTitle": "Positions in paid checks",
@@ -15200,7 +15222,8 @@
           "ranked": "Ranked",
           "notFound": "Not found",
           "firstPage": "Page 1"
-        }
+        },
+        "trackedTab": "Tracked"
       },
       "competitors": {
         "title": "Competitors",
@@ -15292,7 +15315,8 @@
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Subscription",
         "priceModelOneTime": "One-time",
-        "serpTab": "SERP sites"
+        "serpTab": "SERP sites",
+        "productTab": "Product"
       },
       "actions": {
         "title": "Actions",
@@ -15431,7 +15455,9 @@
           "emptyTitle": "No open {lever} actions",
           "emptyBody": "All recommendations in this category are already handled or dismissed.",
           "showAll": "Show all actions"
-        }
+        },
+        "contentMovesTitle": "Content & seasonal moves",
+        "contentMovesDescription": "Editorial opportunities and upcoming seasonal spikes found in your keyword research."
       },
       "pages": {
         "title": "Pages",
@@ -16084,7 +16110,9 @@
           "quip1": "Spotted a quick win",
           "quip2": "Crawling for clues",
           "quip3": "Ready to rank"
-        }
+        },
+        "tryAsking": "Try asking",
+        "openPdfShort": "Audit PDF"
       },
       "connections": {
         "connect": "Connect {provider}",

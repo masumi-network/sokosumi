@@ -437,8 +437,8 @@ describe("SeoSearchPerformance KPI metric switching", () => {
 
     fireEvent.click(screen.getByTestId("seo-position-open-rankings"));
     expect(setFilters).toHaveBeenCalledWith({
-      tab: "rankings",
-      rankings: "keywords",
+      tab: "keywords",
+      keywords: "tracked",
       keywordStatus: "ranked",
     });
   });

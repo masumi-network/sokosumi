@@ -1,18 +1,26 @@
 "use client";
-import { SearchIcon, XIcon } from "lucide-react";
+import { Layers, SearchIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { SEO_MAX_PAGES } from "./seo-form-model";
 import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
+import { SeoTooltip } from "./seo-shared";
 
 const scopes = ["site", "selected"] as const;
 type Scope = (typeof scopes)[number];
@@ -40,23 +48,38 @@ export function SeoTrafficPageFilter({
     url.toLowerCase().includes(search.trim().toLowerCase()),
   );
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <SeoField id="traffic-pages-scope" label={t("siteTraffic.filter")}>
-        <SeoSelect
-          id="traffic-pages-scope"
-          value={scope}
-          options={scopes.map((value) => ({
-            value,
-            label:
-              value === "site" &&
-              propertyId &&
-              !propertyId.startsWith("sc-domain:")
-                ? t("siteTraffic.propertyPages")
-                : t(`siteTraffic.${value}`),
-          }))}
-          onValueChange={(v) => onScope(v === "selected" ? "selected" : "site")}
-        />
-      </SeoField>
+    <div className="flex flex-wrap items-center gap-2">
+      <Label htmlFor="traffic-pages-scope" className="sr-only">
+        {t("siteTraffic.filter")}
+      </Label>
+      <Select
+        value={scope}
+        onValueChange={(v) => onScope(v === "selected" ? "selected" : "site")}
+      >
+        <SeoTooltip content={t("siteTraffic.filter")}>
+          <SelectTrigger
+            id="traffic-pages-scope"
+            size="sm"
+            className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
+          >
+            <Layers aria-hidden className="text-muted-foreground size-3.5" />
+            <SelectValue />
+          </SelectTrigger>
+        </SeoTooltip>
+        <SelectContent>
+          {scopes.map((value) => (
+            <SelectItem key={value} value={value}>
+              <bdi>
+                {value === "site" &&
+                propertyId &&
+                !propertyId.startsWith("sc-domain:")
+                  ? t("siteTraffic.propertyPages")
+                  : t(`siteTraffic.${value}`)}
+              </bdi>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {scope === "selected" && (
         <Popover
           open={open}
@@ -69,7 +92,11 @@ export function SeoTrafficPageFilter({
           }}
         >
           <PopoverTrigger asChild>
-            <Button variant="outline">
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-card-background border-border h-8 rounded-lg px-2.5 text-xs font-medium shadow-none"
+            >
               {t("siteTraffic.choose", { count: selected.length })}
             </Button>
           </PopoverTrigger>

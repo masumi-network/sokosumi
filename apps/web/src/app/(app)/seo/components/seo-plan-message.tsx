@@ -3,8 +3,18 @@
 import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
 import { SEO_INLINE_CHAT_INPUT_ID, SeoInlineChat } from "./seo-chat-panel";
-import { SeoSelect } from "./seo-form-fields";
 import {
   SeoAuditFavicon,
   SeoPlanBriefBubble,
@@ -22,7 +32,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
  * Unified Strategy & Conversation thread on the Agent tab:
- * 1. Clean non-sticky audit header with the audited site's favicon, page/audit name + date, and report controls.
+ * 1. Sticky audit header with the audited site's favicon, page/audit name + date, and compact report controls.
  * 2. Sokosumi SEO's Strategy brief framed as an incoming agent report bubble.
  * 3. Natural continuation of the shared SEO agent conversation and compact follow-up composer below.
  */
@@ -48,10 +58,31 @@ export function SeoPlanMessage({
   showDemand?: boolean;
 }) {
   const ui = useTranslations("App.Seo");
+  const reportText = useSeoResultTranslations("App.Seo");
+  const reportFormat = useSeoResultFormatter();
   const regionTitleId = useId();
   const selector = useId();
   const { options, report, setPicked } = selected;
   const { title: chatTitle } = useSeoPlanChatTitle(model, report);
+  const selectedKind = report
+    ? reportText.has(`analysis.${report.kind}`)
+      ? reportText(`analysis.${report.kind}`)
+      : reportText("timeline.checkRun")
+    : null;
+  const selectedShortDate = report
+    ? reportFormat.dateTime(new Date(report.observedAt), {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+  const compactReportLabel =
+    selectedKind && selectedShortDate
+      ? reportText("reportFiles.version", {
+          checkType: selectedKind,
+          date: selectedShortDate,
+        })
+      : null;
   const numbers = seoSummary(model.data);
   const pageCount = report?.pageIds.length || model.data.scope.pageIds.length;
   const checkCount = report
@@ -127,10 +158,10 @@ export function SeoPlanMessage({
         {ui("planMessage.title")}
       </h2>
 
-      {/* Clean single-row audit conversation header (non-sticky so scrolled content never bleeds above it) */}
+      {/* Sticky single-row audit conversation header so the active report context stays visible while scrolling */}
       <div
         data-testid="seo-plan-chat-header"
-        className="border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b px-1 pb-3.5 md:flex-nowrap"
+        className="bg-background border-border sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border px-3 pt-1.5 pb-2.5 md:flex-nowrap"
       >
         <div className="flex min-w-0 items-center gap-3">
           <SeoAuditFavicon
@@ -156,21 +187,36 @@ export function SeoPlanMessage({
           </div>
         </div>
         {options.length > 1 || pdf ? (
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
             {options.length > 1 ? (
-              <div className="min-w-0 max-w-full md:max-w-80">
+              <div className="min-w-0 max-w-full">
                 <Label htmlFor={selector} className="sr-only">
                   {ui("reportFiles.run")}
                 </Label>
-                <SeoSelect
-                  lang="en"
-                  id={selector}
-                  size="sm"
-                  triggerClassName="py-1 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
-                  options={options}
+                <Select
                   value={selected.report?.id ?? ""}
                   onValueChange={setPicked}
-                />
+                >
+                  <SelectTrigger
+                    id={selector}
+                    lang="en"
+                    size="sm"
+                    className="h-8 w-auto max-w-44 gap-1.5 px-2.5 py-1 sm:max-w-52 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-xs"
+                  >
+                    <SelectValue>
+                      {compactReportLabel ? (
+                        <bdi>{compactReportLabel}</bdi>
+                      ) : null}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent lang="en" align="end">
+                    {options.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        <bdi>{option.label}</bdi>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             ) : null}
             {pdf ? <div className="min-w-0 max-w-full">{pdf}</div> : null}

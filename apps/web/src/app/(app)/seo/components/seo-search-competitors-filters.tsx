@@ -2,6 +2,7 @@
 
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { PageSearchField } from "@/components/page-search-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -30,9 +31,12 @@ import {
   type SeoCompetitorScopeFilter,
   type SeoCompetitorSort,
 } from "./seo-competitors-model";
-import { seoPagePath } from "./seo-shared";
+import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
+import { SEO_SEARCH_MIN_ROWS, seoPagePath } from "./seo-shared";
 
 interface SeoSearchCompetitorsFiltersProps {
+  search: string;
+  onSearchChange: (value: string) => void;
   filters: SeoCompetitorFacetFilters;
   onChange: (next: SeoCompetitorFacetFilters) => void;
   siteFilter: SeoCompetitorScopeFilter;
@@ -55,6 +59,8 @@ interface SeoSearchCompetitorsFiltersProps {
  * mobile-only sort control (desktop sorts directly via clickable table headers).
  */
 export function SeoSearchCompetitorsFilters({
+  search,
+  onSearchChange,
   filters,
   onChange,
   siteFilter,
@@ -71,12 +77,14 @@ export function SeoSearchCompetitorsFilters({
   filteredCount,
 }: SeoSearchCompetitorsFiltersProps) {
   const t = useTranslations("App.Seo");
+  const showSearch = totalCount >= SEO_SEARCH_MIN_ROWS || Boolean(search);
   const showKeywords = keywordOptions.length > 0;
   const showPages = pageOptions.length > 1;
   const hasPopoverFilters =
     filterable || showPages || hasRankData || hasLinkedSites;
   const showSort = totalCount > 1;
-  const hasAnyControl = showKeywords || hasPopoverFilters || showSort;
+  const hasAnyControl =
+    showSearch || showKeywords || hasPopoverFilters || showSort;
 
   if (!hasAnyControl) return null;
 
@@ -97,9 +105,24 @@ export function SeoSearchCompetitorsFilters({
       data-testid="seo-search-competitors-filters"
       className={cn(
         "flex flex-wrap items-center gap-2 px-2",
-        !showKeywords && !hasPopoverFilters && !active && "sm:hidden",
+        !showSearch &&
+          !showKeywords &&
+          !hasPopoverFilters &&
+          !active &&
+          "sm:hidden",
       )}
     >
+      {showSearch ? (
+        <PageSearchField
+          id="seo-competitor-search"
+          aria-label={t("search")}
+          value={search}
+          onValueChange={onSearchChange}
+          placeholder={t("competitors.searchPlaceholder")}
+          className="w-full sm:w-56 sm:max-w-none"
+          inputClassName={cn(SEO_SEARCH_INPUT_CLASS, "h-8")}
+        />
+      ) : null}
       {showKeywords ? (
         <Select
           value={filters.keyword}

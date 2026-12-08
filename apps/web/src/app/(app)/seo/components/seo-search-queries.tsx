@@ -19,6 +19,7 @@ import { SeoBrandSplit } from "./seo-brand-terms";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoQueriesExport } from "./seo-export-model";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoQueryFilter } from "./seo-query-filter";
 import {
   hiddenImpressions,
   nextQuerySort,
@@ -147,6 +148,11 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           view={brandView}
           onView={setBrandView}
         />
+      ) : null}
+      {source ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 empty:hidden">
+          <SeoQueryFilter model={model} rows={source.rows.length} inToolbar />
+        </div>
       ) : null}
       {/* While the connection is read, a card titled "Search Console" over "Loading" read as a setup prompt. The
           rows come as bones; the status text is for a screen reader. */}

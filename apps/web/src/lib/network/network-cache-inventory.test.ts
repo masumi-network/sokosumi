@@ -788,6 +788,7 @@ src/app/(app)/seo/components/seo-index-triage-model.ts#seoIndexAssessments|map|M
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups/<callback>|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|2
+src/app/(app)/seo/components/seo-keyword-shortlist.ts#activeSeasonalStatusByKeyword|map|Map|1
 src/app/(app)/seo/components/seo-keyword-shortlist.ts#assessKeywordIdeas|map|Map|1
 src/app/(app)/seo/components/seo-markets-model.ts#seoMarketEvidence|map|Map|1
 src/app/(app)/seo/components/seo-measurements.tsx#SeoMeasurements|query-wrapper|useSeoConnectionStatus|1

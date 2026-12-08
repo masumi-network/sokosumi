@@ -1,9 +1,10 @@
 "use client";
 
-import { ExternalLink, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { SeoTooltip } from "./seo-tooltip";
 import { useSeoReportFiles } from "./use-seo-report-files";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -50,15 +51,18 @@ export function SeoPlanPdfLink({
   }
   if (!files) {
     return (
-      <Button
-        size="sm"
-        variant="outline"
-        loading
-        className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
-      >
-        <FileText aria-hidden />
-        {t("planMessage.pdf")}
-      </Button>
+      <SeoTooltip content={t("planMessage.pdf")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          loading
+          aria-label={t("planMessage.pdf")}
+          className="text-muted-foreground h-8 max-w-full px-2.5 text-xs"
+        >
+          <FileText aria-hidden className="size-3.5" />
+          {t("chat.openPdfShort")}
+        </Button>
+      </SeoTooltip>
     );
   }
   const pdf = files.find((file) => file.format === "pdf");
@@ -74,23 +78,25 @@ export function SeoPlanPdfLink({
       <span className="sr-only" id={newTabId}>
         {fileText("openInNewTab")}
       </span>
-      <Button
-        size="sm"
-        variant="outline"
-        asChild
-        className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
-      >
-        <a
-          href={pdf.url}
-          aria-describedby={newTabId}
-          target="_blank"
-          rel="noopener noreferrer"
+      <SeoTooltip content={t("planMessage.pdf")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          asChild
+          className="text-muted-foreground hover:text-foreground h-8 max-w-full px-2.5 text-xs"
         >
-          <FileText aria-hidden />
-          {t("planMessage.pdf")}
-          <ExternalLink aria-hidden />
-        </a>
-      </Button>
+          <a
+            href={pdf.url}
+            aria-label={t("planMessage.pdf")}
+            aria-describedby={newTabId}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <FileText aria-hidden className="size-3.5" />
+            {t("chat.openPdfShort")}
+          </a>
+        </Button>
+      </SeoTooltip>
     </>
   );
 }

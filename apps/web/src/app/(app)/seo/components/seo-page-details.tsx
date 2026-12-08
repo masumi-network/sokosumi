@@ -433,7 +433,7 @@ export function SeoPageDetails({
       })),
   );
   // A question or fix request goes to the agent's chat as a draft; the owner sends it.
-  const showRankings = () => void model.setFilters({ tab: "rankings" });
+  const showRankings = () => void model.setFilters({ tab: "keywords" });
   const askAgent = data.auditId
     ? (question: string) => model.openChat(question)
     : undefined;

@@ -4,6 +4,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
   ArrowUpRight,
+  Binoculars,
   Bot,
   ChartLine,
   ChevronDown,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   seoClientReadNeedsPage,
@@ -70,6 +71,7 @@ import { SeoEmpty, SeoPageLink, SeoTooltip } from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { seoChannelLabel } from "./seo-traffic-model";
 import {
+  isSeoEditDialog,
   preloadOnControlIntent,
   preloadSeoTab,
   preloadSeoTabsInTurn,
@@ -78,6 +80,7 @@ import {
   SeoActions,
   SeoAnalysisDialog,
   SeoBriefDialog,
+  SeoCompetitorsTab,
   SeoEditDialog,
   SeoHealth,
   SeoImproveDialog,
@@ -98,7 +101,8 @@ const SEO_TAB_ICONS: Record<SeoTab, LucideIcon> = {
   agent: Bot,
   actions: ListChecks,
   traffic: ChartLine,
-  rankings: ListOrdered,
+  keywords: ListOrdered,
+  competitors: Binoculars,
 };
 
 /**
@@ -205,13 +209,16 @@ export function SeoWorkspace({
     activeTab,
   );
   const dialogKey = `${model.viewerKey}:${model.dialog}:${model.filters.pageId ?? ""}:${model.filters.scopeId ?? ""}:${model.editingKeyword?.id ?? ""}:${model.keywordDraft?.keyword ?? ""}`;
-  const editDialog =
-    model.dialog === "page" ||
-    model.dialog === "scope" ||
-    model.dialog === "edit_scope" ||
-    model.dialog === "keyword" ||
-    model.dialog === "edit_keyword" ||
-    model.dialog === "competitor";
+  const editDialog = isSeoEditDialog(model.dialog);
+  const tabChunk = (tab: SeoTab, children: ReactNode) => (
+    <ChunkBoundary
+      boundaryName="seo-tab"
+      chunks={SEO_TAB_CHUNKS[tab]}
+      loading={<SeoTabSkeleton />}
+    >
+      {children}
+    </ChunkBoundary>
+  );
   const versions =
     model.invalidDates || model.updating
       ? []
@@ -659,22 +666,13 @@ export function SeoWorkspace({
             </TabsContent>
             {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">
-              <ChunkBoundary
-                boundaryName="seo-tab"
-                chunks={SEO_TAB_CHUNKS.traffic}
-                loading={<SeoTabSkeleton />}
-              >
-                <SeoTraffic model={model} />
-              </ChunkBoundary>
+              {tabChunk("traffic", <SeoTraffic model={model} />)}
             </TabsContent>
-            <TabsContent value="rankings" className="stagger space-y-6">
-              <ChunkBoundary
-                boundaryName="seo-tab"
-                chunks={SEO_TAB_CHUNKS.rankings}
-                loading={<SeoTabSkeleton />}
-              >
-                <SeoRankings model={model} />
-              </ChunkBoundary>
+            <TabsContent value="keywords" className="stagger space-y-6">
+              {tabChunk("keywords", <SeoRankings model={model} />)}
+            </TabsContent>
+            <TabsContent value="competitors" className="stagger space-y-6">
+              {tabChunk("competitors", <SeoCompetitorsTab model={model} />)}
             </TabsContent>
             {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
             <TabsContent
@@ -682,14 +680,13 @@ export function SeoWorkspace({
               value="actions"
               className="stagger focus-visible:outline-ring scroll-mt-4 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
             >
-              <ChunkBoundary
-                boundaryName="seo-tab"
-                chunks={SEO_TAB_CHUNKS.actions}
-                loading={<SeoTabSkeleton />}
-              >
-                <SeoActions model={model} openPage={openPage} />
-                <SeoHealth model={model} />
-              </ChunkBoundary>
+              {tabChunk(
+                "actions",
+                <>
+                  <SeoActions model={model} openPage={openPage} />
+                  <SeoHealth model={model} />
+                </>,
+              )}
             </TabsContent>
           </div>
         )}

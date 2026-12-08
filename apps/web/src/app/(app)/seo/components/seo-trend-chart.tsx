@@ -375,7 +375,7 @@ export function SeoTrendChart({
         <p
           aria-hidden
           data-testid="seo-trend-readout"
-          className="text-muted-foreground min-h-5 pb-2 text-xs"
+          className="text-muted-foreground h-6 truncate pb-2 text-xs leading-4"
         >
           {focus ? (
             <>

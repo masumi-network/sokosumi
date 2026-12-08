@@ -273,8 +273,8 @@ export function SeoSearchPerformance({
           onClick={() => {
             model.setKeywordSearch("");
             void model.setFilters({
-              tab: "rankings",
-              rankings: "keywords",
+              tab: "keywords",
+              keywords: "tracked",
               keywordStatus: rankedSummary?.found ? "ranked" : "all",
             });
           }}
@@ -409,9 +409,9 @@ export function SeoSearchPerformance({
             demand={demand}
             compact
             onOpenKeyword={(keyword) => {
-              // The Rankings tab opens filtered to the keyword.
+              // The Keywords tab opens filtered to the keyword.
               model.setKeywordSearch(keyword);
-              void model.setFilters({ tab: "rankings", rankings: "keywords" });
+              void model.setFilters({ tab: "keywords", keywords: "tracked" });
             }}
           />
         )}

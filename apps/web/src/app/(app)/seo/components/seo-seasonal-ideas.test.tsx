@@ -161,10 +161,16 @@ it("shows the month to plan for and opens the source figures on demand", async (
   expect(
     screen.getByText("Prepare in November 2026 for December 2026"),
   ).toBeVisible();
-  const summary = screen.getByText("Page and demand evidence");
+  const summary = screen.getByText("See why");
   expect(summary.closest("details")).not.toHaveAttribute("open");
   await user.click(summary);
   expect(summary.closest("details")).toHaveAttribute("open");
+  expect(screen.getByText("Why this page")).toBeVisible();
+  expect(screen.getByText("Last year’s demand")).toBeVisible();
+  expect(screen.getByText("Peak: 80/mo · Typical: 15/mo")).toBeVisible();
+  const bars = screen.getByTestId("seo-seasonal-bars");
+  expect(bars.children).toHaveLength(12);
+  expect(bars.querySelectorAll("[data-peak=true]")).toHaveLength(1);
   expect(screen.getByText(winter.pageQuote)).toBeVisible();
   expect(
     screen.getByText(
@@ -191,7 +197,7 @@ it("identifies the comparison months when a full preceding baseline is unavailab
   render(
     page([{ ...winter, windows: [{ ...winter.windows[0], referenceMonths }] }]),
   );
-  await user.click(screen.getByText("Page and demand evidence"));
+  await user.click(screen.getByText("See why"));
   expect(
     screen.getByText(
       /The median was 15 across the other observed months \(March 2026.*August 2026\)/,
@@ -232,7 +238,7 @@ it("shows the available estimate even when history cannot support a seasonal com
   expect(
     screen.getByText("Check local demand before deciding when to publish."),
   ).toBeVisible();
-  await user.click(screen.getByText("Page and demand evidence"));
+  await user.click(screen.getByText("See why"));
   expect(
     screen.getByText(/October 2025: 0.*too little data to compare demand/),
   ).toBeVisible();
@@ -328,7 +334,7 @@ it("shows the measured months of a query without a qualifying rise", async () =>
       "Last year, local searches did not rise clearly in this month or the next three.",
     ),
   ).toBeVisible();
-  await user.click(screen.getByText("Page and demand evidence"));
+  await user.click(screen.getByText("See why"));
   expect(
     screen.getByText(
       "Estimated local searches for this exact query: December 2025: 40 and October 2026: 0.",
@@ -490,9 +496,9 @@ it("leads with a checked reader task and shows the conflicting Trends month befo
   expect(
     screen.getByText(/Google Trends did not identify December 2025 as a peak/),
   ).toBeVisible();
-  expect(
-    screen.getByText("Page and demand evidence").closest("details"),
-  ).not.toHaveAttribute("open");
+  expect(screen.getByText("See why").closest("details")).not.toHaveAttribute(
+    "open",
+  );
   expect(
     screen.queryByRole("button", { name: /Create draft task/ }),
   ).toBeNull();
@@ -514,7 +520,9 @@ it("shows the two MacBook peaks as one editorial brief and keeps the monthly led
   };
   render(page([idea]));
   expect(
-    screen.getByText(/November 2025 and January 2026 were 69% above/),
+    screen.getByText(
+      /Searches jumped 69% above typical months in November 2025 and January 2026/,
+    ),
   ).toBeVisible();
   expect(
     screen.getByText("Start the brief now for November 2026 and January 2027"),
@@ -548,4 +556,31 @@ it("shows proposed terms and discloses the hypothesis and the outcome check on c
   await userEvent.setup().click(screen.getByText("Why try this content idea?"));
   expect(screen.getByText(/Buyers may be deciding/)).toBeVisible();
   expect(screen.getByText(/Compare clicks from repair queries/)).toBeVisible();
+});
+
+it("renders without an outer section wrapper when embedded in Actions", () => {
+  const { container } = render(
+    <NextIntlClientProvider
+      locale="en"
+      messages={messages}
+      now={new Date("2026-11-19T12:00:00Z")}
+      timeZone="America/Los_Angeles"
+    >
+      <SeoResultMessagesProvider messages={messages.App.Seo}>
+        <SeoSeasonalIdeas
+          embedded
+          model={
+            {
+              data: { ...data, actions: [], seasonalIdeas: [winter] },
+              keywordSearch: "unrelated search from ideas",
+              pending: false,
+              createActionTask,
+            } as unknown as SeoWorkspaceModel
+          }
+        />
+      </SeoResultMessagesProvider>
+    </NextIntlClientProvider>,
+  );
+  expect(container.querySelector("section")).toBeNull();
+  expect(screen.getByRole("heading", { name: winter.keyword })).toBeVisible();
 });

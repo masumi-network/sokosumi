@@ -99,7 +99,7 @@ export function seoMarketName(
     .join(" · ");
 }
 
-/** The lists of the Rankings tab; one shows at a time. */
+/** The lists of the legacy Rankings query param; kept for backwards-compatible links. */
 export const SEO_RANKINGS_SECTIONS = [
   "keywords",
   "ideas",
@@ -107,6 +107,14 @@ export const SEO_RANKINGS_SECTIONS = [
   "serp",
 ] as const;
 export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
+
+/** Sub-sections of the Keywords tab. */
+export const SEO_KEYWORD_SECTIONS = ["tracked", "ideas"] as const;
+export type SeoKeywordSection = (typeof SEO_KEYWORD_SECTIONS)[number];
+
+/** Sub-sections of the Competitors tab. */
+export const SEO_COMPETITOR_SECTIONS = ["product", "serp"] as const;
+export type SeoCompetitorSection = (typeof SEO_COMPETITOR_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {

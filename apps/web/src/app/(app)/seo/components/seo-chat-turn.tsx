@@ -70,10 +70,13 @@ const ORB_EASTER_REACTIONS: readonly {
 
 /** Duration (ms) a click reaction stays animated and displays its micro-quip. */
 const ORB_REACTION_MS = 2800;
+/** Calm idle breathing speed at rest; ramps smoothly to lively speed on hover, click, or thinking. */
+const ORB_IDLE_SPEED = 0.35;
+const ORB_ACTIVE_SPEED = 1.2;
 
 /**
- * The SEO agent's face. Stays still at rest to save frames; wakes with an animated
- * face on hover/focus and cycles playful expressions + short quips on click.
+ * The SEO agent's face. Stays still at rest to save frames when non-interactive or reduced-motion;
+ * interactive orbs keep a continuous calm idle loop and smoothly wake with lively expressions + short quips on hover/click.
  */
 export function SeoAgentOrb({
   live = false,
@@ -112,7 +115,8 @@ export function SeoAgentOrb({
         seed={SEO_AGENT_SEED}
         size={ORB_DRAW_PX}
         animate={(live || thinking) && !still}
-        expression={thinking ? "thinking" : live ? "happy" : null}
+        speed={live || thinking ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED}
+        expression={thinking ? "thinking" : live ? "happy" : "idle"}
         className={cn(
           "ring-border size-8 shrink-0 rounded-full ring-1",
           className,
@@ -133,7 +137,8 @@ export function SeoAgentOrb({
   };
 
   const awake = live || thinking || hovered || Boolean(reaction);
-  const expression: OrbExpression | null = thinking
+  const speed = awake ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED;
+  const expression: OrbExpression = thinking
     ? "thinking"
     : reaction
       ? reaction.event.expr
@@ -141,7 +146,7 @@ export function SeoAgentOrb({
         ? "curious"
         : live
           ? "happy"
-          : null;
+          : "idle";
 
   return (
     <span className={cn("relative inline-flex size-8 shrink-0", className)}>
@@ -154,12 +159,13 @@ export function SeoAgentOrb({
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         onClick={handleClick}
-        className="focus-visible:ring-ring hover:ring-control-border ring-border relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-200 outline-none hover:scale-110 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
+        className="focus-visible:ring-ring hover:ring-control-border ring-border relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-300 ease-out outline-none hover:scale-105 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
       >
         <AssistantOrb
           seed={SEO_AGENT_SEED}
           size={ORB_DRAW_PX}
-          animate={awake && !still}
+          animate={!still}
+          speed={speed}
           expression={expression}
           event={reaction?.event ?? null}
           className="size-full rounded-full"

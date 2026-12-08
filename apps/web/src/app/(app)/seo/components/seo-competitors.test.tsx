@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoCompetitors } from "./seo-competitors";
+import { SeoCompetitorsTab } from "./seo-competitors-tab";
 import { SeoProductCompetitors } from "./seo-product-competitors";
-import { SeoRankings } from "./seo-rankings";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { seoTestStrategy, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
@@ -291,16 +291,16 @@ describe("SEO competitor baselines", () => {
   it("shows the first ten pages of a long list and the rest on request", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
-    workspace.competitors = Array.from({ length: 12 }, (_, index) => ({
+    workspace.competitors = Array.from({ length: 20 }, (_, index) => ({
       id: `competitor-${index}`,
       url: `https://rival-${index}.example/`,
       role: "competitor" as const,
       // Core lists a competitor the reader just added last.
-      confirmed: index === 11,
+      confirmed: index === 19,
       source: "search",
       // Only a row past the first ten has backlinks: its column still shows.
       rank: index + 1,
-      backlinks: index === 11 ? 40 : null,
+      backlinks: index === 19 ? 40 : null,
       referringDomains: null,
       observedAt: null,
       observationId: null,
@@ -310,13 +310,15 @@ describe("SEO competitor baselines", () => {
     }));
     renderWorkspace(workspace);
     // The chosen competitor leads, so it never hides behind "Show more".
-    expect(screen.getByText("rival-11.example")).toBeVisible();
+    expect(screen.getByText("rival-19.example")).toBeVisible();
     expect(screen.getByText("rival-8.example")).toBeVisible();
     expect(screen.queryByText("rival-9.example")).toBeNull();
     expect(
       screen.getByRole("columnheader", { name: "Backlinks" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Show 2 more sites" }));
+    await user.click(
+      screen.getByRole("button", { name: "Show 10 more sites" }),
+    );
     expect(screen.getByText("rival-10.example")).toBeVisible();
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
     // A search with no match does not say that there are no competitors.
@@ -332,7 +334,7 @@ describe("SEO competitor baselines", () => {
   it("keeps the date of the check over the list while a search matches no site", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
-    workspace.competitors = Array.from({ length: 12 }, (_, index) => ({
+    workspace.competitors = Array.from({ length: 20 }, (_, index) => ({
       id: `competitor-${index}`,
       url: `https://rival-${index}.example/`,
       role: "competitor" as const,
@@ -1277,8 +1279,8 @@ describe("SEO product competitors", () => {
       defaultOptions: { queries: { retry: false } },
     });
     clients.push(client);
-    function RankingsHarness() {
-      return <SeoRankings model={useSeoWorkspace(workspace)} />;
+    function CompetitorsHarness() {
+      return <SeoCompetitorsTab model={useSeoWorkspace(workspace)} />;
     }
     vi.stubGlobal(
       "fetch",
@@ -1293,13 +1295,12 @@ describe("SEO product competitors", () => {
           messages={messages}
         >
           <NuqsTestingAdapter hasMemory>
-            <RankingsHarness />
+            <CompetitorsHarness />
           </NuqsTestingAdapter>
         </NextIntlClientProvider>
       </QueryClientProvider>,
     );
-    // Competitors tab shows Product competitors + Share of voice, while SERP sites holds Search competitors.
-    await user.click(screen.getByRole("button", { name: /^Competitors/ }));
+    // Competitors tab opens on Product (Product competitors + Share of voice), while SERP sites holds Search competitors.
     const list = screen.getByTestId("seo-product-competitors-list");
     expect(
       screen
@@ -1318,7 +1319,14 @@ describe("SEO product competitors", () => {
         name: "Detected pricing model: Freemium (Free & Pro).",
       }),
     ).toBeInTheDocument();
-    await user.hover(screen.getByText("Product"));
+    const sovItem = screen
+      .getAllByRole("listitem")
+      .find(
+        (el) =>
+          !list.contains(el) && el.textContent?.includes("apphousekitchen.com"),
+      );
+    if (!sovItem) throw new Error("Share of voice item missing");
+    await user.hover(within(sovItem).getByText("Product"));
     expect(
       await screen.findByRole("tooltip", {
         name: "Verified direct product competitor.",

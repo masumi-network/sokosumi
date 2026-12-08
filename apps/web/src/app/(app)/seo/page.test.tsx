@@ -357,18 +357,22 @@ describe("native SEO audit entry", () => {
       "de",
     );
     expect(
+      screen.getByRole("button", { name: german.App.Seo.keywords.ideas.short }),
+    ).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("tab", { name: german.App.Seo.tabs.actions }),
+    );
+    expect(
       screen.getByRole("heading", { name: "Pièces détachées" }),
     ).toBeVisible();
-    await userEvent
-      .setup()
-      .click(screen.getByText(german.App.Seo.keywords.seasonal.evidence));
+    await user.click(
+      screen.getByText(german.App.Seo.keywords.seasonal.evidence),
+    );
     expect(
       screen.getByText(
         /Outline the reader’s question behind “Pièces détachées”/,
       ),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: german.App.Seo.keywords.ideas.short }),
     ).toBeVisible();
   });
 

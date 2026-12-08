@@ -51,16 +51,17 @@ import {
 } from "./seo-keyword-sort";
 import { SeoKeywordSuggestions } from "./seo-keyword-suggestions";
 import { seoOpenFixes, seoOverviewModel } from "./seo-overview-model";
+import { SeoQueryFilter } from "./seo-query-filter";
 import { seoRunsNameSpan } from "./seo-runs-model";
 import {
   keywordSuggestions,
   normalizeQuery,
   searchConsoleIndex,
 } from "./seo-search-model";
-import { SeoSeasonalIdeas } from "./seo-seasonal-ideas";
 import {
   SEO_COMPACT_ROWS_CLASS,
   SEO_LIST_PAGE_SIZE,
+  SEO_SEARCH_MIN_ROWS,
   SeoAddButton,
   SeoDate,
   SeoEmpty,
@@ -232,6 +233,9 @@ export function SeoKeywords({
   const newestObservedYear = summary.newest?.observedAt
     ? new Date(summary.newest.observedAt).getFullYear()
     : null;
+  const hasSearchBox =
+    section === "keywords" &&
+    (checked.length >= SEO_SEARCH_MIN_ROWS || Boolean(model.keywordSearch));
 
   return (
     <div className="space-y-5">
@@ -327,7 +331,7 @@ export function SeoKeywords({
               {t("keywords.nextFixes", { count: fixes })}
             </SeoNextStepRow>
           ) : null}
-          {showStatusFilter || sort ? (
+          {showStatusFilter || sort || hasSearchBox ? (
             <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1">
               {showStatusFilter ? (
                 <fieldset
@@ -351,8 +355,8 @@ export function SeoKeywords({
                       )}
                       onClick={() => {
                         void model.setFilters({
-                          tab: "rankings",
-                          rankings: "keywords",
+                          tab: "keywords",
+                          keywords: "tracked",
                           keywordStatus: key,
                         });
                         setExpanded(false);
@@ -366,17 +370,27 @@ export function SeoKeywords({
               ) : (
                 <span />
               )}
-              {sort ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => void setSortParam(null)}
-                >
-                  <RotateCcw />
-                  {t("keywords.sort.reset")}
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {hasSearchBox ? (
+                  <SeoQueryFilter
+                    model={model}
+                    rows={checked.length}
+                    mode="keywords"
+                    inToolbar
+                  />
+                ) : null}
+                {sort ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => void setSortParam(null)}
+                  >
+                    <RotateCcw />
+                    {t("keywords.sort.reset")}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : null}
           {rows.length ? (
@@ -522,8 +536,8 @@ export function SeoKeywords({
           filter={ideaFilter}
           onFilterChange={onIdeaFilterChange}
           onArticleIdeas={onArticleIdeas}
+          showSearch={section === "ideas"}
         />
-        <SeoSeasonalIdeas model={model} />
       </div>
     </div>
   );

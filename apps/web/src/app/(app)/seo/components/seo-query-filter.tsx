@@ -48,7 +48,7 @@ export function SeoQueryFilter({
       className={cn(
         inToolbar ? "w-full sm:w-64 sm:max-w-none" : "w-full sm:max-w-sm",
       )}
-      inputClassName={SEO_SEARCH_INPUT_CLASS}
+      inputClassName={cn(SEO_SEARCH_INPUT_CLASS, inToolbar && "h-8")}
     />
   );
 }

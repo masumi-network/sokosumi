@@ -1,10 +1,19 @@
 "use client";
 
+import { AlertCircle, Globe, RefreshCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -15,6 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import useIsClient from "@/hooks/use-is-client";
+import { cn } from "@/lib/utils";
 import { SeoAiAssistants } from "./seo-ai-assistants";
 import { SeoBreakdown } from "./seo-breakdown";
 import { SeoExportMenu } from "./seo-export-menu";
@@ -23,24 +33,26 @@ import { SEO_MAX_PAGES } from "./seo-form-model";
 import { SeoLandingEngagement } from "./seo-landing-engagement";
 import { SeoMeasurements } from "./seo-measurements";
 import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
-import { SeoQueryFilter } from "./seo-query-filter";
 import { topPages } from "./seo-search-model";
 import { SeoSearchQueries } from "./seo-search-queries";
-import { SeoSearchTypeFilter } from "./seo-search-type-filter";
 import {
   SEO_STACKED_TABLE_CLASS,
   SeoFoldSummary,
   SeoPageLink,
   SeoPeriod,
   SeoSection,
+  SeoTooltip,
   seoSiteUrl,
 } from "./seo-shared";
 import { SeoSiteTrafficReportView } from "./seo-site-traffic";
 import { seoQueryPeriod } from "./seo-statistics-model";
 import {
   readTrafficPages,
+  SEO_SEARCH_TYPES,
   saveTrafficPages,
   seoKeyEvents,
+  seoSearchType,
+  seoSearchTypeShown,
   seoTrafficPageOptions,
 } from "./seo-traffic-model";
 import { SeoTrafficPageFilter } from "./seo-traffic-page-filter";
@@ -134,11 +146,48 @@ function SeoTrafficContent({
       {hasSaved && <SeoSelectedTraffic model={model} />}
     </>
   );
+  const savedFolded = canChooseScope && Boolean(hasReport);
   return (
     <div className="space-y-6">
-      {/* The two filters share one row: stacked, they took about 140 px over the chart. */}
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 empty:hidden">
-        <SeoSearchTypeFilter model={model} />
+      {/* Compact inline toolbar controls instead of tall stacked form fields. */}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {seoSearchTypeShown(model) ? (
+          <div className="flex items-center">
+            <Label htmlFor="seo-search-type" className="sr-only">
+              {t("traffic.searchType")}
+            </Label>
+            <Select
+              value={model.filters.searchType ?? "web"}
+              onValueChange={(value) => {
+                const type = seoSearchType(value);
+                void model.setFilters({
+                  searchType: type === "web" ? null : type,
+                });
+              }}
+            >
+              <SeoTooltip content={t("traffic.searchType")}>
+                <SelectTrigger
+                  id="seo-search-type"
+                  size="sm"
+                  className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
+                >
+                  <Globe
+                    aria-hidden
+                    className="text-muted-foreground size-3.5"
+                  />
+                  <SelectValue />
+                </SelectTrigger>
+              </SeoTooltip>
+              <SelectContent>
+                {SEO_SEARCH_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    <bdi>{t(`traffic.searchTypes.${type}`)}</bdi>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
         {canChooseScope && (
           <SeoTrafficPageFilter
             scope={scope}
@@ -167,9 +216,19 @@ function SeoTrafficContent({
             </p>
           ) : retry ? (
             // A failed read is an error, not progress: a screen reader announces it at once.
-            <div role="alert">
-              {t("siteTraffic.failed")}{" "}
-              <Button variant="outline" onClick={() => void retry()}>
+            <div
+              role="alert"
+              className="bg-card-background border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle
+                  aria-hidden
+                  className="text-muted-foreground size-4 shrink-0"
+                />
+                <span>{t("siteTraffic.failed")}</span>
+              </span>
+              <Button size="sm" variant="outline" onClick={() => void retry()}>
+                <RefreshCw className="size-3.5" aria-hidden />
                 {t("retry")}
               </Button>
             </div>
@@ -184,13 +243,26 @@ function SeoTrafficContent({
       )}
       {/* While the first read runs, the setup card would ask for what is already on its way. */}
       {hasSaved ? (
-        <details className="space-y-3" open={canChooseScope ? undefined : true}>
+        <details
+          key={savedFolded ? "folded" : "open"}
+          className={cn(
+            "space-y-3",
+            savedFolded && cn(HOLDER_ITEM_CLASS, "rounded-xl px-4 py-1"),
+          )}
+          open={savedFolded ? undefined : true}
+        >
           <SeoFoldSummary
-            className={canChooseScope ? "py-3 text-sm font-medium" : "hidden"}
+            className={
+              savedFolded
+                ? "py-2.5 text-sm font-medium"
+                : canChooseScope
+                  ? "py-3 text-sm font-medium"
+                  : "hidden"
+            }
           >
             {t("siteTraffic.savedReports")}
           </SeoFoldSummary>
-          {saved}
+          {savedFolded ? <div className="space-y-6 pb-3">{saved}</div> : saved}
         </details>
       ) : waitingForConnection ? (
         <SeoSiteTrafficSkeleton />
@@ -234,10 +306,6 @@ function SeoSelectedTraffic({ model }: { model: SeoWorkspaceModel }) {
       {model.data.landingEngagementChange && (
         <SeoLandingEngagement change={model.data.landingEngagementChange} />
       )}
-      <SeoQueryFilter
-        model={model}
-        rows={model.data.searchQueries?.rows.length ?? 0}
-      />
       <SeoSearchQueries model={model} />
       <SeoTopPages model={model} />
       <SeoAiAssistants model={model} />

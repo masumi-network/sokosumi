@@ -42,13 +42,13 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 const MINUTE_MS = 60_000;
 /** The key of the stop that holds every event the page has. */
 const WHOLE = "whole";
-/** One stop of the timeline. The line runs through the middle of its dot, 7 px from the top. */
+/** One stop of the timeline. The line runs through the middle of its dot, 10 px from the top. */
 const STOP_CLASS =
-  "relative flex min-w-28 flex-1 flex-col items-center pt-0.5 text-center";
-const LINE_CLASS = "absolute top-[7px] h-0 border-t";
+  "relative flex min-w-28 flex-1 self-stretch flex-col items-center text-center";
+const LINE_CLASS = "absolute top-2.5 h-0 border-t";
 /** A day of the line: muted, bright while pressed. Clicking selects directly without an intermediate popup. */
 const STOP_BUTTON_CLASS =
-  "group text-muted-foreground hover:text-foreground hover:bg-accent aria-pressed:bg-quinary aria-pressed:text-foreground focus-visible:ring-ring press relative -mt-1 flex min-h-10 flex-col items-center rounded-md border border-transparent px-2.5 py-0.5 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-control-border aria-pressed:font-medium";
+  "group text-muted-foreground hover:text-foreground hover:bg-card-background aria-pressed:bg-card-background aria-pressed:text-foreground focus-visible:ring-ring press relative flex min-h-15 w-full max-w-28 flex-1 flex-col items-center justify-start rounded-md border border-transparent px-2.5 py-1 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-border aria-pressed:font-medium aria-pressed:shadow-xs";
 
 /**
  * The checks of the site over the tabs, in a compact card of their own: title, "Other dates" calendar, reports, and
@@ -350,7 +350,7 @@ export function SeoRuns({
               "min-w-0 basis-full overflow-hidden",
             )}
           >
-            <div className="px-2 pt-2 pb-1.5 max-sm:pt-2 max-sm:pb-1">
+            <div className="px-2 py-1">
               <ol
                 ref={line}
                 role="list"
@@ -495,7 +495,7 @@ export function SeoRuns({
                             aria-hidden
                             className={cn(
                               // The ring in the page colour cuts the line around the dot.
-                              "ring-background group-hover:ring-accent group-aria-pressed:ring-quinary mb-1 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
+                              "ring-background group-hover:ring-card-background group-aria-pressed:ring-card-background mb-1 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
                               entry.selected || entry.inRange
                                 ? "bg-foreground"
                                 : "bg-muted-foreground group-hover:bg-foreground",
@@ -558,7 +558,7 @@ export function SeoRuns({
                     ) : null}
                     <span
                       className={cn(
-                        "relative flex min-h-10 flex-col items-center px-2",
+                        "relative flex min-h-15 flex-1 flex-col items-center justify-start border border-transparent px-2 py-1",
                         progress.queued && "text-muted-foreground",
                       )}
                     >
@@ -567,18 +567,18 @@ export function SeoRuns({
                         // Yellow is a fill under a dark glyph: as text on white it does not show.
                         <CircleAlert
                           aria-hidden
-                          className="bg-semantic-warning text-semantic-warning-foreground -mt-[3px] mb-[3px] size-4 rounded-full"
+                          className="bg-semantic-warning text-semantic-warning-foreground -mt-[3px] mb-[1px] size-4 rounded-full"
                         />
                       ) : progress.queued ? (
                         // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
                         <span
                           aria-hidden
-                          className="border-muted-foreground bg-background ring-background mb-1.5 size-2.5 rounded-full border border-dashed ring-4"
+                          className="border-muted-foreground bg-background ring-background mb-1 size-2.5 rounded-full border border-dashed ring-4"
                         />
                       ) : (
                         <Loader2
                           aria-hidden
-                          className="bg-background -mt-[3px] mb-[3px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
+                          className="bg-background -mt-[3px] mb-[1px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
                         />
                       )}
                       {progress.needsAttention
@@ -622,10 +622,10 @@ export function SeoRuns({
                         "border-border right-1/2 left-0 border-dashed",
                       )}
                     />
-                    <span className="text-muted-foreground relative flex min-h-10 flex-col items-center px-2">
+                    <span className="text-muted-foreground relative flex min-h-15 flex-1 flex-col items-center justify-start border border-transparent px-2 py-1">
                       <span
                         aria-hidden
-                        className="border-muted-foreground bg-background ring-background mb-1.5 size-2.5 rounded-full border ring-4"
+                        className="border-muted-foreground bg-background ring-background mb-1 size-2.5 rounded-full border ring-4"
                       />
                       {/* The UTC day, as on every stop: a local day could read as the day of the newest check. */}
                       <time dateTime={next.toISOString().slice(0, 10)}>

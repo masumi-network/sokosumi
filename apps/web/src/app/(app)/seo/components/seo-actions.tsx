@@ -12,9 +12,12 @@ import {
   SeoCurrentDiscoveryActions,
 } from "./seo-audit-discovery";
 import { SeoAuditResearch } from "./seo-audit-research";
+import { SeoContentPlanning } from "./seo-content-planning";
+import { contentPlanningIdeas } from "./seo-content-planning-model";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
 import { SeoIndexStatus } from "./seo-index-status";
+import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPageDetails } from "./seo-page-details";
 import { SeoPlanFirstWave } from "./seo-plan-first-wave";
@@ -25,6 +28,7 @@ import {
   seoPlanStepLever,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
+import { SeoSeasonalIdeas } from "./seo-seasonal-ideas";
 import { SeoEmpty, SeoFoldSummary, SeoSection } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
@@ -166,6 +170,10 @@ export function SeoActions({
       discovery={searchResult?.discovery}
     />
   );
+  const keywordIdeas = workspaceKeywordGroups(model.data).ideas;
+  const hasContentMoves =
+    contentPlanningIdeas(keywordIdeas).length > 0 ||
+    Boolean(model.data.seasonalIdeas?.length);
   const showWorklistSection = activeFocus
     ? hasWorklistActions || hasDismissed || !hasFirstWave
     : !hasFirstWave ||
@@ -339,6 +347,17 @@ export function SeoActions({
       ) : null}
       {!activeFocus ? (
         <>
+          {hasContentMoves ? (
+            <div id="seo-content-moves" className="scroll-mt-20">
+              <SeoSection
+                title={t("actions.contentMovesTitle")}
+                description={t("actions.contentMovesDescription")}
+              >
+                <SeoContentPlanning groups={keywordIdeas} model={model} />
+                <SeoSeasonalIdeas model={model} embedded />
+              </SeoSection>
+            </div>
+          ) : null}
           <SeoSiteCrawl
             workspace={model.data}
             openPage={openPage}

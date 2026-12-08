@@ -14684,7 +14684,9 @@
         "actions": "Aktionen",
         "agent": "Agent",
         "traffic": "Zugriffe",
-        "rankings": "Rankings"
+        "rankings": "Rankings",
+        "keywords": "Keywords",
+        "competitors": "Wettbewerber"
       },
       "overview": {
         "privateFinding": "Nur du kannst dieses Ergebnis sehen.",
@@ -14995,9 +14997,9 @@
           "clarify": "Diese Aufgabe auf der Seite genauer erklären: {task}",
           "inspect": "Prüfen, wie die Seite diese Frage beantwortet: {task}",
           "inspectIntent": "Die Frage hinter „{keyword}“ formulieren. Mit der vorhandenen Antwort vergleichen und einen Abschnitt oder einen eigenen Ratgeber wählen.",
-          "singleSignal": "Die geschätzten Suchanfragen lagen im {month} in einem beobachteten Zyklus {rise, number}% über dem Vergleichsmedian.",
-          "repeatSignal": "Im {month} lagen die geschätzten Suchanfragen {rise, number} % über dem jeweiligen Vergleichsmedian. Auch im vorherigen Jahreszyklus gab es einen Anstieg.",
-          "zeroSignal": "Im {month} lag die Schätzung bei {count, number} Suchen gegenüber einem Vergleichsmedian von null.",
+          "singleSignal": "Suchanfragen stiegen im {month} um {rise, number} % über typische Monate (auf Basis eines Jahres an Suchdaten).",
+          "repeatSignal": "Suchanfragen stiegen im {month} um {rise, number} % über typische Monate und wiederholten damit den Anstieg aus dem Vorjahr.",
+          "zeroSignal": "Suchanfragen stiegen im {month} auf {count, number}/Monat nach nahezu keiner Nachfrage in typischen Monaten.",
           "trendsAgree": "Auch Google Trends zeigte im {month} ein hohes relatives Interesse.",
           "trendsDiffer": "Google Trends zeigte im {month} keinen Höchststand. Den Veröffentlichungstermin flexibel halten.",
           "prepareNow": "Jetzt mit dem Entwurf für {months} beginnen",
@@ -15007,7 +15009,7 @@
           "whyTest": "Was spricht für diese Inhaltsidee?",
           "checkOutcome": "So lässt sie sich testen: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Seitenbeleg und Nachfragedaten",
+          "evidence": "Begründung ansehen",
           "above_baseline": "Die lokalen Suchanfragen lagen im Vorjahr über dem früheren Median.",
           "no_observed_rise": "Die lokalen Suchanfragen lagen im Vorjahr nicht über dem früheren Median.",
           "windowOther": "Vergleich für {target}: Im {prior} gab es geschätzt {volume, number} lokale Suchanfragen. Der Median der anderen beobachteten Monate ({months}) lag bei {baseline, number}.",
@@ -15032,7 +15034,10 @@
             "now": "Jetzt vorbereiten",
             "upcoming": "Bevorstehend",
             "passed": "Vorbei"
-          }
+          },
+          "whyThisPage": "Warum diese Seite",
+          "lastYearsDemand": "Nachfrage im Vorjahr",
+          "peakVsTypical": "Spitze: {peak, number}/Monat · Typisch: {typical, number}/Monat"
         },
         "ideas": {
           "title": "{count, plural, one {# Keyword-Idee} other {# Keyword-Ideen}}",
@@ -15051,7 +15056,13 @@
             "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?",
             "other": "Weitere"
           },
-          "searchPlaceholder": "Keyword-Ideen filtern"
+          "searchPlaceholder": "Keyword-Ideen filtern",
+          "contentMoveTag": "Content-Schritt",
+          "seasonalNowTag": "Saisonal · Jetzt vorbereiten",
+          "seasonalUpcomingTag": "Saisonal · Bevorstehend",
+          "movesStrip": "{count, plural, one {# Content- oder Saisonschritt bereit} other {# Content- & Saisonschritte bereit}}",
+          "viewInActions": "In Aktionen ansehen",
+          "includesSeasonal": "{count, plural, one {Inkl. # saisonal} other {Inkl. # saisonale}}"
         },
         "addButton": "Keyword hinzufügen",
         "keywordAndPage": "Keyword und seine Seite",
@@ -15083,7 +15094,18 @@
           "ask": "SEO-Agent fragen",
           "brief": "Schreibe Webinhalte{site, select, none {} other { für {site}}}, die bei Google für die Suche „{keyword}“ ranken können.{measured, select, yes { Die Suche hat {volume, number} Anfragen pro Monat (Markt: {market}), die Schwierigkeit ist {difficulty} ({value} von 100).} other { Markt: {market}.}}{feature, select, none {} other { Stelle diese Produktfunktion in den Vordergrund: {feature}.}}",
           "question": "Wie kann {site, select, none {meine Website} other {{site}}} bei Google für die Suche „{keyword}“ ranken?{measured, select, yes { Die Suche hat {volume, number} Anfragen pro Monat (Markt: {market}), die Schwierigkeit ist {difficulty} ({value} von 100).} other { Markt: {market}.}}{feature, select, none {} other { Die passende Produktfunktion: {feature}.}}",
-          "noGain": "Unbekannt"
+          "noGain": "Unbekannt",
+          "mode": {
+            "label": "Karten-Vergleichsmodus",
+            "compare": "Vergleich",
+            "recommended": "Empfohlen",
+            "all": "Alle ({count, number})"
+          },
+          "legend": {
+            "recommended": "Empfohlen ({count, number})",
+            "seasonal": "Saisonal ({count, number})",
+            "otherShown": "Weitere Ideen ({count, number} angezeigt)"
+          }
         },
         "historyShow": "Verlauf",
         "historyPaidTitle": "Positionen in bezahlten Prüfungen",
@@ -15200,7 +15222,8 @@
           "ranked": "Mit Position",
           "notFound": "Nicht gefunden",
           "firstPage": "Seite 1"
-        }
+        },
+        "trackedTab": "Verfolgt"
       },
       "competitors": {
         "title": "Mitbewerber",
@@ -15292,7 +15315,8 @@
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Abo",
         "priceModelOneTime": "Einmalig",
-        "serpTab": "SERP-Seiten"
+        "serpTab": "SERP-Seiten",
+        "productTab": "Produkt"
       },
       "actions": {
         "title": "Aktionen",
@@ -15431,7 +15455,9 @@
           "emptyTitle": "Keine offenen Aktionen für {lever}",
           "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
           "showAll": "Alle Aktionen anzeigen"
-        }
+        },
+        "contentMovesTitle": "Content- & Saisonschritte",
+        "contentMovesDescription": "Redaktionelle Chancen und bevorstehende saisonale Spitzen aus deiner Keyword-Recherche."
       },
       "pages": {
         "title": "Seiten",
@@ -16084,7 +16110,9 @@
           "quip1": "Schnellen Hebel gefunden",
           "quip2": "Suche nach Signalen",
           "quip3": "Bereit fürs Ranking"
-        }
+        },
+        "tryAsking": "Frag zum Beispiel",
+        "openPdfShort": "Audit-PDF"
       },
       "connections": {
         "connect": "{provider} verbinden",
