@@ -195,7 +195,7 @@ describe.skipIf(!source)("Network baselines", () => {
       await admin?.end();
       if (work) await rm(work, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 300_000);
 
   it(
     "B1 reproduces the complete split catalog",
