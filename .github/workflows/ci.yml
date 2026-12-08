@@ -412,7 +412,8 @@ jobs:
           test -f packages/database/scripts/network-deploy/child.postgres.test.ts
           test -f packages/database/scripts/network-deploy/legacy.postgres.test.ts
           test -f packages/database/scripts/network-deploy/ledger.postgres.test.ts
-          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/supervisor.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts
 
       # Migration PRs fail this proof when they add a schema feature the baselines cannot reproduce.
       - name: Test Network baselines against PostgreSQL

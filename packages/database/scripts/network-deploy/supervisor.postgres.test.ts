@@ -1,0 +1,892 @@
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  digest,
+  mainnetCatalogPath,
+  qualified,
+  quote,
+} from "../network-rehearsal/catalog.js";
+import { admitDestination } from "../network-rehearsal/destination.js";
+import * as placement from "../network-rehearsal/placement-session.js";
+import * as record from "../network-rehearsal/record.js";
+import {
+  buildArtifact,
+  type DeployArtifact,
+  packageRoot,
+  type Role,
+  roles,
+} from "./artifact.js";
+import { runDeployChild } from "./child.js";
+import { runDeploySupervisor } from "./supervisor.js";
+
+const fixtures = join(import.meta.dirname, "__fixtures__");
+const deadline = 75_000;
+const hookDeadline = 120_000;
+const next = "20261203000000_next";
+const ledger = (role: Role | "public") => qualified(role, "_prisma_migrations");
+const createTable = "CREATE TABLE applied(id integer PRIMARY KEY);";
+const names = {
+  DATABASE_SCHEMA_SHARED: "shared",
+  DATABASE_SCHEMA_MAINNET: "mainnet",
+  DATABASE_SCHEMA_PREPROD: "preprod",
+};
+
+async function freePort() {
+  const listener = createServer().listen(0, "127.0.0.1");
+  try {
+    await once(listener, "listening");
+    const address = listener.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing test listener.");
+    return address.port;
+  } finally {
+    await new Promise<void>((done) => listener.close(() => done()));
+  }
+}
+
+describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
+  "three-schema deployment",
+  () => {
+    let server: ReturnType<typeof spawn>, closed: Promise<unknown>;
+    let root: string, dir: string, port: number, ca: Buffer;
+    let database: string, artifact: DeployArtifact;
+    let admin: pg.Client, env: NodeJS.ProcessEnv;
+    let lines: string[];
+
+    async function connect(name: string) {
+      const db = new pg.Client({
+        database: name,
+        host: "127.0.0.1",
+        port,
+        user: "canary_user",
+        password: "canary_pw",
+        ssl: { ca },
+        connectionTimeoutMillis: 5000,
+      });
+      await db.connect();
+      return db;
+    }
+    async function witness<T>(work: (db: pg.Client) => Promise<T>) {
+      const db = await connect(database);
+      try {
+        return await work(db);
+      } finally {
+        await db.end();
+      }
+    }
+    const sql = (statement: string, params?: unknown[]) =>
+      witness((db) => db.query(statement, params));
+    const destination = () => admitDestination("deploy", "shared", env);
+    const run = (options?: Parameters<typeof runDeploySupervisor>[0]) =>
+      runDeploySupervisor({
+        artifact,
+        env,
+        log: (line) => lines.push(line),
+        ...options,
+      });
+
+    beforeAll(async () => {
+      root = await mkdtemp(join(packageRoot, ".network-deploy-supervisor-"));
+      port = await freePort();
+      server = spawn("bash", [join(fixtures, "postgres.sh"), String(port)], {
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      closed = once(server, "close");
+      const output = createInterface({ input: server.stdout! })[
+        Symbol.asyncIterator
+      ]();
+      const first = await output.next();
+      if (first.done || !first.value.startsWith("CA "))
+        throw new Error("Missing test CA.");
+      ca = Buffer.from(first.value.slice(3), "base64");
+      const cert = join(root, "ca.pem");
+      await writeFile(cert, ca);
+      vi.stubEnv("NETWORK_DEPLOY_CA_FILE", cert);
+      server.stdin!.write("match\n");
+      if ((await output.next()).value !== "READY")
+        throw new Error("TLS fixture unavailable.");
+      admin = await connect("postgres");
+    }, hookDeadline);
+    beforeEach(async () => {
+      const name = "supervisor_" + randomUUID().replaceAll("-", "");
+      await admin.query("CREATE DATABASE " + quote(name));
+      database = name;
+      env = {
+        ...names,
+        DATABASE_URL_UNPOOLED: `postgresql://canary_user:canary_pw@127.0.0.1:${port}/${name}?sslmode=verify-full&channel_binding=require`,
+      };
+      lines = [];
+      vi.spyOn(console, "info").mockImplementation((...values) =>
+        lines.push(values.join(" ")),
+      );
+      dir = await mkdtemp(join(root, "history-"));
+      for (const kind of ["shared", "network"])
+        await cp(join(fixtures, kind), join(dir, kind), { recursive: true });
+      artifact = buildArtifact(join(dir, "shared"), join(dir, "network"));
+    }, hookDeadline);
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      if (database)
+        await admin.query("DROP DATABASE " + quote(database) + " WITH (FORCE)");
+      const target = new URL(env.DATABASE_URL_UNPOOLED!);
+      database = "";
+      const output = lines.join("\n");
+      expect(
+        [
+          target.hostname,
+          target.username,
+          target.password,
+          target.pathname.slice(1),
+        ].some((value) => output.includes(value)),
+      ).toBe(false);
+    }, hookDeadline);
+    afterAll(async () => {
+      await admin?.end();
+      server?.stdin?.end();
+      await closed;
+      vi.unstubAllEnvs();
+      if (root) await rm(root, { recursive: true, force: true });
+    }, hookDeadline);
+
+    async function history(
+      shared: string | null = createTable,
+      network: string | null = createTable,
+    ) {
+      for (const [kind, statement] of [
+        ["shared", shared],
+        ["network", network],
+      ] as const) {
+        if (!statement) continue;
+        const path = join(dir, kind, "migrations", next);
+        await mkdir(path);
+        await writeFile(join(path, "migration.sql"), statement);
+      }
+      artifact = buildArtifact(join(dir, "shared"), join(dir, "network"));
+    }
+    async function layout(stage: "ready" | "pending" | "unrecorded" = "ready") {
+      await witness(async (db) => {
+        await db.query(
+          "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+        );
+        const target = destination();
+        const previous = await record.readPlacement(db, target);
+        await db.query(`CREATE TABLE ${ledger("public")}(id varchar(36) PRIMARY KEY,
+        checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
+        logs text, rolled_back_at timestamptz, started_at timestamptz NOT NULL DEFAULT now(),
+        applied_steps_count integer NOT NULL DEFAULT 0)`);
+        for (const role of roles) {
+          const first = artifact.roles[role].migrations[0];
+          await db.query(`CREATE SCHEMA ${quote(role)}; CREATE TABLE ${ledger(role)} (LIKE ${ledger("public")} INCLUDING ALL);
+          CREATE TABLE ${qualified(role, "sentinel")}(value text); INSERT INTO ${qualified(role, "sentinel")} VALUES ('preserved')`);
+          await db.query(
+            `INSERT INTO ${ledger(role)}(id,checksum,finished_at,migration_name) VALUES($1,$2,now(),$3)`,
+            [randomUUID(), first.checksum, first.name],
+          );
+        }
+        await db.query(
+          'CREATE TABLE shared.sync_metadata(key text PRIMARY KEY, "cursorId" text)',
+        );
+        if (stage !== "unrecorded") {
+          const runId = randomUUID();
+          await record.createRecord(db, target, previous, runId, {
+            keys: [],
+            path: mainnetCatalogPath,
+            quoting: "off",
+            indexes: [],
+            functions: [],
+          });
+          if (stage === "ready") {
+            let revision = 0;
+            for (const role of roles) {
+              const step = { destination: target, runId, role };
+              await record.checkpoint(db, String(revision++), {
+                ...step,
+                artifact: artifact.digest,
+                ledger: digest("fixture"),
+              });
+              await record.sealReceipt(db, String(revision++), step);
+              await record.stepEnd(db, String(revision++), step);
+            }
+          }
+        }
+        await db.query("COMMIT");
+      });
+    }
+    async function takeSnapshot() {
+      return witness(async (db) => {
+        const tables = (
+          await db.query<{ name: string; schema: string; oid: string }>(
+            `SELECT n.nspname AS schema, c.relname AS name, c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname=ANY($1::text[]) AND c.relkind IN ('r','p') ORDER BY c.oid`,
+            [["public", ...roles]],
+          )
+        ).rows;
+        const contents = [];
+        for (const { schema, name } of tables) {
+          const data = await db.query(
+            `SELECT pg_catalog.to_jsonb(t) AS row FROM ONLY ${qualified(schema, name)} t ORDER BY 1`,
+          );
+          contents.push(digest(JSON.stringify(data.rows)));
+        }
+        return digest(JSON.stringify([tables, contents]));
+      });
+    }
+    const checkpointRole = async () =>
+      (
+        await sql(
+          "SELECT payload->'checkpoint'->>'role' AS role FROM public.sokosumi_network_placement",
+        )
+      ).rows[0].role;
+    const applied = async (role: Role) =>
+      (
+        await sql(
+          `SELECT FROM ${ledger(role)} WHERE migration_name=$1 AND finished_at IS NOT NULL`,
+          [next],
+        )
+      ).rowCount !== 0;
+    async function unfinished(role: Role) {
+      await sql(
+        `INSERT INTO ${ledger(role)}(id, checksum, migration_name) VALUES($1,$2,$3)`,
+        [randomUUID(), artifact.roles[role].migrations[1].checksum, next],
+      );
+    }
+    async function pause(cursor: string | null) {
+      await sql(
+        'INSERT INTO shared.sync_metadata(key,"cursorId") VALUES ($1,$2)',
+        ["network-pause:preprod", cursor],
+      );
+    }
+    async function open(role: Role) {
+      await witness(async (db) => {
+        await db.query(
+          "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+        );
+        const target = destination();
+        const state = record.boundPlacement(
+          await record.readPlacement(db, target),
+        );
+        await record.checkpoint(db, state.record.revision, {
+          role,
+          runId: randomUUID(),
+          destination: target,
+          artifact: artifact.digest,
+          ledger: digest("prefix"),
+        });
+        await db.query("COMMIT");
+      });
+    }
+
+    it(
+      "refuses when PostgreSQL denies placement acquisition",
+      async () => {
+        await layout();
+        const before = await takeSnapshot();
+        await admin.query(
+          "ALTER DATABASE " + quote(database) + " ALLOW_CONNECTIONS false",
+        );
+        try {
+          expect(await run()).toBe(2);
+          expect(lines).toContain(
+            "step=shared status=refused placement refused",
+          );
+        } finally {
+          await admin.query(
+            "ALTER DATABASE " + quote(database) + " ALLOW_CONNECTIONS true",
+          );
+        }
+        expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
+    it.each([
+      "old-public",
+      "unrecorded",
+      "pending",
+      "swapped",
+      "preprod drift",
+      "replaced ledger",
+      "open mainnet",
+      "open preprod",
+      "step",
+    ])(
+      "refuses %s placement before the first step",
+      async (state) => {
+        if (state !== "old-public")
+          await layout(
+            state === "unrecorded" || state === "pending" ? state : "ready",
+          );
+        if (state === "swapped")
+          await sql(
+            "ALTER SCHEMA mainnet RENAME TO temp; ALTER SCHEMA preprod RENAME TO mainnet; ALTER SCHEMA temp RENAME TO preprod",
+          );
+        if (state === "preprod drift") {
+          await pause("paused");
+          await sql("CREATE TABLE preprod.extra(id integer)");
+        }
+        if (state === "replaced ledger")
+          await sql(
+            `ALTER TABLE ${ledger("mainnet")} RENAME TO prior; CREATE TABLE ${ledger("mainnet")} (LIKE mainnet.prior INCLUDING ALL)`,
+          );
+        if (state.startsWith("open") || state === "step")
+          await open(state === "open preprod" ? "preprod" : "mainnet");
+        if (state === "step")
+          await sql("CREATE TABLE mainnet.extra(id integer)");
+        const before = await takeSnapshot();
+        expect(await run()).toBe(2);
+        expect(lines[0]).toContain(
+          state.startsWith("open") || state === "step"
+            ? "reconcile"
+            : "refused placement",
+        );
+        expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
+    it(
+      "applies the pending suffix and preserves the completed deployment on a second run",
+      async () => {
+        await layout();
+        await history();
+        expect(await run()).toBe(0);
+        for (const role of roles) {
+          expect(
+            (
+              await sql(
+                `SELECT FROM ${ledger(role)} WHERE migration_name=$1 AND checksum=$2 AND finished_at IS NOT NULL`,
+                [next, artifact.roles[role].migrations[1].checksum],
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(
+            (await sql(`SELECT FROM ${qualified(role, "applied")}`)).rowCount,
+          ).toBe(0);
+        }
+        expect(
+          (await sql("SELECT FROM mainnet.sentinel WHERE value='preserved'"))
+            .rowCount,
+        ).toBe(1);
+        expect(await checkpointRole()).toBeNull();
+        const before = await takeSnapshot();
+        expect(await run()).toBe(0);
+        expect(await takeSnapshot()).toBe(before);
+        expect(lines.join(" ")).not.toContain(database);
+      },
+      deadline,
+    );
+
+    it(
+      "requires the shared migration to finish before either Network step",
+      async () => {
+        await layout();
+        await history("SELECT 1 / 0;");
+        expect(await run()).toBe(1);
+        expect(await checkpointRole()).toBe("shared");
+        for (const role of ["mainnet", "preprod"] as const) {
+          expect(await applied(role)).toBe(false);
+          expect(lines).toContain(`step=${role} status=not-run`);
+        }
+      },
+      deadline,
+    );
+
+    it.each(["shared", "mainnet"] as const)(
+      "stops at the first inadmissible ledger when %s is unfinished",
+      async (role) => {
+        await layout();
+        await history();
+        await unfinished(role);
+        const before = await takeSnapshot();
+        expect(await run()).toBe(role === "shared" ? 2 : 1);
+        expect(await checkpointRole()).toBeNull();
+        expect(await applied("shared")).toBe(role === "mainnet");
+        for (const later of ["mainnet", "preprod"] as const) {
+          expect(
+            (
+              await sql(
+                `SELECT FROM ${ledger(later)} WHERE migration_name=$1`,
+                [next],
+              )
+            ).rowCount,
+          ).toBe(later === role ? 1 : 0);
+          expect(await applied(later)).toBe(false);
+        }
+        if (role === "shared") expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
+    it.each([
+      "unfinished",
+      "foreign",
+      "checksum",
+      "empty",
+      "column",
+      "contradictory",
+    ])(
+      "requires an admissible Mainnet ledger for %s history",
+      async (kind) => {
+        await layout();
+        await history(null);
+        const table = ledger("mainnet");
+        const changes: Record<string, string> = {
+          foreign: "UPDATE " + table + " SET migration_name='foreign'",
+          checksum: "UPDATE " + table + " SET checksum=repeat('0',64)",
+          empty: "DELETE FROM " + table,
+          column: "ALTER TABLE " + table + " ALTER checksum TYPE text",
+          contradictory: `INSERT INTO ${table}(id, checksum, migration_name, finished_at, rolled_back_at)
+            SELECT pg_catalog.gen_random_uuid()::text, checksum, migration_name, now(), now() FROM ${table}`,
+        };
+        if (kind === "unfinished") await unfinished("mainnet");
+        else await sql(changes[kind]);
+        const before = await takeSnapshot();
+        expect(await run()).toBe(2);
+        expect(lines).toContain("step=mainnet status=refused");
+        expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
+    it(
+      "reports foreign rolled-back attempts with a current history",
+      async () => {
+        await layout();
+        await sql(
+          `INSERT INTO ${ledger("mainnet")}(id,checksum,migration_name,rolled_back_at) VALUES($1,$2,'foreign',now())`,
+          [randomUUID(), digest("foreign")],
+        );
+        const before = await takeSnapshot();
+        expect(await run()).toBe(0);
+        expect(lines).toContain(
+          "step=mainnet status=up-to-date rolled-back-foreign=1",
+        );
+        expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
+    it.each(["rename", "replace", "move"])(
+      "keeps the Mainnet checkpoint open after a table %s",
+      async (kind) => {
+        await layout();
+        await pause("paused");
+        await history(
+          createTable,
+          kind === "rename"
+            ? "ALTER TABLE sentinel RENAME TO successor;"
+            : kind === "replace"
+              ? "DROP TABLE sentinel; CREATE TABLE sentinel(value text);"
+              : "ALTER TABLE sentinel SET SCHEMA public;",
+        );
+        expect(await run()).toBe(1);
+        expect(await applied("shared")).toBe(true);
+        expect(await applied("mainnet")).toBe(true);
+        expect(lines).toContain("step=preprod status=not-run");
+        expect(lines).not.toContain("deployment outcome unknown");
+        expect(await checkpointRole()).toBe("mainnet");
+        expect(await applied("preprod")).toBe(false);
+      },
+      deadline,
+    );
+
+    it.each(["reset", "ledger", "child"])(
+      "scopes a paused Preprod %s deferral to the completed Mainnet deployment",
+      async (kind) => {
+        await layout();
+        await history(
+          createTable,
+          kind === "child"
+            ? "SELECT 1 / CASE WHEN current_schema()='preprod' THEN 0 ELSE 1 END;"
+            : createTable,
+        );
+        await pause("paused");
+        if (kind === "reset")
+          await sql(
+            "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
+          );
+        if (kind === "ledger") await unfinished("preprod");
+        expect(await run()).toBe(0);
+        expect(lines).toContain("step=preprod status=deferred");
+        expect(await applied("shared")).toBe(true);
+        expect(await applied("mainnet")).toBe(true);
+        expect(await checkpointRole()).toBe(
+          kind === "child" ? "preprod" : null,
+        );
+        expect(await applied("preprod")).toBe(false);
+        if (kind === "child") {
+          expect(await run()).toBe(2);
+          expect(lines.join(" ")).toContain("reconcile");
+        }
+      },
+      deadline,
+    );
+
+    it.each(["open", "missing", "null"])(
+      "requires affirmative pause evidence when the reset fence is active and pause is %s",
+      async (mode) => {
+        await layout();
+        await history(null);
+        if (mode !== "missing") await pause(mode === "null" ? null : mode);
+        await sql(
+          "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
+        );
+        expect(await run()).toBe(1);
+        expect(await applied("mainnet")).toBe(true);
+        expect(await applied("preprod")).toBe(false);
+        expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it.each(["preprod", "mainnet", "both"])(
+      "checks the scope of %s drift after Mainnet commits",
+      async (scope) => {
+        await layout();
+        await history(null);
+        await pause("paused");
+        const original = record.readPlacement;
+        let changed = false;
+        vi.spyOn(record, "readPlacement").mockImplementation(
+          async (db, target) => {
+            if (
+              !changed &&
+              (await applied("mainnet")) &&
+              (await checkpointRole()) === null
+            ) {
+              changed = true;
+              if (scope !== "mainnet")
+                await sql(
+                  `ALTER TABLE ${ledger("preprod")} RENAME TO previous`,
+                );
+              if (scope !== "preprod")
+                await sql("CREATE TABLE mainnet.extra(id integer)");
+            }
+            return original(db, target);
+          },
+        );
+        expect(await run()).toBe(scope === "preprod" ? 0 : 1);
+        expect(changed).toBe(true);
+        expect(await applied("mainnet")).toBe(true);
+        expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it.each([
+      "unchanged",
+      "before backoff",
+      "during backoff",
+      "placement",
+      "exhausted",
+    ])(
+      "rechecks the checkpoint and digest for %s P1001 state",
+      async (mode) => {
+        await layout();
+        await history(createTable, null);
+        const refusedPort = await freePort();
+        const change = () =>
+          sql(
+            `INSERT INTO ${ledger("shared")}(id,checksum,migration_name,rolled_back_at) VALUES($1,$2,'foreign',now())`,
+            [randomUUID(), digest("foreign")],
+          );
+        let first = true;
+        const outcome = await run({
+          child: async (args) => {
+            if (
+              (!first && mode !== "exhausted") ||
+              args.destination.transport !== "tls"
+            )
+              return runDeployChild(args);
+            first = false;
+            const url = new URL(args.destination.prismaUrl);
+            url.port = String(refusedPort);
+            const result = await runDeployChild({
+              ...args,
+              destination: { ...args.destination, prismaUrl: url.href },
+            });
+            if (mode === "before backoff") await change();
+            if (mode === "placement")
+              await sql("CREATE TABLE mainnet.extra(id integer)");
+            return result;
+          },
+          delaysMs: [10],
+          wait: async () => {
+            if (mode === "during backoff") await change();
+          },
+        });
+        expect(outcome).toBe(mode === "unchanged" ? 0 : 1);
+        expect(await applied("shared")).toBe(mode === "unchanged");
+        expect(await checkpointRole()).toBe(
+          mode === "unchanged" ? null : "shared",
+        );
+        if (mode === "exhausted") {
+          const backoff = lines.findIndex((line) => line.includes("retry "));
+          expect(
+            lines.slice(backoff + 1).some((line) => line.includes("P1001")),
+          ).toBe(true);
+          expect(await applied("mainnet")).toBe(false);
+          expect(lines).toContain("step=mainnet status=not-run");
+        }
+        expect(lines.some((line) => line.includes("retry "))).toBe(
+          mode === "unchanged" ||
+            mode === "during backoff" ||
+            mode === "exhausted",
+        );
+      },
+      deadline,
+    );
+
+    it.each(["unchanged", "table addition"])(
+      "verifies ledger completion after a successful child with %s membership",
+      async (mode) => {
+        await layout();
+        await history(null);
+        const result = await run({
+          child: async () => {
+            if (mode === "table addition")
+              await sql("CREATE TABLE mainnet.extra(id integer)");
+            return { code: 0, signal: null, output: "", retryable: false };
+          },
+        });
+        expect(result).toBe(1);
+        expect(await checkpointRole()).toBe("mainnet");
+        expect(await applied("preprod")).toBe(false);
+      },
+      deadline,
+    );
+
+    it.each([
+      "committed checkpoint",
+      "child",
+      "closing transaction",
+      "committed close",
+    ])(
+      "reports unknown outcome after losing the placement session at %s",
+      async (stage) => {
+        await layout();
+        await history(null);
+        const endSession = async () => {
+          const result = await sql(
+            "SELECT pg_catalog.pg_terminate_backend(pid,5000) AS ended FROM pg_catalog.pg_stat_activity WHERE datname=current_database() AND application_name='network-rehearsal'",
+          );
+          expect(result.rows.some(({ ended }) => ended)).toBe(true);
+        };
+        if (stage === "committed checkpoint") {
+          const hold = placement.holdSchemas;
+          vi.spyOn(placement, "holdSchemas").mockImplementation(
+            async (db, step, work) => {
+              await endSession();
+              return hold(db, step, work);
+            },
+          );
+        }
+        if (stage === "closing transaction" || stage === "committed close") {
+          const close = record.stepEnd;
+          vi.spyOn(record, "stepEnd").mockImplementation(async (...args) => {
+            const result = await close(...args);
+            if (stage === "closing transaction") await endSession();
+            else {
+              const [db] = args;
+              // Discard the driver's reply once an independent session sees the committed close.
+              db.query = new Proxy(db.query, {
+                async apply(query, self, params) {
+                  const reply = await Reflect.apply(query, self, params);
+                  if (
+                    db.getTransactionStatus() === "I" &&
+                    (await checkpointRole()) === null
+                  ) {
+                    await endSession();
+                    throw new Error("Placement reply unavailable.");
+                  }
+                  return reply;
+                },
+              });
+            }
+            return result;
+          });
+        }
+        const result = await run({
+          child: async (args) => {
+            if (stage === "child") await endSession();
+            return runDeployChild(args);
+          },
+        });
+        expect(result).toBe(1);
+        expect(await applied("preprod")).toBe(false);
+        expect(lines).toContain("deployment outcome unknown");
+        vi.restoreAllMocks();
+        if (stage === "committed close") {
+          expect(await checkpointRole()).toBeNull();
+          expect(await applied("mainnet")).toBe(true);
+          expect(await run()).toBe(0);
+          expect(lines).toContain("step=mainnet status=up-to-date");
+          expect(await applied("preprod")).toBe(true);
+        } else {
+          expect(await checkpointRole()).toBe("mainnet");
+          expect(await run()).toBe(2);
+          expect(lines.join(" ")).toContain("reconcile");
+        }
+      },
+      deadline,
+    );
+
+    it.each(["finishes", "is cancelled"])(
+      "holds the schema and excludes another deploy until the waiting child %s",
+      async (outcome) => {
+        await layout();
+        await history(
+          null,
+          "SELECT pg_catalog.pg_advisory_xact_lock(18002); " + createTable,
+        );
+        await witness(async (gate) => {
+          await gate.query("SELECT pg_catalog.pg_advisory_lock(18002)");
+          const supervisor = spawn(
+            process.execPath,
+            [
+              "--import",
+              "tsx",
+              "--input-type=module",
+              "-e",
+              `import { runDeploySupervisor } from "./scripts/network-deploy/supervisor.ts";
+             process.exitCode = await runDeploySupervisor({ artifact: JSON.parse(process.env.TEST_ARTIFACT) });`,
+            ],
+            {
+              cwd: packageRoot,
+              env: {
+                ...process.env,
+                ...env,
+                TEST_ARTIFACT: JSON.stringify(artifact),
+              },
+              stdio: "ignore",
+            },
+          );
+          const result = once(supervisor, "close");
+          try {
+            await expect
+              .poll(
+                async () =>
+                  (
+                    await sql(
+                      "SELECT FROM pg_catalog.pg_locks WHERE database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) AND objid=18002 AND NOT granted",
+                    )
+                  ).rowCount,
+                { timeout: 30_000 },
+              )
+              .toBe(1);
+            expect(await checkpointRole()).toBe("mainnet");
+            const before = await takeSnapshot();
+            let completed = false;
+            const contender = run().finally(() => {
+              completed = true;
+            });
+            try {
+              await expect
+                .poll(
+                  async () =>
+                    completed ||
+                    Boolean(
+                      (
+                        await sql(
+                          "SELECT FROM pg_catalog.pg_locks WHERE database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) AND locktype='advisory' AND (classid,objid,objsubid)=(40,45,2) AND NOT granted",
+                        )
+                      ).rowCount,
+                    ),
+                  { timeout: 30_000 },
+                )
+                .toBe(true);
+              expect(completed).toBe(true);
+            } finally {
+              if (!completed)
+                await gate.query("SELECT pg_catalog.pg_advisory_unlock(18002)");
+              await contender;
+            }
+            expect(await contender).toBe(75);
+            expect(await takeSnapshot()).toBe(before);
+            if (outcome === "is cancelled")
+              await witness(async (renamer) => {
+                await renamer.query("BEGIN");
+                const pid = (
+                  await renamer.query(
+                    "SELECT pg_catalog.pg_backend_pid() AS pid",
+                  )
+                ).rows[0].pid;
+                const rename = renamer.query(
+                  "ALTER SCHEMA mainnet RENAME TO alternate",
+                );
+                try {
+                  await expect
+                    .poll(
+                      async () =>
+                        (
+                          await sql(
+                            "SELECT FROM pg_catalog.pg_locks WHERE pid=$1 AND locktype='object' AND NOT granted",
+                            [pid],
+                          )
+                        ).rowCount,
+                      { timeout: 10_000 },
+                    )
+                    .toBe(1);
+                  const processTable = execFileSync(
+                    "ps",
+                    ["-eo", "ppid=,pid=,pgid="],
+                    { encoding: "utf8" },
+                  );
+                  const cli = processTable
+                    .trim()
+                    .split("\n")
+                    .map((line) => line.trim().split(/\s+/).map(Number))
+                    .find(
+                      ([parent, pid, group]) =>
+                        parent === supervisor.pid && pid === group,
+                    );
+                  if (!cli) throw new Error("Missing deploy process group.");
+                  supervisor.kill("SIGTERM");
+                  expect(await result).toEqual([1, null]);
+                  expect(() => process.kill(-cli[2], 0)).toThrowError(
+                    expect.objectContaining({ code: "ESRCH" }),
+                  );
+                } finally {
+                  await gate.query(
+                    "SELECT pg_catalog.pg_advisory_unlock(18002)",
+                  );
+                  await rename;
+                  await renamer.query("ROLLBACK");
+                }
+              });
+          } finally {
+            await gate.query("SELECT pg_catalog.pg_advisory_unlock_all()");
+            await result;
+          }
+          expect(await result).toEqual([outcome === "finishes" ? 0 : 1, null]);
+        });
+        expect(await checkpointRole()).toBe(
+          outcome === "finishes" ? null : "mainnet",
+        );
+        expect(await applied("preprod")).toBe(outcome === "finishes");
+        if (outcome === "finishes") {
+          const before = await takeSnapshot();
+          expect(await run()).toBe(0);
+          expect(await takeSnapshot()).toBe(before);
+        }
+      },
+      deadline,
+    );
+  },
+);
