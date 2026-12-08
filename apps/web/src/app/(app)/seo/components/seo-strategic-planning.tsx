@@ -13,15 +13,18 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 export function SeoStrategicPlanning({
   model,
   hidePlaceNotes = false,
+  prioritiesOnly = false,
 }: {
   model: SeoWorkspaceModel;
   /** Suppresses the placesNotes fold when Promotion owns it on Actions. */
   hidePlaceNotes?: boolean;
+  /** Renders only brief priorities without strategy verdict or strategy actions. */
+  prioritiesOnly?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const locale = useLocale();
-  const strategy = model.data.strategy;
+  const strategy = prioritiesOnly ? null : model.data.strategy;
   const priorities =
     model.filters.from || model.filters.to
       ? []

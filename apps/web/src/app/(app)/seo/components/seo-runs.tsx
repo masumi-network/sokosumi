@@ -514,7 +514,11 @@ export function SeoRuns({
                             <span className="text-muted-foreground group-aria-pressed:text-foreground text-xs font-normal tabular-nums">
                               {stopMetricLabel}
                             </span>
-                          ) : null}
+                          ) : (
+                            <span className="text-muted-foreground text-xs font-normal">
+                              {t("runs.stopKind", { kind: entry.kind })}
+                            </span>
+                          )}
                           {stopMetricLabel && deltaLabel ? (
                             <span className="text-muted-foreground text-2xs font-normal tabular-nums">
                               {deltaLabel}

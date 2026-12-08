@@ -26,10 +26,6 @@ const actions = lazyChunk(
   dynamic(() => import("./seo-actions").then((module) => module.SeoActions)),
   () => import("./seo-actions").then((module) => module.SeoActions),
 );
-const health = lazyChunk(
-  dynamic(() => import("./seo-overview").then((module) => module.SeoHealth)),
-  () => import("./seo-overview").then((module) => module.SeoHealth),
-);
 const briefDialog = lazyChunk(
   dynamic(() =>
     import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
@@ -81,7 +77,6 @@ export const SeoTraffic = traffic.Component;
 export const SeoRankings = rankings.Component;
 export const SeoCompetitorsTab = competitors.Component;
 export const SeoActions = actions.Component;
-export const SeoHealth = health.Component;
 export const SeoBriefDialog = briefDialog.Component;
 export const SeoEditDialog = editDialog.Component;
 export const SeoAnalysisDialog = analysisDialog.Component;
@@ -91,7 +86,7 @@ export const SeoImproveDialog = improveDialog.Component;
 
 export const SEO_TAB_CHUNKS = {
   agent: [],
-  actions: [actions, health],
+  actions: [actions],
   traffic: [traffic],
   keywords: [rankings],
   competitors: [competitors],

@@ -849,6 +849,7 @@ src/app/(app)/seo/components/seo-trend-model.ts#seoTrendModel|map|Map|1
 src/app/(app)/seo/components/use-archive-seo-audit.ts#<module>|map|Map|1
 src/app/(app)/seo/components/use-create-seo-audit.ts#useCreateSeoAudit|map|Map|1
 src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/queryFn|map|Map|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/read|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList|query|useQuery|1

@@ -230,16 +230,8 @@ it("opens Keywords on Ideas with a handoff strip when seasonal research is the o
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
-  const movesSection = document.getElementById("seo-content-moves");
-  expect(movesSection).not.toBeNull();
-  expect(
-    within(movesSection!).getByRole("heading", {
-      name: "Content & seasonal moves",
-    }),
-  ).toBeVisible();
-  expect(
-    within(movesSection!).getByRole("heading", { name: "winter sail cover" }),
-  ).toBeVisible();
+  const contentRows = screen.getByTestId("seo-content-action-rows");
+  expect(within(contentRows).getByText("winter sail cover")).toBeVisible();
 });
 
 it("opens a shared link to sorted ideas on Ideas, though checked keywords exist", () => {

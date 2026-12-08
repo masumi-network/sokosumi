@@ -82,7 +82,6 @@ import {
   SeoBriefDialog,
   SeoCompetitorsTab,
   SeoEditDialog,
-  SeoHealth,
   SeoImproveDialog,
   SeoPageChangeDialog,
   SeoRankings,
@@ -674,7 +673,7 @@ export function SeoWorkspace({
             <TabsContent value="competitors" className="stagger space-y-6">
               {tabChunk("competitors", <SeoCompetitorsTab model={model} />)}
             </TabsContent>
-            {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
+            {/* Actions owns Fixes & actions, Promotion, and Site health. */}
             <TabsContent
               ref={holdActionsPanel}
               value="actions"
@@ -682,10 +681,7 @@ export function SeoWorkspace({
             >
               {tabChunk(
                 "actions",
-                <>
-                  <SeoActions model={model} openPage={openPage} />
-                  <SeoHealth model={model} />
-                </>,
+                <SeoActions model={model} openPage={openPage} />,
               )}
             </TabsContent>
           </div>

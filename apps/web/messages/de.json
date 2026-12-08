@@ -15480,13 +15480,45 @@
         "contentMovesDescription": "Redaktionelle Chancen und bevorstehende saisonale Spitzen aus deiner Keyword-Recherche.",
         "sections": {
           "label": "Bereiche für Maßnahmen",
-          "fixes": "Korrekturen & Plan",
-          "content": "Inhalte",
+          "fixes": "Korrekturen & Aktionen",
           "promotion": "Promotion",
           "health": "Seitenstatus"
         },
+        "queue": {
+          "title": "Was zu korrigieren und zu verbessern ist",
+          "description": "Priorisierte Planschritte, offene Probleme, Content-Chancen und Crawl-Prüfungen in einer Liste.",
+          "filterLabel": "Aktionen nach Kategorie filtern",
+          "categories": {
+            "all": "Alle",
+            "plan": "Prioritätsplan",
+            "high": "Hohe Wirkung",
+            "earlier": "Noch offen",
+            "content": "Inhalte",
+            "site": "Website & Crawl",
+            "other": "Niedrig & Vorschläge"
+          },
+          "pageFilterLabel": "Aktionen nach Seite filtern",
+          "allPages": "Alle Seiten",
+          "clearPage": "Seitenfilter zurücksetzen",
+          "stillOpenBadge": "Noch offen",
+          "crawlBadge": "Website-Crawl",
+          "researchBadge": "Audit-Recherche",
+          "viewInSiteHealth": "Im Seitenstatus ansehen",
+          "openSiteHealth": "Seitenstatus öffnen",
+          "speedPassing": "Seitengeschwindigkeit: {count, plural, one {# gemessene Seite im grünen Bereich} other {alle # gemessenen Seiten im grünen Bereich}}",
+          "noMatchForPage": "Keine Aktionen für diese Seite und diesen Filter.",
+          "showAllPages": "Alle Seiten anzeigen",
+          "searchConsoleAction": "{count, plural, one {# Search-Console-Aktion zu prüfen} other {# Search-Console-Aktionen zu prüfen}}",
+          "partialResearch": "Unvollständige Recherchephase: {stage}",
+          "details": "Details"
+        },
+        "advanced": {
+          "title": "Erweitert & Diagnose",
+          "description": "Audit-Rechercheprüfungen, Prüfdetails und Artikeldaten."
+        },
         "promotion": {
           "title": "Orte für Promotion",
+          "strategyNextStep": "Empfohlener Fokus",
           "description": "Communities, Foren, Verzeichnisse und Produktlisten, in denen deine Website erscheinen und Links gewinnen kann.",
           "filterLabel": "Promotion-Orte filtern",
           "all": "Alle",
@@ -16559,7 +16591,11 @@
         "statisticsMissing": "Statistiken sind nicht eingerichtet",
         "analyticsNotice": {
           "title": "Google Analytics ist nicht verbunden",
-          "impact": "Nutze Besuche und Conversions, um die Ergebnisse des vollständigen Audits zu priorisieren."
+          "impact": "Nutze Besuche und Conversions, um die Ergebnisse des vollständigen Audits zu priorisieren.",
+          "titleSearch": "Google Search Console ist nicht verbunden",
+          "impactSearch": "Verbinde die Search Console, um Impressionen, Klicks und Rankings zu verfolgen.",
+          "titleBoth": "Google Search Console und Analytics sind nicht verbunden",
+          "impactBoth": "Verbinde Search Console und Google Analytics, um Korrekturen mit echten Such- und Besuchsdaten zu priorisieren."
         },
         "demand": {
           "title": "Geprüfte Keywords mit den meisten Suchen",
@@ -16607,6 +16643,7 @@
         "scheduled": "Geplant",
         "next": "Nächste Prüfung",
         "actionsToFix": "{count, plural, one {# zu beheben} other {# zu beheben}}",
+        "stopKind": "{kind, select, audit_full {Voll-Audit} audit_lite {Kurzprüfung} page_check {Seitenprüfung} serp {Rankings} metrics {Messwerte} links {Links} other {Update}}",
         "actionsToFixLong": "{count, plural, one {# Maßnahme zu beheben} other {# Maßnahmen zu beheben}}",
         "deltaNew": "{count, plural, one {# neu} other {# neu}}",
         "deltaFixed": "{count, plural, one {# behoben} other {# behoben}}",

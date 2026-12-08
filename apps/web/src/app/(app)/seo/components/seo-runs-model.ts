@@ -22,6 +22,9 @@ export type SeoRunDayKind =
   | "audit_full"
   | "audit_lite"
   | "page_check"
+  | "serp"
+  | "metrics"
+  | "links"
   | "other";
 
 export interface SeoRunDay {
@@ -49,7 +52,14 @@ export interface SeoRunDay {
 }
 
 function toRunDayKind(kind: string): SeoRunDayKind {
-  if (kind === "audit_full" || kind === "audit_lite" || kind === "page_check")
+  if (
+    kind === "audit_full" ||
+    kind === "audit_lite" ||
+    kind === "page_check" ||
+    kind === "serp" ||
+    kind === "metrics" ||
+    kind === "links"
+  )
     return kind;
   return "other";
 }

@@ -363,17 +363,8 @@ describe("native SEO audit entry", () => {
     await user.click(
       screen.getByRole("tab", { name: german.App.Seo.tabs.actions }),
     );
-    await user.click(
-      screen.getByRole("button", {
-        name: german.App.Seo.actions.sections.content,
-      }),
-    );
-    expect(
-      screen.getByRole("heading", { name: "Pièces détachées" }),
-    ).toBeVisible();
-    await user.click(
-      screen.getByText(german.App.Seo.keywords.seasonal.evidence),
-    );
+    expect(screen.getByText("Pièces détachées")).toBeVisible();
+    await user.click(screen.getByText(german.App.Seo.actions.queue.details));
     expect(
       screen.getByText(
         /Outline the reader’s question behind “Pièces détachées”/,

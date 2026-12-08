@@ -14,6 +14,7 @@ import {
   SEO_COMPETITOR_SECTIONS,
   SEO_KEYWORD_SECTIONS,
   SEO_RANKINGS_SECTIONS,
+  type SeoActionSection,
 } from "./seo-shared";
 import { SEO_SEARCH_TYPES, SEO_TRAFFIC_CHANNELS } from "./seo-traffic-model";
 import { seoFilterDayValid } from "./seo-workspace-selection";
@@ -23,6 +24,17 @@ import { seoFilterDayValid } from "./seo-workspace-selection";
 const parseAsSeoTab = createParser<SeoTab | "health">({
   parse: (value) => (value === "health" ? "health" : seoTab(value)),
   serialize: (tab) => (tab === "health" ? "actions" : tab),
+});
+
+// Keep legacy `?actions=content` working by opening Fixes & actions pre-filtered to Content.
+const parseAsSeoActionSection = createParser<SeoActionSection | "content">({
+  parse: (value) =>
+    value === "content"
+      ? "content"
+      : (SEO_ACTION_SECTIONS as readonly string[]).includes(value)
+        ? (value as SeoActionSection)
+        : null,
+  serialize: (section) => section,
 });
 
 /** Clears workspace filters back to the default Agent setup screen without adding a history trap. */
@@ -50,7 +62,7 @@ export function useSeoFilters(onLeaveActions: () => void) {
       channel: parseAsStringLiteral(SEO_TRAFFIC_CHANNELS),
       searchType: parseAsStringLiteral(SEO_SEARCH_TYPES),
       focus: parseAsStringLiteral(SEO_PLAN_LEVERS),
-      actions: parseAsStringLiteral(SEO_ACTION_SECTIONS),
+      actions: parseAsSeoActionSection,
       rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
       keywords: parseAsStringLiteral(SEO_KEYWORD_SECTIONS),
       competitors: parseAsStringLiteral(SEO_COMPETITOR_SECTIONS),
@@ -66,8 +78,11 @@ export function useSeoFilters(onLeaveActions: () => void) {
     baseTab === "keywords" &&
     (urlFilters.rankings === "competitors" || urlFilters.rankings === "serp");
   const resolvedTab: SeoTab = legacyCompetitorTab ? "competitors" : baseTab;
-  const resolvedActions =
-    urlFilters.actions ?? (legacyHealthTab ? "health" : null);
+  const legacyContentActions = urlFilters.actions === "content";
+  const resolvedActions: SeoActionSection | null =
+    urlFilters.actions === "content"
+      ? "fixes"
+      : (urlFilters.actions ?? (legacyHealthTab ? "health" : null));
   const resolvedKeywords =
     urlFilters.keywords ??
     (urlFilters.rankings === "ideas"
@@ -92,6 +107,10 @@ export function useSeoFilters(onLeaveActions: () => void) {
     channel: resolvedTab === "traffic" ? urlFilters.channel : null,
     focus: resolvedTab === "actions" ? urlFilters.focus : null,
     actions: resolvedTab === "actions" ? resolvedActions : null,
+    actionsCategory:
+      resolvedTab === "actions" && legacyContentActions
+        ? ("content" as const)
+        : null,
   };
   const setFilters: typeof setUrlFilters = (values, options) => {
     if (

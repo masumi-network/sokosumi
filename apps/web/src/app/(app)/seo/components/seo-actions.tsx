@@ -1,8 +1,8 @@
 "use client";
 
-import { Play, Plug, Plus, X } from "lucide-react";
+import { seoIssueKey } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
+import { useRef, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
@@ -10,23 +10,25 @@ import {
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { SeoActionWorklist } from "./seo-action-worklist";
+import {
+  type SeoSiteHealthJumpTarget,
+  seoCrawlActionItems,
+  seoResearchActionItems,
+} from "./seo-actions-queue-model";
+import { SeoActionsUnified } from "./seo-actions-unified";
 import { SeoArticleDates } from "./seo-article-dates";
 import { seoArticleHistory } from "./seo-article-dates-model";
-import {
-  currentDiscoveryResult,
-  SeoCurrentDiscoveryActions,
-} from "./seo-audit-discovery";
+import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { SeoAuditResearch } from "./seo-audit-research";
-import { SeoContentPlanning } from "./seo-content-planning";
 import { contentPlanningIdeas } from "./seo-content-planning-model";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
 import { SeoIndexStatus } from "./seo-index-status";
 import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
+import { SeoMarkets } from "./seo-markets";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPageDetails } from "./seo-page-details";
-import { SeoPlanFirstWave } from "./seo-plan-first-wave";
+import { SeoPages } from "./seo-pages";
 import {
   seoActionLever,
   seoEvidenceLever,
@@ -39,21 +41,18 @@ import {
   SeoPromotionPlaces,
 } from "./seo-promotion-places";
 import { seoReviewDismissals } from "./seo-review-dismissals";
-import { SeoSeasonalIdeas } from "./seo-seasonal-ideas";
 import {
   seasonalIdeaTiming,
   useSeasonalClock,
 } from "./seo-seasonal-ideas-model";
-import {
-  type SeoActionSection,
-  SeoEmpty,
-  SeoFoldSummary,
-  SeoSection,
-} from "./seo-shared";
+import { type SeoActionSection, SeoEmpty, SeoFoldSummary } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { seoSiteCrawlView } from "./seo-site-crawl-model";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
+import { SeoSiteSpeed } from "./seo-site-speed";
+import { seoSpeedOutsideTable } from "./seo-speed-model";
 import { SeoStrategicPlanning } from "./seo-strategic-planning";
+import { lastAuditResearch, seoIssueScope } from "./seo-summary-model";
 import { SeoSummaryTiles } from "./seo-summary-tiles";
 import {
   seoDismissedEvidence,
@@ -71,6 +70,8 @@ export function SeoActions({
   openPage: (pageId: string) => void;
 }) {
   const t = useTranslations("App.Seo");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const pendingHealthJumpRef = useRef<SeoSiteHealthJumpTarget | null>(null);
   const overview = seoOverviewModel(model.data);
   const selectedPlan = useSelectedSeoPlan(model);
   const planMessage = seoPlanMessage(
@@ -175,10 +176,6 @@ export function SeoActions({
       model.data.indexStatus?.pages.length ||
       model.data.indexTriage?.assessments.length,
   );
-  const hasWorklistActions = remainingActions.length > 0 || evidence.length > 0;
-  // Dismissed actions and recommendations keep their fold under an empty list: nothing shows as lost.
-  const hasDismissed =
-    dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const csv = (
     <SeoExportMenu
       name="actions"
@@ -188,23 +185,77 @@ export function SeoActions({
       table={(report) => seoActionsExport(overview.actions, report)}
     />
   );
-  const research = (
-    <SeoAuditResearch
-      workspace={model.data}
-      discovery={searchResult?.discovery}
-    />
-  );
+
   const keywordIdeas = workspaceKeywordGroups(model.data).ideas;
   const now = useSeasonalClock(Boolean(model.data.seasonalIdeas?.length));
   const activeSeasonalCount = (model.data.seasonalIdeas ?? []).filter(
     (item) => !seasonalIdeaTiming(item, now).passed,
   ).length;
   const contentPlansCount = contentPlanningIdeas(keywordIdeas).length;
-  const hasContentMoves =
-    contentPlansCount > 0 || Boolean(model.data.seasonalIdeas?.length);
+  const { current: currentIssues, earlier: earlierIssues } = seoIssueScope(
+    model.data,
+    overview.issues,
+  );
+  const currentIssueIds = new Set(currentIssues.map(seoIssueKey));
+  const isFindingDismissed = (
+    finding: ReturnType<typeof seoOverviewModel>["issues"][number],
+  ) =>
+    finding.findingIds.every((id) =>
+      dismissals.has({
+        kind: "finding",
+        observationId: finding.observationId,
+        targetId: id,
+      }),
+    );
+  const openUnplannedCount = overview.unplanned.filter(
+    (finding) =>
+      currentIssueIds.has(seoIssueKey(finding)) && !isFindingDismissed(finding),
+  ).length;
+  const openEarlierCount = earlierIssues.filter(
+    (finding) => !isFindingDismissed(finding),
+  ).length;
+  const crawlActionItems = seoCrawlActionItems(model.data);
+  const researchActionItems = seoResearchActionItems(
+    model.data,
+    searchResult?.discovery,
+  );
+
   const articleHistory = seoArticleHistory(model.data);
   const hasArticleDates =
     articleHistory.groups.size > 0 || articleHistory.singles.length > 0;
+  const auditResearch = lastAuditResearch(model.data);
+  const fullObservation = model.data.observations.find(
+    (row) => row.kind === "audit_full",
+  );
+  const extraSpeed = seoSpeedOutsideTable(
+    fullObservation?.pageSpeed,
+    model.data.siteSpeed?.observationId === fullObservation?.id
+      ? model.data.siteSpeed
+      : null,
+  );
+  const discoveryItems = searchResult?.discovery
+    ? searchResult.discovery.actions.length +
+      searchResult.discovery.changes.length
+    : 0;
+  const hasResearch = Boolean(
+    auditResearch?.checklistBreakdown?.research?.length ||
+      extraSpeed?.length ||
+      model.data.siteEvidence ||
+      discoveryItems > 0,
+  );
+  const hasBriefPriorities = Boolean(
+    !model.filters.from &&
+      !model.filters.to &&
+      model.brief?.data?.priorities?.some(
+        (priority) =>
+          model.data.scope.pageIds.includes(priority.pageId) &&
+          (!model.filters.pageId || priority.pageId === model.filters.pageId),
+      ),
+  );
+  const hasAdvancedDiagnostics = Boolean(
+    hasResearch || hasCheckDetails || hasArticleDates || hasBriefPriorities,
+  );
+
   const promotionPlaces = partitionPromotionPlaces(
     model.data.strategy,
     dismissals,
@@ -232,12 +283,13 @@ export function SeoActions({
       count:
         (planMessage?.steps.length ?? 0) +
         unfilteredRemainingActions.length +
-        allEvidence.length,
-    },
-    {
-      id: "content",
-      label: t("actions.sections.content"),
-      count: contentPlansCount + activeSeasonalCount,
+        allEvidence.length +
+        openUnplannedCount +
+        openEarlierCount +
+        contentPlansCount +
+        activeSeasonalCount +
+        crawlActionItems.length +
+        researchActionItems.length,
     },
     {
       id: "promotion",
@@ -262,18 +314,59 @@ export function SeoActions({
     });
   }
 
-  const showWorklistSection =
-    !hasFirstWave || hasWorklistActions || hasDismissed;
+  function openSiteHealth(target: SeoSiteHealthJumpTarget) {
+    pendingHealthJumpRef.current = target;
+    if (target === "advanced") setAdvancedOpen(true);
+    if (activeSection === "health") {
+      const anchorId =
+        target === "crawl"
+          ? "seo-site-crawl"
+          : target === "advanced"
+            ? "seo-advanced-diagnostics"
+            : "seo-site-speed";
+      pendingHealthJumpRef.current = null;
+      requestAnimationFrame(() => {
+        document
+          .getElementById(anchorId)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      return;
+    }
+    selectSection("health");
+  }
+
+  function bindHealthAnchor(target: SeoSiteHealthJumpTarget) {
+    return (node: HTMLElement | null) => {
+      if (!node || pendingHealthJumpRef.current !== target) return;
+      pendingHealthJumpRef.current = null;
+      requestAnimationFrame(() => {
+        node.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    };
+  }
+
+  const hasSiteSpeed = Boolean(
+    model.data.siteSpeed &&
+      (model.data.siteSpeed.rows.length > 0 ||
+        model.data.siteSpeed.notChecked?.count),
+  );
+  const hasSiteCrawl = model.data.observations.some((row) =>
+    Boolean(seoSiteCrawlView(row.siteCrawl)),
+  );
+  const [onlyPage] = model.data.pages;
+  const hasPagesCard = !(
+    model.data.pages.length === 1 &&
+    model.data.scope.pageIds[0] === onlyPage.id &&
+    onlyPage.relationship === "primary" &&
+    (!onlyPage.label || onlyPage.label === onlyPage.url) &&
+    !(model.data.scope.from || model.data.scope.to)
+  );
   const hasHealthContent = Boolean(
-    hasCheckDetails ||
+    hasSiteSpeed ||
+      hasSiteCrawl ||
+      hasPagesCard ||
       overview.diagnostics.length > 0 ||
-      model.data.observations.some((row) =>
-        Boolean(seoSiteCrawlView(row.siteCrawl)),
-      ) ||
-      model.data.siteEvidence ||
-      model.data.strategy ||
-      model.brief?.data?.priorities?.length ||
-      searchResult?.discovery,
+      hasAdvancedDiagnostics,
   );
 
   return (
@@ -296,7 +389,10 @@ export function SeoActions({
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
                 "flex-none max-sm:h-10 max-sm:gap-1 max-sm:px-2.5 sm:px-4",
               )}
-              onClick={() => selectSection(id)}
+              onClick={() => {
+                pendingHealthJumpRef.current = null;
+                selectSection(id);
+              }}
             >
               <span>{label}</span>
               {count > 0 ? (
@@ -313,219 +409,95 @@ export function SeoActions({
       </div>
 
       {activeSection === "fixes" ? (
-        <div className="space-y-5">
-          {activeFocus ? (
-            <div
-              data-testid="seo-actions-focus-filter"
-              className="bg-senary border-border flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs"
-            >
-              <span className="text-foreground font-medium">
-                {t("actions.focusFilter.active", {
-                  lever: t(`planMessage.levers.${activeFocus}`),
-                })}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => void model.setFilters?.({ focus: null })}
-                className="h-7 px-2 text-xs max-sm:min-h-11"
-              >
-                <X aria-hidden className="size-3.5" />
-                {t("actions.focusFilter.clear")}
-              </Button>
-            </div>
-          ) : null}
-          {hasFirstWave && planMessage ? (
-            <SeoPlanFirstWave
-              model={model}
-              message={planMessage}
-              reportId={selectedPlan.report?.id}
-              focusLever={activeFocus}
-              actions={
-                !showWorklistSection && overview.actions.length
-                  ? csv
-                  : undefined
-              }
-            />
-          ) : null}
-          {!showWorklistSection && model.shownAction ? (
-            <SeoActionWorklist
-              actions={[]}
-              dialogActions={overview.actions}
-              dismissed={dismissedActions}
-              severity={overview.actionSeverity}
-              model={model}
-            />
-          ) : null}
-          {showWorklistSection ? (
-            <SeoSection
-              title={
-                hasFirstWave ? t("actions.otherTitle") : t("actions.listTitle")
-              }
-              description={tracked ? t("actions.help") : undefined}
-              // The export stands on the title line, so the list starts with its rows.
-              actions={overview.actions.length ? csv : undefined}
-              // An empty list says its state in its own title, so the section title would say it twice.
-              // An empty list with strategy actions under it returns early above, with the strategy title.
-              titleHidden={!hasWorklistActions && !hasDismissed}
-            >
-              {hasWorklistActions ||
-              hasDismissed ||
-              Boolean(model.shownAction) ? (
-                <SeoActionWorklist
-                  actions={remainingActions}
-                  dialogActions={overview.actions}
-                  dismissed={dismissedActions}
-                  dismissedEvidence={dismissedEvidence}
-                  evidence={evidence}
-                  isExperiment={overview.isExperiment}
-                  severity={overview.actionSeverity}
-                  model={model}
-                />
-              ) : activeFocus ? (
-                <SeoEmpty
-                  title={t("actions.focusFilter.emptyTitle", {
-                    lever: t(`planMessage.levers.${activeFocus}`),
-                  })}
-                  body={t("actions.focusFilter.emptyBody")}
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void model.setFilters?.({ focus: null })}
-                  >
-                    {t("actions.focusFilter.showAll")}
-                  </Button>
-                </SeoEmpty>
-              ) : hasFirstWave ? null : (
-                <SeoEmpty
-                  title={t(
-                    overview.emptyState === "no_fixes"
-                      ? "actions.noFixes"
-                      : overview.emptyState === "incomplete"
-                        ? "actions.checksIncomplete"
-                        : overview.emptyState === "issues"
-                          ? "actions.unplannedIssues"
-                          : "actions.empty",
-                  )}
-                  body={t(
-                    overview.emptyState === "incomplete"
-                      ? "actions.checksIncompleteBody"
-                      : overview.emptyState === "issues"
-                        ? "actions.unplannedIssuesBody"
-                        : overview.emptyState !== "no_fixes"
-                          ? model.data.availableActions.canRequestAnalysis
-                            ? "actions.emptyBody"
-                            : "actions.emptyBodyOff"
-                          : searchLoaded
-                            ? "actions.noOpportunitiesBody"
-                            : "actions.noFixesBody",
-                  )}
-                >
-                  {/* The header already offers "Ask the SEO agent"; the empty state offers the next concrete step. */}
-                  {overview.emptyState ===
-                  "issues" ? null : overview.emptyState === "no_fixes" &&
-                    searchLoaded &&
-                    model.data.availableActions.canEdit ? (
-                    <Button
-                      variant="outline"
-                      onClick={() => model.setDialog("page")}
-                    >
-                      <Plus />
-                      {t("addPage")}
-                    </Button>
-                  ) : model.data.availableActions.canSyncMetrics &&
-                    overview.emptyState !== "no_checks" ? (
-                    <Button
-                      variant="outline"
-                      onClick={() => model.setDialog("statistics")}
-                    >
-                      <Plug />
-                      {t("overview.manageConnections")}
-                    </Button>
-                  ) : model.data.availableActions.canRequestAnalysis ? (
-                    <Button
-                      variant="outline"
-                      onClick={() => model.setDialog("analysis")}
-                    >
-                      <Play />
-                      {t("runAnalysis")}
-                    </Button>
-                  ) : null}
-                </SeoEmpty>
-              )}
-            </SeoSection>
-          ) : null}
-          {!activeFocus ? (
-            <SeoCurrentDiscoveryActions
-              workspace={model.data}
-              result={searchResult}
-            />
-          ) : null}
-        </div>
-      ) : null}
-
-      {activeSection === "content" ? (
-        <div className="space-y-5">
-          {hasContentMoves ? (
-            <div id="seo-content-moves" className="scroll-mt-20">
-              <SeoSection
-                title={t("actions.contentMovesTitle")}
-                description={t("actions.contentMovesDescription")}
-              >
-                <SeoContentPlanning groups={keywordIdeas} model={model} />
-                <SeoSeasonalIdeas model={model} embedded />
-              </SeoSection>
-            </div>
-          ) : null}
-          <SeoArticleDates workspace={model.data} />
-          {!hasContentMoves && !hasArticleDates ? (
-            <SeoSection
-              title={t("actions.contentMovesTitle")}
-              description={t("actions.contentMovesDescription")}
-            >
-              <SeoEmpty
-                title={t("actions.empty")}
-                body={t(
-                  model.data.availableActions.canRequestAnalysis
-                    ? "actions.emptyBody"
-                    : "actions.emptyBodyOff",
-                )}
-              />
-            </SeoSection>
-          ) : null}
-        </div>
+        <SeoActionsUnified
+          model={model}
+          overview={overview}
+          planMessage={planMessage}
+          reportId={selectedPlan.report?.id}
+          activeFocus={activeFocus}
+          remainingActions={remainingActions}
+          dismissedActions={dismissedActions}
+          evidence={evidence}
+          dismissedEvidence={dismissedEvidence}
+          hasFirstWave={hasFirstWave}
+          tracked={tracked}
+          searchLoaded={searchLoaded}
+          searchResult={searchResult}
+          csv={csv}
+          initialCategory={model.filters.actionsCategory}
+          onOpenSiteHealth={openSiteHealth}
+        />
       ) : null}
 
       {activeSection === "promotion" ? (
-        <SeoPromotionPlaces model={model} />
+        <div className="space-y-5">
+          <SeoPromotionPlaces model={model} />
+          <SeoMarkets data={model.data} pageId={model.filters.pageId} />
+        </div>
       ) : null}
 
       {activeSection === "health" ? (
         <div className="space-y-5">
-          {hasCheckDetails ? (
-            <details className={HOLDER_ITEM_CLASS}>
-              <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
-                {t("actions.checkDetails")}
+          <div
+            ref={bindHealthAnchor("speed")}
+            id="seo-site-speed"
+            className="scroll-mt-20 empty:hidden"
+          >
+            <SeoSiteSpeed workspace={model.data} />
+          </div>
+          <div
+            ref={bindHealthAnchor("crawl")}
+            id="seo-site-crawl"
+            className="scroll-mt-20 empty:hidden"
+          >
+            <SeoSiteCrawl
+              workspace={model.data}
+              openPage={openPage}
+              action={<SeoCrawlNextButton model={model} />}
+            />
+          </div>
+          <SeoPages model={model} />
+          <SeoPageDetails model={model} overview={overview} />
+          {hasAdvancedDiagnostics ? (
+            <details
+              ref={bindHealthAnchor("advanced")}
+              id="seo-advanced-diagnostics"
+              data-testid="seo-advanced-diagnostics"
+              open={advancedOpen}
+              onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+              className={cn(HOLDER_ITEM_CLASS, "scroll-mt-20")}
+            >
+              <SeoFoldSummary className="min-h-12 justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="min-w-0 space-y-0.5 text-start">
+                  <span className="block font-semibold">
+                    {t("actions.advanced.title")}
+                  </span>
+                  <span className="text-muted-foreground block text-xs font-normal">
+                    {t("actions.advanced.description")}
+                  </span>
+                </span>
               </SeoFoldSummary>
               <div className="min-w-0 space-y-5 border-t p-3 sm:p-4">
-                <SeoSummaryTiles
-                  workspace={model.data}
-                  filters={model.filters}
-                />
-                <SeoIndexStatus workspace={model.data} />
+                {hasResearch ? (
+                  <SeoAuditResearch
+                    workspace={model.data}
+                    discovery={searchResult?.discovery}
+                  />
+                ) : null}
+                {hasCheckDetails ? (
+                  <div className="space-y-5">
+                    <SeoSummaryTiles
+                      workspace={model.data}
+                      filters={model.filters}
+                    />
+                    <SeoIndexStatus workspace={model.data} />
+                  </div>
+                ) : null}
+                <SeoArticleDates workspace={model.data} />
+                <SeoStrategicPlanning model={model} prioritiesOnly />
               </div>
             </details>
           ) : null}
-          <SeoPageDetails model={model} overview={overview} />
-          <SeoSiteCrawl
-            workspace={model.data}
-            openPage={openPage}
-            action={<SeoCrawlNextButton model={model} />}
-          />
-          {research}
-          <SeoStrategicPlanning model={model} hidePlaceNotes />
           {!hasHealthContent ? (
             <SeoEmpty
               title={t("actions.empty")}

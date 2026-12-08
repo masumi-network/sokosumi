@@ -98,6 +98,14 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
         ? listings
         : active;
   const notes = strategy?.placesNotes ?? [];
+  const leadAction = strategy?.actions[0];
+  const leadAlreadyListed =
+    leadAction &&
+    [...active, ...dismissed].some(
+      ({ place }) => promotionPlaceTitle(place, result) === leadAction.title,
+    );
+  const focusAction =
+    leadAction?.title && !leadAlreadyListed ? leadAction : null;
   const selected = active.find(({ place }) => place.key === selectedKey);
   if (selectedKey && !selected) setSelectedKey(null);
 
@@ -121,6 +129,30 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
       title={t("actions.promotion.title")}
       description={t("actions.promotion.description")}
     >
+      {focusAction ? (
+        <div
+          data-testid="seo-promotion-strategy-focus"
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm",
+          )}
+        >
+          <span className="text-muted-foreground text-xs font-medium">
+            {t("actions.promotion.strategyNextStep")}
+          </span>
+          <span lang="en" className="font-medium break-words">
+            {focusAction.title}
+          </span>
+          {focusAction.expectedEffect ? (
+            <span
+              lang="en"
+              className="text-muted-foreground text-xs break-words"
+            >
+              {focusAction.expectedEffect}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {showFilter ? (
         <div className="flex px-2">
           <fieldset

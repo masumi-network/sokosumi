@@ -89,6 +89,8 @@ export function SeoActionWorklist({
   dismissed = [],
   dismissedEvidence = [],
   evidence = [],
+  externalFilter,
+  hideFilterBar = false,
   severity,
   isExperiment = (action) => Boolean(action.decision),
   model,
@@ -100,6 +102,8 @@ export function SeoActionWorklist({
   /** The recommendations this reader dismissed, from the same rows the list reads. */
   dismissedEvidence?: SeoEvidenceAction[];
   evidence?: SeoEvidenceAction[];
+  externalFilter?: SeoActionFilter | null;
+  hideFilterBar?: boolean;
   isExperiment?: (action: ProjectSeoAction) => boolean;
   severity: (action: ProjectSeoAction) => SeoIssueSeverity | null;
   model: SeoWorkspaceModel;
@@ -158,8 +162,8 @@ export function SeoActionWorklist({
       setRestoreFocusKey(null);
   }
   // A filter whose rows left (a new check) goes back to all rows, and stays there when they come back.
-  if (!filters.includes(filter)) setFilter("all");
-  const shown = filters.includes(filter) ? filter : "all";
+  if (externalFilter == null && !filters.includes(filter)) setFilter("all");
+  const shown = externalFilter ?? (filters.includes(filter) ? filter : "all");
   useSeoWorklistFocus(
     root,
     filterLine,
@@ -227,7 +231,7 @@ export function SeoActionWorklist({
   if (effectiveOpenKey && !opened) setOpenKey(null);
   return (
     <div ref={root} className="space-y-2">
-      {filters.length > 1 ? (
+      {!hideFilterBar && filters.length > 1 ? (
         // One control with its parts: the app's segmented look, buttons with a pressed state.
         // On a phone the parts keep one line and the track scrolls: wrapped, the pills broke into uneven rows.
         // A faded edge says the track goes on, where a count cut at the edge looked broken.

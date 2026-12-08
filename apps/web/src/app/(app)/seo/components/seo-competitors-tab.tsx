@@ -9,7 +9,6 @@ import {
 import { cn } from "@/lib/utils";
 import { SeoCompetitors } from "./seo-competitors";
 import { competitorSites } from "./seo-competitors-model";
-import { SeoMarkets } from "./seo-markets";
 import { SeoProductCompetitors } from "./seo-product-competitors";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { type SeoCompetitorSection, seoSectionClass } from "./seo-shared";
@@ -124,7 +123,6 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
             shareOfVoice={model.data.shareOfVoice}
             productHosts={productCompetitorHosts(model)}
           />
-          <SeoMarkets data={model.data} pageId={model.filters.pageId} />
         </div>
       )}
 

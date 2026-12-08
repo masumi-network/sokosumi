@@ -632,7 +632,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
         />
       ) : null}
       {platforms.length ? (
-        // In the results, but no rival: closed, so the list above stays the list of competitors.
+        // In the results, but no rival: closed, grouped by domain so repeat YouTube/forum URLs stay scannable.
         <details className={cn(HOLDER_ITEM_CLASS, "px-4 py-2 text-sm")}>
           <SeoFoldSummary className="py-1 font-medium">
             {t("competitors.platforms", { count: platforms.length })}
@@ -641,19 +641,69 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
             <p className="text-muted-foreground text-xs">
               {t("competitors.platformsHelp")}
             </p>
-            <ul className="space-y-2">
-              {platforms.flatMap((site) =>
-                site.pages.map((page) => (
-                  <li key={page.id}>
-                    <SeoPageLink url={page.url} />
-                    {facts(page) ? (
-                      <p className="text-muted-foreground text-xs tabular-nums">
-                        {facts(page)}
-                      </p>
-                    ) : null}
-                  </li>
-                )),
-              )}
+            <ul className="divide-y rounded-md border">
+              {[...platforms]
+                .sort((a, b) => b.pages.length - a.pages.length)
+                .map((site) => {
+                  const positions = site.pages
+                    .map((page) => page.rank)
+                    .filter((pos): pos is number => pos !== null);
+                  const bestPosition = positions.length
+                    ? Math.min(...positions)
+                    : null;
+                  if (site.pages.length === 1) {
+                    const [onlyPage] = site.pages;
+                    return (
+                      <li key={site.host} className="px-3 py-2">
+                        <SeoPageLink url={onlyPage.url} />
+                        {facts(onlyPage) ? (
+                          <p className="text-muted-foreground text-xs tabular-nums">
+                            {facts(onlyPage)}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={site.host} className="px-3 py-2">
+                      <details>
+                        <SeoFoldSummary className="min-h-8 gap-3 py-0.5 text-sm">
+                          <span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+                            <span className="min-w-0 truncate font-medium">
+                              {site.host}
+                            </span>
+                            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                              {[
+                                t("pages.count", { count: site.pages.length }),
+                                bestPosition !== null
+                                  ? t("competitors.positionOf", {
+                                      rank: format.number(bestPosition, {
+                                        maximumFractionDigits: 0,
+                                      }),
+                                    })
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </span>
+                        </SeoFoldSummary>
+                        <ul className="mt-2 space-y-1.5 border-t pt-2">
+                          {site.pages.map((page) => (
+                            <li key={page.id}>
+                              <SeoPageLink url={page.url} />
+                              {facts(page) ? (
+                                <p className="text-muted-foreground text-xs tabular-nums">
+                                  {facts(page)}
+                                </p>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </li>
+                  );
+                })}
             </ul>
           </div>
         </details>

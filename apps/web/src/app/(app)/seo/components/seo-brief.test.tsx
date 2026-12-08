@@ -312,6 +312,8 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
     <SeoActions model={withGoal("sales", [sales, help])} openPage={vi.fn()} />,
     { wrapper },
   );
+  // Brief priorities live inside the collapsed Advanced & diagnostics fold on Site health.
+  await user.click(screen.getByText("Advanced & diagnostics"));
   const recommendation = () =>
     within(screen.getByRole("region", { name: "Priority from your brief" }));
   expect(

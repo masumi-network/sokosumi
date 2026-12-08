@@ -267,8 +267,8 @@ describe("SeoPromotionPlaces", () => {
   });
 });
 
-describe("SeoActions 4-subtab navigation", () => {
-  it("separates Fixes, Content, Promotion, and Site health without duplicating places or place notes", async () => {
+describe("SeoActions 3-subtab navigation", () => {
+  it("separates Fixes & actions, Promotion, and Site health without duplicating places or place notes", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.observations = [seoTestObservation(workspace)];
@@ -282,16 +282,16 @@ describe("SeoActions 4-subtab navigation", () => {
 
     const nav = screen.getByRole("group", { name: "Actions sections" });
     expect(
-      within(nav).getByRole("button", { name: /Fixes & plan/ }),
+      within(nav).getByRole("button", { name: /Fixes & actions/ }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
       within(nav).getByRole("button", { name: /Promotion/ }),
     ).toHaveTextContent("3");
 
-    // Fixes & plan keeps non-place strategy actions ("Write a comparison guide") and omits Reddit/directories.
+    // Fixes & actions keeps non-place strategy actions ("Write a comparison guide") and omits Reddit/directories.
     expect(screen.getByText("Write a comparison guide")).toBeVisible();
     expect(screen.queryByText("Post in r/macapps")).toBeNull();
-    expect(screen.queryByText("Check details")).toBeNull();
+    expect(screen.queryByTestId("seo-advanced-diagnostics")).toBeNull();
 
     // Clicking Promotion calls setFilters({ tab: "actions", actions: "promotion" }).
     await user.click(within(nav).getByRole("button", { name: /Promotion/ }));
@@ -320,7 +320,7 @@ describe("SeoActions 4-subtab navigation", () => {
     ).toBeVisible();
     expect(screen.getByText("Post in r/macapps")).toBeVisible();
 
-    // Explicit URL sub-tab (e.g. from Keywords -> Ideas "View in actions") overrides stale shownStrategy.
+    // Explicit URL sub-tab overrides stale shownStrategy and lands cleanly on Fixes & actions.
     rerender(
       <NextIntlClientProvider
         locale="en"
@@ -332,7 +332,11 @@ describe("SeoActions 4-subtab navigation", () => {
         <SeoActions
           model={makeModel(workspace, {
             shownStrategy: "strategy",
-            filters: { ...model.filters, actions: "content" },
+            filters: {
+              ...model.filters,
+              actions: "fixes",
+              actionsCategory: "content",
+            },
           })}
           openPage={vi.fn()}
         />
@@ -344,11 +348,11 @@ describe("SeoActions 4-subtab navigation", () => {
     expect(
       within(screen.getByRole("group", { name: "Actions sections" })).getByRole(
         "button",
-        { name: /Content/ },
+        { name: /Fixes & actions/ },
       ),
     ).toHaveAttribute("aria-pressed", "true");
 
-    // On Site health, Check details and Strategic planning show, while placesNotes stays only in Promotion.
+    // On Site health, internal diagnostics fold under Advanced & diagnostics while placesNotes and contextless strategy stay out.
     rerender(
       <NextIntlClientProvider
         locale="en"
@@ -365,12 +369,10 @@ describe("SeoActions 4-subtab navigation", () => {
         />
       </NextIntlClientProvider>,
     );
+    expect(screen.getByText("Advanced & diagnostics")).toBeVisible();
     expect(
-      screen.getByText("Check details", { selector: "summary" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Strategic planning" }),
-    ).toBeVisible();
+      screen.queryByRole("heading", { name: "Strategic planning" }),
+    ).toBeNull();
     expect(screen.queryByTestId("seo-strategy-place-notes")).toBeNull();
   });
 
@@ -397,5 +399,97 @@ describe("SeoActions 4-subtab navigation", () => {
 
     expect(screen.queryByText("No promotion places yet")).toBeNull();
     expect(screen.getByText("Dismissed (1)")).toBeVisible();
+  });
+
+  it("scrolls to #seo-site-crawl after Site health mounts asynchronously from View in Site health", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const observation = {
+      ...seoTestObservation(workspace),
+      kind: "audit_full" as const,
+    };
+    observation.siteCrawl = {
+      state: "crawled",
+      fetched: 12,
+      read: 10,
+      stop: "complete",
+      links: {
+        broken: [],
+        brokenTotal: 0,
+        chains: [],
+        chainsTotal: 0,
+        notJudged: 0,
+      },
+      javascript: { unseen: 0, groups: [] },
+      orphans: { state: "found", urls: [], total: 0, candidates: false },
+      pageChecks: {
+        pages: 10,
+        checked: 10,
+        missingTitle: { urls: [], total: 0 },
+        missingH1: { urls: [], total: 0 },
+        duplicateTitles: { groups: [], total: 0, notDetermined: 0 },
+        noindexInSitemap: {
+          urls: ["https://example.com/walkthrough"],
+          total: 1,
+          sitemapUrls: 10,
+          checked: 10,
+        },
+        badCanonicals: { pages: [], total: 0, notDetermined: 0 },
+      },
+      gaps: [],
+    };
+    workspace.observations = [observation];
+    const setFilters = vi.fn();
+    const model = makeModel(workspace, { setFilters });
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0);
+        return 1;
+      });
+    try {
+      const { rerender } = renderWithIntl(
+        <SeoActions model={model} openPage={vi.fn()} />,
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: /View in Site health/ }),
+      );
+      expect(setFilters).toHaveBeenCalledWith(
+        expect.objectContaining({ tab: "actions", actions: "health" }),
+      );
+      // Before Site health mounts, nothing could scroll yet.
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      // Once URL state updates and Site health mounts, the callback ref scrolls #seo-site-crawl into view.
+      rerender(
+        <NextIntlClientProvider
+          locale="en"
+          formats={createFormats()}
+          messages={messages}
+          now={new Date("2026-11-10T12:00:00Z")}
+          timeZone="UTC"
+        >
+          <SeoActions
+            model={makeModel(workspace, {
+              filters: { ...model.filters, actions: "health" },
+            })}
+            openPage={vi.fn()}
+          />
+        </NextIntlClientProvider>,
+      );
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+    } finally {
+      rafSpy.mockRestore();
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 });

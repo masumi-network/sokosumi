@@ -15480,13 +15480,45 @@
         "contentMovesDescription": "Editorial opportunities and upcoming seasonal spikes found in your keyword research.",
         "sections": {
           "label": "Actions sections",
-          "fixes": "Fixes & plan",
-          "content": "Content",
+          "fixes": "Fixes & actions",
           "promotion": "Promotion",
           "health": "Site health"
         },
+        "queue": {
+          "title": "What to fix & improve",
+          "description": "Priority plan steps, open issues, content opportunities, and crawl checks in one list.",
+          "filterLabel": "Filter actions by category",
+          "categories": {
+            "all": "All",
+            "plan": "Priority plan",
+            "high": "High impact",
+            "earlier": "Still open",
+            "content": "Content",
+            "site": "Site & crawl",
+            "other": "Low & suggestions"
+          },
+          "pageFilterLabel": "Filter actions by page",
+          "allPages": "All pages",
+          "clearPage": "Clear page filter",
+          "stillOpenBadge": "Still open",
+          "crawlBadge": "Site crawl",
+          "researchBadge": "Audit research",
+          "viewInSiteHealth": "View in Site health",
+          "openSiteHealth": "Open Site health",
+          "speedPassing": "Site speed: {count, plural, one {# measured page passing} other {all # measured pages passing}}",
+          "noMatchForPage": "No actions match this page and filter.",
+          "showAllPages": "Show all pages",
+          "searchConsoleAction": "{count, plural, one {# Search Console action to review} other {# Search Console actions to review}}",
+          "partialResearch": "Incomplete research stage: {stage}",
+          "details": "Details"
+        },
+        "advanced": {
+          "title": "Advanced & diagnostics",
+          "description": "Audit research checks, check details, and article dates."
+        },
         "promotion": {
           "title": "Where to promote",
+          "strategyNextStep": "Recommended focus",
           "description": "Communities, forums, directories and product lists where your site can appear and earn links.",
           "filterLabel": "Filter promotion places",
           "all": "All",
@@ -16559,7 +16591,11 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Prioritize full audit findings with traffic and conversion data."
+          "impact": "Prioritize full audit findings with traffic and conversion data.",
+          "titleSearch": "Google Search Console is not connected",
+          "impactSearch": "Connect Search Console to track impressions, clicks, and rankings.",
+          "titleBoth": "Google Search Console and Analytics are not connected",
+          "impactBoth": "Connect Search Console and Google Analytics to prioritize fixes with live search and visit data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",
@@ -16607,6 +16643,7 @@
         "scheduled": "Scheduled",
         "next": "Next check",
         "actionsToFix": "{count, plural, one {# to fix} other {# to fix}}",
+        "stopKind": "{kind, select, audit_full {Full audit} audit_lite {Quick check} page_check {Page check} serp {Rankings} metrics {Metrics sync} links {Links check} other {Update}}",
         "actionsToFixLong": "{count, plural, one {# action to fix} other {# actions to fix}}",
         "deltaNew": "{count, plural, one {# new} other {# new}}",
         "deltaFixed": "{count, plural, one {# fixed} other {# fixed}}",

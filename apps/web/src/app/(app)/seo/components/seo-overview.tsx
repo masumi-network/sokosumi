@@ -1,10 +1,12 @@
 "use client";
 
+import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoIssueKey } from "@sokosumi/utils";
 
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
@@ -50,11 +52,17 @@ export function SeoFindingList({
   model,
   findings,
   showPage = true,
+  badgeLabel,
+  embedded = false,
 }: {
   model: SeoWorkspaceModel;
   findings: ReturnType<typeof seoOverviewModel>["issues"];
   /** False where the surface around the list already names the page, as an action's dialog does. */
   showPage?: boolean;
+  /** Optional quiet badge rendered on each row summary (e.g. "Still open" for earlier-check findings). */
+  badgeLabel?: string;
+  /** Omit outer holder frame when embedded inside a shared unified queue card. */
+  embedded?: boolean;
 }) {
   const result = useSeoResultTranslations("App.Seo");
   const { data } = model;
@@ -84,7 +92,7 @@ export function SeoFindingList({
   return (
     <ul
       className={cn(
-        HOLDER_ITEM_CLASS,
+        !embedded && HOLDER_ITEM_CLASS,
         "stagger divide-y [--stagger-step:40ms]",
       )}
     >
@@ -106,7 +114,12 @@ export function SeoFindingList({
                 {/* On a phone the impact label is the row's last line: beside the title it broke the title
                           into three lines. The open row has it under its page link there, so the lines keep the
                           order of the closed row: title, page, impact. */}
-                <span className="flex max-sm:col-start-1 max-sm:row-start-3 max-sm:group-open:hidden">
+                <span className="flex flex-wrap items-center gap-1.5 max-sm:col-start-1 max-sm:row-start-3 max-sm:group-open:hidden">
+                  {badgeLabel ? (
+                    <Badge variant="outline" className="text-xs font-normal">
+                      {badgeLabel}
+                    </Badge>
+                  ) : null}
                   <SeoSeverity severity={finding.severity} />
                 </span>
                 <ChevronDown
@@ -141,7 +154,12 @@ export function SeoFindingList({
                       quiet
                     />
                   ) : null}
-                  <span className="flex sm:hidden">
+                  <span className="flex flex-wrap items-center gap-1.5 sm:hidden">
+                    {badgeLabel ? (
+                      <Badge variant="outline" className="text-xs font-normal">
+                        {badgeLabel}
+                      </Badge>
+                    ) : null}
                     <SeoSeverity severity={finding.severity} />
                   </span>
                 </div>
@@ -241,13 +259,12 @@ function findingReviewTargets(finding: SeoFinding) {
 
 type SeoFinding = ReturnType<typeof seoOverviewModel>["issues"][number];
 
-/** Site health: what the checks found, page by page and over time. */
-export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
-  const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const { data } = model;
+/** Splits current unplanned findings, earlier-check findings, and dismissed rows for Site health and Actions. */
+export function seoHealthFindings(
+  data: ProjectSeoWorkspace,
+  overview: ReturnType<typeof seoOverviewModel> = seoOverviewModel(data),
+) {
   const reviewDismissals = seoReviewDismissals(data);
-  const overview = seoOverviewModel(data);
   const { current, earlier } = seoIssueScope(data, overview.issues);
   const currentIds = new Set(current.map(seoIssueKey));
   // A dismissed issue left the lists; one of its devices dismissed alone keeps the row, for the others.
@@ -266,11 +283,88 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
   const earlierShown = earlier.filter((finding) => !dismissed(finding));
   // Only an issue the lists showed stands in the fold: one an action fixes is the action's to dismiss.
   const dismissedRows = [...unplannedAll, ...earlier].filter(dismissed);
+  return {
+    unplanned,
+    earlierShown,
+    dismissedRows,
+    hasFailedChecks: overview.hasFailedChecks,
+  };
+}
+
+/** Reusable fold of dismissed findings with Restore and dismissal reason editing. */
+export function SeoDismissedFindings({
+  model,
+  dismissedRows,
+}: {
+  model: SeoWorkspaceModel;
+  dismissedRows: SeoFinding[];
+}) {
+  const t = useTranslations("App.Seo");
+  const { data } = model;
+  if (!dismissedRows.length || !data.availableActions.canEdit) return null;
+  const reviewDismissals = seoReviewDismissals(data);
   const dismissalReason = (finding: SeoFinding) =>
     seoFindingDismissalReason(reviewDismissals, finding);
   function restore(finding: SeoFinding) {
     return model.setReviewDismissed(findingReviewTargets(finding), false);
   }
+  return (
+    // The issues the reader dismissed stay here for their Restore, apart from the ones the checks still list.
+    <details className={HOLDER_ITEM_CLASS} data-testid="seo-dismissed-findings">
+      <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
+        {t("actions.dismissed.title", { count: dismissedRows.length })}
+      </SeoFoldSummary>
+      <ul
+        className="border-t"
+        aria-label={t("actions.dismissed.title", {
+          count: dismissedRows.length,
+        })}
+      >
+        {dismissedRows.map((finding) => (
+          <li
+            key={seoIssueKey(finding)}
+            className="flex items-start gap-3 px-4 py-2.5"
+          >
+            <div className="min-w-0 flex-1 text-sm break-words">
+              <span lang="en">{checkName(finding.title)}</span>
+              <SeoDismissalReason
+                reason={dismissalReason(finding)}
+                canEdit={data.availableActions.canEdit}
+                pending={model.pending}
+                onSave={(reason) =>
+                  model.setReviewDismissed(
+                    findingReviewTargets(finding),
+                    true,
+                    t("actions.dismissed.reasonSaved"),
+                    reason,
+                  )
+                }
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="link"
+              className="text-muted-foreground shrink-0"
+              loading={model.pending}
+              onClick={() => void restore(finding)}
+            >
+              {t("actions.dismissed.restore")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** Site health: what the checks found, page by page and over time. */
+export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
+  const t = useTranslations("App.Seo");
+  const result = useSeoResultTranslations("App.Seo");
+  const { data } = model;
+  const overview = seoOverviewModel(data);
+  const { unplanned, earlierShown, dismissedRows, hasFailedChecks } =
+    seoHealthFindings(data, overview);
   return (
     <div className="space-y-5">
       {unplanned.length ? (
@@ -289,58 +383,9 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
           <SeoFindingList model={model} findings={earlierShown} />
         </SeoSection>
       ) : null}
-      {dismissedRows.length > 0 && data.availableActions.canEdit ? (
-        // The issues the reader dismissed stay here for their Restore, apart from the ones the checks still list.
-        <details
-          className={HOLDER_ITEM_CLASS}
-          data-testid="seo-dismissed-findings"
-        >
-          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
-            {t("actions.dismissed.title", { count: dismissedRows.length })}
-          </SeoFoldSummary>
-          <ul
-            className="border-t"
-            aria-label={t("actions.dismissed.title", {
-              count: dismissedRows.length,
-            })}
-          >
-            {dismissedRows.map((finding) => (
-              <li
-                key={seoIssueKey(finding)}
-                className="flex items-start gap-3 px-4 py-2.5"
-              >
-                <div className="min-w-0 flex-1 text-sm break-words">
-                  <span lang="en">{checkName(finding.title)}</span>
-                  <SeoDismissalReason
-                    reason={dismissalReason(finding)}
-                    canEdit={data.availableActions.canEdit}
-                    pending={model.pending}
-                    onSave={(reason) =>
-                      model.setReviewDismissed(
-                        findingReviewTargets(finding),
-                        true,
-                        t("actions.dismissed.reasonSaved"),
-                        reason,
-                      )
-                    }
-                  />
-                </div>
-                <Button
-                  size="sm"
-                  variant="link"
-                  className="text-muted-foreground shrink-0"
-                  loading={model.pending}
-                  onClick={() => void restore(finding)}
-                >
-                  {t("actions.dismissed.restore")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      <SeoDismissedFindings model={model} dismissedRows={dismissedRows} />
       {/* The empty Actions list above says it already: only there, with no action and no strategy step. */}
-      {overview.hasFailedChecks &&
+      {hasFailedChecks &&
       !(
         overview.emptyState === "incomplete" &&
         !overview.actions.length &&
