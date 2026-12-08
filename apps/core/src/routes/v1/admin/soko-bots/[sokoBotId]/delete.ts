@@ -4,7 +4,6 @@ import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import { sokoBotDeletionResultSchema } from "@/schemas/soko-bot.schema";
-import { requireNotLiveCuso } from "@/services/cmo-cuso.service";
 import { deleteSokoBot } from "@/services/soko-bot-deletion.service";
 
 const deleteBotRoute = createRoute({
@@ -25,11 +24,12 @@ const deleteBotRoute = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(deleteBotRoute, async (c) => {
     requireAdminAuthContext(c.var.authContext);
-    await requireNotLiveCuso(c.req.valid("param").sokoBotId);
     // No SokoBotAdminAction row: that table is foreign-keyed to the bot, so an
     // audit entry would either violate the constraint or be cascaded away with
     // the row it describes. Deletions are captured by request logging instead.
-    const result = await deleteSokoBot(c.req.valid("param").sokoBotId);
+    const result = await deleteSokoBot(c.req.valid("param").sokoBotId, {
+      refuseLiveCuso: true,
+    });
     return ok(c, result);
   });
 }

@@ -16,6 +16,8 @@ const m = vi.hoisted(() => ({
   sharp: vi.fn(),
   toBuffer: vi.fn(),
   token: "token" as string | undefined,
+  txFindFirst: vi.fn(),
+  txUpdate: vi.fn(),
 }));
 
 vi.mock("@/config/env", () => ({
@@ -27,6 +29,10 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBot: { findFirst: m.findFirst, update: m.update },
   },
+}));
+vi.mock("@/lib/db/transaction", () => ({
+  serializableTransaction: (operation: (tx: unknown) => unknown) =>
+    operation({ sokoBot: { findFirst: m.txFindFirst, update: m.txUpdate } }),
 }));
 
 import {
@@ -46,6 +52,8 @@ beforeEach(() => {
   m.token = "token";
   m.findFirst.mockResolvedValue(null);
   m.update.mockResolvedValue({ id: "bot" });
+  m.txFindFirst.mockResolvedValue(null);
+  m.txUpdate.mockResolvedValue({ id: "bot" });
   m.put.mockResolvedValue({ url: URL });
   m.toBuffer.mockResolvedValue(Buffer.from("webp"));
   const chain = { resize: vi.fn(), webp: vi.fn(), toBuffer: m.toBuffer };
@@ -101,6 +109,43 @@ describe("setSokoBotAvatarCode", () => {
     const error = await setSokoBotAvatarCode("bot", CODE).catch((e) => e);
 
     expect(error.status).toBe(409);
+  });
+});
+
+describe("setSokoBotAvatarCode for an admin (ADR 0066)", () => {
+  /** A live-Cuso lookup asks for his version; the holder lookup for a code. */
+  const cusoLookup = (args: { where: { versionId?: unknown } }) =>
+    args.where.versionId ? { id: "bot" } : null;
+
+  it("refuses a live Cuso before rendering", async () => {
+    m.findFirst.mockImplementation(async (args) => cusoLookup(args));
+
+    const error = await setSokoBotAvatarCode("bot", CODE, {
+      refuseLiveCuso: true,
+    }).catch((e) => e);
+
+    expect(error.status).toBe(409);
+    expect(kindOf(error)).toBe("cmo_project_read_only");
+    expect(m.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bot that became Cuso before the write", async () => {
+    m.txFindFirst.mockImplementation(async (args) => cusoLookup(args));
+
+    const error = await setSokoBotAvatarCode("bot", CODE, {
+      refuseLiveCuso: true,
+    }).catch((e) => e);
+
+    expect(error.status).toBe(409);
+    expect(m.txUpdate).not.toHaveBeenCalled();
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it("writes another bot's look in the checked transaction", async () => {
+    await setSokoBotAvatarCode("bot", CODE, { refuseLiveCuso: true });
+
+    expect(m.txUpdate).toHaveBeenCalledOnce();
+    expect(m.update).not.toHaveBeenCalled();
   });
 });
 

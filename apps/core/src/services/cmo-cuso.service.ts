@@ -191,8 +191,11 @@ export async function requireNotCuso(
  * Refuses an admin's delete or new look for a live Cuso (ADR 0066). Operator
  * actions stay open, and an archived Cuso is no longer CMO's.
  */
-export async function requireNotLiveCuso(sokoBotId: string): Promise<void> {
-  const bot = await prisma.sokoBot.findFirst({
+export async function requireNotLiveCuso(
+  sokoBotId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const bot = await client.sokoBot.findFirst({
     where: { id: sokoBotId, ...LIVE_CUSO_WHERE },
     select: { id: true },
   });

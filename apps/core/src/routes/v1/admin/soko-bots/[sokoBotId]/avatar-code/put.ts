@@ -9,7 +9,6 @@ import {
   setSokoBotAvatarCodeRequestSchema,
   sokoBotAvatarCodeSchema,
 } from "@/schemas/soko-bot-avatar.schema";
-import { requireNotLiveCuso } from "@/services/cmo-cuso.service";
 import { setSokoBotAvatarCode } from "@/services/soko-bot-avatar-code.service";
 
 const setAvatarCodeRoute = createRoute({
@@ -47,7 +46,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       select: { id: true },
     });
     if (!bot) throw notFound("Soko Bot not found");
-    await requireNotLiveCuso(bot.id);
-    return ok(c, await setSokoBotAvatarCode(bot.id, c.req.valid("json").code));
+    return ok(
+      c,
+      await setSokoBotAvatarCode(bot.id, c.req.valid("json").code, {
+        refuseLiveCuso: true,
+      }),
+    );
   });
 }

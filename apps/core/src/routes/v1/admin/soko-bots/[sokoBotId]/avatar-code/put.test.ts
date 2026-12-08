@@ -27,9 +27,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 vi.mock("@/lib/db/prisma", () => ({
-  // `findFirst` is the live-Cuso check: no bot here is Cuso.
   default: {
-    sokoBot: { findUnique: findUniqueMock, findFirst: async () => null },
+    sokoBot: { findUnique: findUniqueMock },
   },
 }));
 vi.mock("@/services/soko-bot-avatar-code.service", () => ({
@@ -69,7 +68,9 @@ describe("PUT /admin/soko-bots/{sokoBotId}/avatar-code", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual(RESULT);
-    expect(setCodeMock).toHaveBeenCalledWith(BOT_ID, CODE);
+    expect(setCodeMock).toHaveBeenCalledWith(BOT_ID, CODE, {
+      refuseLiveCuso: true,
+    });
   });
 
   it("refuses a non-admin", async () => {
