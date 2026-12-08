@@ -413,6 +413,52 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     ).toHaveLength(1);
   });
 
+  it("lands a jump whose window read was in flight during the workspace switch", async () => {
+    const view = render(<Shell workspaceId="org-1" />);
+    await act(async () => {});
+    vi.mocked(getRoomMessageAction).mockResolvedValue({
+      ok: true as const,
+      value: message("m0", 0),
+    });
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof listRoomMessagesAction>>
+      >();
+    listRoomMessagesAction.mockImplementation((_roomId, options) =>
+      options?.around === "m0"
+        ? pending.promise
+        : Promise.resolve({ ok: true, value: { messages, nextCursor: null } }),
+    );
+    mockSearch.current = "message=m0";
+    view.rerender(<Shell workspaceId="org-1" />);
+    await waitFor(() => {
+      expect(
+        listRoomMessagesAction.mock.calls.some(
+          ([, options]) => options?.around === "m0",
+        ),
+      ).toBe(true);
+    });
+
+    view.rerender(<Shell workspaceId="org-2" />);
+    await act(async () => {});
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        value: { messages: [message("m0", 0), ...messages], nextCursor: null },
+      });
+    });
+
+    await waitFor(() => {
+      expect(rowIds()).toEqual(["m0", "m1", "m2", "m3"]);
+    });
+    expect(entry("org-2")?.transcript.messages.map(({ id }) => id)).toEqual([
+      "m0",
+      "m1",
+      "m2",
+      "m3",
+    ]);
+  });
+
   it("marks the room dirty in the cache the room moved to when continuity is lost", async () => {
     await mountAndSwitchWorkspace();
     expect(entry("org-2")?.dirtyIds).toEqual([]);
@@ -456,5 +502,72 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
     expect(screen.queryByText("shell body")).toBeNull();
     expect(rowIds()).toEqual(["m1", "m2", "m3"]);
     expect(sendRoomMessageAction).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The app shell's loading frame renders the room page before the room cache
+ * provider mounts, so RoomsClient runs there on its own transcript. Its reads
+ * need the same fence as the retained ones.
+ */
+describe("RoomsClient without a room cache", () => {
+  beforeEach(() => {
+    clearRoomReadOverlays();
+    clearMembershipVisibleRoomsSnapshot();
+    vi.clearAllMocks();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+  });
+
+  afterEach(() => {
+    clearMembershipVisibleRoomsSnapshot();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps an edit received while the settled stream reads the transcript", async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RoomsClient {...props} />
+      </QueryClientProvider>,
+    );
+    await act(async () => {});
+    expect(rowIds()).toEqual(["m1", "m2", "m3"]);
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof listRoomMessagesAction>>
+      >();
+    const edited = { ...message("m2", 2), content: "edited m2" };
+    const savedReply = message("m4", 4);
+    listRoomMessagesAction
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({
+        ok: true,
+        value: {
+          messages: [messages[0], edited, messages[2], savedReply],
+          nextCursor: null,
+        },
+      });
+    const settling = stream().onStreamSettled("room-channel");
+    const event = chatRoomMessageEventDataSchema.parse(
+      JSON.parse(JSON.stringify({ eventType: "update", message: edited })),
+    );
+    await act(async () => {
+      realtime().onMessage?.(event);
+    });
+    expect(screen.getByText("edited m2")).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        value: { messages: [...messages, savedReply], nextCursor: null },
+      });
+      expect(await settling).toBe(true);
+    });
+
+    expect(screen.queryByText("body m2")).toBeNull();
+    expect(screen.getByText("edited m2")).toBeTruthy();
+    expect(screen.getByText("body m4")).toBeTruthy();
   });
 });

@@ -57,6 +57,7 @@ import {
   useCoworkerDirectRoomStream,
 } from "@/app/chat/hooks/use-coworker-direct-room-stream";
 import { useOpenRoomUnreadRecheck } from "@/app/chat/hooks/use-open-room-unread-recheck";
+import { useRoomBoundaryLoads } from "@/app/chat/hooks/use-room-boundary-loads";
 import { useRoomMessageJumps } from "@/app/chat/hooks/use-room-message-jumps";
 import { useRoomMessageMutations } from "@/app/chat/hooks/use-room-message-mutations";
 import { useRoomNotificationDeepLink } from "@/app/chat/hooks/use-room-notification-deep-link";
@@ -143,8 +144,6 @@ import {
   emptyRoomTranscript,
   mergeRoomHeadPage,
   mergeRoomJumpWindow,
-  mergeRoomOlderPage,
-  ROOM_HISTORY_WINDOW_LIMIT,
   type RoomTranscript,
   type RoomTranscriptPage,
   type RoomTranscriptRenderRow,
@@ -174,6 +173,7 @@ import type { MentionRecordEntry } from "@/components/ui/mention-textarea-utils"
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { useChatRefreshScheduler } from "@/hooks/effects/use-chat-refresh-scheduler";
 import { useChatRoomRealtime } from "@/hooks/effects/use-chat-room-realtime";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useQuietHoverWhileScrolling } from "@/hooks/effects/use-quiet-hover-while-scrolling";
 import { useMarkRoomCacheDirtyOnExit } from "@/hooks/effects/use-room-cache-dirty";
 import { useRoomReadAttention } from "@/hooks/effects/use-room-read-attention";
@@ -478,6 +478,10 @@ function RetainedRoomsClient({
   const entry = data ?? cache.seed(props);
   const lifetime = entry.lifetime;
   const activeRef = useRoomsClientTranscriptActive();
+  // A workspace switch swaps the cache under this mounted view (ADR-0059).
+  // Reads and writes started before it must land in the cache the room
+  // moved to, so callbacks look the cache up when they run.
+  const cacheRef = useLatestRef(cache);
   const refreshRef = useRef<() => void>(() => {});
   const [pending, setPending] = useState<ChatRoomMessage[]>([]);
   const pendingRef = useRef(pending);
@@ -495,8 +499,8 @@ function RetainedRoomsClient({
     entry: { ...entry, transcript },
     position: cache.getPosition(roomId),
     setTranscript: (update) => {
-      if (!cache.current(roomId, lifetime)) return;
-      cache.setTranscript(roomId, lifetime, (confirmed) => {
+      if (!cacheRef.current.current(roomId, lifetime)) return;
+      cacheRef.current.setTranscript(roomId, lifetime, (confirmed) => {
         const current = {
           ...confirmed,
           messages: mergeRoomMessages(pendingRef.current, confirmed.messages),
@@ -513,31 +517,44 @@ function RetainedRoomsClient({
       });
     },
     joinWindow: (page) =>
-      cache.setTranscript(roomId, lifetime, (current) =>
+      cacheRef.current.setTranscript(roomId, lifetime, (current) =>
         mergeRoomJumpWindow(current, page),
       ),
     refresh: async (isCurrent, onHead) => {
       if (
-        (await cache.refresh(roomId, lifetime, isCurrent, onHead)) === "stale"
+        (await cacheRef.current.refresh(
+          roomId,
+          lifetime,
+          isCurrent,
+          onHead,
+        )) === "stale"
       )
         refreshRef.current();
     },
     positionChanged: (position) => {
       if (!activeRef.current) return;
-      const previous = cache.getPosition(roomId);
-      cache.setPosition(roomId, lifetime, position);
+      const previous = cacheRef.current.getPosition(roomId);
+      cacheRef.current.setPosition(roomId, lifetime, position);
       if (
         position.visibleMessageIds.some(
           (id) =>
             !previous?.visibleMessageIds.includes(id) &&
-            cache.get(roomId)?.dirtyIds.includes(id),
+            cacheRef.current.get(roomId)?.dirtyIds.includes(id),
         )
       )
         refreshRef.current();
     },
-    dirty: () => cache.markDirty(roomId),
-    takeUnreadWindow: () => cache.takeUnreadWindow(roomId),
-    readThenMerge: (request) => cache.readThenMerge(roomId, lifetime, request),
+    dirty: () => cacheRef.current.markDirty(roomId),
+    takeUnreadWindow: () => cacheRef.current.takeUnreadWindow(roomId),
+    readThenMerge: (request) =>
+      readThenMerge(
+        {
+          ...request,
+          isCurrent: () =>
+            request.isCurrent() && cacheRef.current.current(roomId, lifetime),
+        },
+        () => cacheRef.current.get(roomId)?.revision,
+      ),
   };
   useMarkRoomCacheDirtyOnExit(cache, roomId);
   return (
@@ -663,9 +680,23 @@ function RoomView({
           nextCursor: messagesNextCursor,
         }),
   );
+  // The retained cache's revision, for a view without one: every local write
+  // advances it, so a read started before the write is read again.
+  const localRevisionRef = useRef(0);
+  const setFencedLocalTranscript = useCallback(
+    (update: SetStateAction<RoomTranscript>) => {
+      localRevisionRef.current += 1;
+      setLocalTranscript(update);
+    },
+    [],
+  );
+  const readLocalTranscript = useCallback<typeof readThenMerge>(
+    (request) => readThenMerge(request, () => localRevisionRef.current),
+    [],
+  );
   const transcript = retained?.entry.transcript ?? localTranscript;
-  const setTranscript = retained?.setTranscript ?? setLocalTranscript;
-  const readRoomTranscript = retained?.readThenMerge ?? readThenMerge;
+  const setTranscript = retained?.setTranscript ?? setFencedLocalTranscript;
+  const readRoomTranscript = retained?.readThenMerge ?? readLocalTranscript;
   const messagesState = transcript.messages;
   // Defense in depth: never render thread replies in the main room timeline,
   // even if stale state still holds a leaked reply from before this fix.
@@ -683,19 +714,26 @@ function RoomView({
     },
     [setTranscript],
   );
-  const [boundaryStatus, setBoundaryStatus] = useState<
-    Record<string, TranscriptBoundaryStatus>
-  >({});
+  // Boundary rows render only while `selectedRoom` exists, whose id is
+  // `selectedRoomId`.
+  const {
+    boundaryStatus,
+    loadBoundary,
+    resetBoundaryLoads,
+    boundaryLoadGenerationRef,
+  } = useRoomBoundaryLoads({
+    roomId: selectedRoomId,
+    isStillSelectedRoom,
+    readThenMerge: readRoomTranscript,
+    setTranscript,
+    onStale: () => refreshLatestRef.current(),
+  });
   const [messageLoadFailedState, setMessageLoadFailedState] =
     useState(messageLoadFailed);
   const [syncedHistoryRoomId, setSyncedHistoryRoomId] =
     useState(selectedRoomId);
   const [editChannelOpen, setEditChannelOpen] = useState(false);
   const historicalThreadRef = useRef(false);
-  // Held in a ref as well as in state: the row's tap and its visibility
-  // observer can fire in the same tick, before the loading state renders.
-  const loadingBoundariesRef = useRef<Set<string>>(new Set());
-  const boundaryLoadGenerationRef = useRef(0);
   const [searchHoldOffBottom, setSearchHoldOffBottom] = useState(false);
   // Room last-read waits for the end of the transcript (SOK-1481). Keyed by
   // room: this component outlives the viewport, which remounts per room.
@@ -732,9 +770,7 @@ function RoomView({
   if (selectedRoomId !== syncedHistoryRoomId) {
     setSyncedHistoryRoomId(selectedRoomId);
     historicalThreadRef.current = false;
-    setBoundaryStatus({});
-    loadingBoundariesRef.current = new Set();
-    boundaryLoadGenerationRef.current += 1;
+    resetBoundaryLoads();
     // The dialog belongs to the room it was opened for, and must not be
     // handed to the next one.
     setEditChannelOpen(false);
@@ -2406,69 +2442,6 @@ function RoomView({
   }
 
   /**
-   * Load the page directly older than the range that starts at
-   * `cursorMessageId`: the top of the transcript and every gap row alike.
-   * The failure stays on the row, which keeps its retry, rather than in a
-   * toast the reader has to connect back to it.
-   */
-  function handleLoadBoundary(cursorMessageId: string) {
-    if (!selectedRoom || loadingBoundariesRef.current.has(cursorMessageId)) {
-      return;
-    }
-    const roomId = selectedRoom.id;
-    const generation = boundaryLoadGenerationRef.current;
-    loadingBoundariesRef.current.add(cursorMessageId);
-    setBoundaryStatus((current) => ({
-      ...current,
-      [cursorMessageId]: "loading",
-    }));
-    void (async () => {
-      const isCurrentLoad = () =>
-        isStillSelectedRoom(roomId) &&
-        generation === boundaryLoadGenerationRef.current;
-      try {
-        const result = await readRoomTranscript({
-          isCurrent: isCurrentLoad,
-          onStale: () => refreshLatestRef.current(),
-          read: () =>
-            listRoomMessagesAction(roomId, {
-              cursor: cursorMessageId,
-              limit: ROOM_HISTORY_WINDOW_LIMIT,
-            }),
-          merge: (page) => {
-            setTranscript((current) =>
-              mergeRoomOlderPage(current, cursorMessageId, page),
-            );
-            setBoundaryStatus((current) => {
-              const { [cursorMessageId]: _done, ...rest } = current;
-              return rest;
-            });
-          },
-        });
-        if (!result?.ok && isCurrentLoad()) {
-          setBoundaryStatus((current) => ({
-            ...current,
-            [cursorMessageId]: "failed",
-          }));
-        }
-      } catch {
-        // A dropped connection rejects the action itself. The row keeps its
-        // retry rather than spinning until the next reload.
-        if (isCurrentLoad()) {
-          setBoundaryStatus((current) => ({
-            ...current,
-            [cursorMessageId]: "failed",
-          }));
-        }
-      } finally {
-        if (generation === boundaryLoadGenerationRef.current) {
-          loadingBoundariesRef.current.delete(cursorMessageId);
-        }
-      }
-    })();
-  }
-
-  /**
    * Older thread page. Failure stays on the boundary row (retry, no
    * auto-load) the way a room gap does, not in a toast.
    */
@@ -3098,7 +3071,7 @@ function RoomView({
               cursorMessageId={row.cursorMessageId}
               isGap={row.isGap}
               status={boundaryStatus[row.cursorMessageId] ?? "idle"}
-              onLoad={handleLoadBoundary}
+              onLoad={loadBoundary}
             />
           </div>
         );
