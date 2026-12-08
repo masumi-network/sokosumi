@@ -71,6 +71,8 @@ For action reads that merge into a room transcript, use the room view's `readThe
 
 For Pending reactions, record each tap synchronously in the owning hook and publish one immutable snapshot for render. A second tap or a request completion can arrive before React commits that snapshot, so both read the synchronous intent. Project it over the latest confirmed rows during render. Test two taps in one React batch, an intervening realtime patch and a deferred response that confirms the older tap. For transcript read fencing, hold a page containing an unloaded row and verify that a field patch or an ID-envelope delete forces a fresh read even when no loaded row changes.
 
+Moving a retained `Map` to another function can change its Network cache inventory ID. Move its existing classification to the new ID and verify with `NETWORK_CACHE_INVENTORY=1 pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false`.
+
 An effect may need to react to a successful fetch even when React Query's structural sharing keeps the data reference stable. Keep `dataUpdatedAt` as the trigger when a refresh must retry a side effect, and test two fetch results that share the same data reference.
 
 When moving a timer to a primitive, preserve its first tick and what restarts it. Use a `resetKey` when the previous effect opened a new timer on an input change. Read absolute deadlines and browser values in timer setup so Activity reveal samples them again. Document visibility and Activity visibility are separate. A hidden tab can still poll, while a hidden Activity tree runs its effect cleanup.
