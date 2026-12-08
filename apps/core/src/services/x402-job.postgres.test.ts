@@ -223,6 +223,58 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
   );
 
   it(
+    "pays an agent-wide source for a resource on its discovery origin, nowhere else",
+    () =>
+      withWorld(async (world) => {
+        const agentWide = await world.agent("FIXED", null);
+        const pinned = await world.agent("FIXED");
+        // The listing gate trims the stored URL; the hire must parse it alike.
+        const padded = await world.agent(
+          "FIXED",
+          null,
+          "\u00a0https://agent.example.com/.well-known/x402",
+        );
+        // No `resource` in the 402: only the source match can refuse below.
+        serveResource(outside.resource, () => ({
+          ...demandOf(),
+          resource: undefined,
+        }));
+        const person = await world.person("discovery payer");
+
+        const paid = await post(
+          `/agents/${agentWide}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(paid.status).toBe(201);
+        expect(paid.data).toMatchObject({ chargedCredits: 2 });
+        const paddedPaid = await post(
+          `/agents/${padded}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(paddedPaid.status).toBe(201);
+
+        // Another origin, and an unpinned path on a pinned agent's origin.
+        for (const [agentId, resource] of [
+          [agentWide, "https://elsewhere.example.com/api/research"],
+          [pinned, "https://agent.example.com/api/other"],
+          [agentWide, "https://user:pass@agent.example.com/api/research"],
+        ]) {
+          const refused = await post(
+            `/agents/${agentId}/x402-jobs`,
+            person.key,
+            hire({ resource }),
+          );
+          expect(refused.status).toBe(422);
+        }
+        expect(outside.resource).toHaveBeenCalledTimes(4);
+        expect(await world.debits()).toHaveLength(2);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
     "charges nothing and creates no Job when the node refuses or its outcome is unknown",
     () =>
       withWorld(async (world) => {
