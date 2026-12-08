@@ -10,11 +10,18 @@ import {
 } from "./placement.js";
 
 export interface WipeBaseline {
+  transaction: string;
   targets: readonly string[];
   relations: Readonly<Record<string, string>>;
 }
 
 const path = "pg_catalog.current_setting('search_path')";
+// A virtualxid lock has no database OID. Its owner also holds our database locks.
+const transaction = `(SELECT x.virtualxid FROM pg_catalog.pg_locks x
+  WHERE x.locktype OPERATOR(pg_catalog.=) 'virtualxid' AND x.granted
+    AND x.virtualxid OPERATOR(pg_catalog.=) x.virtualtransaction
+    AND EXISTS (SELECT FROM pg_catalog.pg_locks l WHERE ${MINE}
+      AND l.pid OPERATOR(pg_catalog.=) x.pid))`;
 const relations = `(SELECT pg_catalog.jsonb_object_agg(c.oid, pg_catalog.jsonb_build_array(
     c.relnamespace, pg_catalog.format('%I.%I', n.nspname, c.relname), c.relkind, c.relfilenode)::pg_catalog.text)
   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
@@ -60,12 +67,13 @@ export async function heapFilenodes(
       rows: [row],
     } = await db.query<{
       path: string;
+      transaction: string | null;
       members: Record<string, string>;
       invalid: string | null;
       preprod: string[];
       relations: WipeBaseline["relations"];
     }>(
-      `SELECT ${path} AS path, ${relations} AS relations,
+      `SELECT ${path} AS path, ${relations} AS relations, ${transaction} AS transaction,
       (SELECT pg_catalog.jsonb_object_agg(ns, coalesce(${MEMBERS("ns")}, ''))
        FROM pg_catalog.unnest($1::pg_catalog.oid[]) ns) AS members,
       (SELECT t::pg_catalog.text FROM pg_catalog.unnest($2::pg_catalog.oid[]) t
@@ -81,6 +89,7 @@ export async function heapFilenodes(
       [Object.values(input.namespaces), targets, input.namespaces.preprod],
     );
     checkPath(row.path);
+    if (!row.transaction) refuse("Missing wipe baseline transaction.");
     for (const schema of placementSchemas)
       if (row.members[input.namespaces[schema]] !== input.members[schema])
         refuse(`Recorded membership differs for ${schema}.`);
@@ -99,40 +108,62 @@ export async function heapFilenodes(
       refuse(
         "The wipe targets and recorded ledger must cover Preprod exactly.",
       );
-    return { targets, relations: row.relations };
+    return { targets, relations: row.relations, transaction: row.transaction };
   } catch (error) {
     throw safeError(error, "Could not read the wipe baseline.");
   }
 }
 
-/** Flush deferred writes, verify the final snapshot and end the writer's transaction. */
+/**
+ * Flush deferred writes, verify the final snapshot and end the writer's transaction.
+ * Every write, including the record step on a table in written, precedes the witness.
+ * After the seal the transaction cannot write rows or sequences. The final statement
+ * checks for holdable cursors and deferrable triggers on write-locked relations.
+ * A server error at COMMIT rolls back the wipe. Only a lost reply leaves the outcome unknown.
+ */
 export async function wipeWitness(
   db: Client,
   baseline: WipeBaseline,
   written: LockedRelation[],
 ): Promise<void> {
-  let check = "Could not verify the wipe.";
+  let committing = false;
   try {
     await settled(db);
     await db.query("SET CONSTRAINTS ALL IMMEDIATE");
     await requireCatalogNames(db);
+    await db.query("SET LOCAL transaction_read_only = on");
     const {
       rows: [row],
     } = await db.query<{
       path: string;
+      transaction: string | null;
+      sealed: boolean;
+      holdable: boolean;
+      deferrable: boolean;
       relations: WipeBaseline["relations"] | null;
       locks: { oid: string; name: string | null; mode: string }[] | null;
-    }>(`SELECT ${path} AS path, ${relations} AS relations,
+    }>(`WITH write_locks AS (SELECT l.relation, l.mode FROM pg_catalog.pg_locks l
+        WHERE ${MINE} AND l.granted AND l.locktype OPERATOR(pg_catalog.=) 'relation'
+          AND l.mode OPERATOR(pg_catalog.<>) ALL('{AccessShareLock,RowShareLock}'::pg_catalog.text[]))
+      SELECT ${path} AS path, ${relations} AS relations, ${transaction} AS transaction,
+      pg_catalog.current_setting('transaction_read_only') OPERATOR(pg_catalog.=) 'on' AS sealed,
+      EXISTS (SELECT FROM pg_catalog.pg_cursors cur WHERE cur.is_holdable) AS holdable,
+      EXISTS (SELECT FROM write_locks l JOIN pg_catalog.pg_trigger t
+        ON t.tgrelid OPERATOR(pg_catalog.=) l.relation WHERE t.tgdeferrable) AS deferrable,
       (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('oid', l.relation::pg_catalog.text,
         'name', CASE WHEN c.oid IS NOT NULL THEN pg_catalog.format('%I.%I', n.nspname, c.relname) END,
-        'mode', l.mode)) FROM pg_catalog.pg_locks l
+        'mode', l.mode)) FROM write_locks l
        LEFT JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) l.relation
        LEFT JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
-       WHERE ${MINE} AND l.locktype OPERATOR(pg_catalog.=) 'relation'
-         AND l.mode OPERATOR(pg_catalog.<>) ALL('{AccessShareLock,RowShareLock}'::pg_catalog.text[])
-         AND (c.oid IS NULL OR (n.nspname OPERATOR(pg_catalog.<>) 'pg_catalog' AND
-           c.relkind OPERATOR(pg_catalog.=) ANY('{r,p,v,m,f}'::pg_catalog."char"[])))) AS locks`);
+       WHERE c.oid IS NULL OR (n.nspname OPERATOR(pg_catalog.<>) 'pg_catalog' AND
+           c.relkind OPERATOR(pg_catalog.=) ANY('{r,p,v,m,f}'::pg_catalog."char"[]))) AS locks`);
     checkPath(row.path);
+    if (row.transaction !== baseline.transaction)
+      refuse("The wipe requires the baseline transaction.");
+    if (!row.sealed) refuse("The wipe requires a read-only transaction.");
+    if (row.holdable) refuse("The wipe requires all holdable cursors closed.");
+    if (row.deferrable)
+      refuse("Deferrable trigger on a write-locked wipe relation.");
     const targets = new Set(baseline.targets);
     const cleanup = new Set(written.map(({ oid }) => oid));
     for (const { oid, name, mode } of row.locks ?? []) {
@@ -167,10 +198,17 @@ export async function wipeWitness(
       )
         refuse(`Wipe target did not receive only a new heap: ${name}.`);
     }
-    check = "Wipe commit outcome is unknown.";
+    committing = true;
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
-    throw safeError(error, check);
+    if (!committing) throw safeError(error, "Could not verify the wipe.");
+    if (
+      error instanceof Error &&
+      "severity" in error &&
+      error.severity === "ERROR"
+    )
+      refuse("Wipe commit failed. The wipe was rolled back.");
+    refuse("Wipe commit outcome is unknown.");
   }
 }

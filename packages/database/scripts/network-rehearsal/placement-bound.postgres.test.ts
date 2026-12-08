@@ -1013,18 +1013,25 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       return filenodes(db, rows);
     }
 
-    async function refused(f: Fixture, run: Awaited<ReturnType<typeof start>>) {
-      await expect(
-        wipeWitness(f.db, run.baseline, run.written),
-      ).rejects.toBeInstanceOf(RehearsalError);
+    async function refused(
+      f: Fixture,
+      run: Awaited<ReturnType<typeof start>>,
+      expected = [1, 1, 3, 1],
+    ) {
+      const outcome = wipeWitness(f.db, run.baseline, run.written);
+      await outcome.catch(() => {});
       expect(f.db.getTransactionStatus()).toBe("I");
       const verifier = await connect(f.database);
-      expect(await counts(verifier)).toEqual([1, 1, 3, 1]);
+      expect(await counts(verifier)).toEqual(expected);
+      expect((await sentinels(verifier)).mainnet).toEqual(untouched.mainnet);
+      await expect(outcome).rejects.toBeInstanceOf(RehearsalError);
       return verifier;
     }
 
     it("commits exactly the target heap changes and the Preprod cleanup", async () => {
       const f = await fixture();
+      await f.db.query("DELETE FROM preprod.loose");
+      expect(await fresh(f.observer, "preprod.loose")).toBe(0);
       const before = await allNodes(f.observer);
       const { input, written } = await bind(f);
       const targetOids = new Set(input.targets.map(({ oid }) => oid));
@@ -1194,6 +1201,81 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       const f = await fixture();
       const run = await start(f);
       await truncate(f.db, targets);
+      await refused(f, run);
+    });
+
+    it("requires a new heap for an empty target", async () => {
+      const f = await fixture();
+      await f.db.query("DELETE FROM preprod.loose");
+      expect(await fresh(f.observer, "preprod.loose")).toBe(0);
+      const run = await start(f);
+      await truncate(f.db, targets);
+      await refused(f, run, [1, 1, 3, 0]);
+    });
+
+    it("rolls back with an open holdable cursor", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("DECLARE wipe_cursor CURSOR WITH HOLD FOR SELECT 1");
+      await refused(f, run);
+    });
+
+    it("rolls back with a deferrable trigger on a cleanup table", async () => {
+      const f = await fixture();
+      await f.db.query(`CREATE FUNCTION shared.no_op() RETURNS pg_catalog.trigger LANGUAGE plpgsql
+        AS 'BEGIN RETURN NULL; END';
+        CREATE CONSTRAINT TRIGGER cleanup_check AFTER DELETE ON shared.sync_metadata
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shared.no_op()`);
+      const run = await start(f);
+      await truncate(f.db);
+      await clean(f.db);
+      const verifier = await refused(f, run);
+      expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+    });
+
+    it.each(["same", "other"] as const)(
+      "rolls back a later transaction on the %s client",
+      async (client) => {
+        const f = await fixture();
+        const { baseline } = await start(f);
+        await f.db.query("ROLLBACK");
+        const db = client === "same" ? f.db : await connect(f.database);
+        await db.query("SET search_path = pg_catalog");
+        const writer = { ...f, db };
+        const { written } = await bind(writer);
+        await truncate(db);
+        await db.query(
+          "INSERT INTO shared.sync_metadata VALUES ('receipt', 'done')",
+        );
+        const verifier = await refused(writer, { baseline, written });
+        expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+      },
+    );
+
+    it("refuses a completed wipe's baseline on an idle client", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await wipeWitness(f.db, run.baseline, run.written);
+      await f.db.query(
+        "SET row_security = off; SET default_transaction_read_only = on",
+      );
+      await expect(
+        wipeWitness(f.db, run.baseline, run.written),
+      ).rejects.toBeInstanceOf(RehearsalError);
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([0, 0, 0, 0]);
+      expect((await sentinels(verifier)).mainnet).toEqual(untouched.mainnet);
+    });
+
+    it("rolls back a share row exclusive lock on a cleanup table", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query(
+        "LOCK TABLE ONLY shared.sync_metadata IN SHARE ROW EXCLUSIVE MODE",
+      );
       await refused(f, run);
     });
 
