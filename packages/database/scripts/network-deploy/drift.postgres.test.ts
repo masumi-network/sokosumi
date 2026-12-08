@@ -106,9 +106,19 @@ describe.skipIf(!source)("Three-schema drift check", () => {
 
   afterAll(async () => {
     try {
-      for (const name of owned.toReversed()) {
-        await admin.query(`DROP DATABASE ${quote(name)} WITH (FORCE)`);
-      }
+      // Each DROP DATABASE waits for a forced checkpoint. Run on one
+      // connection, about 20 drops wait for about 20 checkpoints in a row,
+      // which passed 30 s on CI. Concurrent drops share checkpoints.
+      // allSettled: one failed drop must not abandon the others in flight.
+      const drops = await Promise.allSettled(
+        owned.map((name) =>
+          withClient(new URL(source!), (db) =>
+            db.query(`DROP DATABASE ${quote(name)} WITH (FORCE)`),
+          ),
+        ),
+      );
+      const failed = drops.find((drop) => drop.status === "rejected");
+      if (failed) throw failed.reason;
     } finally {
       await admin?.end();
       if (work) await rm(work, { recursive: true, force: true });
