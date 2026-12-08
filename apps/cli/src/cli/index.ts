@@ -62,12 +62,16 @@ import {
   formatHelpText,
   formatUnknownCommand,
   GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
-  GLOBAL_VALUE_OPTIONS,
   helpJson,
   isHelpGroup,
   type ValueOptionName,
 } from "./help.js";
 import { CLI_VERSION } from "./metadata.js";
+import {
+  BOOLEAN_OPTIONS,
+  REPEATED_VALUE_OPTIONS,
+  VALUE_OPTIONS,
+} from "./option-names.js";
 import { requirePreprodCoworkerRegistration } from "./registration-authority.js";
 
 type CliOptionValue = string | string[];
@@ -107,99 +111,6 @@ export interface CliResult {
   tui?: boolean;
 }
 
-const BOOLEAN_OPTION_NAMES = [
-  "create-api-key",
-  "details",
-  "personal",
-  "unassign",
-  "clear-project",
-  "include-subtasks",
-  "first",
-  "detach",
-  "wait",
-  "tick",
-  "markdown",
-  "summary-md",
-  "check",
-  "all",
-  "global",
-  "project",
-  "yes",
-] as const;
-
-const VALUE_OPTIONS = new Set<ValueOptionName>([
-  ...GLOBAL_VALUE_OPTIONS,
-  "search",
-  "limit",
-  "scope",
-  "capability",
-  "channel",
-  "id",
-  "metadata-json",
-  "metadata-file",
-  "name",
-  "caption",
-  "company",
-  "company-logo",
-  "url",
-  "base-url",
-  "description",
-  "image",
-  "priority",
-  "api-key-name",
-  "api-key-expires-at",
-  "coworker-id",
-  "event-id",
-  "status",
-  "comment",
-  "agent",
-  "skill",
-  "input-json",
-  "input-file",
-  "max-credits",
-  "vendor-id",
-  "workspace-id",
-  "organization-id",
-  "organization-slug",
-  "provider",
-  "model",
-  "hermes-path",
-  "hermes-home",
-  "runtime-directory",
-  "timeout-ms",
-  "result-file",
-  "email",
-  "slug",
-  "description-file",
-  "project-id",
-  "assignee-user-id",
-  "to",
-  "relation",
-  "note",
-  "parent",
-  "after",
-  "due",
-  "sort",
-  "suite",
-  "cases",
-  "repeats",
-  "soko-bot-version",
-  "cuso-version",
-  "out",
-  "query",
-  "file",
-  "cursor",
-]);
-
-const REPEATED_VALUE_OPTIONS = new Set<ValueOptionName>([
-  "agent",
-  "skill",
-  "capability",
-  "channel",
-  "query",
-]);
-
-const BOOLEAN_OPTIONS = new Set<string>(BOOLEAN_OPTION_NAMES);
 const CORE_COMMAND_SECTIONS = new Set(
   CLI_COMMAND_CATALOG.map((entry) => entry.command.split(" ")[0]).filter(
     (section) =>
