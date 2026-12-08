@@ -117,8 +117,10 @@ export async function heapFilenodes(
 /**
  * Flush deferred writes, verify the final snapshot and end the writer's transaction.
  * Every write, including the record step on a table in written, precedes the witness.
- * After the seal the transaction cannot write rows or sequences. The final statement
- * checks for holdable cursors and deferrable triggers on write-locked relations.
+ * The final snapshot verifies the identity and heap of each kept relation. It also
+ * refuses holdable cursors and deferrable triggers on write-locked relations.
+ * After the final statement the sealed transaction cannot write permanent rows or sequences
+ * or create or drop objects. A storage rewrite that preserves rows is outside that guarantee.
  * A server error at COMMIT rolls back the wipe. Only a lost reply leaves the outcome unknown.
  */
 export async function wipeWitness(

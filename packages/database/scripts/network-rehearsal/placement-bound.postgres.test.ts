@@ -1017,6 +1017,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       f: Fixture,
       run: Awaited<ReturnType<typeof start>>,
       expected = [1, 1, 3, 1],
+      message?: string,
     ) {
       const outcome = wipeWitness(f.db, run.baseline, run.written);
       await outcome.catch(() => {});
@@ -1025,6 +1026,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       expect(await counts(verifier)).toEqual(expected);
       expect((await sentinels(verifier)).mainnet).toEqual(untouched.mainnet);
       await expect(outcome).rejects.toBeInstanceOf(RehearsalError);
+      if (message) await expect(outcome).rejects.toThrow(message);
       return verifier;
     }
 
@@ -1221,18 +1223,24 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       await refused(f, run);
     });
 
-    it("rolls back with a deferrable trigger on a cleanup table", async () => {
-      const f = await fixture();
-      await f.db.query(`CREATE FUNCTION shared.no_op() RETURNS pg_catalog.trigger LANGUAGE plpgsql
+    it.each([
+      ["cleanup table", "shared.sync_metadata", "DEFERRED"],
+      ["target", "preprod.loose", "IMMEDIATE"],
+    ])(
+      "rolls back with a deferrable trigger on a %s",
+      async (_, relation, timing) => {
+        const f = await fixture();
+        await f.db.query(`CREATE FUNCTION shared.no_op() RETURNS pg_catalog.trigger LANGUAGE plpgsql
         AS 'BEGIN RETURN NULL; END';
-        CREATE CONSTRAINT TRIGGER cleanup_check AFTER DELETE ON shared.sync_metadata
-        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shared.no_op()`);
-      const run = await start(f);
-      await truncate(f.db);
-      await clean(f.db);
-      const verifier = await refused(f, run);
-      expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
-    });
+        CREATE CONSTRAINT TRIGGER wipe_check AFTER DELETE ON ${relation}
+        DEFERRABLE INITIALLY ${timing} FOR EACH ROW EXECUTE FUNCTION shared.no_op()`);
+        const run = await start(f);
+        await truncate(f.db);
+        await clean(f.db);
+        const verifier = await refused(f, run);
+        expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+      },
+    );
 
     it.each(["same", "other"] as const)(
       "rolls back a later transaction on the %s client",
@@ -1326,16 +1334,18 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
           const f = await fixture();
           const { input, written } = await bind(f);
           const baseline = await heapFilenodes(f.db, input);
-          await f.db.query("ROLLBACK");
           const isolation = ![
             "row_security",
             "search_path",
             "session-local text",
           ].includes(setting);
-          await begin(f.db, isolation ? `ISOLATION LEVEL ${setting}` : "");
-          await f.db.query(
-            `LOCK TABLE ${names(allTargets)} IN ACCESS EXCLUSIVE MODE`,
-          );
+          if (phase === "baseline" || isolation) {
+            await f.db.query("ROLLBACK");
+            await begin(f.db, isolation ? `ISOLATION LEVEL ${setting}` : "");
+            await f.db.query(
+              `LOCK TABLE ${names(allTargets)} IN ACCESS EXCLUSIVE MODE`,
+            );
+          }
           if (setting === "row_security")
             await f.db.query("SET LOCAL row_security = on");
           if (setting === "search_path")
@@ -1349,7 +1359,14 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
             await f.db.query("ROLLBACK");
           } else {
             await truncate(f.db);
-            await refused(f, { baseline, written });
+            await refused(
+              f,
+              { baseline, written },
+              [1, 1, 3, 1],
+              isolation
+                ? "Placement checks read after their locks: READ COMMITTED only."
+                : undefined,
+            );
           }
           expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
         });
