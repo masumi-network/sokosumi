@@ -92,10 +92,13 @@ for (const { name: size, ...viewport } of PROJECTS) {
         .getByRole("button", { name: "New event" })
         .and(page.locator(":visible"))
         .click();
+      const title = page.getByRole("textbox", { name: "Title" });
+      await title.fill(`${EVENT} tomorrow at 10am`);
       await page
-        .getByRole("textbox", { name: "Title" })
-        .fill(`${EVENT} tomorrow at 10am`);
-      await page.getByRole("button", { name: "Create", exact: true }).click();
+        .getByRole("button", { name: "Create", exact: true })
+        .and(page.locator(":enabled"))
+        .waitFor();
+      await title.press("Enter");
       const entry = page.getByRole("button", { name: new RegExp(EVENT) });
       await entry.first().waitFor();
       await shot("2-event");
