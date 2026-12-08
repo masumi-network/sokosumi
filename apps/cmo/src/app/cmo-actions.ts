@@ -1988,6 +1988,9 @@ export async function loadTrendBreakouts(
       query: {
         ...(filters.platform ? { platform: filters.platform } : {}),
         ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
+        ...(filters.scope && filters.scope !== "all"
+          ? { scope: filters.scope }
+          : {}),
         limit: 30,
         includeNichePeers: "true",
       },

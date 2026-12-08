@@ -10166,7 +10166,7 @@ export type ProjectTrendBreakout = {
     primaryMultiple: number | null;
     breakoutScore: number | null;
     isBreakout: boolean;
-    sourceScope: 'watchlist' | 'niche_peer';
+    sourceScope: 'watchlist' | 'niche_peer' | 'global_platform';
     account: ProjectTrendBreakoutAccount;
     pattern: ProjectTrendPattern | null;
 };
@@ -71961,6 +71961,7 @@ export type ListProjectTrendBreakoutsData = {
         platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
         hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
         formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        scope?: 'all' | 'global' | 'market';
         windowDays?: number;
         limit?: number;
         includeNichePeers?: 'true' | 'false';
@@ -103493,6 +103494,7 @@ export type ListCmoTrendBreakoutsForProjectData = {
         platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
         hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
         formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        scope?: 'all' | 'global' | 'market';
         windowDays?: number;
         limit?: number;
         includeNichePeers?: 'true' | 'false';

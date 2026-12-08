@@ -12,6 +12,7 @@ import {
   cmoGtmStrategyGuidance,
   cmoUsesGtmChannelWeighting,
   cmoUsesMarketingCouncil,
+  cmoUsesTrendRadar,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -74,6 +75,7 @@ import {
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
 import { cmoWorkingStrategy } from "@/services/cmo-strategy.service";
+import { buildMonthlyTrendPacket } from "@/services/cmo-trend-packet.service";
 import {
   approvedMarketingStrategy,
   cmoStrategyBrief,
@@ -393,6 +395,7 @@ export function cmoStrategyStepPrompt(
   options: {
     gtmChannelWeighting?: boolean;
     marketingCouncil?: boolean;
+    trendPacket?: string;
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   } = {},
 ): string {
@@ -423,11 +426,16 @@ export function cmoStrategyStepPrompt(
     !brief.includes(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST)
       ? CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST
       : "";
+  const trendSection =
+    options.trendPacket && !brief.includes("## What's Working Right Now")
+      ? options.trendPacket
+      : "";
   const sourceSection = formatPromptSourceExcerpts(options.sourceExcerpts);
   return [
     brief,
     ...(gtmGuidance ? ["", gtmGuidance] : []),
     ...(councilStressTest ? ["", councilStressTest] : []),
+    ...(trendSection ? ["", trendSection] : []),
     ...(sourceSection ? ["", sourceSection] : []),
     "",
     "Your context: the business, its Brand Brain, the industry research, its networks and the strategy as saved now.",
@@ -1569,6 +1577,10 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     gtmChannelWeighting && (!change || cmoPatchTouchesChannelsOrMix(change));
   const applyMarketingCouncilStressTest =
     !change && cmoUsesMarketingCouncil(version);
+  const applyTrendPacket =
+    (!change || !plan) &&
+    cmoUsesTrendRadar(version) &&
+    Boolean(cuso?.projectId);
   const parsedBrandBrain = applyGtmChannelWeighting
     ? parseBrandBrain(cuso?.brandBrain)
     : null;
@@ -1601,11 +1613,37 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     throw new SokoBotRuntimeValidationError(
       "write_strategy without change writes a strategy turn's strategy only; for the owner's change, call it with change.",
     );
-  const context_ = await loadCmoMarketingContext(
-    authorized.turn.sokoBotId,
-    new Date(),
-    pinnedBase ? { executing: true } : {},
-  );
+  const [context_, trendPacketResult] = await Promise.all([
+    loadCmoMarketingContext(
+      authorized.turn.sokoBotId,
+      new Date(),
+      pinnedBase ? { executing: true } : {},
+    ),
+    applyTrendPacket && cuso && !brief.includes("## What's Working Right Now")
+      ? buildMonthlyTrendPacket({
+          projectId: cuso.projectId,
+          now: new Date(),
+        }).catch((error) => {
+          emitCoreWarning(
+            {
+              operation: "cmo_strategy_trend_packet",
+              project: { id: cuso.projectId },
+            },
+            {
+              message: "Could not build strategy trend packet",
+              why: "Trend Radar packet query threw",
+              fix: "Strategy step continues without Trend Radar signals.",
+            },
+            { failure: messageSafeErrorFields(error) },
+          );
+          return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
+        })
+      : Promise.resolve({
+          markdown: "",
+          breakoutCount: 0,
+          risingFormatCount: 0,
+        }),
+  ]);
   const system = cmoStrategyStepSystem(version, {
     gtmChannelWeighting: applyGtmChannelWeighting,
     patch: Boolean(change && plan),
@@ -1616,6 +1654,9 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       content: cmoStrategyStepPrompt(brief, context_, {
         ...(applyGtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
         ...(applyMarketingCouncilStressTest ? { marketingCouncil: true } : {}),
+        ...(trendPacketResult.markdown
+          ? { trendPacket: trendPacketResult.markdown }
+          : {}),
         ...(externalSourceExcerpts.length > 0
           ? { sourceExcerpts: externalSourceExcerpts }
           : {}),

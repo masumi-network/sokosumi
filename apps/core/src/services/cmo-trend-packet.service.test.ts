@@ -13,8 +13,14 @@ vi.mock("@/services/trend-query.service", () => ({
 }));
 
 import {
+  buildChannelTrendFormatMap,
+  buildDailyTrendPacket,
   buildMonthlyTrendPacket,
   buildWeeklyTrendPacket,
+  CHANNEL_WRITER_TREND_MAX_CHARS,
+  DAILY_TREND_PACKET_MAX_CHARS,
+  formatChannelWriterTrendGuidance,
+  formatDailyTrendPacket,
   formatMonthlyTrendPacket,
   formatWeeklyTrendPacket,
   MONTHLY_TREND_PACKET_MAX_CHARS,
@@ -244,5 +250,79 @@ describe("cmo-trend-packet.service", () => {
 
     expect(monthly).not.toContain("\u0000");
     expect(monthly.isWellFormed()).toBe(true);
+  });
+
+  it("formats bounded daily 72h breaking-formats packet with scope tags and excludes raw captions", async () => {
+    const globalItem = makeBreakout(1, { sourceScope: "global_platform" });
+    const marketItem = makeBreakout(2, { sourceScope: "watchlist" });
+    queryMocks.listProjectBreakouts.mockResolvedValue([globalItem, marketItem]);
+
+    const result = await buildDailyTrendPacket({
+      projectId: "proj-1",
+      now: AT,
+    });
+    expect(result.breakoutCount).toBe(2);
+    expect(result.markdown).toContain("## Breaking Formats (last 72h)");
+    expect(result.markdown).toContain("[tiktok · global]");
+    expect(result.markdown).toContain("[tiktok · market]");
+    expect(result.markdown).toContain(
+      "at most 1 upcoming draft in the next 48 hours",
+    );
+    expect(result.markdown).not.toContain("RAW_UNTRUSTED_CAPTION");
+    expect(result.markdown.length).toBeLessThanOrEqual(
+      DAILY_TREND_PACKET_MAX_CHARS,
+    );
+    expect(queryMocks.listProjectBreakouts).toHaveBeenCalledWith("proj-1", {
+      windowDays: 3,
+      includeNichePeers: true,
+      requirePattern: true,
+      limit: 5,
+      now: AT,
+    });
+
+    expect(formatDailyTrendPacket({ breakouts: [] })).toBe("");
+  });
+
+  it("builds per-channel writer trend guidance bounded per platform and ignores non-social channels", async () => {
+    queryMocks.listProjectBreakouts.mockResolvedValue([
+      makeBreakout(1, { platform: "tiktok", sourceScope: "global_platform" }),
+      makeBreakout(2, { platform: "x", sourceScope: "watchlist" }),
+    ]);
+    queryMocks.listProjectRisingFormats.mockResolvedValue([
+      {
+        ...makeRising(1),
+        nicheKey: "global_platform",
+        platform: "tiktok",
+      },
+    ]);
+
+    const map = await buildChannelTrendFormatMap({
+      projectId: "proj-1",
+      channels: ["TikTok", "X", "blog", "email"],
+      now: AT,
+    });
+
+    expect(map.has("blog")).toBe(false);
+    expect(map.has("email")).toBe(false);
+    const tiktok = map.get("tiktok") ?? "";
+    const x = map.get("x") ?? "";
+    expect(tiktok).toContain("Proven formats working right now on tiktok");
+    expect(tiktok).toContain("across networks");
+    expect(tiktok).toContain("Pattern Title 1");
+    expect(tiktok).not.toContain("Pattern Title 2");
+    expect(tiktok).not.toContain("RAW_UNTRUSTED_CAPTION");
+    expect(tiktok.length).toBeLessThanOrEqual(CHANNEL_WRITER_TREND_MAX_CHARS);
+
+    expect(x).toContain("Proven formats working right now on x");
+    expect(x).toContain("Pattern Title 2");
+    expect(x).not.toContain("Pattern Title 1");
+
+    expect(
+      formatChannelWriterTrendGuidance({
+        platform: "linkedin",
+        breakouts: [makeBreakout(1, { platform: "tiktok" })],
+        risingFormats: [],
+      }),
+    ).toBe("");
   });
 });

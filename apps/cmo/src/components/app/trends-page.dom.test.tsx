@@ -729,4 +729,43 @@ describe("TrendsPage", () => {
       finishRemove();
     });
   });
+
+  it("switches between All trends, Across networks, and In your market lenses and badges global breakouts", async () => {
+    const globalBreakout = {
+      ...trendBreakouts.breakouts[0]!,
+      id: "99999999-9999-4999-8999-000000000099",
+      sourceScope: "global_platform" as const,
+      platform: "tiktok" as const,
+    };
+    const loadBreakouts = vi.fn(async () => ({
+      data: {
+        ...trendBreakouts,
+        breakouts: [globalBreakout],
+      },
+      error: null,
+    }));
+
+    await render(stubActions({ loadBreakouts }));
+
+    expect(text()).toContain("Across TikTok");
+    await press("Across networks");
+    expect(loadBreakouts).toHaveBeenLastCalledWith({
+      platform: undefined,
+      windowDays: 14,
+      scope: "global",
+    });
+
+    await press("In your market");
+    expect(loadBreakouts).toHaveBeenLastCalledWith({
+      platform: undefined,
+      windowDays: 14,
+      scope: "market",
+    });
+
+    await press("All trends");
+    expect(loadBreakouts).toHaveBeenLastCalledWith({
+      platform: undefined,
+      windowDays: 14,
+    });
+  });
 });
