@@ -143,7 +143,7 @@ export function narrowOrThrow(
 
 /**
  * A PENDING replay must re-run the SAME verification the fresh path runs —
- * over the FULL supplied 402, with the same `ignoreOtherPayTo` — and land
+ * over the FULL supplied 402 — and land
  * byte-for-byte on the stored (caip2Network, asset, payTo, amount) tuple.
  *
  * Why the full re-verification and not a `.some()` match against the stored
@@ -204,7 +204,6 @@ export async function assertReplayMatchesStoredDemand(
       normalized.accepts,
       listed.agent.paymentSources,
       listed.network,
-      { ignoreOtherPayTo: true },
     );
   } catch (error) {
     // The verifier's own 422s here mean the fingerprint-proven demand no
@@ -388,8 +387,8 @@ export function requireStoredDemandFingerprint(
  * fingerprint of the selected protocol payload and exact source requirement.
  * Other same-payTo siblings may differ in selection-only terms because the
  * fresh path narrowed them away before signing. Entries for another payTo on
- * the stored pair are skipped, as the verifier skips them on both paths
- * (`ignoreOtherPayTo`): the fingerprint excludes alternatives, so adding,
+ * the stored pair are skipped, as the verifier skips them on both paths:
+ * the fingerprint excludes alternatives, so adding,
  * dropping or changing them leaves the stored demand unchanged, and they are
  * never forwarded to the node. Other pairs remain allowed too.
  */
@@ -410,8 +409,8 @@ export function suppliedDemandReproducesStored(
         entry.asset === existing.asset,
     );
   const storedPayTo = existing.payTo.toLowerCase();
-  // Same-pair entries for another payTo stay unchecked, like the verifier's
-  // `ignoreOtherPayTo`; same-payTo entries must keep the stored amount.
+  // Same-pair entries for another payTo stay unchecked, as the verifier skips
+  // them; same-payTo entries must keep the stored amount.
   const allMatchStoredTuple = matchingPair.every(
     ({ entry, source }) =>
       source?.normalized === entry &&
