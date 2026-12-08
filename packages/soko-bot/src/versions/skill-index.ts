@@ -96,6 +96,17 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "report_update",
     ],
   },
+  "cmo-daily-watch-v32": {
+    useWhen:
+      "the daily run, or keeping the made month current with comments, pre-fetched daily industry news, Trend Radar breakouts, holidays, and owner changes.",
+    preloadOn: ["daily"],
+    requiresTools: [
+      "list_social_comments",
+      "handle_social_comment",
+      "save_strategy",
+      "report_update",
+    ],
+  },
   "cmo-measurement": {
     useWhen:
       "measuring what was published and how it did, the weekly review, or answering how the marketing is performing.",

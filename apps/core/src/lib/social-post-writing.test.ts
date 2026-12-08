@@ -360,28 +360,39 @@ describe("the copy rules code checks", () => {
     }
   });
 
-  it("refuses emoji bullets and 4+ line broetry while allowing normal 3-part captions", () => {
+  it("refuses emoji bullets and 6+ line broetry while allowing punchy 4-line hooks and 3-part captions", () => {
     expect(bannedCopyProblems("Why:\n✅ Fast\n✅ Cheap\n✅ Simple")).toEqual([
       "uses emoji as bullets; start lines with words or '-'",
     ]);
-    const fourLineBroetry = [
+    const punchyFourLineHook = [
+      "Most small businesses do not have a marketing problem.",
+      "They have a Tuesday afternoon problem.",
+      "Nobody has time to write the newsletter or figure out what to post tomorrow.",
+      "That is why we built CMO.xyz.",
+    ].join("\n\n");
+    expect(bannedCopyProblems(punchyFourLineHook)).toEqual([]);
+    const sixLineBroetry = [
       "Most founders overthink pricing.",
       "They copy competitors.",
       "They guess.",
+      "They panic.",
+      "They discount.",
       "Pricing is positioning.",
       "#Startups #Pricing",
     ].join("\n\n");
-    expect(bannedCopyProblems(fourLineBroetry)).toEqual([
+    expect(bannedCopyProblems(sixLineBroetry)).toEqual([
       "puts every sentence on its own line; join related sentences into short paragraphs",
     ]);
-    const mixedWithFourLineRun = [
+    const mixedWithSixLineRun = [
       "We rebuilt checkout in March. Drop-offs fell by 14%.",
       "Line one.",
       "Line two.",
       "Line three.",
       "Line four.",
+      "Line five.",
+      "Line six.",
     ].join("\n\n");
-    expect(bannedCopyProblems(mixedWithFourLineRun)).toHaveLength(1);
+    expect(bannedCopyProblems(mixedWithSixLineRun)).toHaveLength(1);
     const shortYoutube = [
       "How to find a slow bike puncture in 60 seconds",
       "The water bowl trick our mechanics use.",

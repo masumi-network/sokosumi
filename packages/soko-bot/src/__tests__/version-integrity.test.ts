@@ -127,7 +127,15 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongOwnerChat === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["v40", "v41", "v42", "cmo-v29", "cmo-v30", "cmo-v31"]);
+    ).toEqual([
+      "v40",
+      "v41",
+      "v42",
+      "cmo-v29",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+    ]);
 
     const v33 = getSokoBotVersion("v33");
     expect(
@@ -167,7 +175,7 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongPostWriter === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31"]);
+    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32"]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -200,7 +208,7 @@ describe("version integrity", () => {
         VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
           (version) => version.id,
         ),
-      ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31"]);
+      ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32"]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -427,7 +435,8 @@ describe("version integrity", () => {
           version.id === "cmo-v28-apply" ||
           version.id === "cmo-v29" ||
           version.id === "cmo-v30" ||
-          version.id === "cmo-v31"
+          version.id === "cmo-v31" ||
+          version.id === "cmo-v32"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

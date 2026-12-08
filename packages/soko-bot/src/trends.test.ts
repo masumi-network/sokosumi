@@ -199,7 +199,10 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
 
   it("keeps trendRadar omitted on every frozen version (enabled only on cmo-v30) and enforces integrity rules", () => {
     for (const version of ALL_VERSIONS) {
-      const enabled = version.id === "cmo-v30" || version.id === "cmo-v31";
+      const enabled =
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31" ||
+        version.id === "cmo-v32";
       expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
       expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }

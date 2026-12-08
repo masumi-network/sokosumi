@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type BrandBrain,
+  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_PRODUCTION_TURN_PREFIX,
@@ -12,6 +13,7 @@ import {
   cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
+  cmoUsesEditorialCraft,
   cmoUsesGtmChannelWeighting,
   cmoUsesTrendRadar,
   getSokoBotVersion,
@@ -74,6 +76,7 @@ import {
   findCusoForBot,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
+import { readRecentCmoDailyNewsLines } from "@/services/cmo-daily-news.service";
 import {
   cmoIndustryLine,
   cmoReadsIndustry,
@@ -484,13 +487,15 @@ export function cmoWriterSystem(input: {
     CMO_HUMAN_POST_CRAFT_GUIDE,
     "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
     "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
-    input.picked
-      ? CMO_PICKED_PIECE_WRITING_GUIDE
-      : input.scenes
-        ? CMO_SCENE_PIECE_WRITING_GUIDE
-        : input.varied
-          ? CMO_VARIED_PIECE_WRITING_GUIDE
-          : CMO_PIECE_WRITING_GUIDE,
+    input.picked && cmoUsesEditorialCraft(input.versionSkills)
+      ? CMO_EDITORIAL_PIECE_WRITING_GUIDE
+      : input.picked
+        ? CMO_PICKED_PIECE_WRITING_GUIDE
+        : input.scenes
+          ? CMO_SCENE_PIECE_WRITING_GUIDE
+          : input.varied
+            ? CMO_VARIED_PIECE_WRITING_GUIDE
+            : CMO_PIECE_WRITING_GUIDE,
     input.styles && input.picked
       ? "Pictures here borrow an old print's layout and are drawn in the brand's own look: give every piece with a picture a styleLook (the composition), a pictureKind, and a headline or slideHeadlines. Leave pictureKind null for any other piece."
       : input.styles
@@ -631,7 +636,8 @@ export const CMO_HUMAN_POST_CRAFT_GUIDE = [
   "Human-first post craft (the golden rule): Write from the perspective of what the audience wants to consume, NOT what the company wants to communicate. Sell the problem (the real Tuesday-afternoon frustration, hidden fee floor, or buyer trap) before ever introducing the product.",
   "Bad (company broadcast): 'We're excited to announce our innovative AI-powered marketing platform that helps businesses streamline their marketing efforts.'",
   "Good (audience problem first): 'Most small businesses don't have a marketing problem. / They have a Tuesday afternoon problem. / Nobody has time to write the newsletter, update the website or figure out what to post tomorrow. / That's why we're building CMO.xyz.'",
-  "Anatomy of a standout post (apply naturally, never print labels): (1) Hook: immediate reason to stop scrolling in line 1 (real tension, surprising truth, relatable moment, or concrete number). (2) Relevance: the target buyer immediately thinks 'this is for me.' (3) Substance: real insight, emotion, story, or honesty. (4) Originality: fresh angle they have not scrolled past 100 times. (5) Clarity: one central idea, short lines, natural spoken rhythm. (6) Credibility: strictly grounded verified facts only, never invented numbers or URLs. (7) Visual: reinforces the exact tension rather than decorating. (8) Ending: memorable closing thought or low-friction next step.",
+  "Anatomy of a standout post (apply naturally, never print labels): (1) Hook: immediate reason to stop scrolling in line 1 (real tension, sharp contrarian take, surprising truth, relatable moment, or concrete number with stakes). (2) Relevance: the target buyer immediately thinks 'this is for me.' (3) Substance: real insight, emotion, story, teardown, or honesty. (4) Originality: fresh angle they have not scrolled past 100 times. (5) Clarity: one central idea, short lines, natural spoken rhythm. (6) Credibility: strictly grounded verified facts only, never invented numbers or URLs. (7) Visual: reinforces the exact tension rather than decorating. (8) Ending: sharp closing punchline, consequence, or genuine peer question (NEVER a compliance reminder or QA checklist ending like 'Always verify current rates', 'Before you launch, double-check...', or 'Budget network fees separately.').",
+  "Commit to the angle and vary rhythm: Never smooth a contrarian take, myth-buster, teardown, or breaking news reaction back into polite generic B2B tips. Mix crisp 1-3 line X takes, punchy 350-650 character LinkedIn points of view, and deeper stories or teardowns. Only add an offer CTA or reply link when the piece is explicitly marked 'offer piece:' or cites a verified breaking news source URL.",
   "Value mix: Blend 2-3 value types naturally per post (Educational, Entertaining, Inspirational, Relatable, Contrarian, Informational, Commercial). Never write stiff textbook definitions or corporate filler.",
   "Editorial angles: When a piece lists `angle:` (contrarian, teardown, myth_buster, receipt, founder_pov, relatable_hook, walkthrough, trend_adapted), commit 100% to that angle's opening tension and stop once the point lands (never pad a sharp opener with three paragraphs of polite 'before you launch, remember to check X' instructions, and never hedge a contrarian take with 'isn't necessarily'). For `relatable_hook`, open on the exact uncomfortable moment or inbox message; for `founder_pov`, write in candid first-person operator voice; for `receipt`, lead cold with the exact math or comparison; for `trend_adapted`, adopt the listed `trend format:` hook and beat pacing for this brand's real facts without copying another brand's phrasing. When `research:` lists ids (e.g. i112), use those matching background items silently without ever printing the id in the post.",
   "Video scripts: Write natural spoken-word sentences a real founder would actually say to a camera in 25-40 seconds. Never write robotic bullet-fragment scripts (e.g. 'A retry keeps its original wallet. Repeat the original mint request. Keep the same retry key.').",
@@ -1249,12 +1255,19 @@ export async function writeCmoMonthPieces(
           })
         : [],
     );
-    // cmo-v21: the buyer's industry, which most helpful pieces rest on.
-    const industry = cmoReadsIndustry(authorized.turn.versionId)
-      ? await readCmoIndustry(cuso.projectId).catch(
-          writerInputFailed(null, authorized.turn.id, "industry"),
-        )
-      : null;
+    // cmo-v21: the buyer's industry, plus recent verified daily news reactions.
+    const [industry, dailyNewsLines] = await Promise.all([
+      cmoReadsIndustry(authorized.turn.versionId)
+        ? readCmoIndustry(cuso.projectId).catch(
+            writerInputFailed(null, authorized.turn.id, "industry"),
+          )
+        : Promise.resolve(null),
+      readRecentCmoDailyNewsLines(cuso.projectId).catch(() => []),
+    ]);
+    const combinedIndustryLines = [
+      ...(industry?.items.map(cmoIndustryLine) ?? []),
+      ...dailyNewsLines,
+    ];
     const versionSkills = botVersion.skills;
     const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
     const channelRoleOf = new Map(
@@ -1301,7 +1314,8 @@ export async function writeCmoMonthPieces(
             )?.pages ?? [],
           )
         : undefined,
-      industry: industry?.items.map(cmoIndustryLine),
+      industry:
+        combinedIndustryLines.length > 0 ? combinedIndustryLines : undefined,
       ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
       ...(ownerPresenter ? { ownerPresenter: true } : {}),
       batchIds,
