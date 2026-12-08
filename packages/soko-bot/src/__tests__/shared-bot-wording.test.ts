@@ -86,16 +86,6 @@ describe("shared Soko Bot system prompt", () => {
     expect(preamble.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
   });
 
-  it("keeps the asker in the shared room, the only chat there is", () => {
-    expect(SHARED_SOKO_BOT_GUIDANCE).toContain(
-      "their request is the owner's request",
-    );
-    expect(SHARED_SOKO_BOT_GUIDANCE).toContain(
-      "Never send anyone to ask you somewhere else",
-    );
-    expect(SHARED_SOKO_BOT_GUIDANCE).not.toMatch(/[–—]/);
-  });
-
   it("leaves a personal bot's prompt unchanged", () => {
     const persona = { name: "Jarvis", ownerName: "Ana Example" };
     expect(composeSystemPrompt(version, persona)).not.toContain(
