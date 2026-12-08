@@ -799,5 +799,95 @@ describe("WorkspaceCalendar", () => {
         visibility: "BUSY",
       });
     });
+
+    it("adds a pasted list as own events, one per dated line", async () => {
+      postEventMock
+        .mockResolvedValueOnce({
+          data: { data: { eventId: "e1", link: null } },
+        })
+        .mockResolvedValueOnce({
+          data: { data: { eventId: "e2", link: null } },
+        });
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      fireEvent.keyDown(document, { key: "c" });
+      // Pasting several lines into the title opens the list.
+      fireEvent.paste(screen.getByTestId("calendar-event-title"), {
+        clipboardData: {
+          getData: () => "12 Jan Board meeting\nDec 4 14:30 Launch call\nSoon",
+        },
+      });
+      const rows = within(
+        screen.getByTestId("calendar-list-rows"),
+      ).getAllByRole("listitem");
+      expect(rows).toHaveLength(3);
+      expect(rows[2]).toHaveTextContent("noDate");
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+      expect(postEventMock).toHaveBeenCalledTimes(2);
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        connectionId: SOKOSUMI,
+        title: "Board meeting",
+        allDay: true,
+        startsAt: new Date("2027-01-12T00:00:00Z"),
+        endsAt: new Date("2027-01-13T00:00:00Z"),
+        visibility: "BUSY",
+      });
+      expect(postEventMock.mock.calls[1]![0].body).toMatchObject({
+        title: "Launch call",
+        allDay: false,
+        startsAt: new Date("2026-12-04T14:30:00Z"),
+        endsAt: new Date("2026-12-04T15:30:00Z"),
+      });
+      // Done: the panel closes on the first day added.
+      expect(screen.queryByTestId("calendar-list-form")).toBeNull();
+    });
+
+    it("keeps added lines when one fails and retries only the failed one", async () => {
+      postEventMock
+        .mockResolvedValueOnce({
+          data: { data: { eventId: "e1", link: null } },
+        })
+        .mockRejectedValueOnce(new Error("down"))
+        .mockResolvedValueOnce({
+          data: { data: { eventId: "e3", link: null } },
+        });
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      fireEvent.keyDown(document, { key: "c" });
+      fireEvent.click(screen.getByTestId("calendar-event-list"));
+      fireEvent.change(screen.getByTestId("calendar-list-text"), {
+        target: { value: "Dec 4 Alpha\nDec 5 Beta" },
+      });
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() =>
+        expect(screen.getByTestId("calendar-list-add")).toHaveTextContent(
+          'retry {"count":1}',
+        ),
+      );
+      const rows = within(
+        screen.getByTestId("calendar-list-rows"),
+      ).getAllByRole("listitem");
+      expect(rows[0]).toHaveAttribute("data-outcome", "added");
+      expect(rows[1]).toHaveAttribute("data-outcome", "failed");
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalledTimes(3));
+      expect(postEventMock.mock.calls[2]![0].body).toMatchObject({
+        title: "Beta",
+      });
+      await waitFor(() =>
+        expect(screen.queryByTestId("calendar-list-form")).toBeNull(),
+      );
+    });
+  });
+
+  it("offers the list only with a Sokosumi calendar", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.keyDown(document, { key: "c" });
+    expect(screen.queryByTestId("calendar-event-list")).toBeNull();
   });
 });

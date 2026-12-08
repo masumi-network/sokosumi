@@ -63,6 +63,7 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import type { ListEvent } from "@/app/calendar/event-list";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
@@ -96,6 +97,7 @@ import { CalendarDetail, type DetailActions } from "./calendar-detail";
 import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
 import { CalendarFoldPanel } from "./calendar-fold-panel";
 import { CalendarKeysHelp } from "./calendar-keys-help";
+import { CalendarListForm } from "./calendar-list-form";
 import { CalendarMonth } from "./calendar-month";
 import { CalendarRail } from "./calendar-rail";
 import { CalendarShow } from "./calendar-show";
@@ -160,7 +162,8 @@ type Panel =
       type: "form";
       editing: MeetingCalendarItem | null;
       initial: EventFormValues;
-    };
+    }
+  | { type: "list"; text: string; back: EventFormValues };
 
 /** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
 const addressOf = (guest: string) => guest.match(/<([^>]+)>/)?.[1] ?? guest;
@@ -968,6 +971,94 @@ function WorkspaceCalendarView({
     }
   }
 
+  /** Puts a just-made event on the grid before Core's read catches up. */
+  function showCreated(
+    connection: CalendarConnection,
+    eventId: string,
+    event: {
+      title: string;
+      startsAt: Date;
+      endsAt: Date;
+      allDay: boolean;
+      visibility: CalendarConnection["calendarVisibility"];
+      location: string | null;
+      guests: string[];
+      description: string | null;
+      link: string | null;
+    },
+  ) {
+    setCreatedMeetings((current) => [
+      ...current,
+      {
+        id: `meeting:${connection.id}:${eventId}`,
+        kind: "meeting",
+        scheduledAt: event.startsAt,
+        endsAt: event.endsAt,
+        allDay: event.allDay,
+        connectionId: connection.id,
+        provider: connection.provider,
+        eventId,
+        busy: false,
+        eventType: "meeting",
+        workingLocation: null,
+        title: event.title,
+        own: true,
+        visibility: event.visibility,
+        location: event.location,
+        guests: event.guests,
+        description: event.description,
+        link: event.link,
+        joinUrl: null,
+        person: people.find((person) => person.id === currentUserId) ?? null,
+        sourceId: `workspace:${workspaceId}`,
+        sourceWorkspaceId: workspaceId,
+        sourceType: "WORKSPACE",
+        sourceProjectId: null,
+      } as MeetingCalendarItem,
+    ]);
+  }
+
+  const sokosumiCalendar = connections.find(
+    (row) => row.provider === SOKOSUMI_CALENDAR,
+  );
+  /** One line of a pasted list as an own event: an hour at its time, else all day. */
+  async function addListEvent(event: ListEvent): Promise<boolean> {
+    if (!sokosumiCalendar) return false;
+    const hour = event.time ? event.time.hour + event.time.minute / 60 : null;
+    const startsAt = zonedDateTimeLocalToUtc(
+      `${event.date}T${hour === null ? "00:00" : clock(hour)}`,
+      timeZone,
+    );
+    const endsAt = zonedDateTimeLocalToUtc(
+      hour === null
+        ? `${addDays(event.to ?? event.date, 1)}T00:00`
+        : `${event.date}T${clock(Math.min(23.99, hour + 1))}`,
+      timeZone,
+    );
+    if (!startsAt || !endsAt) return false;
+    const body = {
+      connectionId: sokosumiCalendar.id,
+      visibility: "BUSY" as const,
+      title: event.title,
+      startsAt,
+      endsAt,
+      allDay: hour === null,
+      timeZone,
+      guests: [],
+      location: null,
+      description: null,
+    };
+    const created = await postWorkspacesCalendarEvents({
+      client: getBrowserCoreClient(),
+      throwOnError: true,
+      body,
+    });
+    const eventId = created.data?.data?.eventId;
+    if (!eventId) return false;
+    showCreated(sokosumiCalendar, eventId, { ...body, link: null });
+    return true;
+  }
+
   /** Saves the form: an event through the person's own calendar, or a sentence where it belongs. */
   async function submitForm(
     values: EventFormValues,
@@ -1026,40 +1117,15 @@ function WorkspaceCalendarView({
           } catch {}
           // Core's cache can lag a few seconds; show the event now.
           const eventId = created.data?.data?.eventId;
-          if (eventId) {
-            setCreatedMeetings((current) => [
-              ...current,
-              {
-                id: `meeting:${connection.id}:${eventId}`,
-                kind: "meeting",
-                scheduledAt: startsAt,
-                endsAt,
-                allDay: false,
-                connectionId: connection.id,
-                provider: connection.provider,
-                eventId,
-                busy: false,
-                eventType: "meeting",
-                workingLocation: null,
-                title,
-                own: true,
-                visibility: isOwn
-                  ? values.visibility
-                  : connection.calendarVisibility,
-                location: body.location,
-                guests: body.guests,
-                description: body.description,
-                link: created.data?.data?.link ?? null,
-                joinUrl: null,
-                person:
-                  people.find((person) => person.id === currentUserId) ?? null,
-                sourceId: `workspace:${workspaceId}`,
-                sourceWorkspaceId: workspaceId,
-                sourceType: "WORKSPACE",
-                sourceProjectId: null,
-              } as MeetingCalendarItem,
-            ]);
-          }
+          if (eventId)
+            showCreated(connection, eventId, {
+              ...body,
+              allDay: false,
+              visibility: isOwn
+                ? values.visibility
+                : connection.calendarVisibility,
+              link: created.data?.data?.link ?? null,
+            });
           toast.success(
             t(
               values.guests.length > 0 && !isOwn
@@ -1221,11 +1287,35 @@ function WorkspaceCalendarView({
         }}
         onDraftChange={setDraft}
         entries={items}
+        onList={
+          sokosumiCalendar
+            ? (text) => {
+                setDraft(null);
+                setPanel({ type: "list", text, back: panel.initial });
+              }
+            : undefined
+        }
         onSubmit={submitForm}
         people={people}
         range={freeTimeRange ?? undefined}
         scopeError={scopeError}
         timeZone={timeZone}
+      />
+    ) : panel?.type === "list" ? (
+      <CalendarListForm
+        className="bg-transparent"
+        initialText={panel.text}
+        input={{ today: todayKey, people, viewerId: currentUserId }}
+        onAdd={addListEvent}
+        onBack={() =>
+          setPanel({ type: "form", editing: null, initial: panel.back })
+        }
+        onDone={(firstDate) => {
+          toast.success(t("list.done"));
+          setPanel(null);
+          go({ date: firstDate });
+          router.refresh();
+        }}
       />
     ) : panel?.type === "fold" ? (
       <CalendarFoldPanel
@@ -1618,12 +1708,16 @@ function WorkspaceCalendarView({
                   ?.focus();
             }}
             onInteractOutside={(event) => {
-              if (panel?.type === "form" && formDirty.current)
+              if (
+                (panel?.type === "form" && formDirty.current) ||
+                panel?.type === "list"
+              )
                 event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
               // A title field takes focus itself; a details card does not need a ring.
-              if (panel?.type !== "form") event.preventDefault();
+              if (panel?.type !== "form" && panel?.type !== "list")
+                event.preventDefault();
             }}
             side="right"
             sideOffset={10}

@@ -12963,6 +12963,24 @@
         "deletedOwn": "Termin gelöscht.",
         "deleteBodyOwn": "Der Termin wird aus deinem Sokosumi-Kalender entfernt. Das lässt sich nicht rückgängig machen."
       },
+      "list": {
+        "open": "Mehrere aus einer Liste hinzufügen",
+        "title": "Termine aus einer Liste hinzufügen",
+        "hint": "Ein Termin pro Zeile, z. B. „12. Jan 14:00 Vorstandssitzung“. Eine Zeile ohne Uhrzeit dauert den ganzen Tag. Termine landen in deinem Sokosumi-Kalender.",
+        "lines": "Termine, einer pro Zeile",
+        "placeholder": "12. Jan 14:00 Vorstandssitzung\n3. Feb Offsite\n14.3.2027 Quartalsrückblick",
+        "allDay": "Ganztägig",
+        "noDate": "Kein Datum gefunden. Füge eins hinzu, z. B. 12. Jan.",
+        "notAdded": "Nicht hinzugefügt",
+        "added": "Hinzugefügt",
+        "failedSummary": "{count, plural, one {# Termin wurde nicht hinzugefügt.} other {# Termine wurden nicht hinzugefügt.}} Versuche es erneut.",
+        "unreadSummary": "{count, plural, one {# Zeile hat kein Datum und wird übersprungen.} other {# Zeilen haben kein Datum und werden übersprungen.}}",
+        "tooMany": "Nur die ersten {max} Zeilen werden gelesen.",
+        "back": "Zurück",
+        "add": "{count, plural, =0 {Termine hinzufügen} one {# Termin hinzufügen} other {# Termine hinzufügen}}",
+        "retry": "{count, plural, one {# erneut versuchen} other {# erneut versuchen}}",
+        "done": "Termine zu deinem Sokosumi-Kalender hinzugefügt."
+      },
       "show": {
         "title": "Anzeigen",
         "sokosumi": "Sokosumi"

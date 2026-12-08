@@ -89,6 +89,8 @@ export interface EventFormProps {
     parse: QuickAddParse | null,
   ) => Promise<void>;
   onClose: () => void;
+  /** Opens the list panel; a pasted list of several lines lands there too. */
+  onList?: (text: string) => void;
   className?: string;
 }
 
@@ -120,6 +122,7 @@ export function CalendarEventForm({
   onClose,
   onDraftChange,
   onDirtyChange,
+  onList,
   className,
 }: EventFormProps) {
   const t = useTranslations("App.Calendar");
@@ -303,6 +306,17 @@ export function CalendarEventForm({
             className="h-10 border-0 bg-transparent px-0 text-base font-semibold shadow-none focus-visible:ring-0"
             data-testid="calendar-event-title"
             onChange={(event) => onTitle(event.target.value)}
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text");
+              if (
+                onList &&
+                !editingId &&
+                pasted.split(/\r?\n/).filter((line) => line.trim()).length > 1
+              ) {
+                event.preventDefault();
+                onList(pasted);
+              }
+            }}
             placeholder={t("form.titlePlaceholder")}
             value={values.title}
           />
@@ -657,7 +671,17 @@ export function CalendarEventForm({
             </Link>
           </p>
         ) : null}
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex items-center justify-end gap-2 pt-1">
+          {onList && !editingId ? (
+            <button
+              className="text-muted-foreground hover:text-foreground me-auto min-h-6 text-start"
+              data-testid="calendar-event-list"
+              onClick={() => onList("")}
+              type="button"
+            >
+              {t("list.open")}
+            </button>
+          ) : null}
           <Button onClick={onClose} size="sm" type="button" variant="ghost">
             {t("form.cancel")}
           </Button>
