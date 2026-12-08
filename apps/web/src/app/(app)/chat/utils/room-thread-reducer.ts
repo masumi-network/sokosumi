@@ -1,7 +1,10 @@
 import type { ChatRoomMessage } from "@sokosumi/core-client";
 import type { SetStateAction } from "react";
 import type { TranscriptBoundaryStatus } from "@/app/chat/components/transcript-boundary-row";
-import { mergeRoomMessages } from "./merge-room-messages";
+import {
+  mergeRoomMessages,
+  updateLoadedRoomMessage,
+} from "./merge-room-messages";
 
 interface RoomThreadState {
   parent: ChatRoomMessage | null;
@@ -21,7 +24,7 @@ interface ThreadPage {
 }
 
 type RoomThreadAction =
-  | { type: "open"; parent: ChatRoomMessage; source?: "message" | "list" }
+  | { type: "open"; parent: ChatRoomMessage; source: "message" | "list" }
   | { type: "close" }
   | { type: "finishOpen" }
   | { type: "loadOlder" }
@@ -36,7 +39,14 @@ type RoomThreadAction =
       replies: ChatRoomMessage[];
     }
   | { type: "updateReplies"; update: SetStateAction<ChatRoomMessage[]> }
-  | { type: "updateParent"; update: SetStateAction<ChatRoomMessage | null> };
+  | { type: "updateParent"; update: SetStateAction<ChatRoomMessage | null> }
+  /** A realtime change to one row: the parent, and a loaded reply when `inReplies`. */
+  | {
+      type: "updateRow";
+      messageId: string;
+      update: (message: ChatRoomMessage) => ChatRoomMessage;
+      inReplies: boolean;
+    };
 
 export const CLOSED_ROOM_THREAD: RoomThreadState = {
   parent: null,
@@ -57,9 +67,7 @@ export function roomThreadReducer(
         ...CLOSED_ROOM_THREAD,
         parent: action.parent,
         isLoading: true,
-        openedFromList: action.source
-          ? action.source === "list"
-          : state.openedFromList,
+        openedFromList: action.source === "list",
       };
     case "close":
       return CLOSED_ROOM_THREAD;
@@ -110,6 +118,17 @@ export function roomThreadReducer(
           ? action.update(state.parent)
           : action.update;
       return parent === state.parent ? state : { ...state, parent };
+    }
+    case "updateRow": {
+      const { messageId, update } = action;
+      const parent =
+        state.parent?.id === messageId ? update(state.parent) : state.parent;
+      const replies = action.inReplies
+        ? updateLoadedRoomMessage(state.replies, messageId, update)
+        : state.replies;
+      return parent === state.parent && replies === state.replies
+        ? state
+        : { ...state, parent, replies };
     }
   }
 }
