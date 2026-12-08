@@ -1067,14 +1067,12 @@ src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|s
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|setItem|1
 src/hooks/effects/use-cap-table-file.ts#useCapTableFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-chat-room-realtime.tsx#useChatRoomRealtime|map|Map|1
-src/hooks/effects/use-create-task-modal-data.ts#useCreateTaskModalData/<callback>/<callback>|map|Map|1
 src/hooks/effects/use-drive-file-preview-text.ts#useDriveFilePreviewText/<callback>/<callback>|fetch|fetch|1
 src/hooks/effects/use-file-head-metadata.ts#useFileHeadMetadata/<callback>/fetchMetadata|fetch|fetch|1
 src/hooks/effects/use-flash-toast.ts#queueFlashSuccessToast|storage|setItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|getItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|removeItem|1
 src/hooks/effects/use-invalidate-project-scope-on-navigation.ts#useInvalidateProjectScopeOnNavigation/<callback>|query-client|invalidateQueries|1
-src/hooks/effects/use-live-soko-bot-poll.ts#useLiveSokoBotPoll/<callback>/ask|fetch|fetch|1
 src/hooks/effects/use-org-presence-map.ts#<module>|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/hydrate|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/tearDownSubscription|map|Map|1
@@ -1226,6 +1224,13 @@ src/queries/push-devices.ts#refreshPushDevices|query-client|invalidateQueries|1
 src/queries/scoped-queries.ts#useScopedInfiniteQuery|query|useInfiniteQuery|1
 src/queries/scoped-queries.ts#useScopedQuery|query|useQuery|1
 src/queries/workspace-tags.ts#useWorkspaceTags|query-wrapper|useScopedQuery|1
+src/app/(app)/chat/components/use-browse-channels-search.ts#useBrowseChannelsSearch|query-wrapper|useScopedQuery|1
+src/app/(app)/drive/components/use-drive-tasks-filter-coworkers.ts#useDriveTasksFilterCoworkers|query-wrapper|useScopedQuery|1
+src/app/(app)/tasks/components/use-create-task-modal-data.ts#useCreateTaskModalData/queryFn|map|Map|1
+src/app/(app)/tasks/components/use-create-task-modal-data.ts#useCreateTaskModalData|query-wrapper|useScopedQuery|1
+src/components/drive/use-drive-organization-name.ts#useDriveOrganizationName|query-wrapper|useScopedQuery|1
+src/components/soko-bot/use-live-soko-bot-poll.ts#askActivity|fetch|fetch|1
+src/components/soko-bot/use-live-soko-bot-poll.ts#useLiveSokoBotPoll|query-wrapper|useScopedQuery|1
 `,
   request: `
 src/app/(app)/documents/[id]/_lib/private-cached-document.ts#getPrivateCachedDocument|use cache: private|use cache: private|1
