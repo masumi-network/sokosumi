@@ -7071,11 +7071,13 @@
           "blockchainIdentifier": "Blockchain-Kennung",
           "visibility": {
             "label": "Im Katalog anzeigen",
-            "shown": "Sichtbar",
+            "shown": "Angezeigt",
             "hidden": "Ausgeblendet",
             "saving": "Wird gespeichert…",
-            "shownSuccess": "Agent ist jetzt im Katalog sichtbar",
-            "hiddenSuccess": "Agent ist jetzt im Katalog ausgeblendet",
+            "shownSuccess": "Agent wird im Katalog angezeigt, solange er online ist",
+            "hiddenSuccess": "Agent ist im Katalog ausgeblendet",
+            "notOnlineHint": "Nicht gelistet, solange der Agent {status} ist. Er wird wieder gelistet, wenn er online und angezeigt ist.",
+            "preprodHint": "Auf Preprod werden Online-x402- und OpenAPI-Agenten unabhängig von diesem Schalter gelistet.",
             "error": "Sichtbarkeit des Agenten konnte nicht geändert werden"
           },
           "overrideTitle": "Sokosumi-Overrides",

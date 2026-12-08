@@ -6912,11 +6912,13 @@
           "blockchainIdentifier": "Identificador blockchain",
           "visibility": {
             "label": "Mostrar en el catálogo",
-            "shown": "Visible",
+            "shown": "Mostrado",
             "hidden": "Oculto",
             "saving": "Guardando…",
-            "shownSuccess": "El agente ahora es visible en el catálogo",
-            "hiddenSuccess": "El agente ahora está oculto en el catálogo",
+            "shownSuccess": "El agente se muestra en el catálogo mientras está en línea",
+            "hiddenSuccess": "El agente está oculto en el catálogo",
+            "notOnlineHint": "No aparece mientras el agente está {status}. Vuelve a aparecer cuando está en línea y mostrado.",
+            "preprodHint": "En Preprod, los agentes x402 y OpenAPI en línea aparecen sin importar este interruptor.",
             "error": "No se pudo cambiar la visibilidad del agente"
           },
           "overrideTitle": "Overrides de Sokosumi",

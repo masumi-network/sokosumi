@@ -1,5 +1,6 @@
 "use client";
 
+import { AgentEntryType, AgentStatus } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -10,12 +11,19 @@ import { setAdminAgentShownAction } from "@/lib/actions/admin-agents/action";
 interface AgentVisibilityToggleProps {
   agentId: string;
   initialIsShown: boolean;
+  status: AgentStatus;
+  type: AgentEntryType;
 }
 
-/** Shows or hides the Agent in the catalog. The switch moves only after Core confirms. */
+/**
+ * Sets the Agent's isShown flag. The switch moves only after Core confirms.
+ * The flag alone does not list an Agent: the hint names the cases it cannot.
+ */
 export function AgentVisibilityToggle({
   agentId,
   initialIsShown,
+  status,
+  type,
 }: AgentVisibilityToggleProps) {
   const t = useTranslations("App.Admin.Agents.AgentDetail.visibility");
   const id = useId();
@@ -39,19 +47,35 @@ export function AgentVisibilityToggle({
     });
   }
 
+  // Catalog rules: only ONLINE Agents are listed, and Preprod lists online
+  // x402 and OpenAPI Agents without curation (requiresX402AgentCuration).
+  const hint =
+    status !== AgentStatus.ONLINE
+      ? t("notOnlineHint", { status })
+      : type === AgentEntryType.X402 || type === AgentEntryType.OPEN_API
+        ? t("preprodHint")
+        : null;
+
   return (
-    <div className="flex items-center gap-2">
-      <Switch
-        id={id}
-        checked={isShown}
-        disabled={isPending}
-        aria-describedby={`${id}-state`}
-        onCheckedChange={onCheckedChange}
-      />
-      <Label htmlFor={id}>{t("label")}</Label>
-      <span id={`${id}-state`} className="text-muted-foreground text-sm">
-        {isPending ? t("saving") : isShown ? t("shown") : t("hidden")}
-      </span>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={id}
+          checked={isShown}
+          disabled={isPending}
+          aria-describedby={hint ? `${id}-state ${id}-hint` : `${id}-state`}
+          onCheckedChange={onCheckedChange}
+        />
+        <Label htmlFor={id}>{t("label")}</Label>
+        <span id={`${id}-state`} className="text-muted-foreground text-sm">
+          {isPending ? t("saving") : isShown ? t("shown") : t("hidden")}
+        </span>
+      </div>
+      {hint ? (
+        <p id={`${id}-hint`} className="text-muted-foreground max-w-xs text-xs">
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

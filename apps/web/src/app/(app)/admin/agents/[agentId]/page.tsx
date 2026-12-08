@@ -46,6 +46,8 @@ export default async function AdminAgentDetailPage({
             <AgentVisibilityToggle
               agentId={agentId}
               initialIsShown={detail.registry.isShown}
+              status={detail.registry.status}
+              type={detail.registry.type}
             />
             <Button variant="outline" size="sm" asChild>
               <Link href="/admin/agents">{t("backToList")}</Link>
