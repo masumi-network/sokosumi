@@ -419,7 +419,10 @@ jobs:
           NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
           PSQL: docker exec -i postgres psql
           PG_DUMP: docker exec postgres pg_dump
-        run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/baseline-generator.postgres.test.ts
+        run: |
+          test -f packages/database/scripts/network-deploy/baseline-generator.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/drift.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/baseline-generator.postgres.test.ts scripts/network-deploy/drift.postgres.test.ts
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base

@@ -44,7 +44,10 @@ function linkCheck(row: CatalogObject) {
   );
 }
 
-function compareNetworks(mainnet: CatalogObject[], preprod: CatalogObject[]) {
+export function compareNetworks(
+  mainnet: CatalogObject[],
+  preprod: CatalogObject[],
+) {
   const others = new Map(preprod.map((row) => [key(row), row]));
   for (const row of mainnet) {
     const other = others.get(key(row));

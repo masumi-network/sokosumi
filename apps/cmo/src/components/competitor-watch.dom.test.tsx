@@ -257,4 +257,24 @@ describe("BrandStep competitors", () => {
     expect(tile).toContain("Add the ones you know.");
     expect(tile).not.toContain("None found");
   });
+
+  it("shows a retry notice when loading competitors returns null or rejects, and reloads on Try again", async () => {
+    const loadCompetitors = vi
+      .fn<() => Promise<CmoCompetitors | null>>()
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(competitors);
+
+    await act(async () =>
+      root.render(<CompetitorWatch actions={actions({ loadCompetitors })} />),
+    );
+    expect(text()).toContain("Your competitors did not load.");
+
+    await press("Try again");
+    expect(text()).toContain("Your competitors did not load.");
+
+    await press("Try again");
+    expect(text()).toContain("Northwind");
+    expect(loadCompetitors).toHaveBeenCalledTimes(3);
+  });
 });

@@ -5,14 +5,49 @@ import type {
   ProjectCompetitor,
   ProjectCompetitorCreate,
 } from "@sokosumi/core-client";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { CompetitorResult } from "../app/cmo-actions";
-import {
-  type CompetitorChange,
-  useCompetitorsData,
-} from "../hooks/effects/use-competitors-data";
+import { useLoaded } from "../hooks/effects/use-loaded";
 import { hostOf } from "./brand-profile";
 import { SubmitButton } from "./submit-button";
+
+/** A change to the list or the feed; resolves to why it was refused, or null. */
+export type CompetitorChange = (
+  run: () => Promise<CompetitorResult>,
+) => Promise<string | null>;
+
+const FAILED = "That didn't go through. Try again.";
+
+export function useCompetitors(
+  loadCompetitors: () => Promise<CmoCompetitors | null>,
+): {
+  data: CmoCompetitors | null;
+  failed: boolean;
+  reload: () => void;
+  /** Runs a change and shows its result; why it did not go through comes back. */
+  change: CompetitorChange;
+} {
+  const {
+    value: data,
+    setValue: setData,
+    failed,
+    reload,
+  } = useLoaded(loadCompetitors);
+
+  const change: CompetitorChange = useCallback(
+    async (run) => {
+      const result = await run().catch(() => ({
+        competitors: null,
+        error: FAILED,
+      }));
+      if (result.competitors) setData(result.competitors);
+      return result.error;
+    },
+    [setData],
+  );
+
+  return { data, failed, reload, change };
+}
 
 /** What the watch list needs: read it, and add, change or remove one. */
 export interface WatchActions {
@@ -241,7 +276,7 @@ export function WatchList({ data, actions, change, empty }: WatchListProps) {
 
 /** The watch list on its own, as the Brand Brain's Competitors tile holds it. */
 export function CompetitorWatch({ actions }: { actions: WatchActions }) {
-  const { data, failed, reload, change } = useCompetitorsData(
+  const { data, failed, reload, change } = useCompetitors(
     actions.loadCompetitors,
   );
   if (failed) {
