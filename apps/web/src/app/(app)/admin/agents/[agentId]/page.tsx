@@ -59,12 +59,7 @@ export default async function AdminAgentDetailPage({
               />
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="order-first sm:order-none"
-            asChild
-          >
+          <Button variant="outline" size="sm" asChild>
             <Link href="/admin/agents">{t("backToList")}</Link>
           </Button>
         </div>

@@ -46,7 +46,7 @@ function SummaryImage({
     <figure className="flex min-w-0 items-center gap-3">
       <AgentImage
         src={src}
-        alt={label}
+        alt=""
         className={cn("size-12", round && "rounded-full")}
       />
       <figcaption className="min-w-0 space-y-0.5">

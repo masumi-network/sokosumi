@@ -35,7 +35,6 @@ const DEFAULT_SORTING: SortingState = [{ id: "createdAt", desc: true }];
 
 const SORT_COLUMN_TO_API = {
   displayName: "displayName",
-  registryName: "registryName",
   hasOverride: "hasOverride",
   status: "status",
   createdAt: "createdAt",

@@ -1,10 +1,11 @@
 "use client";
 
-import type {
-  AgentEntryType,
-  AgentStatus,
+import {
+  type AgentEntryType,
+  type AgentStatus,
   PaymentType,
 } from "@sokosumi/core-client";
+import { resolveIpfsOrHttpUrl } from "@sokosumi/utils";
 import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -31,7 +32,8 @@ export function AgentRegistrationLabel({
 }) {
   const t = useTranslations("App.Admin.Agents.Registry");
   const registered =
-    paymentType === "WEB3_CARDANO_V1" || paymentType === "WEB3_CARDANO_V2";
+    paymentType === PaymentType.WEB3_CARDANO_V1 ||
+    paymentType === PaymentType.WEB3_CARDANO_V2;
   return (
     <span
       className={cn(
@@ -58,6 +60,25 @@ export function AgentStatusBadge({ status }: { status: AgentStatus }) {
 }
 
 /**
+ * Image URLs come from untrusted registry metadata or a half-typed form field.
+ * Resolve IPFS values to the gateway and keep only absolute http(s) URLs, so a
+ * relative path or a partial keystroke never fires a same-origin request.
+ */
+export function toSafeImageUrl(
+  value: string | null | undefined,
+): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(resolveIpfsOrHttpUrl(value));
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Square agent art, shown whole. An empty or broken URL shows the Bot glyph,
  * because AvatarImage renders only after the image has loaded.
  */
@@ -75,8 +96,9 @@ export function AgentImage({
       className={cn("bg-muted border-border rounded-md border", className)}
     >
       <AvatarImage
-        src={src ?? undefined}
+        src={toSafeImageUrl(src)}
         alt={alt}
+        referrerPolicy="no-referrer"
         className="object-contain"
       />
       <AvatarFallback className="text-muted-foreground flex rounded-none size-full items-center justify-center">

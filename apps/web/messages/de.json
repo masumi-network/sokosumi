@@ -7060,7 +7060,8 @@
           "agent": "Agent",
           "type": "Typ",
           "registration": "Registrierung",
-          "overrideHint": "Angepasst · Registry: {name}"
+          "override": "Anpassung",
+          "registryNameHint": "Registry: {name}"
         },
         "AgentDetail": {
           "subtitle": "Registry-Felder sind schreibgeschützt. Override-Felder ändern die Marketplace-Anzeige.",

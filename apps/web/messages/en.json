@@ -7144,7 +7144,8 @@
           "agent": "Agent",
           "type": "Type",
           "registration": "Registration",
-          "overrideHint": "Customized · Registry: {name}"
+          "override": "Override",
+          "registryNameHint": "Registry: {name}"
         },
         "AgentDetail": {
           "subtitle": "Registry fields are read-only. Override fields change marketplace display.",

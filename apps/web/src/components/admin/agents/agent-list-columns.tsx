@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { useFormatter, useTranslations } from "next-intl";
 import { createAppColumnHelper } from "@/components/data-table/create-data-table-hook";
 import DataTableColumnHeader from "@/components/data-table/data-table-column-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -39,14 +40,12 @@ export function getAgentListColumns(
               <div className="truncate font-medium" title={agent.displayName}>
                 {agent.displayName}
               </div>
-              {agent.hasOverride ? (
+              {agent.registryName !== agent.displayName ? (
                 <div
                   className="text-muted-foreground truncate text-xs"
                   title={agent.registryName}
                 >
-                  {agent.registryName === agent.displayName
-                    ? t("hasOverride")
-                    : t("overrideHint", { name: agent.registryName })}
+                  {t("registryNameHint", { name: agent.registryName })}
                 </div>
               ) : null}
             </div>
@@ -78,6 +77,23 @@ export function getAgentListColumns(
         <AgentRegistrationLabel paymentType={row.original.paymentType} />
       ),
       enableSorting: false,
+      enableHiding: false,
+    }),
+
+    columnHelper.accessor("hasOverride", {
+      id: "hasOverride",
+      minSize: 110,
+      size: 110,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("override")} />
+      ),
+      cell: ({ row }) =>
+        row.original.hasOverride ? (
+          <Badge variant="secondary">{t("hasOverride")}</Badge>
+        ) : (
+          <span className="text-muted-foreground text-sm">—</span>
+        ),
+      enableSorting: true,
       enableHiding: false,
     }),
 

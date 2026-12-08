@@ -6901,7 +6901,8 @@
           "agent": "Agente",
           "type": "Tipo",
           "registration": "Registro",
-          "overrideHint": "Personalizado · Registro: {name}"
+          "override": "Personalización",
+          "registryNameHint": "Registro: {name}"
         },
         "AgentDetail": {
           "subtitle": "Los campos del registro son de solo lectura. Los overrides cambian la visualización en el marketplace.",
