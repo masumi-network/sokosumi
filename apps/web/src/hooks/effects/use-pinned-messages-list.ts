@@ -19,6 +19,7 @@ export function usePinnedMessagesList(
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(listGeneration): The panel bumps listGeneration to reload the first page after a pin changes.
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);

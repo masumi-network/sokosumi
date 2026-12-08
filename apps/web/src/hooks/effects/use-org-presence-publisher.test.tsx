@@ -285,6 +285,27 @@ describe("useOrgPresencePublisher", () => {
     expect(presence.update).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps presence and its listeners on a rerender in the same organization", async () => {
+    const { rerender } = renderHook(
+      ({ organizationId }: { organizationId: string | null }) =>
+        useOrgPresencePublisher(organizationId),
+      { initialProps: { organizationId: "org_1" } },
+    );
+    await flushEffects();
+    const org1 = channelFor("presence:org_org_1");
+    const updates = org1.presence.update.mock.calls.length;
+
+    rerender({ organizationId: "org_1" });
+    await flushEffects();
+
+    expect(authorizeMock).toHaveBeenCalledTimes(1);
+    expect(org1.presence.update).toHaveBeenCalledTimes(updates);
+    expect(org1.presence.leave).not.toHaveBeenCalled();
+    expect(org1.detach).not.toHaveBeenCalled();
+    expect(ablyClient.connection.on).toHaveBeenCalledTimes(1);
+    expect(ablyClient.connection.off).not.toHaveBeenCalled();
+  });
+
   it("leaves the previous organization and enters the next on workspace switch", async () => {
     authorizeMock.mockResolvedValue(tokenWithOrgs("org_1", "org_2"));
     const { rerender } = renderHook(

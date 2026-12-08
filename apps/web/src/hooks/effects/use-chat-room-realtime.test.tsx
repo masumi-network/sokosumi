@@ -433,6 +433,65 @@ describe("useChatRoomRealtime", () => {
     ).not.toHaveBeenCalled();
   });
 
+  it("keeps every subscription when a rerender passes the same rooms reordered with new callbacks", async () => {
+    const { rerender } = renderHook(
+      ({ roomIds, onMessage }: { roomIds: string[]; onMessage: () => void }) =>
+        useChatRoomRealtime({ roomIds, currentUserId: "user_1", onMessage }),
+      { initialProps: { roomIds: ["room-a", "room-b"], onMessage: vi.fn() } },
+    );
+    await waitFor(() => {
+      expect(
+        channelFor("chat_rooms:room_room-b").subscribe,
+      ).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+    });
+
+    await act(async () => {
+      rerender({ roomIds: ["room-b", "room-a", "room-a"], onMessage: vi.fn() });
+    });
+
+    expect(authorizeMock).toHaveBeenCalledTimes(1);
+    for (const name of ["chat_rooms:room_room-a", "chat_rooms:room_room-b"]) {
+      expect(channelFor(name).subscribe).toHaveBeenCalledTimes(
+        ROOM_CHANNEL_SUBSCRIPTIONS,
+      );
+      expect(channelFor(name).unsubscribe).not.toHaveBeenCalled();
+      expect(channelFor(name).detach).not.toHaveBeenCalled();
+    }
+    const control = channelFor("chat_control:user_user_1");
+    expect(control.subscribe).toHaveBeenCalledTimes(1);
+    expect(control.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("tears down every channel and subscribes again on a user switch", async () => {
+    authorizeMock.mockResolvedValue(tokenWithRooms("room-a"));
+    const { rerender } = renderHook(
+      ({ currentUserId }: { currentUserId: string }) =>
+        useChatRoomRealtime({ roomIds: ["room-a"], currentUserId }),
+      { initialProps: { currentUserId: "user_1" } },
+    );
+    const room = channelFor("chat_rooms:room_room-a");
+    await waitFor(() => {
+      expect(room.subscribe).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+    });
+
+    rerender({ currentUserId: "user_2" });
+
+    await waitFor(() => {
+      expect(room.subscribe).toHaveBeenCalledTimes(
+        2 * ROOM_CHANNEL_SUBSCRIPTIONS,
+      );
+    });
+    expect(authorizeMock).toHaveBeenCalledTimes(2);
+    expect(room.unsubscribe).toHaveBeenCalledTimes(ROOM_CHANNEL_SUBSCRIPTIONS);
+    expect(room.detach).toHaveBeenCalledTimes(1);
+    expect(
+      channelFor("chat_control:user_user_1").unsubscribe,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      channelFor("chat_control:user_user_2").subscribe,
+    ).toHaveBeenCalledTimes(1);
+  });
+
   it("detaches a room the props dropped before the token without it is minted", async () => {
     authorizeMock.mockResolvedValue(tokenWithRooms("room-a"));
     const { rerender } = renderHook(

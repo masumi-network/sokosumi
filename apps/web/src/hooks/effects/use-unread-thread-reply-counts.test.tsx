@@ -71,6 +71,19 @@ describe("useUnreadThreadReplyCounts", () => {
     });
   });
 
+  it("does not re-count on a rerender with the same room and key", async () => {
+    listUnreadThreadReplyCountsAction.mockResolvedValue(unread(2));
+    const view = render(<Probe roomId="room-1" refreshKey="0:false" />);
+    await waitFor(() => {
+      expect(screen.getByTestId("count")).toHaveTextContent("2");
+    });
+
+    view.rerender(<Probe roomId="room-1" refreshKey="0:false" />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+    expect(listUnreadThreadReplyCountsAction).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a looked-at thread at once, before the re-read", async () => {
     listUnreadThreadReplyCountsAction.mockResolvedValue(unread(3, 2));
     render(<Probe roomId="room-1" refreshKey="0:false" />);
