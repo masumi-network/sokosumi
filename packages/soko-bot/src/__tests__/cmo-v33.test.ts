@@ -18,8 +18,8 @@ describe("cmo-v33", () => {
   const cmoV32 = getSokoBotVersion("cmo-v32");
   const cmoV33 = getSokoBotVersion("cmo-v33");
 
-  it("is the CMO hire default and only adds the shared asker rule to cmo-v32", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v33");
+  it("is opt-in, leaves cmo-v32 the hire default, and only adds the shared asker rule", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v32");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v33");
     expect(cmoV33.profile).toBe("cmo");
     expect(cmoV33.skills).toEqual(cmoV32.skills);
@@ -36,7 +36,7 @@ describe("cmo-v33", () => {
       cmoV33.releaseNote,
       ...(cmoV33.whatsNew ?? []),
     ]) {
-      expect(line, line).not.toMatch(/[—–✨✦✧]/);
+      expect(line, line).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
     }
     for (const line of cmoV33.whatsNew ?? []) {
       expect(cmoJargonIn(line), line).toEqual([]);

@@ -18,7 +18,7 @@ if (!cmoV32.systemPrompt.includes(TEAMMATE_ASKER_RULE)) {
 }
 
 /**
- * Cuso version extending `cmo-v32`: a member asking in his shared room
+ * Opt-in Cuso version extending `cmo-v32`: a member asking in his shared room
  * is the person he works for, so he acts on their request there instead of
  * sending them to "your owner" or another chat.
  */
