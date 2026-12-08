@@ -42,7 +42,7 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   const installCopyLabel = makeEl("span", { textContent: "Copy" });
   const installCopyBtn = makeEl("button", { copyLabel: installCopyLabel });
 
-  const termTabs = ["release", "register", "seo", "json"].map((k) =>
+  const termTabs = ["release", "trends", "seo", "json"].map((k) =>
     makeEl("button", { dataset: { termTab: k } }),
   );
   const termTitle = makeEl("span");
@@ -125,10 +125,10 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   await flush();
   assert.equal(installCopyLabel.textContent, "Copied");
 
-  // Switch terminal scene to /register and verify brand updates
+  // Switch terminal scene to Trends & Strategy and verify live breakout adaptation
   termTabs[1].click();
-  assert.match(termLines.textContent, /\/register https:\/\/linear-shop\.com/);
-  assert.equal(termBrand.textContent, "linear-shop.com");
+  assert.match(termLines.textContent, /Trend Radar/);
+  assert.equal(termBrand.textContent, "acme.com");
 
   // Switch terminal scene to json and copy
   termTabs[3].click();
@@ -158,6 +158,7 @@ test("/cli page renders hero ASCII terminal, keeps only llms.txt sublink, and st
   assert.equal(/Every command, click to copy/i.test(html), false);
   assert.equal(/See plans/i.test(html), false);
   assert.equal(/CMO_TOKEN/i.test(html), false);
+  assert.equal(/\/register|cmo register/i.test(html), false, "CLI showcase must focus on marketing workflows, not signup");
   assert.match(html, /Read llms\.txt/);
   assert.match(html, /cli-ascii-cmo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.cmo\.xyz\/cli"/);

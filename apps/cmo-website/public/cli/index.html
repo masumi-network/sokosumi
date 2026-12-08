@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CLI &amp; MCP | CMO.XYZ — Run your AI CMO from the terminal</title>
-  <meta name="description" content="Run Cuso, your AI Chief Marketing Officer, straight from your terminal or coding agent. Interactive TUI, @file.md context, pipeable JSON output, and 29 live MCP tools at mcp.cmo.xyz." />
+  <meta name="description" content="Run Cuso, your AI Chief Marketing Officer, straight from your terminal or coding agent. Interactive TUI, @file.md context, pipeable JSON output, and 33 live MCP tools at mcp.cmo.xyz." />
   <meta name="theme-color" content="#ffffff" />
   <meta name="color-scheme" content="light dark" />
   <meta name="mcp-server" content="https://mcp.cmo.xyz" />
@@ -25,7 +25,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="CMO.XYZ CLI &amp; MCP — Your AI CMO, in your terminal." />
-  <meta name="twitter:description" content="Interactive terminal agent harness + 29 live MCP tools for your AI CMO." />
+  <meta name="twitter:description" content="Interactive terminal agent harness + 33 live MCP tools for your AI CMO." />
   <meta name="twitter:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
   <link rel="stylesheet" href="/home.css" />
   <link rel="stylesheet" href="/cli.css" />
@@ -92,9 +92,9 @@
             <span class="cli-term-dot" aria-hidden="true"></span>
             <span>Ship a release</span>
           </button>
-          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="register">
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="trends">
             <span class="cli-term-dot" aria-hidden="true"></span>
-            <span>/register</span>
+            <span>Trends &amp; Strategy</span>
           </button>
           <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="seo">
             <span class="cli-term-dot" aria-hidden="true"></span>
@@ -136,12 +136,12 @@
                 </span>
               </div>
               <div class="cli-tui-quick" data-term-quick>
-                <span><strong class="cli-t-iris">/register</strong> <span class="cli-t-muted">sign up</span></span>
                 <span><strong class="cli-t-iris">/status</strong> <span class="cli-t-muted">overview</span></span>
                 <span><strong class="cli-t-iris">/brand</strong> <span class="cli-t-muted">Brand Brain</span></span>
                 <span><strong class="cli-t-iris">/plan</strong> <span class="cli-t-muted">strategy</span></span>
+                <span><strong class="cli-t-iris">/posts</strong> <span class="cli-t-muted">drafts</span></span>
                 <span><strong class="cli-t-iris">/seo</strong> <span class="cli-t-muted">SEO audit</span></span>
-                <span><strong class="cli-t-iris">/competitors</strong> <span class="cli-t-muted">ad intel</span></span>
+                <span><strong class="cli-t-iris">/trends</strong> <span class="cli-t-muted">breakouts</span></span>
               </div>
             </div>
 
@@ -176,7 +176,7 @@
             <div>
               <div class="cli-pillar__kicker">1 · Interactive Harness</div>
               <h3 class="cli-pillar__title">Full-screen Cuso TUI</h3>
-              <p class="cli-pillar__copy">Run <code>cmo</code> to launch the terminal harness. Use <code>/register</code> to create an account and connect OAuth in one step, switch brands, and attach repo files with <code>@file.md</code>.</p>
+              <p class="cli-pillar__copy">Run <code>cmo</code> to chat with Cuso right from your repo. Steer your strategy, rewrite drafts, switch brands, and attach changelogs or briefs with <code>@file.md</code>.</p>
             </div>
             <div class="cli-pillar__foot">
               <span>$ cmo</span>
@@ -213,8 +213,8 @@
           <div class="cli-pillar">
             <div>
               <div class="cli-pillar__kicker">3 · Direct MCP Access</div>
-              <h3 class="cli-pillar__title">29 live tools, 9 playbooks</h3>
-              <p class="cli-pillar__copy">Authenticate once via browser OAuth 2.1 PKCE or an agent token. Inspect every live tool with <code>cmo tools</code> or invoke any <code>cuso_*</code> tool directly.</p>
+              <h3 class="cli-pillar__title">33 live tools, 9 playbooks</h3>
+              <p class="cli-pillar__copy">Inspect every live tool with <code>cmo tools</code> or invoke any <code>cuso_*</code> tool directly for SEO audits, trend breakouts, competitor intel, and calendar ops.</p>
             </div>
             <div class="cli-pillar__foot">
               <span>$ cmo call cuso_seo_read</span>
@@ -239,11 +239,11 @@
           <span class="cli-pillar__kicker">Streamable HTTP MCP</span>
           <h2 class="display cli-mcp-title">Or plug Cuso into your own agent.</h2>
           <p class="cli-pillar__copy">
-            Point Claude Code, Codex, Hermes, Meta Muse, or OpenClaw at <strong>https://mcp.cmo.xyz</strong>. Your agent gets 29 tools, 13 live resources, and 9 built-in marketing playbooks out of the box.
+            Point Claude Code, Codex, Hermes, Meta Muse, or OpenClaw at <strong>https://mcp.cmo.xyz</strong>. Your agent gets 33 tools, live Brand Brain &amp; calendar resources, and 9 built-in marketing playbooks out of the box.
           </p>
           <div class="cli-mcp-pills">
-            <span class="cli-mcp-pill">29 MCP tools</span>
-            <span class="cli-mcp-pill">13 live resources</span>
+            <span class="cli-mcp-pill">33 MCP tools</span>
+            <span class="cli-mcp-pill">Live brand resources</span>
             <span class="cli-mcp-pill">9 SEP-2640 playbooks</span>
             <span class="cli-mcp-pill">12-advisor Council</span>
           </div>
@@ -296,7 +296,7 @@
         </span>
         <div>
           <h2 class="display">Ready to run marketing from your shell?</h2>
-          <p class="closing-sub">Create an account with <code>cmo register</code> or join early access to launch Cuso in 30 seconds.</p>
+          <p class="closing-sub">Run <code>npx @cmo-xyz/cli</code> in your repo or plug <code>https://mcp.cmo.xyz</code> into your coding agent. Same Brand Brain, calendar, and approval guardrails.</p>
           <div class="cli-closing-actions">
             <a class="cmo-btn" href="/#waitlist" data-cta="cli_closing_waitlist">Join the waitlist →</a>
             <a class="cmo-btn cmo-btn--quiet" href="https://app.cmo.xyz/login" data-cta="cli_closing_login">Log in to app</a>
