@@ -7069,6 +7069,15 @@
           "registryName": "Registry-Name",
           "registryDescription": "Registry-Beschreibung",
           "blockchainIdentifier": "Blockchain-Kennung",
+          "visibility": {
+            "label": "Im Katalog anzeigen",
+            "shown": "Sichtbar",
+            "hidden": "Ausgeblendet",
+            "saving": "Wird gespeichert…",
+            "shownSuccess": "Agent ist jetzt im Katalog sichtbar",
+            "hiddenSuccess": "Agent ist jetzt im Katalog ausgeblendet",
+            "error": "Sichtbarkeit des Agenten konnte nicht geändert werden"
+          },
           "overrideTitle": "Sokosumi-Overrides",
           "overrideDescription": "Leeres Feld = Registry-Wert. Speichern wendet Overrides an; Alle löschen entfernt die Override-Zeile.",
           "resolvedTitle": "Aufgelöste Vorschau",

@@ -6910,6 +6910,15 @@
           "registryName": "Nombre del registro",
           "registryDescription": "Descripción del registro",
           "blockchainIdentifier": "Identificador blockchain",
+          "visibility": {
+            "label": "Mostrar en el catálogo",
+            "shown": "Visible",
+            "hidden": "Oculto",
+            "saving": "Guardando…",
+            "shownSuccess": "El agente ahora es visible en el catálogo",
+            "hiddenSuccess": "El agente ahora está oculto en el catálogo",
+            "error": "No se pudo cambiar la visibilidad del agente"
+          },
           "overrideTitle": "Overrides de Sokosumi",
           "overrideDescription": "Deja un campo vacío para usar el valor del registro. Guardar aplica overrides; Borrar todo elimina la fila de override.",
           "resolvedTitle": "Vista previa resuelta",

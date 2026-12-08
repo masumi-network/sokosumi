@@ -645,6 +645,7 @@ import {
   updateProjectCompetitor as coreUpdateProjectCompetitor,
   NoticeKind,
 } from "@sokosumi/core-client";
+import { createAdminAgentsClient } from "./core.admin-agents";
 import {
   CoreApiRequestError,
   executeCoreOperation,
@@ -7909,6 +7910,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getOrganizationSubscriptionSeats,
     getOrganizationSubscriptionSeatsPreview,
     updateOrganizationSubscriptionSeats,
+    ...createAdminAgentsClient(getClient),
     ...createSokoBotAvatarClient(getClient),
     ...createSokoBotClient(getClient),
     ...createStudioHistoryClient(getClient),

@@ -7166,6 +7166,15 @@
           "examplesInvalid": "Each example line must be name|mimeType|url",
           "hasOverride": "Override row present",
           "noOverride": "Using registry values only",
+          "visibility": {
+            "label": "Show in catalog",
+            "shown": "Visible",
+            "hidden": "Hidden",
+            "saving": "Saving…",
+            "shownSuccess": "Agent is now visible in the catalog",
+            "hiddenSuccess": "Agent is now hidden from the catalog",
+            "error": "Failed to change agent visibility"
+          },
           "fields": {
             "name": "Name",
             "description": "Description",

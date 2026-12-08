@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { AgentMetadataForm } from "@/components/admin/agents/agent-metadata-form";
+import { AgentVisibilityToggle } from "@/components/admin/agents/agent-visibility-toggle";
 import { Button } from "@/components/ui/button";
 import { adminAgentService } from "@/lib/services/admin-agent.service";
 
@@ -41,9 +42,15 @@ export default async function AdminAgentDetailPage({
             </h1>
             <p className="text-muted-foreground text-sm">{t("subtitle")}</p>
           </div>
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/admin/agents">{t("backToList")}</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-4">
+            <AgentVisibilityToggle
+              agentId={agentId}
+              initialIsShown={detail.registry.isShown}
+            />
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/admin/agents">{t("backToList")}</Link>
+            </Button>
+          </div>
         </div>
 
         <AgentMetadataForm agentId={agentId} detail={detail} />
