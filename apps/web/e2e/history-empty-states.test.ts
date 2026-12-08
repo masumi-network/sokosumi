@@ -60,8 +60,12 @@ for (const { name, width, height, isMobile, hasTouch } of PROJECTS) {
           .getByRole("heading", { name: "No transactions yet" })
           .waitFor();
         // The zero count stays for screen readers (sr-only, 1px) but must not
-        // show above the empty state.
-        const countBox = await page.getByText("No results found").boundingBox();
+        // show above the empty state. Scoped to main: a route kept hidden in
+        // <Activity> can hold a second toolbar.
+        const countBox = await page
+          .getByRole("main")
+          .getByText("No results found")
+          .boundingBox();
         assert.ok(
           !countBox || countBox.width <= 1,
           "the zero count repeats the empty state",
