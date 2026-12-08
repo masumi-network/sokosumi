@@ -18,7 +18,6 @@ const PROPER_PHRASES = [
   // Sokosumi products and features.
   "Soko Bot",
   "Soko Bots",
-  "Content Studio",
   "Image Studio",
   "Video Studio",
   "Content Calendar",
