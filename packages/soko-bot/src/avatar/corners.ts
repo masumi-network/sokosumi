@@ -2,21 +2,18 @@
 // corners. A square tile or still shows them as specks once the animal is scaled or moved.
 // `scripts/strip-avatar-corners.ts` cuts them out of `bases.ts`; the avatar test keeps them out.
 
-/** A subpath (`M…`) that sits wholly in one corner of a `w`-wide canvas. */
+/**
+ * A subpath (`M…`) that sits wholly in one corner quarter-square of a `w`-wide canvas: the
+ * corner shapes and the thin slivers traced along their edges. No animal reaches that far out.
+ */
 export function isCornerPiece(piece: string, w: number): boolean {
   const n = (piece.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
   if (n.length < 2) return false;
   const xs = n.filter((_, i) => i % 2 === 0);
   const ys = n.filter((_, i) => i % 2 === 1);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
-  const edge = 40;
-  return (
-    x1 - x0 < w / 4 &&
-    y1 - y0 < w / 4 &&
-    (x0 < edge || x1 > w - edge) &&
-    (y0 < edge || y1 > w - edge)
-  );
+  const q = w / 4;
+  const inBand = (v: number[]) => Math.max(...v) < q || Math.min(...v) > w - q;
+  return inBand(xs) && inBand(ys);
 }
 
 /** A shape without its corner pieces; "" when nothing else is left, so shape indices hold. */
