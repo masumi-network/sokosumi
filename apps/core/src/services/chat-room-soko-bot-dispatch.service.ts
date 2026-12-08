@@ -196,11 +196,28 @@ export async function acceptOnceIdle<T>(
   }
 }
 /**
- * Who asked a shared bot, by the organization role Core checks: an owner or
- * admin commits for the business (ADR 0061), so the bot must not read them
- * as a teammate who needs someone else's say.
+ * How a turn names who asked, when it is not the bot's owner. A shared bot's
+ * asker is named by the organization role Core checks: an owner or admin
+ * commits for the business (ADR 0061), so the bot must not read them as a
+ * teammate who needs someone else's say.
  */
-function sharedBotAskerLabel(role: string | null): string {
+async function askerQualifier(input: {
+  delegatedByMcp: boolean;
+  personalBot: boolean;
+  askedByBot: boolean;
+  userId: string;
+  workspaceId: string;
+}): Promise<string> {
+  if (input.delegatedByMcp)
+    return "via an external MCP agent, not directly from the owner";
+  if (input.personalBot) return "a teammate, not your owner";
+  const role = input.askedByBot
+    ? null
+    : await organizationRoleInWorkspace(
+        input.userId,
+        input.workspaceId,
+        prisma,
+      );
   if (role === MemberRole.OWNER) return "an owner of the organization";
   if (role === MemberRole.ADMIN) return "an admin of the organization";
   return "a member of the team";
@@ -445,19 +462,13 @@ export async function runSokoBotMentionDispatch(params: {
             contextMessages,
           });
 
-    const senderQualifier = delegatedByMcp
-      ? "via an external MCP agent, not directly from the owner"
-      : isPersonalSokoBot(bot)
-        ? "a teammate, not your owner"
-        : askedByBot
-          ? "a member of the team"
-          : sharedBotAskerLabel(
-              await organizationRoleInWorkspace(
-                userId,
-                bot.workspaceId,
-                prisma,
-              ),
-            );
+    const senderQualifier = await askerQualifier({
+      delegatedByMcp,
+      personalBot: isPersonalSokoBot(bot),
+      askedByBot,
+      userId,
+      workspaceId: bot.workspaceId,
+    });
 
     const accept = async () => {
       const accepted = sokoBotControlPlane.startTurn({
