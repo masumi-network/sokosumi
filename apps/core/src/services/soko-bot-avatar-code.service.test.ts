@@ -129,6 +129,19 @@ describe("setSokoBotAvatarCode for an admin (ADR 0066)", () => {
     expect(m.put).not.toHaveBeenCalled();
   });
 
+  it("refuses a live Cuso before validating the code or its holder", async () => {
+    m.findFirst.mockImplementation(async (args) =>
+      args.where.versionId ? { id: "bot" } : { id: "other" },
+    );
+
+    for (const code of ["nope", CODE]) {
+      const error = await setSokoBotAvatarCode("bot", code, {
+        refuseLiveCuso: true,
+      }).catch((e) => e);
+      expect(kindOf(error)).toBe("cmo_project_read_only");
+    }
+  });
+
   it("refuses a bot that became Cuso before the write", async () => {
     m.txFindFirst.mockImplementation(async (args) => cusoLookup(args));
 

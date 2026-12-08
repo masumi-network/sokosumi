@@ -62,6 +62,9 @@ export async function setSokoBotAvatarCode(
   /** An admin's new look: a live Cuso is CMO's (ADR 0066). */
   options: { refuseLiveCuso?: boolean } = {},
 ) {
+  // First, so a live Cuso answers 409 read-only whatever the code, and a
+  // refusal uploads nothing.
+  if (options.refuseLiveCuso) await requireNotLiveCuso(sokoBotId);
   if (!parseAvatarCode(code)) {
     throw unprocessableEntity("Not a valid avatar code", {
       kind: "avatar_code_invalid",
@@ -72,8 +75,6 @@ export async function setSokoBotAvatarCode(
     select: { id: true },
   });
   if (holder) throw taken();
-  // Before rendering, so a refusal uploads nothing.
-  if (options.refuseLiveCuso) await requireNotLiveCuso(sokoBotId);
   const avatarImageUrl = await renderAvatarCode(code);
   const write = (db: Prisma.TransactionClient | typeof prisma) =>
     db.sokoBot.update({
