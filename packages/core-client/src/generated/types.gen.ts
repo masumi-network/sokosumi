@@ -110363,6 +110363,21 @@ export type CancelMySokoBotTurnErrors = {
             method: string;
         };
     };
+    /**
+     * CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type CancelMySokoBotTurnError = CancelMySokoBotTurnErrors[keyof CancelMySokoBotTurnErrors];
@@ -111307,7 +111322,7 @@ export type SetMySokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or the CMO project is read-only
      */
     409: {
         error: string;
@@ -113649,7 +113664,7 @@ export type SetSokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or the CMO project is read-only
      */
     409: {
         error: string;
@@ -113864,6 +113879,21 @@ export type CancelSokoBotTurnErrors = {
      * Not Found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * CMO project is read-only
+     */
+    409: {
         error: string;
         message: string;
         kind?: string;

@@ -73,6 +73,7 @@ import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   assertSokoBotManagement,
   authorizeSokoBotTurnAction,
+  isMemberAskedSokoBotTurn,
   memberAnswerableIntentWhere,
 } from "@/helpers/soko-bot-management";
 import {
@@ -210,6 +211,7 @@ import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
+  requireNotCuso,
 } from "@/services/cmo-cuso.service";
 import { competitorChecksOnFor } from "@/services/competitors.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
@@ -5290,6 +5292,9 @@ export class SokoBotControlPlane {
         : await authorizeSokoBotTurnAction(caller, turn, turn.sokoBot))
     )
       throw new SokoBotNotFoundError("Active turn not found");
+    // A member's chat with Cuso stays cancellable; his other runs are CMO's (ADR 0066).
+    if (typeof caller === "string" && !isMemberAskedSokoBotTurn(turn))
+      await requireNotCuso(turn.sokoBotId, turn.sokoBot.workspaceId);
     if (!["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(turn.status)) {
       return;
     }
