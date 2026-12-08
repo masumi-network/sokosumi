@@ -210,6 +210,7 @@ export async function addTrackedCompetitor(
     await fillEmptyCompetitorFieldsFromHomepage(
       competitorId,
       fields.websiteUrl,
+      fields,
     );
   }
   if (competitorId) {
@@ -224,7 +225,32 @@ export async function addTrackedCompetitor(
 async function fillEmptyCompetitorFieldsFromHomepage(
   competitorId: string,
   websiteUrl: string,
+  submitted: ReturnType<typeof memberFields>,
 ): Promise<void> {
+  const discovered = await discoverCompetitorFromHomepage(websiteUrl);
+  const candidateData = {
+    ...(!submitted.pricingUrl && discovered.pricingUrl
+      ? { pricingUrl: discovered.pricingUrl }
+      : {}),
+    ...(!submitted.instagramHandle && discovered.instagramHandle
+      ? { instagramHandle: discovered.instagramHandle }
+      : {}),
+    ...(!submitted.facebookHandle && discovered.facebookHandle
+      ? { facebookHandle: discovered.facebookHandle }
+      : {}),
+    ...(discovered.tiktokHandle
+      ? { tiktokHandle: discovered.tiktokHandle }
+      : {}),
+    ...(discovered.xHandle ? { xHandle: discovered.xHandle } : {}),
+    ...(discovered.linkedinHandle
+      ? { linkedinHandle: discovered.linkedinHandle }
+      : {}),
+    ...(discovered.youtubeHandle
+      ? { youtubeHandle: discovered.youtubeHandle }
+      : {}),
+  };
+  if (Object.keys(candidateData).length === 0) return;
+
   const current = await prisma.trackedCompetitor.findUnique({
     where: { id: competitorId },
     select: {
@@ -239,39 +265,27 @@ async function fillEmptyCompetitorFieldsFromHomepage(
     },
   });
   if (!current || current.removedAt !== null) return;
-  if (
-    current.pricingUrl &&
-    current.instagramHandle &&
-    current.facebookHandle &&
-    current.tiktokHandle &&
-    current.xHandle &&
-    current.linkedinHandle &&
-    current.youtubeHandle
-  ) {
-    return;
-  }
-  const discovered = await discoverCompetitorFromHomepage(websiteUrl);
   const data = {
-    ...(!current.pricingUrl && discovered.pricingUrl
-      ? { pricingUrl: discovered.pricingUrl }
+    ...(!current.pricingUrl && candidateData.pricingUrl
+      ? { pricingUrl: candidateData.pricingUrl }
       : {}),
-    ...(!current.instagramHandle && discovered.instagramHandle
-      ? { instagramHandle: discovered.instagramHandle }
+    ...(!current.instagramHandle && candidateData.instagramHandle
+      ? { instagramHandle: candidateData.instagramHandle }
       : {}),
-    ...(!current.facebookHandle && discovered.facebookHandle
-      ? { facebookHandle: discovered.facebookHandle }
+    ...(!current.facebookHandle && candidateData.facebookHandle
+      ? { facebookHandle: candidateData.facebookHandle }
       : {}),
-    ...(!current.tiktokHandle && discovered.tiktokHandle
-      ? { tiktokHandle: discovered.tiktokHandle }
+    ...(!current.tiktokHandle && candidateData.tiktokHandle
+      ? { tiktokHandle: candidateData.tiktokHandle }
       : {}),
-    ...(!current.xHandle && discovered.xHandle
-      ? { xHandle: discovered.xHandle }
+    ...(!current.xHandle && candidateData.xHandle
+      ? { xHandle: candidateData.xHandle }
       : {}),
-    ...(!current.linkedinHandle && discovered.linkedinHandle
-      ? { linkedinHandle: discovered.linkedinHandle }
+    ...(!current.linkedinHandle && candidateData.linkedinHandle
+      ? { linkedinHandle: candidateData.linkedinHandle }
       : {}),
-    ...(!current.youtubeHandle && discovered.youtubeHandle
-      ? { youtubeHandle: discovered.youtubeHandle }
+    ...(!current.youtubeHandle && candidateData.youtubeHandle
+      ? { youtubeHandle: candidateData.youtubeHandle }
       : {}),
   };
   if (Object.keys(data).length === 0) return;
