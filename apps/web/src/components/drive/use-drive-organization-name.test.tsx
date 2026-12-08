@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TestQueryProvider } from "@/test/query-provider";
 
 const { getUsersByIdOrganizationsMock } = vi.hoisted(() => ({
   getUsersByIdOrganizationsMock: vi.fn(),
@@ -40,6 +41,7 @@ describe("useDriveOrganizationName", () => {
           orgId: null as string | null,
           userId: "user-1" as string | undefined,
         },
+        wrapper: TestQueryProvider,
       },
     );
 
@@ -49,7 +51,13 @@ describe("useDriveOrganizationName", () => {
     rerender({ orgId: "org-2", userId: "user-1" });
     await waitFor(() => expect(result.current).toBe("Beta"));
 
+    // Switching organization reads again and never shows the previous
+    // organization's name while it loads.
     rerender({ orgId: "org-1", userId: "user-1" });
-    await waitFor(() => expect(result.current).toBeNull());
+    expect(result.current).toBeNull();
+    await waitFor(() =>
+      expect(getUsersByIdOrganizationsMock).toHaveBeenCalledTimes(2),
+    );
+    expect(result.current).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import {
   type LiveSokoBotFields,
   useLiveSokoBotPoll,
-} from "@/hooks/effects/use-live-soko-bot-poll";
+} from "@/components/soko-bot/use-live-soko-bot-poll";
 import { useLiveSokoBotPublisher } from "@/hooks/effects/use-live-soko-bot-publisher";
 
 /**

@@ -1,6 +1,7 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { Activity, StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TestQueryProvider } from "@/test/query-provider";
 
 const { loadCreateTaskModalDataMock, toastErrorMock } = vi.hoisted(() => ({
   loadCreateTaskModalDataMock: vi.fn(),
@@ -66,6 +67,7 @@ describe("useCreateTaskModalData", () => {
         initialCreateTaskOpen={false}
         tTasksErrors={tErrors}
       />,
+      { wrapper: TestQueryProvider },
     );
     expect(loadCreateTaskModalDataMock).not.toHaveBeenCalled();
 
@@ -130,73 +132,49 @@ describe("useCreateTaskModalData", () => {
     unmount();
   });
 
-  it("re-runs and cancels the prior in-flight load when translator identity changes even if both return the same text", async () => {
-    const first = Promise.withResolvers<typeof SAMPLE_DATA>();
-    const second = Promise.withResolvers<typeof SAMPLE_DATA>();
+  it("toasts a failed load once, stays quiet while closed, and tries again on the next open", async () => {
     loadCreateTaskModalDataMock
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
-
-    // Two distinct translator function identities returning the exact same string.
-    const tFirst = vi.fn((_key: "loadCreateTask") => "Same error text");
-    const tSecond = vi.fn((_key: "loadCreateTask") => "Same error text");
-
-    function Probe({
-      tTasksErrors,
-    }: {
-      tTasksErrors: (key: "loadCreateTask") => string;
-    }) {
-      useCreateTaskModalData({
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(SAMPLE_DATA);
+    const tErrors = vi.fn(() => "Failed to load");
+    const captured: {
+      latest: ReturnType<typeof useCreateTaskModalData>;
+    } = { latest: null };
+    function Probe({ open }: { open: boolean }) {
+      captured.latest = useCreateTaskModalData({
         ownsCreateData: false,
         isLoadingOptions: false,
-        open: true,
+        open,
         initialCreateTaskOpen: false,
-        tTasksErrors,
+        tTasksErrors: tErrors,
       });
       return null;
     }
 
-    const { rerender, unmount } = render(<Probe tTasksErrors={tFirst} />);
-    expect(loadCreateTaskModalDataMock).toHaveBeenCalledTimes(1);
+    const { rerender } = render(<Probe open={true} />, {
+      wrapper: TestQueryProvider,
+    });
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith("Failed to load"),
+    );
+    expect(captured.latest).toBeNull();
 
-    rerender(<Probe tTasksErrors={tSecond} />);
+    rerender(<Probe open={false} />);
+    rerender(<Probe open={true} />);
+    await waitFor(() =>
+      expect(captured.latest?.agentNameById.get("agent-1")).toBe("Agent One"),
+    );
     expect(loadCreateTaskModalDataMock).toHaveBeenCalledTimes(2);
-
-    // First request was cancelled when tTasksErrors identity changed, so its rejection must not toast.
-    await act(async () => {
-      first.reject(new Error("stale failure"));
-      await first.promise.catch(() => {});
-    });
-    expect(toastErrorMock).not.toHaveBeenCalled();
-
-    // Second request uses the new translator identity.
-    await act(async () => {
-      second.reject(new Error("active failure"));
-      await second.promise.catch(() => {});
-    });
-    expect(tFirst).not.toHaveBeenCalled();
-    expect(tSecond).toHaveBeenCalledExactlyOnceWith("loadCreateTask");
-    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith("Same error text");
-
-    unmount();
+    expect(toastErrorMock).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels stale requests on StrictMode replay, Activity hide, and unmount", async () => {
-    const r1 = Promise.withResolvers<typeof SAMPLE_DATA>();
-    const r2 = Promise.withResolvers<typeof SAMPLE_DATA>();
-    const r3 = Promise.withResolvers<typeof SAMPLE_DATA>();
-    const r4 = Promise.withResolvers<typeof SAMPLE_DATA>();
-    loadCreateTaskModalDataMock
-      .mockReturnValueOnce(r1.promise)
-      .mockReturnValueOnce(r2.promise)
-      .mockReturnValueOnce(r3.promise)
-      .mockReturnValueOnce(r4.promise);
-
+  it("loads once under StrictMode, keeps the data across Activity hide and reveal, and never toasts after unmount", async () => {
+    const pending = Promise.withResolvers<typeof SAMPLE_DATA>();
+    loadCreateTaskModalDataMock.mockReturnValueOnce(pending.promise);
     const tErrors = vi.fn(() => "Load failed");
     const captured: {
       latest: ReturnType<typeof useCreateTaskModalData>;
     } = { latest: null };
-
     function Probe() {
       captured.latest = useCreateTaskModalData({
         ownsCreateData: false,
@@ -207,54 +185,45 @@ describe("useCreateTaskModalData", () => {
       });
       return null;
     }
-
-    const { rerender, unmount } = render(
-      <StrictMode>
-        <Activity mode="visible">
-          <Probe />
-        </Activity>
-      </StrictMode>,
+    const tree = (mode: "visible" | "hidden") => (
+      // The provider sits outside StrictMode: its unmount cleanup clears the
+      // cache, which StrictMode's simulated unmount would otherwise trigger.
+      <TestQueryProvider>
+        <StrictMode>
+          <Activity mode={mode}>
+            <Probe />
+          </Activity>
+        </StrictMode>
+      </TestQueryProvider>
     );
-    expect(loadCreateTaskModalDataMock).toHaveBeenCalledTimes(2);
 
-    // StrictMode replay cancelled r1; rejecting it must not toast.
+    const { rerender, unmount } = render(tree("visible"));
+    expect(loadCreateTaskModalDataMock).toHaveBeenCalledTimes(1);
     await act(async () => {
-      r1.reject(new Error("strict-1"));
-      await r1.promise.catch(() => {});
+      pending.resolve(SAMPLE_DATA);
+      await pending.promise;
     });
-    expect(toastErrorMock).not.toHaveBeenCalled();
-
-    // Activity hide cancels r2; resolving it while hidden must not commit.
-    rerender(
-      <StrictMode>
-        <Activity mode="hidden">
-          <Probe />
-        </Activity>
-      </StrictMode>,
+    await waitFor(() =>
+      expect(captured.latest?.projectOptions).toEqual(
+        SAMPLE_DATA.projectOptions,
+      ),
     );
-    await act(async () => {
-      r2.resolve(SAMPLE_DATA);
-      await r2.promise;
-    });
-    expect(captured.latest).toBeNull();
 
-    // Reveal starts fresh StrictMode pair r3 & r4; unmount before either settles.
-    rerender(
-      <StrictMode>
-        <Activity mode="visible">
-          <Probe />
-        </Activity>
-      </StrictMode>,
-    );
-    expect(loadCreateTaskModalDataMock).toHaveBeenCalledTimes(4);
-
+    rerender(tree("hidden"));
+    rerender(tree("visible"));
+    expect(loadCreateTaskModalDataMock).toHaveBeenCalledTimes(1);
+    expect(captured.latest?.projectOptions).toEqual(SAMPLE_DATA.projectOptions);
     unmount();
+
+    // A fresh modal whose load fails after it unmounted stays silent.
+    const late = Promise.withResolvers<typeof SAMPLE_DATA>();
+    loadCreateTaskModalDataMock.mockReturnValueOnce(late.promise);
+    const second = render(tree("visible"));
+    second.unmount();
     await act(async () => {
-      r3.reject(new Error("unmounted-3"));
-      r4.reject(new Error("unmounted-4"));
-      await Promise.allSettled([r3.promise, r4.promise]);
+      late.reject(new Error("unmounted"));
+      await late.promise.catch(() => {});
     });
     expect(toastErrorMock).not.toHaveBeenCalled();
-    expect(captured.latest).toBeNull();
   });
 });

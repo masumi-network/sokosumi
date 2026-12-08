@@ -13,7 +13,6 @@ import {
 import { taskHref } from "@/app/tasks/utils/task-href";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCreateTaskModalData } from "@/hooks/effects/use-create-task-modal-data";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { getTaskAttachmentUploadLabelTemplate } from "./task-attachment-upload-labels";
@@ -25,6 +24,7 @@ import {
 import { TaskFormModal } from "./task-form-modal";
 import type { TaskFormTagPrefill } from "./task-form-types";
 import { storeTasksReturnPath } from "./task-navigation";
+import { useCreateTaskModalData } from "./use-create-task-modal-data";
 
 // --- Context ---
 

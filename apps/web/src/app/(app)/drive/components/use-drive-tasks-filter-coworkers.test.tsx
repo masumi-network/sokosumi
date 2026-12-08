@@ -1,6 +1,8 @@
 import type { Coworker } from "@sokosumi/core-client";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TestQueryProvider } from "@/test/query-provider";
 
 const { getCoworkersMock } = vi.hoisted(() => ({
   getCoworkersMock: vi.fn(),
@@ -34,7 +36,10 @@ describe("useDriveTasksFilterCoworkers", () => {
 
     const { result, rerender } = renderHook(
       ({ orgId }) => useDriveTasksFilterCoworkers(orgId),
-      { initialProps: { orgId: null as string | null } },
+      {
+        initialProps: { orgId: null as string | null },
+        wrapper: TestQueryProvider,
+      },
     );
 
     await waitFor(() => expect(result.current).toEqual([COWORKER]));
@@ -48,8 +53,9 @@ describe("useDriveTasksFilterCoworkers", () => {
     const pending = Promise.withResolvers<{ data: { data: Coworker[] } }>();
     getCoworkersMock.mockReturnValueOnce(pending.promise);
 
-    const { result, unmount } = renderHook(() =>
-      useDriveTasksFilterCoworkers(null),
+    const { result, unmount } = renderHook(
+      () => useDriveTasksFilterCoworkers(null),
+      { wrapper: TestQueryProvider },
     );
     unmount();
 
@@ -78,7 +84,10 @@ describe("useDriveTasksFilterCoworkers", () => {
     // Start in org-a with loaded coworkers, then verify switching clears immediately.
     const { result, rerender } = renderHook(
       ({ orgId }) => useDriveTasksFilterCoworkers(orgId),
-      { initialProps: { orgId: "org-a" as string | null } },
+      {
+        initialProps: { orgId: "org-a" as string | null },
+        wrapper: TestQueryProvider,
+      },
     );
 
     await waitFor(() => expect(result.current).toEqual([coworkerA]));
@@ -103,6 +112,58 @@ describe("useDriveTasksFilterCoworkers", () => {
       orgBPending.resolve({ data: { data: [coworkerB] } });
       await orgBPending.promise;
     });
-    expect(result.current).toEqual([coworkerB]);
+    await waitFor(() => expect(result.current).toEqual([coworkerB]));
+  });
+
+  it("reads once per mount: no refetch on rerender or focus, and a remount reads again", async () => {
+    getCoworkersMock.mockResolvedValue({ data: { data: [COWORKER] } });
+
+    const { result, rerender, unmount } = renderHook(
+      () => useDriveTasksFilterCoworkers("org-1"),
+      { wrapper: TestQueryProvider },
+    );
+    await waitFor(() => expect(result.current).toEqual([COWORKER]));
+
+    rerender();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(getCoworkersMock).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const remount = renderHook(() => useDriveTasksFilterCoworkers("org-1"), {
+      wrapper: TestQueryProvider,
+    });
+    expect(remount.result.current).toEqual([]);
+    await waitFor(() => expect(remount.result.current).toEqual([COWORKER]));
+    expect(getCoworkersMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("rereads on Activity reveal like the effect did, keeping the last rows meanwhile", async () => {
+    const reveal = Promise.withResolvers<{ data: { data: Coworker[] } }>();
+    getCoworkersMock
+      .mockResolvedValueOnce({ data: { data: [COWORKER] } })
+      .mockReturnValueOnce(reveal.promise);
+    const seen: { current: Coworker[] } = { current: [] };
+    function Probe() {
+      seen.current = useDriveTasksFilterCoworkers("org-1");
+      return null;
+    }
+    const tree = (mode: "visible" | "hidden") => (
+      <TestQueryProvider>
+        <Activity mode={mode}>
+          <Probe />
+        </Activity>
+      </TestQueryProvider>
+    );
+
+    const { rerender } = render(tree("visible"));
+    await waitFor(() => expect(seen.current).toEqual([COWORKER]));
+
+    rerender(tree("hidden"));
+    rerender(tree("visible"));
+    expect(getCoworkersMock).toHaveBeenCalledTimes(2);
+    expect(seen.current).toEqual([COWORKER]);
   });
 });
