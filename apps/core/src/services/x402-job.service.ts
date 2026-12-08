@@ -342,11 +342,14 @@ async function hireAdmitted(
     );
   }
 
-  // 5. The demand against the registered sources of that resource.
+  // 5. The demand against the registered sources of that resource. The node
+  // gets only `demand.entry` (narrowOrThrow below) and a repeated key never
+  // re-signs, so a same-pair entry for another payTo cannot be signed.
   const demand = verifyX402DemandAgainstAgentSources(
     normalized.accepts,
     resourceSources,
     listed.network,
+    { ignoreOtherPayTo: true },
   );
   if (demand.entry.scheme !== SUPPORTED_X402_SCHEME) {
     throw unprocessableEntity("Only the exact x402 scheme is supported");
