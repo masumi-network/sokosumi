@@ -437,6 +437,7 @@ export function useTasksBoardModel({
       labels.loadMoreError,
       routeFilters,
       pagingContext,
+      pagingContextRef,
     ],
   );
 
@@ -479,6 +480,7 @@ export function useTasksBoardModel({
     labels.loadMoreError,
     routeFilters,
     pagingContext,
+    pagingContextRef,
   ]);
 
   return {

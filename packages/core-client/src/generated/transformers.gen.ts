@@ -6230,6 +6230,11 @@ const cmoUpdateSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const cmoCreditUsageSchemaResponseTransformer = (data: any) => {
+    data.since = new Date(data.since);
+    return data;
+};
+
 const cmoOverviewSchemaResponseTransformer = (data: any) => {
     if (data.work) {
         data.work = cmoWorkSchemaResponseTransformer(data.work);
@@ -6252,6 +6257,9 @@ const cmoOverviewSchemaResponseTransformer = (data: any) => {
     data.drafts = data.drafts.map((item: any) => cmoDraftSchemaResponseTransformer(item));
     if (data.billing.periodEnd) {
         data.billing.periodEnd = new Date(data.billing.periodEnd);
+    }
+    if (data.billing.usage) {
+        data.billing.usage = cmoCreditUsageSchemaResponseTransformer(data.billing.usage);
     }
     data.createdAt = new Date(data.createdAt);
     return data;

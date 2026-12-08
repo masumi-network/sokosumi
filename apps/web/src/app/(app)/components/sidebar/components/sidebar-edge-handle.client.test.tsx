@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => mocks.isMobile,
 }));
 

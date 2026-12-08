@@ -71280,6 +71280,9 @@ export const CmoOverviewSchema = {
                 vipFreeMonth: {
                     type: 'boolean',
                     description: 'The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.'
+                },
+                usage: {
+                    $ref: '#/components/schemas/CmoCreditUsage'
                 }
             },
             required: [
@@ -75361,6 +75364,102 @@ export const CmoProductionSchema = {
         'floor'
     ],
     description: 'After approval Cuso makes the whole month at once: how many of its pieces are made.'
+} as const;
+
+export const CmoCreditUsageSchema = {
+    type: 'object',
+    properties: {
+        since: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Start of the usage window: the active subscription\'s current period start, or 30 days ago.'
+        },
+        period: {
+            type: 'string',
+            enum: [
+                'billing_period',
+                'last_30_days'
+            ],
+            description: 'Whether usage covers the active billing period or the last 30 days.'
+        },
+        allowanceCredits: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Monthly credits included in the active CMO plan, or null when there is no active plan.'
+        },
+        usedCredits: {
+            type: 'number',
+            description: 'Total credits charged on this Cuso\'s Project during the window.'
+        },
+        writingCredits: {
+            type: 'number',
+            description: 'Credits charged for Cuso\'s turns: strategy, writing, reviews, and chat.'
+        },
+        picturesCredits: {
+            type: 'number',
+            description: 'Credits charged for generated or edited pictures.'
+        },
+        picturesCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Charged pictures made during the window.'
+        },
+        shortVideosCredits: {
+            type: 'number',
+            description: 'Credits charged for short videos.'
+        },
+        shortVideosCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Charged short videos made during the window.'
+        },
+        talkingVideosCredits: {
+            type: 'number',
+            description: 'Credits charged for talking presenter videos.'
+        },
+        talkingVideosCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Charged talking videos made during the window.'
+        },
+        seoCredits: {
+            type: 'number',
+            description: 'Credits charged for completed SEO audits and search checks.'
+        },
+        seoCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Charged SEO audits and checks during the window.'
+        },
+        otherCredits: {
+            type: 'number',
+            description: 'Credits charged for other helper tasks or agents on this Project.'
+        }
+    },
+    required: [
+        'since',
+        'period',
+        'allowanceCredits',
+        'usedCredits',
+        'writingCredits',
+        'picturesCredits',
+        'picturesCount',
+        'shortVideosCredits',
+        'shortVideosCount',
+        'talkingVideosCredits',
+        'talkingVideosCount',
+        'seoCredits',
+        'seoCount',
+        'otherCredits'
+    ],
+    description: 'Credit spend on this Cuso\'s Project during the current billing period or last 30 days, split by category.'
 } as const;
 
 export const CmoOnboardingConflictErrorSchema = {

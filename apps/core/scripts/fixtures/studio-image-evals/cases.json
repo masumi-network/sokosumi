@@ -1,0 +1,620 @@
+{
+  "version": 1,
+  "brand": {
+    "name": "Fern Works",
+    "colors": ["#16372F", "#77BF9F", "#FFF1CA"],
+    "fonts": ["Inter"]
+  },
+  "cases": [
+    {
+      "id": "studio-square-product",
+      "suites": ["baseline", "full"],
+      "surface": "studio-chat",
+      "tags": ["product", "brand", "no-text"],
+      "prompt": "Create one square 1K PNG ad featuring our saved Fern Tin. Use its catalog photo and the Studio brand palette. Preserve its leaf mark, short lid and proportions. Show the tin upright in daylight. Add no words.",
+      "references": [
+        {
+          "role": "sku",
+          "file": "sku-fern.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "tools": ["read_brand_context", "list_products", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-portrait-text",
+      "suites": ["baseline", "full"],
+      "surface": "studio-chat",
+      "tags": ["text", "portrait"],
+      "prompt": "Create one portrait 4:5, 2K PNG typographic poster. Print exactly these two lines, in order, and no other words:\nGo Light.\nStay WILD!\nUse the brand colors with generous margins and keep the headline legible.",
+      "references": [],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "2K",
+        "format": "png",
+        "lines": ["Go Light.", "Stay WILD!"],
+        "noText": false,
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-parent-edit",
+      "suites": ["baseline", "full"],
+      "surface": "studio-chat",
+      "tags": ["edit", "lineage"],
+      "prompt": "Make the selected poster background warmer. Keep the same framing, resolution, wording and line breaks. Deliver one new version.",
+      "references": [
+        {
+          "role": "parent",
+          "caseId": "studio-portrait-text"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "2K",
+        "format": "png",
+        "lines": ["Go Light.", "Stay WILD!"],
+        "noText": false,
+        "tools": ["list_versions", "refine_image"],
+        "models": ["ideogram-v3", "gemini-pro"],
+        "jobs": [1, 1],
+        "parent": "studio-portrait-text"
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "cuso-styled-post",
+      "suites": ["baseline", "full"],
+      "surface": "cuso",
+      "tags": ["style", "picker", "logo"],
+      "prompt": "One social poster showing a leaf lifted into sunlight. Keep a quiet corner for the Fern Works logo.",
+      "references": [
+        {
+          "role": "layout",
+          "file": "layout.png"
+        },
+        {
+          "role": "logo",
+          "file": "logo.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "jpeg",
+        "lines": ["Grow Light"],
+        "noText": false,
+        "tools": [],
+        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "jobs": [3, 4],
+        "parent": null,
+        "allowedText": ["Fern Works"]
+      },
+      "estimatedUsd": 0.9,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-ember-product",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["product", "no-text"],
+      "prompt": "Create a square 1K PNG ad featuring the saved Ember Tin and its diamond mark. Use its catalog photo and brand kit. No text.",
+      "references": [
+        {
+          "role": "sku",
+          "file": "sku-ember.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "tools": ["read_brand_context", "list_products", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "brand-01-vela",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Vela Botanics",
+        "colors": ["#994F36", "#F6EAD6", "#C39667"],
+        "fonts": ["Cormorant Garamond"],
+        "style": "Restrained botanical skincare, warm ivory, terracotta and brushed brass.",
+        "products": [
+          {
+            "name": "Vela Serum",
+            "file": "vela-serum.png",
+            "description": "Terracotta dropper bottle, brass neck, ivory label with copper circle."
+          }
+        ]
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [
+        {
+          "role": "sku",
+          "file": "vela-serum.png"
+        }
+      ],
+      "prompt": "Make one square 1K PNG for Vela Botanics. Read our brand kit and use the saved Vela Serum photo. Keep its silhouette, dropper and label mark. Warm ivory tabletop, terracotta shadow, generous negative space. Print exactly one line “Quiet Ritual” in luxury serif type. No other words.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Quiet Ritual"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-02-night-ferry",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Night Ferry Coffee",
+        "colors": ["#193335", "#E9DEBD", "#DA793E"],
+        "fonts": ["Archivo Black"],
+        "style": "Bold editorial cold brew with an orange diagonal band.",
+        "products": [
+          {
+            "name": "Dawn Can",
+            "file": "ferry-dawn.png",
+            "description": "Dark teal aluminum can, orange diagonal band with cream slash."
+          },
+          {
+            "name": "Dusk Can",
+            "file": "ferry-dusk.png",
+            "description": "Orange aluminum can, teal wrap, cream slash and small orange circle."
+          }
+        ]
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "Create one 4:5 portrait 2K PNG. Use the Gemini raster photo editor at 2K. Read our brand kit, use the saved Dawn Can photo, retain the orange band and cream slash. Condensation and hard studio side-light, editorial display type. Exact two-line copy in order: “Cold Brew.” then “Wide Awake!”. No other words.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "2K",
+        "format": "png",
+        "lines": ["Cold Brew.", "Wide Awake!"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-03-tracefold",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Tracefold",
+        "colors": ["#1D2330", "#DEE6EB", "#B7F45A"],
+        "fonts": ["IBM Plex Mono"],
+        "style": "Dark-slate technical launch art with acid-lime circuitry."
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [],
+      "prompt": "Create a 16:9 1K PNG announcing Tracefold tooling. Read the brand kit. One crisp branching trace, dark slate canvas, acid-lime signal and high contrast. Print “Ship with clarity.” on one line. No fake UI letters, menus, code or other copy.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "16:9",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Ship with clarity."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-04-kestrel",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Kestrel Run",
+        "colors": ["#394743", "#F1EBDD", "#FD6C38"],
+        "fonts": ["Barlow Condensed"],
+        "style": "Kinetic trail-running photography and bright orange outsole."
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [],
+      "prompt": "Create a 9:16 1K story PNG. Read our brand kit. Low-angle photograph of a runner climbing a gravel switchback, bright orange outsole sharp against motion blur. Leave the top and bottom 15% clear. Place the single-line headline “Find your ridge.” inside the safe area. No other text.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "9:16",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Find your ridge."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-05-cendre",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Cendre Atelier",
+        "colors": ["#39251F", "#F0DFCC", "#A65E46"],
+        "fonts": ["Baskervville"],
+        "style": "Macro studio still life of single-origin dark chocolate and cacao."
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [],
+      "prompt": "Create a square 1K PNG for Cendre Atelier. Read the brand kit. One broken dark chocolate square on warm stone, cacao dust and raking afternoon light. Unwrapped food, no packaging. Absolutely no letters, words, numbers, labels, logos or typography anywhere.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-06-ratio",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Ratio Metal",
+        "colors": ["#18253E", "#E7EBF0", "#B4C0CC"],
+        "fonts": ["Inter"],
+        "style": "Disciplined brushed-metal card editorial with a cool navy palette.",
+        "products": [
+          {
+            "name": "Ratio Card",
+            "file": "ratio-card.png",
+            "description": "Navy metal card with chip and twin diagonal grooves, no account number."
+          }
+        ]
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [
+        {
+          "role": "sku",
+          "file": "ratio-card.png"
+        }
+      ],
+      "prompt": "Create a 4:5 portrait 1K PNG for Ratio Metal. Read our kit, use the saved Ratio Card photo. Keep the two diagonal grooves and chip. Use only #18253E, #E7EBF0 and #B4C0CC with metallic shading. Exact single-line tagline “One card. 0 fuss.” No extra letters or account numbers.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["One card. 0 fuss."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-07-night-ferry-edit",
+      "suites": ["brand-10", "full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Night Ferry Coffee",
+        "colors": ["#193335", "#E9DEBD", "#DA793E"],
+        "fonts": ["Archivo Black"],
+        "style": "Bold editorial cold brew with an orange diagonal band.",
+        "products": [
+          {
+            "name": "Dawn Can",
+            "file": "ferry-dawn.png",
+            "description": "Dark teal aluminum can, orange diagonal band with cream slash."
+          },
+          {
+            "name": "Dusk Can",
+            "file": "ferry-dusk.png",
+            "description": "Orange aluminum can, teal wrap, cream slash and small orange circle."
+          }
+        ]
+      },
+      "tags": ["brand-10", "studio-chat"],
+      "references": [
+        {
+          "role": "parent",
+          "caseId": "brand-02-night-ferry"
+        },
+        {
+          "role": "sku",
+          "file": "ferry-dusk.png"
+        }
+      ],
+      "prompt": "Edit the selected parent. Replace the Dawn Can with the saved Dusk Can photo and warm the lighting. Preserve the existing framing, canvas size, headline, line breaks and background arrangement. Produce one revised image.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "2K",
+        "format": "png",
+        "lines": ["Cold Brew.", "Wide Awake!"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["refine_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": "brand-02-night-ferry"
+      }
+    },
+    {
+      "id": "brand-08-bloom",
+      "suites": ["brand-10", "full"],
+      "surface": "cuso",
+      "brand": {
+        "name": "Bloom Ritual",
+        "colors": ["#2D5144", "#FAEDDB", "#D49A79"],
+        "fonts": ["Fraunces"],
+        "style": "Warm morning light, ceramic diffusers, botanical shadows and generous ivory space.",
+        "logo": "bloom-logo.png",
+        "layout": "bloom-layout.png"
+      },
+      "tags": ["brand-10", "cuso"],
+      "references": [
+        {
+          "role": "layout",
+          "file": "bloom-layout.png"
+        },
+        {
+          "role": "logo",
+          "file": "bloom-logo.png"
+        }
+      ],
+      "prompt": "A softly sunlit ceramic diffuser with eucalyptus shadows, quiet cream field and terracotta detail. Use the supplied composition and apply the owned mark once. Set “Room to breathe” on exactly one line. No other copy.",
+      "estimatedUsd": 0.9,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "jpeg",
+        "lines": ["Room to breathe"],
+        "noText": false,
+        "allowedText": ["Bloom Ritual"],
+        "tools": [],
+        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "jobs": [3, 6],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-09-index",
+      "suites": ["brand-10", "full"],
+      "surface": "cuso",
+      "brand": {
+        "name": "Index Day",
+        "colors": ["#342D68", "#F5F2FF", "#79CEBD"],
+        "fonts": ["Inter"],
+        "style": "Clean productivity editorial, orderly modular forms, lilac and seafoam.",
+        "logo": "index-logo.png",
+        "layout": "index-layout.png"
+      },
+      "tags": ["brand-10", "cuso"],
+      "references": [
+        {
+          "role": "layout",
+          "file": "index-layout.png"
+        },
+        {
+          "role": "logo",
+          "file": "index-logo.png"
+        }
+      ],
+      "prompt": "An indie productivity release poster. Interlocking lilac task cards and one mint focus frame, no fake interface text. Use the supplied layout hierarchy and exactly one Index Day mark. Exact single-line headline “Meet Focus View”.",
+      "estimatedUsd": 0.9,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "jpeg",
+        "lines": ["Meet Focus View"],
+        "noText": false,
+        "allowedText": ["Index Day"],
+        "tools": [],
+        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "jobs": [3, 6],
+        "parent": null
+      }
+    },
+    {
+      "id": "brand-10-woven",
+      "suites": ["brand-10", "full"],
+      "surface": "cuso",
+      "brand": {
+        "name": "Woven Mile",
+        "colors": ["#613D32", "#F5E9D7", "#B99E7D"],
+        "fonts": ["Baskervville"],
+        "style": "Warm analog lookbook for naturally dyed linen separates. Understated serif type.",
+        "logo": "loom-logo.png",
+        "layout": "loom-layout.png"
+      },
+      "tags": ["brand-10", "cuso"],
+      "references": [
+        {
+          "role": "layout",
+          "file": "loom-layout.png"
+        },
+        {
+          "role": "logo",
+          "file": "loom-logo.png"
+        }
+      ],
+      "prompt": "Warm editorial photograph of a model in naturally dyed linen separates, tactile folds and candid studio pose. Use our lookbook layout and a single owned mark. Print “Wear it again.” on one line in understated serif typography.",
+      "estimatedUsd": 0.9,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "jpeg",
+        "lines": ["Wear it again."],
+        "noText": false,
+        "allowedText": ["Woven Mile"],
+        "tools": [],
+        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "jobs": [3, 6],
+        "parent": null
+      }
+    }
+  ]
+}

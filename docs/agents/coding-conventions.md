@@ -14,6 +14,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Inference**: Leverage Prisma type inference when possible
 - **Nested Prisma keys**: `tsc` does not flag a removed or misspelled key inside `select`, `include`, `omit` or `data` while a valid key sits beside it, because the literal becomes the method's type argument and skips the excess-property check. Add `satisfies Prisma.<Model>FindManyArgs` (or the matching `…Args`) where it matters, and after dropping or renaming a column `git grep` its name across `apps/core`, test mocks included; mocked-Prisma tests never run Prisma's runtime validation either.
 - **Type assertions**: Avoid `as unknown as X` double casts and `as any`; they discard type safety and hide bugs. Prefer typed APIs, type guards, or schema validation. Reach for a single `as` only to narrow a known-safe type (e.g. auth context).
+- **Exhaustive switches.** Validate external values before switching on the supported union so unsupported input still gets the boundary's existing response.
 
 ### Naming & Patterns
 
@@ -33,7 +34,10 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Formatting**: Run `pnpm format` after substantial edits
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
+- **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.
+- **Dead exports.** Check runtime callers before removing an export, including dynamic imports and package entry points that can escape a symbol search. Keep test-only aliases in tests and preserve assertions on production behavior.
+- **Promise ownership.** Return or await promises so the caller can handle failures. Handle background rejections where the work starts, clear failed cached initializations so callers can retry, and deliver upstream read failures to the stream consumer.
 
 ### Linting & Formatting
 
@@ -42,6 +46,8 @@ Commands and backticked paths are relative to the repository root unless stated 
 The monorepo uses a shared Biome configuration at the repo root (`biome.jsonc`). Each app and package that Biome should cover also has a `biome.json` with `"extends": "//"` so nested projects inherit that root config (see [Biome: big projects / monorepos](https://biomejs.dev/guides/big-projects/)). `apps/apple` is excluded there (`!apps/apple/**`); do not add a nested Biome config for Swift.
 
 `@biomejs/biome` is a **root-only** `devDependency`. Root-level and workspace scripts all invoke `biome …` the same way; `pnpm run` puts `node_modules/.bin` on `PATH`, so the hoisted `@biomejs/biome` binary is used for full-repo commands (`pnpm check`, `pnpm lint`, `pnpm format`, …) and for per-package scripts without duplicating the dependency in each workspace package.
+
+- **Workspace overrides.** Use paths relative to the owning `biome.json` so overrides match the intended files. Verify that the normal check catches a deliberate violation in scope.
 
 **Import Organization**:
 
@@ -75,12 +81,21 @@ function handler(_req, res) {
 - **Migrations run under the previous release.** For a PR that adds a migration, check its timing against Migrations in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md).
 - **Lock what you checked.** A write that depends on another row's state (a grant only while a Soko Bot is live, a refund only while its Project has one) checks and writes in one transaction that locks that row first. Name the writers it races (archive, delete, version change) and show both orderings: the check wins, or the other writer wins and the write sees it. When the other writer is `serializableTransaction`, write the row (a no-op `UPDATE … SET "updatedAt" = "updatedAt"`) rather than only `SELECT … FOR UPDATE`, so a writer holding an older snapshot fails and retries.
 - **Prove money races on PostgreSQL.** For a credit or billing race, add a `*.postgres.test.ts` in `apps/core` beside the mocked route test, running both orderings on separate connections; Test Core PostgreSQL runs these against a real PostgreSQL. PGlite takes one connection and cannot run the race.
+- **Order reads that drive writes.** Specify the business order with a unique tie-breaker so row storage order cannot change later writes or recorded output. Test tied keys and insert rows out of the expected read order.
+- **Guard retry state.** Re-read current state under the active lease and persist the attempt before sending an external request that must run at most once. Keep the first failure timestamp so retries cannot reset the deadline.
+- **Bound resource-heavy work.** Set concurrency from measured peak usage under overlap to stay within the worker's resource budget. At capacity, use the caller's retryable outcome and test that retry settles the work once.
+- **Optional reads.** Use a nullable, scoped lookup so missing optional data leaves the rest of the response available. Keep the required lookup for callers that require the resource. Cover absent, out-of-scope and inactive records.
 - **`null` means not given.** Store a missing value as `null`, and keep `""` out of use as a second marker beside it (new row vs legacy row): any writer that trims empty input to `null` silently moves a row between the two. When rows need different treatment, derive it from real data or add an explicit field.
 - **`skipDuplicates` is idempotent, not free.** PostgreSQL runs BEFORE INSERT row triggers for every proposed row, including the ones `ON CONFLICT DO NOTHING` (`createMany({ skipDuplicates: true })`) then skips. On a table with row triggers (`task_schedule_run` enqueues a calendar invalidation per row), send only the rows that are not there yet (for example, continue after the last planned row) instead of the whole set, and keep `skipDuplicates`, since a concurrent writer can still insert the same row.
 
 ## Bug fixes
 
 - **Fix the caller that causes it.** When a fix would guard an error that is already guarded once, find the caller that produces it and fix it there. Choose the narrowest place that removes the cause; central logic stays as it is, and every other caller keeps its current behaviour.
+
+## Read performance
+
+- **Preserve access when cutting round trips.** Keep live authorization, rate limits and single-use guarantees when joining reads or reusing matching request context. Test the applicable denial, revocation or concurrent-use case to catch weakened checks.
+- **Parallelize independent work.** Keep validation and prerequisite reads ahead of the work they gate, and test that skipped paths issue no downstream reads. Await Prisma queries sequentially inside an interactive transaction because its single connection serializes queries even with `Promise.all`. [Core data access](./core-data-access.md#interactive-transactions-avoid-on-read-only-gets)
 
 ## Security
 

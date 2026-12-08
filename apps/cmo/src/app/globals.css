@@ -4535,6 +4535,60 @@ button.cal-card.cal-placeholder:hover {
   margin: 0;
 }
 
+.production-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.credits-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.credits-usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.credits-usage .uprogress {
+  margin-top: 0;
+}
+
+.credits-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.credits-subhead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.credits-breakdown .li {
+  padding: 6px 0;
+}
+
+.credits-breakdown .li:first-child {
+  border-top: 0;
+}
+
+.results-credits {
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+
 /* What Cuso makes in the chat: a frame that waits, then the file itself. */
 .made {
   display: flex;
@@ -4896,6 +4950,21 @@ button.cal-card.cal-placeholder:hover {
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
+}
+
+/* The watch list on the Brand Brain's Competitors tile. */
+.comp-watch {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.comp-watch > h3 {
+  margin: 0;
+}
+
+.comp-watch > .button {
+  justify-self: start;
 }
 
 /* Loading: dashed hairline boxes with hairline bars, never a shimmer. */

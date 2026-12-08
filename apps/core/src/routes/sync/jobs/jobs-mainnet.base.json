@@ -100,7 +100,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -314,13 +314,13 @@
       "cursorImages": [
         {
           "op": "INSERT",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-2592000000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -389,7 +389,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-2592000000ms>",
           null,
           "<NOW+0ms>",
@@ -397,7 +397,7 @@
           null,
           "<NOW-2592000000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -407,7 +407,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -668,7 +668,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -878,7 +878,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-19\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "lastSyncedAt": "<NOW-10800000ms>"
         }
@@ -950,7 +950,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-10800000ms>",
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-19\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW+0ms>",
@@ -958,7 +958,7 @@
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-19\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW-10800000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -1175,7 +1175,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -1389,13 +1389,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-01\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "lastSyncedAt": "<NOW-10800000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-5400000ms>"
         }
@@ -1464,7 +1464,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-10800000ms>",
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-01\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW+0ms>",
@@ -1472,7 +1472,7 @@
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-01\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW-10800000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -1482,7 +1482,7 @@
           null,
           "<NOW-5400000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -1798,13 +1798,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "1970-01-01T00:00:00.000Z"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -1873,7 +1873,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "1970-01-01 00:00:00",
           null,
           "<NOW+0ms>",
@@ -1881,7 +1881,7 @@
           null,
           "1970-01-01 00:00:00",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -1891,7 +1891,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -1998,7 +1998,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -2212,13 +2212,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-10800000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -2287,7 +2287,7 @@
     "cursorWrites": [
       {
         "text": "UPDATE \"shared\".\"sync_metadata\" SET \"cursorId\" = $1, \"updatedAt\" = $2 WHERE \"shared\".\"sync_metadata\".\"key\" = $3",
-        "values": [null, "<NOW+0ms>", "purchase-diff-sync:v2"],
+        "values": [null, "<NOW+0ms>", "mainnet:purchase-diff-sync:v2"],
         "transaction": null
       },
       {
@@ -2296,7 +2296,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -2494,7 +2494,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -2704,7 +2704,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -2849,7 +2849,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -3011,7 +3011,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -3299,13 +3299,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": "{\"changedAt\":\"<NOW-600000ms>\",\"cursorId\":\"diffed\",\"stableThrough\":\"<NOW-300000ms>\",\"version\":1}",
           "lastSyncedAt": "<NOW-3600000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -3437,7 +3437,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-3600000ms>",
           "{\"changedAt\":\"<NOW-600000ms>\",\"cursorId\":\"diffed\",\"stableThrough\":\"<NOW-300000ms>\",\"version\":1}",
           "<NOW+0ms>",
@@ -3445,7 +3445,7 @@
           "{\"changedAt\":\"<NOW-600000ms>\",\"cursorId\":\"diffed\",\"stableThrough\":\"<NOW-300000ms>\",\"version\":1}",
           "<NOW-3600000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -3455,7 +3455,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -3562,7 +3562,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -3846,7 +3846,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -3980,7 +3980,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -4087,7 +4087,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -4409,7 +4409,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -4589,7 +4589,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -4696,7 +4696,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -5008,7 +5008,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -5169,7 +5169,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -5276,7 +5276,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -5598,7 +5598,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -5778,7 +5778,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -5885,7 +5885,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -6099,13 +6099,13 @@
       "cursorImages": [
         {
           "op": "INSERT",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-2592000000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -6174,7 +6174,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-2592000000ms>",
           null,
           "<NOW+0ms>",
@@ -6182,7 +6182,7 @@
           null,
           "<NOW-2592000000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -6192,7 +6192,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -6453,7 +6453,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -6663,7 +6663,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-19\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "lastSyncedAt": "<NOW-10800000ms>"
         }
@@ -6735,7 +6735,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-10800000ms>",
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-19\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW+0ms>",
@@ -6743,7 +6743,7 @@
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-19\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW-10800000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -6960,7 +6960,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -7174,13 +7174,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-01\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "lastSyncedAt": "<NOW-10800000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-5400000ms>"
         }
@@ -7249,7 +7249,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-10800000ms>",
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-01\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW+0ms>",
@@ -7257,7 +7257,7 @@
           "{\"changedAt\":\"<NOW-6300000ms>\",\"cursorId\":\"foreign-01\",\"stableThrough\":\"<NOW-5400000ms>\",\"version\":1}",
           "<NOW-10800000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -7267,7 +7267,7 @@
           null,
           "<NOW-5400000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -7583,13 +7583,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "1970-01-01T00:00:00.000Z"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -7658,7 +7658,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "1970-01-01 00:00:00",
           null,
           "<NOW+0ms>",
@@ -7666,7 +7666,7 @@
           null,
           "1970-01-01 00:00:00",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -7676,7 +7676,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -7783,7 +7783,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -7997,13 +7997,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-10800000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -8072,7 +8072,7 @@
     "cursorWrites": [
       {
         "text": "UPDATE \"shared\".\"sync_metadata\" SET \"cursorId\" = $1, \"updatedAt\" = $2 WHERE \"shared\".\"sync_metadata\".\"key\" = $3",
-        "values": [null, "<NOW+0ms>", "purchase-diff-sync:v2"],
+        "values": [null, "<NOW+0ms>", "mainnet:purchase-diff-sync:v2"],
         "transaction": null
       },
       {
@@ -8081,7 +8081,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -8279,7 +8279,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -8489,7 +8489,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -8634,7 +8634,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -8796,7 +8796,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -9084,13 +9084,13 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": "{\"changedAt\":\"<NOW-600000ms>\",\"cursorId\":\"diffed\",\"stableThrough\":\"<NOW-300000ms>\",\"version\":1}",
           "lastSyncedAt": "<NOW-3600000ms>"
         },
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -9222,7 +9222,7 @@
         "text": "INSERT INTO \"shared\".\"sync_metadata\" (\"id\",\"key\",\"lastSyncedAt\",\"cursorId\",\"updatedAt\",\"createdAt\") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (\"key\") DO UPDATE SET \"cursorId\" = $7, \"lastSyncedAt\" = $8, \"updatedAt\" = $9 WHERE (\"shared\".\"sync_metadata\".\"key\" = $10 AND 1=1) RETURNING \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\"",
         "values": [
           "<id 1>",
-          "purchase-diff-sync:v2",
+          "mainnet:purchase-diff-sync:v2",
           "<NOW-3600000ms>",
           "{\"changedAt\":\"<NOW-600000ms>\",\"cursorId\":\"diffed\",\"stableThrough\":\"<NOW-300000ms>\",\"version\":1}",
           "<NOW+0ms>",
@@ -9230,7 +9230,7 @@
           "{\"changedAt\":\"<NOW-600000ms>\",\"cursorId\":\"diffed\",\"stableThrough\":\"<NOW-300000ms>\",\"version\":1}",
           "<NOW-3600000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       },
@@ -9240,7 +9240,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -9347,7 +9347,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -9631,7 +9631,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -9765,7 +9765,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -9872,7 +9872,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -10194,7 +10194,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -10374,7 +10374,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -10481,7 +10481,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -10793,7 +10793,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -10954,7 +10954,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }
@@ -11061,7 +11061,7 @@
         },
         {
           "text": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-          "values": ["purchase-diff-sync:v2", "1", "0"],
+          "values": ["mainnet:purchase-diff-sync:v2", "1", "0"],
           "transaction": null
         },
         {
@@ -11383,7 +11383,7 @@
       "cursorImages": [
         {
           "op": "UPDATE",
-          "key": "purchase-diff-sync:v2",
+          "key": "mainnet:purchase-diff-sync:v2",
           "cursorId": null,
           "lastSyncedAt": "<NOW-300000ms>"
         }
@@ -11563,7 +11563,7 @@
           null,
           "<NOW-300000ms>",
           "<NOW+0ms>",
-          "purchase-diff-sync:v2"
+          "mainnet:purchase-diff-sync:v2"
         ],
         "transaction": null
       }

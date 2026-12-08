@@ -63,7 +63,6 @@ import {
   resetEvalLaneForSokoBot,
 } from "@/services/evals/eval-lanes.service";
 import { dreaming } from "@/services/soko-bot-rhythms.service";
-import { expectCoreLog } from "@/test/core-log";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -199,9 +198,6 @@ describe.runIf(enabled)("CMO and the rhythms read Mainnet's schedules", () => {
   });
 
   it("row 5: the production sync points Mainnet's rhythms at the runner and leaves Preprod's", async () => {
-    // The sync's month-finish step fails on this fixture's database before
-    // and after the cut alike; the step is not a schedule site.
-    expectCoreLog("warn", "A CMO production sync step failed", 1);
     const approved = await prisma.marketingStrategy.create({
       data: {
         projectId: lane.cusoProjectId,

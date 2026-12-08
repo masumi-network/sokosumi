@@ -17115,6 +17115,7 @@ export type CmoOverview = {
          * The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.
          */
         vipFreeMonth?: boolean;
+        usage?: CmoCreditUsage;
     };
     posts: {
         draft: number;
@@ -17899,6 +17900,68 @@ export type CmoProduction = {
         promised: number;
         made: number;
     } | null;
+};
+
+/**
+ * Credit spend on this Cuso's Project during the current billing period or last 30 days, split by category.
+ */
+export type CmoCreditUsage = {
+    /**
+     * Start of the usage window: the active subscription's current period start, or 30 days ago.
+     */
+    since: Date;
+    /**
+     * Whether usage covers the active billing period or the last 30 days.
+     */
+    period: 'billing_period' | 'last_30_days';
+    /**
+     * Monthly credits included in the active CMO plan, or null when there is no active plan.
+     */
+    allowanceCredits: number | null;
+    /**
+     * Total credits charged on this Cuso's Project during the window.
+     */
+    usedCredits: number;
+    /**
+     * Credits charged for Cuso's turns: strategy, writing, reviews, and chat.
+     */
+    writingCredits: number;
+    /**
+     * Credits charged for generated or edited pictures.
+     */
+    picturesCredits: number;
+    /**
+     * Charged pictures made during the window.
+     */
+    picturesCount: number;
+    /**
+     * Credits charged for short videos.
+     */
+    shortVideosCredits: number;
+    /**
+     * Charged short videos made during the window.
+     */
+    shortVideosCount: number;
+    /**
+     * Credits charged for talking presenter videos.
+     */
+    talkingVideosCredits: number;
+    /**
+     * Charged talking videos made during the window.
+     */
+    talkingVideosCount: number;
+    /**
+     * Credits charged for completed SEO audits and search checks.
+     */
+    seoCredits: number;
+    /**
+     * Charged SEO audits and checks during the window.
+     */
+    seoCount: number;
+    /**
+     * Credits charged for other helper tasks or agents on this Project.
+     */
+    otherCredits: number;
 };
 
 export type CmoOnboardingConflictError = {

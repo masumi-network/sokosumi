@@ -97,7 +97,6 @@ export function useTaskFormModel(
   const formatter = useFormatter();
   const hasProjectSelection = projectOptions !== undefined;
   const shouldShowProjectSelect = hasProjectSelection && !lockProjectSelection;
-  const originalStatus = initialValues?.status ?? TaskStatus.DRAFT;
   // A copy is reviewed in full before it exists: its name, its assignee
   // (Unassigned included), and it stays a Draft. It takes the source's tags in
   // Core, so it asks for no tag suggestions.
@@ -162,23 +161,34 @@ export function useTaskFormModel(
   // it throws away typed text.
   const nameRef = useRef(initialName);
   const descriptionRef = useRef(initialDescription);
-  const reportDirty = () =>
-    onDirtyChange?.(
-      nameRef.current.trim() !== initialName.trim() ||
-        descriptionRef.current.trim() !== initialDescription.trim(),
-    );
-  const setName = (next: string) => {
-    nameRef.current = next;
-    setNameState(next);
-    reportDirty();
-  };
-  const setDescription = (action: SetStateAction<string>) => {
-    const next =
-      typeof action === "function" ? action(descriptionRef.current) : action;
-    descriptionRef.current = next;
-    setDescriptionState(next);
-    reportDirty();
-  };
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
+  const reportDirty = useCallback(
+    () =>
+      onDirtyChangeRef.current?.(
+        nameRef.current.trim() !== initialName.trim() ||
+          descriptionRef.current.trim() !== initialDescription.trim(),
+      ),
+    [initialDescription, initialName],
+  );
+  const setName = useCallback(
+    (next: string) => {
+      nameRef.current = next;
+      setNameState(next);
+      reportDirty();
+    },
+    [reportDirty],
+  );
+  const setDescription = useCallback(
+    (action: SetStateAction<string>) => {
+      const next =
+        typeof action === "function" ? action(descriptionRef.current) : action;
+      descriptionRef.current = next;
+      setDescriptionState(next);
+      reportDirty();
+    },
+    [reportDirty],
+  );
   const [inlineCreatedProjects, setInlineCreatedProjects] = useState<
     ProjectFilterOption[]
   >([]);
@@ -742,7 +752,6 @@ export function useTaskFormModel(
     canCreatePrivateTask,
     tNewTask,
     hasProjectSelection,
-    originalStatus,
     copyOfTaskId,
     setIsProjectMissing,
     knownSokoBotId,

@@ -1370,7 +1370,7 @@
         [
           {
             "sql": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["cardano-v2-rail-readiness", "1", "0"]
+            "values": ["mainnet:cardano-v2-rail-readiness", "1", "0"]
           },
           {
             "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
@@ -1574,7 +1574,7 @@
         [
           {
             "sql": "SELECT \"shared\".\"sync_metadata\".\"id\", \"shared\".\"sync_metadata\".\"key\", \"shared\".\"sync_metadata\".\"lastSyncedAt\", \"shared\".\"sync_metadata\".\"cursorId\", \"shared\".\"sync_metadata\".\"updatedAt\", \"shared\".\"sync_metadata\".\"createdAt\" FROM \"shared\".\"sync_metadata\" WHERE (\"shared\".\"sync_metadata\".\"key\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["cardano-v2-rail-readiness", "1", "0"]
+            "values": ["mainnet:cardano-v2-rail-readiness", "1", "0"]
           },
           {
             "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",

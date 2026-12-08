@@ -1,3 +1,5 @@
+import { AssertionError } from "node:assert";
+import pTimeout from "p-timeout";
 import { Client, type Pool } from "pg";
 import {
   afterAll,
@@ -15,6 +17,10 @@ import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 
 const outside = vi.hoisted(() => ({ pools: [] as Pool[] }));
+vi.mock("p-timeout", async (load) => {
+  const actual = await load<typeof import("p-timeout")>();
+  return { ...actual, default: vi.fn(actual.default) };
+});
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (load) => ({
   ...(await load<typeof import("@vercel/functions")>()),
@@ -265,4 +271,149 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
     },
     15_000,
   );
+
+  async function withinBound<T>(pending: T | PromiseLike<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new AssertionError({
+                  message:
+                    "A readiness read that does not answer within 2000 ms counts as not ready",
+                }),
+              ),
+            6_000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function withReadLock(
+    schema: string,
+    table: string,
+    work: () => Promise<void>,
+  ) {
+    const { auth } = await import("@/lib/auth");
+    await auth.$context;
+    const holder = new Client({ connectionString: copy.url });
+    await holder.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(
+        `LOCK TABLE "${schema}"."${table}" IN ACCESS EXCLUSIVE MODE`,
+      );
+      await work();
+    } finally {
+      await holder.query("ROLLBACK").catch(() => {});
+      await holder.end();
+      await withinBound(
+        Promise.all(vi.mocked(pTimeout).mock.calls.map(([probe]) => probe)),
+      );
+    }
+  }
+
+  async function notReady(response: Response) {
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body).toEqual({
+      error: "ServiceUnavailable",
+      kind: "service_not_ready",
+      message: "Service is not ready",
+      meta: {
+        timestamp: expect.any(String),
+        requestId: expect.any(String),
+        path: "/health/ready",
+        method: "GET",
+      },
+    });
+    const serialized = JSON.stringify({ body, headers: [...response.headers] });
+    expect(serialized).not.toContain("ETIMEDOUT");
+    expect(serialized).not.toContain(copy.name);
+    const live = await request("/health");
+    expect(live.status).toBe(200);
+    expect((await live.json()).data).toEqual({ status: "ok" });
+  }
+
+  async function lockedRead(
+    schema: string,
+    table: string,
+    probe: string,
+    preprodOn = false,
+  ) {
+    if (preprodOn) await loadCore(true);
+    const logs = expectCoreLog("warn", "Service is not ready");
+    await withReadLock(schema, table, async () => {
+      await notReady(await withinBound(request()));
+      expect(logs[0]?.event).toMatchObject({ probe, code: "ETIMEDOUT" });
+    });
+    await withinBound(ready(preprodOn));
+  }
+
+  it("counts a Mainnet readiness read that does not answer within 2000 ms as not ready", async () => {
+    await lockedRead(mainnet, "CreditCost", "mainnet");
+  }, 15_000);
+
+  it("counts a shared readiness read that does not answer within 2000 ms as not ready", async () => {
+    await lockedRead(shared, "sync_metadata", "shared");
+  }, 15_000);
+
+  it.runIf(onSplitLayout)(
+    "counts a Preprod readiness read that does not answer within 2000 ms as not ready",
+    async () => {
+      await lockedRead("preprod", "CreditCost", "preprod", true);
+    },
+    15_000,
+  );
+
+  it("runs at most 2 readiness checks at once per instance", async () => {
+    await ready();
+    const logs = expectCoreLog("warn", "Service is not ready", 3);
+    await withReadLock(mainnet, "CreditCost", async () => {
+      const responses = await withinBound(Promise.all([request(), request()]));
+      for (const response of responses) await notReady(response);
+      for (const entry of logs) {
+        expect(entry.event).toMatchObject({
+          probe: "mainnet",
+          code: "ETIMEDOUT",
+        });
+      }
+      await notReady(await withinBound(request()));
+      expect(logs.at(-1)?.event).toMatchObject({ probe: "in_flight" });
+      const settled = vi
+        .mocked(pTimeout)
+        .mock.calls.slice(1)
+        .map(([probe]) => probe.then(() => "settled"));
+      const observed = db.query<{ waiting: number }>(
+        `
+        SELECT count(*)::int AS waiting FROM pg_locks
+        WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND relation = $1::regclass AND NOT granted AND pid <> pg_backend_pid()
+      `,
+        [`"${mainnet}"."CreditCost"`],
+      );
+      expect(
+        await Promise.all(
+          settled.map((probe) =>
+            Promise.race([probe, observed.then(() => "pending")]),
+          ),
+        ),
+      ).toEqual(["pending", "pending"]);
+      const { rows } = await observed;
+      expect(rows[0].waiting).toBeLessThanOrEqual(2);
+      const { createNetworkScope } = await import("@/lib/db/network-scope");
+      await withinBound(
+        createNetworkScope("mainnet").sharedDb.syncMetadata.findFirst({
+          select: { key: true },
+        }),
+      );
+    });
+    await withinBound(ready());
+  }, 15_000);
 });

@@ -170,6 +170,7 @@ export function useGenerationQueue({
    * away, and a queue could churn instead of draining.
    */
   const headId = queued[0]?.id ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies(retryTick): The retry timer offers the same queue head again after Core replies busy.
   useEffect(() => {
     if (pendingAcceptedRef.current) {
       pendingAcceptedRef.current = false;

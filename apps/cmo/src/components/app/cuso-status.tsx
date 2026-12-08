@@ -3,8 +3,8 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { useRef, useState } from "react";
 import { useCusoRig } from "../../hooks/effects/use-cuso-rig";
-import { useMediaQuery } from "../../hooks/effects/use-media-query";
 import { useTimeout } from "../../hooks/effects/use-timeout";
+import { useMediaQuery } from "../../hooks/use-media-query";
 
 import { AGENT_NAME } from "../../lib/agent";
 import { dayName, nextWeeklyReview } from "../../lib/page-lead";

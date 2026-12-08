@@ -14,8 +14,8 @@ import { ArrowUp, CalendarDays, Gift } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useAnalytics, useAppEvents } from "../../hooks/effects/use-analytics";
 import { useCmoAppInitialUrl } from "../../hooks/effects/use-cmo-app-initial-url";
-import { useCmoAppPoll } from "../../hooks/effects/use-cmo-app-poll";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { useInterval } from "../../hooks/effects/use-interval";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
@@ -57,6 +57,7 @@ import {
 } from "./cards";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
+import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
@@ -257,6 +258,7 @@ export function OutOfCreditsBanner({ topUp }: { topUp: StartTopUp | null }) {
 
 /** How long Cuso's working row waits for him after a send, then gives up. */
 const REPLY_WAIT_MS = 60_000;
+const POLL_MS = 4_000;
 
 const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
 const LINK = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/;
@@ -467,7 +469,12 @@ export function CmoApp({
     }
   }, [actions, overview]);
 
-  useCmoAppPoll(refresh);
+  /** Poll only while the document is visible and refresh when visibility returns. */
+  function poll() {
+    if (document.visibilityState === "visible") void refresh();
+  }
+  useInterval(poll, POLL_MS, { resetKey: refresh });
+  useEventListener("document", "visibilitychange", poll);
 
   const thread = buildThread(
     overview,
@@ -692,6 +699,7 @@ export function CmoApp({
                     name={name || email}
                     openCalendar={() => go("calendar")}
                     openSeo={() => go("seo")}
+                    openSettings={() => go("settings")}
                     loadText={actions.loadChatWorkText}
                     loadTable={actions.loadChatWorkTable}
                   />
@@ -984,6 +992,7 @@ export function CmoApp({
                       await actions.sendMessage(text);
                       await refresh();
                     }}
+                    competitors={actions.competitors}
                   />
                 ) : view === "channels" ? (
                   <ChannelsPage
@@ -1106,6 +1115,7 @@ function ThreadEntry({
   name,
   openCalendar,
   openSeo,
+  openSettings,
   loadText,
   loadTable,
 }: {
@@ -1115,6 +1125,7 @@ function ThreadEntry({
   name: string;
   openCalendar: () => void;
   openSeo: () => void;
+  openSettings: () => void;
   loadText: (id: string) => Promise<string | null>;
   loadTable: (id: string) => Promise<ChatTable | null>;
 }) {
@@ -1206,7 +1217,9 @@ function ThreadEntry({
           production={overview.production}
           month={monthMade(overview)}
           timeZone={overview.timeZone}
+          billing={overview.billing}
           openCalendar={openCalendar}
+          openSettings={openSettings}
         />
       );
       break;
@@ -1271,13 +1284,17 @@ function ProductionCard({
   production,
   month,
   timeZone,
+  billing,
   openCalendar,
+  openSettings,
 }: {
   production: CmoOverview["production"];
   /** The month's posts and how many are made, as Today and the Calendar say. */
   month: { ready: number; total: number };
   timeZone: string;
+  billing: CmoOverview["billing"];
   openCalendar: () => void;
+  openSettings: () => void;
 }) {
   const noPicture = withoutPictureLine(production);
   const ready = production.state === "ready";
@@ -1288,6 +1305,9 @@ function ProductionCard({
   // yet is about to start.
   const notStarted =
     production.state === "starting" && production.written === 0;
+  const hasProgress = month.ready > 0 || production.written > 0;
+  const spend =
+    ready || month.ready > 0 ? monthSpendSummary(billing.usage) : null;
   return (
     <div className="production">
       <p className="production-head">
@@ -1302,7 +1322,9 @@ function ProductionCard({
               : production.state === "stuck"
                 ? "Making your month stopped"
                 : production.state === "blocked"
-                  ? `${AGENT_NAME} couldn't start your month`
+                  ? hasProgress
+                    ? `${AGENT_NAME} couldn't resume your month`
+                    : `${AGENT_NAME} couldn't start your month`
                   : notStarted
                     ? `${AGENT_NAME} is about to make your month`
                     : `${AGENT_NAME} is making your month`}
@@ -1332,21 +1354,40 @@ function ProductionCard({
             : production.state === "stuck"
               ? stoppedNote(production, month.total, timeZone)
               : production.state === "blocked"
-                ? "Something on our side keeps him from starting. He tries again every ten minutes."
+                ? hasProgress
+                  ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                  : "Something on our side keeps him from starting. He tries again every ten minutes."
                 : notStarted
                   ? "He starts shortly: first every post's words, then the pictures."
                   : production.state === "starting"
                     ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
                     : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
       </p>
-      <button
-        type="button"
-        className="button button-secondary button-small"
-        onClick={openCalendar}
-      >
-        <CalendarDays size={14} aria-hidden="true" />
-        See your calendar
-      </button>
+      {spend ? (
+        <p className="note num">
+          {spend.headline}
+          {spend.detail ? ` (${spend.detail})` : ""}.
+        </p>
+      ) : null}
+      <div className="production-actions">
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={openCalendar}
+        >
+          <CalendarDays size={14} aria-hidden="true" />
+          See your calendar
+        </button>
+        {spend ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            onClick={openSettings}
+          >
+            See breakdown
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

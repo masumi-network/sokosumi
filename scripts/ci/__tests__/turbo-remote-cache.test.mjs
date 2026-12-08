@@ -168,6 +168,30 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
   });
 
+  it("runs the baselines and drift suites against PostgreSQL in Test Packages", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
+    const files = [
+      "scripts/network-deploy/baseline-generator.postgres.test.ts",
+      "scripts/network-deploy/drift.postgres.test.ts",
+    ];
+    assert.ok(
+      steps.includes(
+        [
+          "name: Test Network baselines against PostgreSQL",
+          "        env:",
+          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
+          "          PSQL: docker exec -i postgres psql",
+          "          PG_DUMP: docker exec postgres pg_dump",
+          "        run: |",
+          ...files.map((file) => `          test -f packages/database/${file}`),
+          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
+        ].join("\n"),
+      ),
+      "Test Packages must run the baselines and drift files and fail on a missing match",
+    );
+  });
+
   it("advisory jobs cover local env, CI config, and agent-db", async () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(jobBlock(test, "local-env"), /run: pnpm local-env:test\n/);
@@ -458,6 +482,15 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.ok(step, `missing step ${name}`);
       assert.match(step[1], command, `step ${name} runs the wrong command`);
     }
+  });
+
+  it("installs workspace dependencies before type-aware Biome lint", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    assert.match(
+      jobBlock(ci, "biome"),
+      /^ {8}run: pnpm install --frozen-lockfile\n[\s\S]*?^ {8}run: pnpm check$/m,
+      "Type-aware lint needs an unfiltered install to resolve workspace imports",
+    );
   });
 
   it("reads the JS path filters from one shared file", async () => {

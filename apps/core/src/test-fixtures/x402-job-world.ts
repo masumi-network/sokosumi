@@ -11,6 +11,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { ok } from "neverthrow";
 import { privateKeyToAccount } from "viem/accounts";
 import { type Mock, vi } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 
 export const ORIGIN = "https://example.com";
 export const SETUP_TIMEOUT = 60_000;
@@ -27,7 +28,7 @@ export const PAYER = privateKeyToAccount(`0x${"01".repeat(32)}`);
 export const ASKED = 2_000_000n;
 export const RESOURCE = "https://agent.example.com/api/research";
 export const ANSWER = JSON.stringify({ summary: "x402 answer" });
-export const READINESS_KEY = "x402-buy-side-readiness";
+export const READINESS_KEY = readinessKey("mainnet", "x402");
 
 export async function load() {
   delete (globalThis as { coreDatabase?: unknown }).coreDatabase;

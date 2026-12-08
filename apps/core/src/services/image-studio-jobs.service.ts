@@ -69,6 +69,7 @@ import {
   requireProjectAccess,
   requireProjectAccessForUser,
 } from "@/lib/image-studio/access";
+import { judgeAdImage } from "@/lib/image-studio/ad-eval-judge";
 import {
   readStudioBlobToken,
   requireStudioBlobToken,
@@ -98,6 +99,10 @@ import {
 import { renderHeadlineMask } from "@/lib/image-studio/headline-mask";
 import { creditsPerImage } from "@/lib/image-studio/image-model";
 import {
+  judgePreview,
+  judgeReferenceSheet,
+} from "@/lib/image-studio/judge-preview";
+import {
   composeStudioProductCutout,
   validateStudioProductCutout,
 } from "@/lib/image-studio/product-cutout";
@@ -113,6 +118,10 @@ import {
   STUDIO_PROMPT_ASSEMBLY_VERSION,
   studioBrandPromptBlock,
 } from "@/lib/image-studio/studio-brand";
+import {
+  type StudioQaState,
+  selectStudioImage,
+} from "@/lib/image-studio/studio-self-qa";
 import {
   buildTalkingVideoBrollInput,
   buildTalkingVideoCaptionInput,
@@ -339,6 +348,7 @@ export const DEFAULT_SETTINGS: ImageJobSettings = {
 };
 
 export interface CreateImageJobInput {
+  studioQaBrief?: string;
   route?: ImageStudioRoute;
   experimentArm?: StudioRouterArm;
   modelId?: string;
@@ -842,6 +852,11 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           : {}),
         settings: jsonInput({
           ...input.settings,
+          ...(input.studioQaBrief &&
+          process.env.STUDIO_IMAGE_SELF_QA === "1" &&
+          !benchmarkLane
+            ? { studioQaBrief: input.studioQaBrief }
+            : {}),
           ...(input.route && { route: input.route }),
           ...(input.experimentArm && { experimentArm: input.experimentArm }),
           ...(input.preparePrompt ? { promptPending: true } : {}),
@@ -3873,6 +3888,135 @@ async function storeMedia(
   }
 }
 
+async function settleStudioQa(
+  job: ProjectImageJob,
+  lease: string,
+  organizationId: string | null,
+  first: FalMedia,
+) {
+  // Read after acquiring the lease: a concurrent webhook may have loaded an older phase.
+  const current = await prisma.projectImageJob.findFirstOrThrow({
+    where: { id: job.id, settleLeaseOwner: lease },
+    select: { settings: true },
+  });
+  const settings = readSettingsRecord(current.settings);
+  const snapshot = await prisma.projectImagePromptSnapshot.findUnique({
+    where: { jobId: job.id },
+  });
+  const brief = String(settings.studioQaBrief ?? job.prompt);
+  return await selectStudioImage(
+    first,
+    settings.studioQa as StudioQaState | undefined,
+    {
+      imageEstimateUsd: convertCentsToCredits(job.chargedCents ?? 0n) / 100,
+      async checkpoint(state) {
+        const updated = await prisma.projectImageJob.updateMany({
+          where: {
+            id: job.id,
+            settleLeaseOwner: lease,
+            status: { in: [...LIVE_STATUSES] },
+          },
+          data: {
+            settings: jsonInput({
+              ...settings,
+              studioQa: {
+                ...state,
+                totalLatencyMs: Date.now() - job.createdAt.getTime(),
+              },
+            }),
+            settleLeaseAt: new Date(),
+          },
+        });
+        if (!updated.count)
+          throw new Error("Studio QA settlement lease expired");
+      },
+      async score(url) {
+        const refs: Uint8Array[] = [];
+        const roles: ("parent" | "sku")[] = [];
+        for (const id of job.referenceAssetIds) {
+          const asset = await prisma.projectImageAsset.findFirstOrThrow({
+            where: { id, projectId: job.projectId },
+            select: { blobPathname: true },
+          });
+          refs.push(
+            await readAssetBytes(
+              asset.blobPathname,
+              LIMITS.IMAGE_STUDIO_MAX_REFERENCE_BYTES,
+            ),
+          );
+          roles.push("parent");
+        }
+        for (const id of job.referenceFileIds.slice(
+          job.brandReferenceCount ?? 0,
+        )) {
+          const photo = await downloadStudioFileReference(job.workspaceId, id, {
+            userId: job.requestedByUserId,
+            organizationId,
+            kind: automatedRequestKind(job.idempotencyKey),
+          });
+          refs.push(photo.bytes);
+          roles.push("sku");
+        }
+        const media = await downloadMedia(
+          url,
+          LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
+        );
+        const result = await judgeAdImage({
+          image: await judgePreview(media.bytes),
+          referenceImage: await judgeReferenceSheet(refs),
+          referencePanels: roles.length ? roles : undefined,
+          finalPrompt: brief,
+          brandLook:
+            snapshot?.brandLook ?? (await loadStudioBrand(job.projectId)).look,
+          headline: job.exportHeadline,
+          conciseReasons: true,
+        });
+        return {
+          verdict: result.judge,
+          model: result.judgeModel,
+          costUsd:
+            result.costUsdMicros === null
+              ? null
+              : Number(result.costUsdMicros) / 1e6,
+          latencyMs: result.latencyMs,
+        };
+      },
+      async submit(critique) {
+        const brand = await loadStudioBrand(job.projectId);
+        const prompt =
+          (snapshot?.finalPrompt ?? job.prompt) +
+          "\n\nKeep the original brief, copy and references. Correct these visible defects in this remake: " +
+          critique;
+        const input = buildFalInput(
+          {
+            ...readSettings(job.settings),
+            prompt,
+            seed: null,
+            imageUrls: await buildReferenceUrls(job, organizationId),
+            brandColors: brand.look?.colors ?? brand.designColors,
+          },
+          job.model,
+        );
+        const outcome = await submitToQueue({
+          model: job.model,
+          input,
+          webhookUrl: null,
+        });
+        return outcome.kind === "queued" ? outcome.requestId : null;
+      },
+      async poll(requestId) {
+        const request = { model: job.model, requestId };
+        const status = await fetchQueueStatus(request);
+        if (status.kind === "error") return null;
+        if (status.kind !== "completed") return "pending";
+        const result = await fetchQueueResult(request);
+        if (result.kind === "media") return result.media[0] ?? null;
+        return result.kind === "error" ? null : "pending";
+      },
+    },
+  );
+}
+
 async function storeLiveMedia(
   scope: MainnetScope,
   candidate: ProjectImageJob,
@@ -3980,6 +4124,31 @@ async function storeLiveMedia(
     // and the next reconcile settles the image that was already paid for.
     await noteUnreachable(job.id, "image storage is not configured", "storage");
     return;
+  }
+
+  if (
+    process.env.STUDIO_IMAGE_SELF_QA === "1" &&
+    typeof readSettingsRecord(job.settings).studioQaBrief === "string" &&
+    !video &&
+    !job.exportHeadline &&
+    !job.useProductCutout &&
+    !isRealisticRender(job) &&
+    job.model !== RECRAFT_VECTOR_ENDPOINT &&
+    !isEvalStubSource(sourceUrl) &&
+    !(await isEvalWorkspaceNow(prisma, job.workspaceId))
+  ) {
+    const chosen = await settleStudioQa(job, lease, project.organizationId, {
+      url: sourceUrl,
+      width: mediaInfo?.width ?? null,
+      height: mediaInfo?.height ?? null,
+      contentType: mediaInfo?.contentType ?? null,
+    });
+    if (!chosen) {
+      await releaseSettlementLease(job.id, lease);
+      return;
+    }
+    sourceUrl = chosen.url;
+    mediaInfo = chosen;
   }
 
   const talking =

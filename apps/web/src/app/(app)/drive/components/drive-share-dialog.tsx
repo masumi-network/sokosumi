@@ -17,8 +17,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useClipboard } from "@/hooks/effects/use-clipboard";
 import { useDriveShareLoader } from "@/hooks/effects/use-drive-share-loader";
+import { useClipboard } from "@/hooks/use-clipboard";
 import {
   type DriveShareTarget,
   driveShareUrl,

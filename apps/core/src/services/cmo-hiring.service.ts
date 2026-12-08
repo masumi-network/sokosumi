@@ -14,8 +14,14 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
-import { hasCmoVipTableAccess } from "@/helpers/cmo-waitlist";
-import { isOnEmailAllowlist } from "@/helpers/email-allowlist";
+import {
+  hasCmoVipEmailAccess,
+  hasCmoVipTableAccess,
+} from "@/helpers/cmo-waitlist";
+import {
+  emailMatchesAllowlist,
+  isOnEmailAllowlist,
+} from "@/helpers/email-allowlist";
 import { getUserWorkspace } from "@/helpers/user-workspaces";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
@@ -832,6 +838,18 @@ export async function mayHireCuso(userId: string): Promise<boolean> {
     return true;
   }
   return await hasCmoVipTableAccess(userId);
+}
+
+/**
+ * Whether this email address is on the CMO invite allowlist
+ * (`CMO_HIRE_ALLOWLIST`) or holds an active VIP waitlist invite, for
+ * unauthenticated pre-account registration flows (`cuso_register`).
+ */
+export async function mayHireCusoEmail(rawEmail: string): Promise<boolean> {
+  if (emailMatchesAllowlist(rawEmail, getEnv().CMO_HIRE_ALLOWLIST)) {
+    return true;
+  }
+  return await hasCmoVipEmailAccess(rawEmail);
 }
 
 /**

@@ -52,7 +52,7 @@ const DYNAMIC_NAMESPACES: Record<string, DynamicNamespace> = {
   "components/vendor-grants/vendor-grant-vendor-list.tsx": {
     passedAs: "namespace",
   },
-  "hooks/effects/use-files-archive-download.ts": {
+  "hooks/use-files-archive-download.ts": {
     passedAs: "useFilesArchiveDownload",
     always: ["Components.FilesArchive"],
   },
