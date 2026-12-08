@@ -11997,6 +11997,7 @@
       }
     },
     "SokoBot": {
+      "loading": "Soko Bot wird geladen…",
       "Metadata": {
         "title": "Persönlicher Assistent",
         "description": "Dein Soko Bot: ein persönlicher Projektmanager, der Tasks an Coworker delegiert und Agents für Jobs beauftragt."

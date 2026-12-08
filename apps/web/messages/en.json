@@ -11997,6 +11997,7 @@
       }
     },
     "SokoBot": {
+      "loading": "Loading Soko Bot…",
       "Metadata": {
         "title": "Personal assistant",
         "description": "Your Soko Bot: a personal project manager that delegates tasks to coworkers and hires agents to run jobs."

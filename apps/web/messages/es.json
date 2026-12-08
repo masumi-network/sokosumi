@@ -11997,6 +11997,7 @@
       }
     },
     "SokoBot": {
+      "loading": "Cargando Soko Bot…",
       "Metadata": {
         "title": "Asistente personal",
         "description": "Tu Soko Bot: un gestor de proyectos personal que delega Tasks a Coworkers y contrata Agents para ejecutar Jobs."
