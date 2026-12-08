@@ -73,6 +73,7 @@ import { cmoV29 } from "./cmo-v29.js";
 import { cmoV30 } from "./cmo-v30.js";
 import { cmoV31 } from "./cmo-v31.js";
 import { cmoV32 } from "./cmo-v32.js";
+import { cmoV33 } from "./cmo-v33.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -216,10 +217,11 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV30,
   cmoV31,
   cmoV32,
+  cmoV33,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
-export const CMO_SOKO_BOT_VERSION_ID = cmoV32.id;
+export const CMO_SOKO_BOT_VERSION_ID = cmoV33.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
  * moved, so finding one means any of these, never only the newest.

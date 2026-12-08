@@ -293,7 +293,9 @@ export const EVAL_CASES: readonly EvalCase[] = [
                               scenario.id === "cmo-daily-run-watch" ||
                               scenario.id ===
                                 "cmo-owner-cancels-unsent-posts" ||
-                              scenario.id === "cmo-member-cancels-unsent-posts"
+                              scenario.id ===
+                                "cmo-member-cancels-unsent-posts" ||
+                              scenario.id === "cmo-owner-clears-calendar"
                             ? "cmo-weekly-review"
                             : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
                               ? "cmo-ab-linkedin"
