@@ -56,3 +56,20 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 | `pnpm --filter core write-openapi-snapshot`             | Builds Core's workspace dependencies through turbo, then writes `packages/core-client/openapi-core.snapshot.json` (gitignored) from the in-memory v1 router for `openapi-ts` |
 | `pnpm --filter @sokosumi/core-client generate:snapshot` | Runs the snapshot script + regenerates `packages/core-client/src/generated` (no running Core server)                                                                         |
 | `pnpm --filter @sokosumi/core-client generate`          | Regenerates the Core client from `http://localhost:8787/v1/openapi.json` (Core must be running)                                                                              |
+
+## Hono CLI
+
+`@hono/cli` is a Core dev dependency. It runs the app in process through `app.request()` and prints JSON, so it needs no server and no port. From `apps/core`:
+
+```bash
+pnpm hono routes scripts/hono-cli-app.ts
+pnpm hono request /health scripts/hono-cli-app.ts
+pnpm hono snapshot scripts/hono-cli-app.ts > /tmp/before.jsonl
+pnpm hono batch - scripts/hono-cli-app.ts < /tmp/before.jsonl
+```
+
+- **Always pass `scripts/hono-cli-app.ts`.** `src/index.ts` only starts the Node server, and `src/api.ts` default-exports `{ fetch }` for Vercel, not the Hono app. Without the file argument the CLI fails with `INVALID_APP`.
+- **Keep the `pnpm hono` script.** It adds `--import tsx`. The CLI bundles its file argument into one ESM module, and Core's CommonJS dependencies (`dotenv`, `@vercel/oidc`) fail in that bundle with `Dynamic require of "fs" is not supported`. The entry imports `src/api.ts` by a runtime path so tsx loads Core unbundled. Do not chase `-e <package>` externals instead.
+- **It runs on the unit-test env only.** The entry overwrites every key in `src/test/env-defaults.ts` before Core loads and refuses to run when `VERCEL_ENV` is set. Never export production credentials into its shell. Database routes answer as they do without a database (401, 503), so use it for routing, auth, validation and error shapes, not data.
+- **Logs share stdout.** evlog writes to stdout before the CLI's JSON. Read from the first line that starts with `{`.
+- **To check a dependency upgrade, snapshot and replay.** `hono diff` runs both sides on the same `node_modules`, so it cannot see a package bump. Run `hono snapshot` on one version, install the other, run `hono batch -` with the lines, and compare the step results after removing `meta.timestamp` and `meta.requestId`. Batch steps carry no response headers; check headers with `hono request -i --plain`. For the OpenAPI document, compare `packages/core-client/openapi-core.snapshot.json` from `generate:snapshot` before and after.
