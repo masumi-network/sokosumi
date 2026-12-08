@@ -364,6 +364,7 @@ async function runX402ChargePhase(
         normalized.accepts,
         agent.paymentSources,
         network,
+        { ignoreOtherPayTo: true },
       );
 
       // The chain names the payment's Network: a header that names the other

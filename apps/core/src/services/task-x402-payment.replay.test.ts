@@ -14,7 +14,6 @@ import {
   BASE_SEPOLIA,
   captureThrow,
   createTx,
-  OTHER_PAY_TO,
   PAY_TO,
   PAYMENT_ID,
   paymentRequired,
@@ -360,7 +359,7 @@ describe("resolveExistingPayment", () => {
     expect(err.cause?.kind).toBe("x402_payment_key_reused");
   });
 
-  it("rejects a VERIFIED replay with a poisoned sibling on the stored pair", async () => {
+  it("rejects a VERIFIED replay with a same-payTo price variant on the stored pair", async () => {
     const tx = createTx(null);
     const storedEntry = {
       scheme: "exact",
@@ -369,6 +368,7 @@ describe("resolveExistingPayment", () => {
       amount: "250000",
       payTo: PAY_TO,
       maxTimeoutSeconds: 60,
+      extra: { name: "USDC", version: "2" },
     };
     const err = await captureThrow(
       resolveExistingPayment(
@@ -378,14 +378,7 @@ describe("resolveExistingPayment", () => {
           xPaymentHeader: STORED_PAYMENT_HEADER,
         }),
         replayInput({
-          accepts: [
-            storedEntry,
-            {
-              ...storedEntry,
-              amount: "999999999",
-              payTo: OTHER_PAY_TO,
-            },
-          ],
+          accepts: [storedEntry, { ...storedEntry, amount: "999999999" }],
           readySources: [],
         }),
         TASK_OWNER_ID,
@@ -559,7 +552,7 @@ describe("resolveExistingPayment", () => {
     expect(tx.taskX402Payment.update).not.toHaveBeenCalled();
   });
 
-  it("rejects a poisoned sibling as a reused key BEFORE any catalog read", async () => {
+  it("rejects a same-payTo price variant as a reused key BEFORE any catalog read", async () => {
     // The tx has NO listed agent: if the resolver consulted the catalog
     // before proving the demand, this would answer the held 502. The
     // key-reused answer proves the catalog-free fingerprint proof ran first.
@@ -583,7 +576,7 @@ describe("resolveExistingPayment", () => {
               network: BASE_SEPOLIA,
               asset: USDC,
               amount: "999999999",
-              payTo: OTHER_PAY_TO,
+              payTo: PAY_TO,
               maxTimeoutSeconds: 60,
             },
           ],

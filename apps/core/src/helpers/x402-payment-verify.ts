@@ -140,14 +140,15 @@ function findRegisteredMatch(
  *
  * Every caller forwards `entry` alone (`narrowOrThrow`). By default the
  * verifier still refuses a 402 whose same-(network, asset) entries disagree
- * on payTo or amount: the task payment replay proof
- * (`suppliedDemandReproducesStored`) needs every same-pair entry to keep the
- * stored payTo and amount, so the task paths keep that default.
+ * on payTo or amount.
  *
  * `ignoreOtherPayTo: true` skips same-pair entries for a different payTo
  * (Exa's 402 offers one pair to two recipients). Same-payTo entries must still
- * agree on amount. Only a caller that never re-signs from a stored demand may
- * pass it; there, narrowing is the only pre-sign fence against those entries.
+ * agree on amount. Every caller passes it today: the Job hire and both Task
+ * payment paths. Narrowing is then the only pre-sign fence against those
+ * entries. A caller that re-signs from a stored demand must skip them in its
+ * replay proof too (`suppliedDemandReproducesStored`), or a same-key replay
+ * of such a 402 answers "use a new idempotencyKey" and can charge twice.
  */
 export function verifyX402DemandAgainstAgentSources(
   accepts: readonly X402PaymentRequirements[],
