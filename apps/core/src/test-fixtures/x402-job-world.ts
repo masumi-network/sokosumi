@@ -293,8 +293,15 @@ export function createWorld(loaded: Loaded) {
       made.taskIds.push(task.id);
       return { taskId: task.id, token };
     },
-    /** A listed x402 Agent for RESOURCE, buy-side ready on Base USDC. */
-    async agent(pricingType: "FIXED" | "DYNAMIC" = "FIXED") {
+    /**
+     * A listed x402 Agent, buy-side ready on Base USDC. Its one source is for
+     * `resource`, or for every resource on its origin when null.
+     */
+    async agent(
+      pricingType: "FIXED" | "DYNAMIC" = "FIXED",
+      resource: string | null = RESOURCE,
+      x402ResourcesUrl = "https://agent.example.com/.well-known/x402",
+    ) {
       const kept = await prisma.syncMetadata.findUnique({
         where: { key: READINESS_KEY },
       });
@@ -341,7 +348,7 @@ export function createWorld(loaded: Loaded) {
           lastUptimeCheck: new Date(),
           uptimeCount: 1,
           uptimeCheckCount: 1,
-          x402ResourcesUrl: "https://agent.example.com/.well-known/x402",
+          x402ResourcesUrl,
           pricing: { create: { id: pricingId, pricingType: "UNKNOWN" } },
           paymentSources: {
             create: {
@@ -351,7 +358,7 @@ export function createWorld(loaded: Loaded) {
               scheme: "exact",
               payTo: PAY_TO,
               address: USDC,
-              resource: RESOURCE,
+              resource,
               pricingType,
               ...(pricingType === "FIXED" && {
                 amounts: {
