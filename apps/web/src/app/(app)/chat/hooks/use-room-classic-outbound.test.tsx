@@ -165,15 +165,23 @@ describe("useRoomClassicOutbound", () => {
 
   it("replaces the pending shell with the confirmed server row in place", async () => {
     const sent = deferSend();
+    vi.mocked(sendRoomMessageAction).mockReturnValue(new Promise(() => {}));
     const { harness } = setup();
-    act(() => harness.sendChannel("turn-1"));
+    act(() => {
+      harness.sendChannel("turn-1");
+      harness.sendChannel("turn-2");
+    });
     expect(harness.messages.map((row) => row.id)).toEqual([
       outboundLocalMessageId("turn-1"),
+      outboundLocalMessageId("turn-2"),
     ]);
 
     await act(async () => sent.resolve({ ok: true, value: serverRow("m-1") }));
 
-    expect(harness.messages.map((row) => row.id)).toEqual(["m-1"]);
+    expect(harness.messages.map((row) => row.id)).toEqual([
+      "m-1",
+      outboundLocalMessageId("turn-2"),
+    ]);
     expect(readClientTurnId(harness.messages[0]!)).toBe("turn-1");
   });
 
