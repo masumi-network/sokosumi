@@ -80,7 +80,7 @@ export function CalendarAgenda({
     >
       <div className="mx-auto max-w-3xl">
         {plans.length === 0 ? (
-          <div className="text-muted-foreground p-10 text-center text-sm">
+          <div className="text-muted-foreground p-10 text-center text-sm text-pretty">
             {empty}
           </div>
         ) : null}
@@ -127,23 +127,23 @@ export function CalendarAgenda({
                     >
                       <button
                         aria-pressed={entry.id === selectedId}
-                        className="grid min-w-0 flex-1 grid-cols-[3.75rem_1fr] items-center gap-2 rounded-md px-2 py-1.5 text-start md:grid-cols-[4rem_1fr] md:gap-3"
+                        className="grid min-w-0 flex-1 grid-cols-[3.75rem_1fr] items-start gap-2 rounded-md px-2 py-1.5 text-start md:grid-cols-[4rem_1fr] md:items-center md:gap-3"
                         data-testid="calendar-agenda-row"
                         onClick={() => onSelect(entry)}
                         type="button"
                       >
-                        <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
+                        <span className="text-muted-foreground pt-0.5 text-xs whitespace-nowrap tabular-nums md:pt-0">
                           {isAllDay(entry)
                             ? t("week.allDay")
                             : time(entry.scheduledAt)}
                         </span>
                         <span className="min-w-0">
-                          <span className="flex items-center gap-2 text-sm font-medium">
+                          <span className="flex items-start gap-2 text-sm font-medium md:items-center">
                             <i
                               aria-hidden
-                              className="calendar-swatch inline-block size-2 shrink-0 rounded-xs"
+                              className="calendar-swatch mt-1.5 inline-block size-2 shrink-0 rounded-xs md:mt-0"
                             />
-                            <span className="truncate">
+                            <span className="min-w-0 break-words max-md:line-clamp-2 md:truncate">
                               {entryTitle(entry)}
                             </span>
                           </span>

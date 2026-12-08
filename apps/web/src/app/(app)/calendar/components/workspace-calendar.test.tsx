@@ -765,6 +765,9 @@ describe("WorkspaceCalendar", () => {
     const time = within(agenda).getAllByTestId("calendar-agenda-row")[0]!
       .firstElementChild!;
     expect(time).toHaveClass("whitespace-nowrap");
+    // On a phone the title takes up to two lines instead of cutting short.
+    const title = within(agenda).getByText("Board call");
+    expect(title).toHaveClass("max-md:line-clamp-2");
   });
 
   it("calls an empty default calendar empty, not filtered", () => {
