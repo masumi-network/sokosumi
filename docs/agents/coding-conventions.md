@@ -37,7 +37,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.
 - **Dead exports.** Check runtime callers before removing an export, including dynamic imports and package entry points that can escape a symbol search. Keep test-only aliases in tests and preserve assertions on production behavior.
-- **Replacements delete what they replace.** The change that swaps out a page, flow or caller also removes the stylesheet, script, route handler, prop and dependency only the old one used. A test that is the sole caller does not keep them alive.
+- **Replacements delete what they replace.** The change that swaps out a page, flow or caller also removes the stylesheet, script, route handler, prop and dependency only the old one used. A test that is the sole caller does not keep them alive. Search the whole repository for a file's name before deleting it: docs and build recipes in other workspaces can use it as input.
 - **Promise ownership.** Return or await promises so the caller can handle failures. Handle background rejections where the work starts, clear failed cached initializations so callers can retry, and deliver upstream read failures to the stream consumer.
 
 ### Linting & Formatting

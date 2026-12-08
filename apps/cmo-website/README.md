@@ -27,6 +27,8 @@ are not served.
   theme toggle.
 - `assets/cuso/`: Cuso's poses, share cards and animations (`anim/`).
 - `assets/`: also the logos (`assets/logo/`) and icons.
+  `fonts/inter-variable.woff2` is not loaded by the site; keep it as the source
+  for the MCP UI font subset (`packages/mcp-ui/src/shell/fonts/README.md`).
   The logos and `icon.svg` are copied unchanged from the
   [Masumi Family Brand Guide](https://github.com/masumi-network/Masumi-Family-Brand-Guide)
   (`logos/cmo-xyz/`); use each only on its approved background.
