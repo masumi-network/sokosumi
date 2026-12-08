@@ -201,7 +201,8 @@ function ParkedChannelsCard({
       <div className="today-section-head">
         <h2 id="today-parked">More channels planned</h2>
         <span className="note num">
-          {total === 1 ? "1 post" : `${total} posts`} · 0 credits used
+          {total === 1 ? "1 post" : `${total} posts`} · no credits spent until
+          connected
         </span>
       </div>
       <p className="note">

@@ -278,7 +278,7 @@ export function CalendarPage({
           `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
         ]),
     ...(parkedTotal > 0
-      ? [`${parkedTotal} waiting to connect (0 credits)`]
+      ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
       : []),
     ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
     ...(beyond.size > 0

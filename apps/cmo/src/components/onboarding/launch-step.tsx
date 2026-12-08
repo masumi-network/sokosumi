@@ -430,7 +430,7 @@ export function LaunchStep({
         term: "Parked for later",
         value:
           parkedCount > 0
-            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (0 credits until connected)`
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (no credits spent until connected)`
             : "",
       },
       {
@@ -573,10 +573,10 @@ export function LaunchStep({
                               ? `At least ${plannedCount} posts a month · generates right away`
                               : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
                           : plannedCount === 0
-                            ? "Parked until connected (0 credits)"
+                            ? "Paused until connected (no credits spent)"
                             : floor
-                              ? `At least ${plannedCount} posts parked until connected (0 credits)`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} parked until connected (0 credits)`}
+                              ? `At least ${plannedCount} posts paused until connected (no credits spent)`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
                     </p>
                   </div>
                   {key === "seo" ? (
