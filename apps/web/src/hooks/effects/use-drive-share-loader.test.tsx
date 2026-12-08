@@ -33,13 +33,18 @@ describe("useDriveShareLoader", () => {
     vi.resetAllMocks();
   });
 
-  it("loads the share for item, resets password on item change, and reads loadFailedMessage through the caller ref", async () => {
+  it("loads the share for item, resets password on item change, and does not refetch when loadFailedMessage changes", async () => {
     fetchDriveShareMock.mockResolvedValue(SHARE);
-    const loadFailedMessage = { current: "Failed" };
 
     const { result, rerender } = renderHook(
-      ({ item }) => useDriveShareLoader(item, STORE, loadFailedMessage),
-      { initialProps: { item: ITEM as typeof ITEM | null } },
+      ({ item, loadFailedMessage }) =>
+        useDriveShareLoader(item, STORE, loadFailedMessage),
+      {
+        initialProps: {
+          item: ITEM as typeof ITEM | null,
+          loadFailedMessage: "Failed",
+        },
+      },
     );
 
     await waitFor(() => expect(result.current.share).toEqual(SHARE));
@@ -50,8 +55,7 @@ describe("useDriveShareLoader", () => {
     });
     expect(result.current.password).toBe("secret");
 
-    loadFailedMessage.current = "Updated failure message";
-    rerender({ item: ITEM });
+    rerender({ item: ITEM, loadFailedMessage: "Updated failure message" });
     expect(fetchDriveShareMock).toHaveBeenCalledTimes(1);
 
     const nextItem = {
@@ -59,23 +63,33 @@ describe("useDriveShareLoader", () => {
       name: "notes.md",
     };
     fetchDriveShareMock.mockResolvedValueOnce(null);
-    rerender({ item: nextItem });
+    rerender({ item: nextItem, loadFailedMessage: "Updated failure message" });
 
     await waitFor(() => expect(result.current.share).toBeNull());
     expect(result.current.password).toBe("");
     expect(fetchDriveShareMock).toHaveBeenCalledTimes(2);
   });
 
-  it("toasts loadFailedMessage.current and falls back to null when loading fails", async () => {
-    fetchDriveShareMock.mockRejectedValueOnce(new Error("boom"));
-    const loadFailedMessage = { current: "Could not load link" };
+  it("toasts the latest loadFailedMessage and falls back to null when loading fails", async () => {
+    const pending = Promise.withResolvers<DriveShare | null>();
+    fetchDriveShareMock.mockReturnValueOnce(pending.promise);
 
-    const { result } = renderHook(() =>
-      useDriveShareLoader(ITEM, STORE, loadFailedMessage),
+    const { result, rerender } = renderHook(
+      ({ loadFailedMessage }) =>
+        useDriveShareLoader(ITEM, STORE, loadFailedMessage),
+      { initialProps: { loadFailedMessage: "Could not load link" } },
     );
 
+    rerender({ loadFailedMessage: "Updated failure message" });
+    expect(fetchDriveShareMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.reject(new Error("boom"));
+      await pending.promise.catch(() => {});
+    });
+
     await waitFor(() => expect(result.current.share).toBeNull());
-    expect(toastErrorMock).toHaveBeenCalledWith("Could not load link");
+    expect(toastErrorMock).toHaveBeenCalledWith("Updated failure message");
   });
 
   it("aborts the in-flight request on unmount and suppresses late failure toasts", async () => {
@@ -87,10 +101,9 @@ describe("useDriveShareLoader", () => {
         return pending.promise;
       },
     );
-    const loadFailedMessage = { current: "Could not load link" };
 
     const { unmount } = renderHook(() =>
-      useDriveShareLoader(ITEM, STORE, loadFailedMessage),
+      useDriveShareLoader(ITEM, STORE, "Could not load link"),
     );
 
     expect(capturedSignal).toBeDefined();

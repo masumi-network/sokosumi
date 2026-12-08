@@ -10166,7 +10166,7 @@ export type ProjectTrendBreakout = {
     primaryMultiple: number | null;
     breakoutScore: number | null;
     isBreakout: boolean;
-    sourceScope: 'watchlist' | 'niche_peer';
+    sourceScope: 'watchlist' | 'niche_peer' | 'global_platform';
     account: ProjectTrendBreakoutAccount;
     pattern: ProjectTrendPattern | null;
 };
@@ -16355,6 +16355,494 @@ export type AskDataRoomQuestionRequest = {
     body: string;
 };
 
+export type SharedCmoStrategy = {
+    businessName: string;
+    websiteUrl: string;
+    brandSummary: string | null;
+    gtmModel: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media' | null;
+    alternatives: Array<{
+        name: string;
+        url?: string;
+        note?: string;
+    }>;
+    approved: boolean;
+    createdAt: Date;
+    strategy: CmoPlan;
+};
+
+export type CmoPlan = {
+    month: string;
+    summary: string;
+    why?: string;
+    goals: Array<string>;
+    audience?: string;
+    contentLanguage?: string;
+    positioning?: string;
+    pillars: Array<{
+        name: string;
+        share: number;
+        why?: string;
+    }>;
+    channels: Array<{
+        channel: string;
+        cadence: string;
+        why?: string;
+        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
+        buyer?: string;
+        setByOwner?: boolean;
+    }>;
+    idea?: {
+        who: string;
+        position: string;
+        attract: string;
+        offer: string;
+        sentence: string;
+    };
+    alternatives?: Array<{
+        sentence: string;
+        why: string;
+    }>;
+    ladder?: {
+        entry?: {
+            what: string;
+            why?: string;
+        };
+        core: {
+            what: string;
+            why?: string;
+        };
+        next?: {
+            what: string;
+            why?: string;
+        };
+    };
+    pace?: {
+        level: 'steady' | 'active' | 'all_in';
+        why: string;
+        perWeek: number;
+        setByOwner?: boolean;
+    };
+    ads?: {
+        monthly: number;
+        currency: string;
+        expect: string;
+        without: string;
+        setByOwner?: boolean;
+        suggest?: {
+            channel: string;
+            monthly: number;
+        };
+    };
+    beforeAfter?: Array<{
+        channel: string;
+        before: string;
+        after: string;
+    }>;
+    improvements?: Array<{
+        area: 'landing' | 'pricing' | 'checkout' | 'site' | 'seo' | 'product';
+        now?: string;
+        idea: string;
+        why: string;
+        url?: string;
+    }>;
+    start?: {
+        working?: Array<{
+            text: string;
+            basis?: 'fact' | 'assumption';
+        }>;
+        gaps?: Array<{
+            text: string;
+            basis?: 'fact' | 'assumption';
+        }>;
+        resources?: Array<{
+            text: string;
+            basis?: 'fact' | 'assumption';
+        }>;
+    };
+    objective?: {
+        outcome?: string;
+        metric?: string;
+        baseline?: string;
+        baselineBasis?: 'fact' | 'assumption';
+        target?: string;
+        why?: string;
+    };
+    barrier?: {
+        kind: 'awareness' | 'understanding' | 'trust' | 'switching';
+        text: string;
+    };
+    mix?: Array<{
+        approach: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        share: number;
+        why: string;
+    }>;
+    focus?: {
+        segment: string;
+        problem: string;
+        trigger?: string;
+        objections?: Array<string>;
+        where?: Array<string>;
+    };
+    offer?: {
+        what: string;
+        why: string;
+        proof?: Array<string>;
+        action: string;
+    };
+    campaigns?: Array<{
+        id: string;
+        name: string;
+        message: string;
+        audience?: string;
+        offer?: string;
+        channels?: Array<string>;
+        assets?: Array<string>;
+        start: string;
+        end: string;
+        budget?: string;
+        metric: string;
+    }>;
+    funnel?: Array<{
+        stage: 'awareness' | 'interest' | 'desire' | 'action' | 'consideration' | 'conversion' | 'loyalty';
+        name?: string;
+        goal: string;
+        cusoDoes?: string;
+        youDo?: string;
+        channels?: Array<string>;
+        metric: string;
+        target?: string;
+        owner?: 'cuso' | 'you' | 'shared';
+        plays?: Array<{
+            channel: string;
+            what: string;
+            cadence?: string;
+        }>;
+        measure?: {
+            value?: string;
+            basis: 'measured' | 'estimated' | 'unknown';
+            source?: string;
+        };
+    }>;
+    leftOut?: Array<{
+        channel: string;
+        why: string;
+    }>;
+    proposals?: Array<{
+        channel: string;
+        why: string;
+        what: string;
+        perMonth: number;
+    }>;
+    journey?: Array<{
+        step: string;
+        fix?: string;
+    }>;
+    weeks?: Array<{
+        focus: string;
+        tasks?: Array<{
+            task: string;
+            owner: 'cuso' | 'you';
+            due?: string;
+            approval?: boolean;
+        }>;
+    }>;
+    budget?: {
+        total: string;
+        basis?: 'fact' | 'assumption';
+        lines?: Array<{
+            item: string;
+            amount: string;
+        }>;
+    };
+    measurement?: {
+        primary: string;
+        supporting?: Array<string>;
+        tracking?: Array<string>;
+        rules?: Array<{
+            when: string;
+            then: string;
+        }>;
+        sourceOfTruth?: string;
+        experiment?: {
+            change: string;
+            expect: string;
+            judge: string;
+        };
+        experiments?: Array<{
+            change: string;
+            expect: string;
+            judge: string;
+        }>;
+    };
+    openQuestions?: Array<string>;
+    questions?: Array<{
+        id: string;
+        question: string;
+        statement: string;
+        answer?: 'yes' | 'no' | 'unsure';
+        note?: string;
+    }>;
+    calendar: Array<{
+        id: string;
+        date: string;
+        time?: string;
+        channel: string;
+        title: string;
+        format: string;
+        status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
+        hook?: string;
+        brief?: string;
+        draft?: string;
+        why?: string;
+        socialPostId?: string;
+        notSent?: string;
+        visual?: string;
+        visualFileIds?: Array<string>;
+        styleReferenceId?: string;
+        pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        headline?: string;
+        slides?: Array<string>;
+        slideHeadlines?: Array<string>;
+        script?: string;
+        presenter?: string;
+        voice?: string;
+        shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
+        hookLine?: string;
+        languageCode?: string;
+        alsoOn?: Array<string>;
+        videoOf?: string;
+        videoOfTalking?: boolean;
+        story?: string;
+        claim?: string;
+        imageFileId?: string;
+        slideFileIds?: Array<string>;
+        fileId?: string;
+        searchAd?: {
+            keywords: Array<string>;
+            headlines: Array<string>;
+            descriptions: Array<string>;
+            negativeKeywords?: Array<string>;
+            maxCpc?: number;
+            finalUrl: string;
+            path1?: string;
+            path2?: string;
+            location?: string;
+            language?: string;
+            callouts?: Array<string>;
+        };
+        adCampaign?: {
+            accountId: string;
+            campaignId: string;
+        };
+        taskId?: string;
+        campaignId?: string;
+        approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        pillar?: string;
+        stage?: 'awareness' | 'interest' | 'desire' | 'action';
+        mediaRegenVersion?: number;
+        mediaRegenNote?: string;
+    }>;
+    previews?: Array<{
+        kind: 'post' | 'ad' | 'seo' | 'newsletter';
+        channel: string;
+        title: string;
+        body: string;
+    }>;
+    changes?: Array<string>;
+    fitted?: Array<string>;
+    monthWriter?: {
+        state: 'examples' | 'writing' | 'written' | 'stopped';
+        level?: 'steady' | 'active' | 'all_in';
+        start?: string;
+        attempts?: number;
+        startedAt?: string;
+        endedAt?: string;
+        error?: string;
+        costUsd?: number;
+        floorAlertAt?: string;
+    };
+    applyLog?: {
+        baseVersionId: string;
+        baseUpdatedAt: string;
+        candidateDigest?: string;
+        actorUserId?: string;
+        state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
+        startedAt: string;
+        updatedAt: string;
+        endedAt?: string;
+        ops?: Array<{
+            opId: string;
+            entryId: string;
+            kind: 'move' | 'update' | 'cancel' | 'create' | 'swap';
+            postId: string | null;
+            prior: {
+                status: string;
+                scheduledAt: string | null;
+                timezone?: string | null;
+                text: string;
+                media?: string;
+                planning: string | null;
+                socialConnectionId: string | null;
+                scheduledByUserId?: string | null;
+                scheduledByCoworkerId?: string | null;
+                nextAttemptAt?: string | null;
+                revision: number;
+            } | null;
+            targetScheduledAt?: string | null;
+            copyPriors?: Array<{
+                postId: string;
+                status: string;
+                media: string;
+                planning: string | null;
+                scheduledByUserId: string | null;
+                scheduledByCoworkerId: string | null;
+                nextAttemptAt: string | null;
+                lastError?: string | null;
+                needsAttentionReason?: string | null;
+                revision: number;
+            }>;
+            quotePriors?: Array<{
+                postId: string;
+                scheduledAt: string | null;
+                targetScheduledAt: string;
+                nextAttemptAt: string | null;
+                revision: number;
+            }>;
+            flaggedQuotePriors?: Array<{
+                postId: string;
+                status: string;
+                nextAttemptAt: string | null;
+                lastError: string | null;
+                needsAttentionReason: string | null;
+                revision: number;
+            }>;
+            state: 'intent' | 'done' | 'refused';
+            reason?: string;
+            after?: {
+                revision: number | null;
+                postId: string | null;
+                createdRevision?: number | null;
+                copies?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        media: string;
+                        planning: string | null;
+                        scheduledByUserId: string | null;
+                        scheduledByCoworkerId: string | null;
+                        nextAttemptAt: string | null;
+                        lastError?: string | null;
+                        needsAttentionReason?: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    prior: {
+                        scheduledAt: string | null;
+                        targetScheduledAt: string;
+                        nextAttemptAt: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        nextAttemptAt: string | null;
+                        lastError: string | null;
+                        needsAttentionReason: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+            };
+            undone?: {
+                revision: number | null;
+                copies?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+            };
+        }>;
+    };
+    manualChannels?: Array<string>;
+    dismissedChannels?: Array<string>;
+    patched?: Array<{
+        id: string;
+        was: {
+            id: string;
+            date: string;
+            time?: string;
+            channel: string;
+            title: string;
+            format: string;
+            status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
+            hook?: string;
+            brief?: string;
+            draft?: string;
+            why?: string;
+            socialPostId?: string;
+            notSent?: string;
+            visual?: string;
+            visualFileIds?: Array<string>;
+            styleReferenceId?: string;
+            pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            headline?: string;
+            slides?: Array<string>;
+            slideHeadlines?: Array<string>;
+            script?: string;
+            presenter?: string;
+            voice?: string;
+            shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
+            hookLine?: string;
+            languageCode?: string;
+            alsoOn?: Array<string>;
+            videoOf?: string;
+            videoOfTalking?: boolean;
+            story?: string;
+            claim?: string;
+            imageFileId?: string;
+            slideFileIds?: Array<string>;
+            fileId?: string;
+            searchAd?: {
+                keywords: Array<string>;
+                headlines: Array<string>;
+                descriptions: Array<string>;
+                negativeKeywords?: Array<string>;
+                maxCpc?: number;
+                finalUrl: string;
+                path1?: string;
+                path2?: string;
+                location?: string;
+                language?: string;
+                callouts?: Array<string>;
+            };
+            adCampaign?: {
+                accountId: string;
+                campaignId: string;
+            };
+            taskId?: string;
+            campaignId?: string;
+            approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            pillar?: string;
+            stage?: 'awareness' | 'interest' | 'desire' | 'action';
+            mediaRegenVersion?: number;
+            mediaRegenNote?: string;
+        } | null;
+    }>;
+};
+
 export type PublicSharedResourceResponse = ({
     kind: 'job';
 } & PublicSharedJobResource) | ({
@@ -17223,479 +17711,6 @@ export type CmoBrandMedia = {
     };
 };
 
-export type CmoPlan = {
-    month: string;
-    summary: string;
-    why?: string;
-    goals: Array<string>;
-    audience?: string;
-    contentLanguage?: string;
-    positioning?: string;
-    pillars: Array<{
-        name: string;
-        share: number;
-        why?: string;
-    }>;
-    channels: Array<{
-        channel: string;
-        cadence: string;
-        why?: string;
-        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
-        buyer?: string;
-        setByOwner?: boolean;
-    }>;
-    idea?: {
-        who: string;
-        position: string;
-        attract: string;
-        offer: string;
-        sentence: string;
-    };
-    alternatives?: Array<{
-        sentence: string;
-        why: string;
-    }>;
-    ladder?: {
-        entry?: {
-            what: string;
-            why?: string;
-        };
-        core: {
-            what: string;
-            why?: string;
-        };
-        next?: {
-            what: string;
-            why?: string;
-        };
-    };
-    pace?: {
-        level: 'steady' | 'active' | 'all_in';
-        why: string;
-        perWeek: number;
-        setByOwner?: boolean;
-    };
-    ads?: {
-        monthly: number;
-        currency: string;
-        expect: string;
-        without: string;
-        setByOwner?: boolean;
-        suggest?: {
-            channel: string;
-            monthly: number;
-        };
-    };
-    beforeAfter?: Array<{
-        channel: string;
-        before: string;
-        after: string;
-    }>;
-    improvements?: Array<{
-        area: 'landing' | 'pricing' | 'checkout' | 'site' | 'seo' | 'product';
-        now?: string;
-        idea: string;
-        why: string;
-        url?: string;
-    }>;
-    start?: {
-        working?: Array<{
-            text: string;
-            basis?: 'fact' | 'assumption';
-        }>;
-        gaps?: Array<{
-            text: string;
-            basis?: 'fact' | 'assumption';
-        }>;
-        resources?: Array<{
-            text: string;
-            basis?: 'fact' | 'assumption';
-        }>;
-    };
-    objective?: {
-        outcome?: string;
-        metric?: string;
-        baseline?: string;
-        baselineBasis?: 'fact' | 'assumption';
-        target?: string;
-        why?: string;
-    };
-    barrier?: {
-        kind: 'awareness' | 'understanding' | 'trust' | 'switching';
-        text: string;
-    };
-    mix?: Array<{
-        approach: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        share: number;
-        why: string;
-    }>;
-    focus?: {
-        segment: string;
-        problem: string;
-        trigger?: string;
-        objections?: Array<string>;
-        where?: Array<string>;
-    };
-    offer?: {
-        what: string;
-        why: string;
-        proof?: Array<string>;
-        action: string;
-    };
-    campaigns?: Array<{
-        id: string;
-        name: string;
-        message: string;
-        audience?: string;
-        offer?: string;
-        channels?: Array<string>;
-        assets?: Array<string>;
-        start: string;
-        end: string;
-        budget?: string;
-        metric: string;
-    }>;
-    funnel?: Array<{
-        stage: 'awareness' | 'interest' | 'desire' | 'action' | 'consideration' | 'conversion' | 'loyalty';
-        name?: string;
-        goal: string;
-        cusoDoes?: string;
-        youDo?: string;
-        channels?: Array<string>;
-        metric: string;
-        target?: string;
-        owner?: 'cuso' | 'you' | 'shared';
-        plays?: Array<{
-            channel: string;
-            what: string;
-            cadence?: string;
-        }>;
-        measure?: {
-            value?: string;
-            basis: 'measured' | 'estimated' | 'unknown';
-            source?: string;
-        };
-    }>;
-    leftOut?: Array<{
-        channel: string;
-        why: string;
-    }>;
-    proposals?: Array<{
-        channel: string;
-        why: string;
-        what: string;
-        perMonth: number;
-    }>;
-    journey?: Array<{
-        step: string;
-        fix?: string;
-    }>;
-    weeks?: Array<{
-        focus: string;
-        tasks?: Array<{
-            task: string;
-            owner: 'cuso' | 'you';
-            due?: string;
-            approval?: boolean;
-        }>;
-    }>;
-    budget?: {
-        total: string;
-        basis?: 'fact' | 'assumption';
-        lines?: Array<{
-            item: string;
-            amount: string;
-        }>;
-    };
-    measurement?: {
-        primary: string;
-        supporting?: Array<string>;
-        tracking?: Array<string>;
-        rules?: Array<{
-            when: string;
-            then: string;
-        }>;
-        sourceOfTruth?: string;
-        experiment?: {
-            change: string;
-            expect: string;
-            judge: string;
-        };
-        experiments?: Array<{
-            change: string;
-            expect: string;
-            judge: string;
-        }>;
-    };
-    openQuestions?: Array<string>;
-    questions?: Array<{
-        id: string;
-        question: string;
-        statement: string;
-        answer?: 'yes' | 'no' | 'unsure';
-        note?: string;
-    }>;
-    calendar: Array<{
-        id: string;
-        date: string;
-        time?: string;
-        channel: string;
-        title: string;
-        format: string;
-        status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
-        hook?: string;
-        brief?: string;
-        draft?: string;
-        why?: string;
-        socialPostId?: string;
-        notSent?: string;
-        visual?: string;
-        visualFileIds?: Array<string>;
-        styleReferenceId?: string;
-        pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
-        headline?: string;
-        slides?: Array<string>;
-        slideHeadlines?: Array<string>;
-        script?: string;
-        presenter?: string;
-        voice?: string;
-        shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
-        hookLine?: string;
-        languageCode?: string;
-        alsoOn?: Array<string>;
-        videoOf?: string;
-        videoOfTalking?: boolean;
-        story?: string;
-        claim?: string;
-        imageFileId?: string;
-        slideFileIds?: Array<string>;
-        fileId?: string;
-        searchAd?: {
-            keywords: Array<string>;
-            headlines: Array<string>;
-            descriptions: Array<string>;
-            negativeKeywords?: Array<string>;
-            maxCpc?: number;
-            finalUrl: string;
-            path1?: string;
-            path2?: string;
-            location?: string;
-            language?: string;
-            callouts?: Array<string>;
-        };
-        adCampaign?: {
-            accountId: string;
-            campaignId: string;
-        };
-        taskId?: string;
-        campaignId?: string;
-        approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        pillar?: string;
-        stage?: 'awareness' | 'interest' | 'desire' | 'action';
-        mediaRegenVersion?: number;
-        mediaRegenNote?: string;
-    }>;
-    previews?: Array<{
-        kind: 'post' | 'ad' | 'seo' | 'newsletter';
-        channel: string;
-        title: string;
-        body: string;
-    }>;
-    changes?: Array<string>;
-    fitted?: Array<string>;
-    monthWriter?: {
-        state: 'examples' | 'writing' | 'written' | 'stopped';
-        level?: 'steady' | 'active' | 'all_in';
-        start?: string;
-        attempts?: number;
-        startedAt?: string;
-        endedAt?: string;
-        error?: string;
-        costUsd?: number;
-        floorAlertAt?: string;
-    };
-    applyLog?: {
-        baseVersionId: string;
-        baseUpdatedAt: string;
-        candidateDigest?: string;
-        actorUserId?: string;
-        state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
-        startedAt: string;
-        updatedAt: string;
-        endedAt?: string;
-        ops?: Array<{
-            opId: string;
-            entryId: string;
-            kind: 'move' | 'update' | 'cancel' | 'create' | 'swap';
-            postId: string | null;
-            prior: {
-                status: string;
-                scheduledAt: string | null;
-                timezone?: string | null;
-                text: string;
-                media?: string;
-                planning: string | null;
-                socialConnectionId: string | null;
-                scheduledByUserId?: string | null;
-                scheduledByCoworkerId?: string | null;
-                nextAttemptAt?: string | null;
-                revision: number;
-            } | null;
-            targetScheduledAt?: string | null;
-            copyPriors?: Array<{
-                postId: string;
-                status: string;
-                media: string;
-                planning: string | null;
-                scheduledByUserId: string | null;
-                scheduledByCoworkerId: string | null;
-                nextAttemptAt: string | null;
-                lastError?: string | null;
-                needsAttentionReason?: string | null;
-                revision: number;
-            }>;
-            quotePriors?: Array<{
-                postId: string;
-                scheduledAt: string | null;
-                targetScheduledAt: string;
-                nextAttemptAt: string | null;
-                revision: number;
-            }>;
-            flaggedQuotePriors?: Array<{
-                postId: string;
-                status: string;
-                nextAttemptAt: string | null;
-                lastError: string | null;
-                needsAttentionReason: string | null;
-                revision: number;
-            }>;
-            state: 'intent' | 'done' | 'refused';
-            reason?: string;
-            after?: {
-                revision: number | null;
-                postId: string | null;
-                createdRevision?: number | null;
-                copies?: Array<{
-                    postId: string;
-                    prior: {
-                        status: string;
-                        media: string;
-                        planning: string | null;
-                        scheduledByUserId: string | null;
-                        scheduledByCoworkerId: string | null;
-                        nextAttemptAt: string | null;
-                        lastError?: string | null;
-                        needsAttentionReason?: string | null;
-                        revision: number;
-                    };
-                    revision: number;
-                }>;
-                quotes?: Array<{
-                    postId: string;
-                    prior: {
-                        scheduledAt: string | null;
-                        targetScheduledAt: string;
-                        nextAttemptAt: string | null;
-                        revision: number;
-                    };
-                    revision: number;
-                }>;
-                flaggedQuotes?: Array<{
-                    postId: string;
-                    prior: {
-                        status: string;
-                        nextAttemptAt: string | null;
-                        lastError: string | null;
-                        needsAttentionReason: string | null;
-                        revision: number;
-                    };
-                    revision: number;
-                }>;
-            };
-            undone?: {
-                revision: number | null;
-                copies?: Array<{
-                    postId: string;
-                    revision: number;
-                }>;
-                quotes?: Array<{
-                    postId: string;
-                    revision: number;
-                }>;
-                flaggedQuotes?: Array<{
-                    postId: string;
-                    revision: number;
-                }>;
-            };
-        }>;
-    };
-    manualChannels?: Array<string>;
-    dismissedChannels?: Array<string>;
-    patched?: Array<{
-        id: string;
-        was: {
-            id: string;
-            date: string;
-            time?: string;
-            channel: string;
-            title: string;
-            format: string;
-            status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
-            hook?: string;
-            brief?: string;
-            draft?: string;
-            why?: string;
-            socialPostId?: string;
-            notSent?: string;
-            visual?: string;
-            visualFileIds?: Array<string>;
-            styleReferenceId?: string;
-            pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
-            headline?: string;
-            slides?: Array<string>;
-            slideHeadlines?: Array<string>;
-            script?: string;
-            presenter?: string;
-            voice?: string;
-            shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
-            hookLine?: string;
-            languageCode?: string;
-            alsoOn?: Array<string>;
-            videoOf?: string;
-            videoOfTalking?: boolean;
-            story?: string;
-            claim?: string;
-            imageFileId?: string;
-            slideFileIds?: Array<string>;
-            fileId?: string;
-            searchAd?: {
-                keywords: Array<string>;
-                headlines: Array<string>;
-                descriptions: Array<string>;
-                negativeKeywords?: Array<string>;
-                maxCpc?: number;
-                finalUrl: string;
-                path1?: string;
-                path2?: string;
-                location?: string;
-                language?: string;
-                callouts?: Array<string>;
-            };
-            adCampaign?: {
-                accountId: string;
-                campaignId: string;
-            };
-            taskId?: string;
-            campaignId?: string;
-            approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            pillar?: string;
-            stage?: 'awareness' | 'interest' | 'desire' | 'action';
-            mediaRegenVersion?: number;
-            mediaRegenNote?: string;
-        } | null;
-    }>;
-};
-
 export type CmoUpdate = {
     kind: 'daily' | 'weekly' | 'monthly' | 'brand' | 'request' | 'production';
     headline: string;
@@ -18268,6 +18283,20 @@ export type CmoCompetitors = {
     mapPlayers: Array<string>;
 };
 
+export type ProjectTrendDiscoverResponse = {
+    added: number;
+    sources: Array<ProjectTrendSource>;
+    maxSources: number;
+    remainingSlots: number;
+};
+
+export type ProjectTrendDiscoverRequest = {
+    /**
+     * When true, only discovers accounts if this project has never had any watched account (active or removed).
+     */
+    onlyIfNeverSeeded?: boolean;
+};
+
 export type CmoCheckout = {
     url: string;
 };
@@ -18653,6 +18682,11 @@ export type CmoAdBudgetRequest = {
 
 export type CmoStrategyRequest = {
     note?: string;
+};
+
+export type CmoStrategyShare = {
+    token: string;
+    shareUrl: string;
 };
 
 export type CmoTopUpCheckout = {
@@ -32445,7 +32479,7 @@ export type PostAgentsByIdJobsResponse = PostAgentsByIdJobsResponses[keyof PostA
 export type PostAgentsByIdX402JobsData = {
     body: {
         /**
-         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         * The paid https resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources, or, for an agent with a source for all its resources, be on the origin of the agent's discovery URL.
          */
         resource: string;
         /**
@@ -71985,6 +72019,7 @@ export type ListProjectTrendBreakoutsData = {
         platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
         hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
         formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        scope?: 'all' | 'global' | 'market';
         windowDays?: number;
         limit?: number;
         includeNichePeers?: 'true' | 'false';
@@ -100354,6 +100389,51 @@ export type PostShareRoomsByTokenQuestionsResponses = {
 
 export type PostShareRoomsByTokenQuestionsResponse = PostShareRoomsByTokenQuestionsResponses[keyof PostShareRoomsByTokenQuestionsResponses];
 
+export type GetSharedCmoStrategyData = {
+    body?: never;
+    path: {
+        token: string;
+    };
+    query?: never;
+    url: '/share/cmo-strategy/{token}';
+};
+
+export type GetSharedCmoStrategyErrors = {
+    /**
+     * Shared strategy not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetSharedCmoStrategyError = GetSharedCmoStrategyErrors[keyof GetSharedCmoStrategyErrors];
+
+export type GetSharedCmoStrategyResponses = {
+    /**
+     * Publicly shared CMO marketing strategy
+     */
+    200: {
+        data: SharedCmoStrategy;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetSharedCmoStrategyResponse = GetSharedCmoStrategyResponses[keyof GetSharedCmoStrategyResponses];
+
 export type GetShareByTokenData = {
     body?: never;
     path: {
@@ -103357,6 +103437,81 @@ export type AddCmoTrendSourceForProjectResponses = {
 
 export type AddCmoTrendSourceForProjectResponse = AddCmoTrendSourceForProjectResponses[keyof AddCmoTrendSourceForProjectResponses];
 
+export type DiscoverCmoTrendWatchlistForProjectData = {
+    body?: ProjectTrendDiscoverRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/watchlist/discover';
+};
+
+export type DiscoverCmoTrendWatchlistForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DiscoverCmoTrendWatchlistForProjectError = DiscoverCmoTrendWatchlistForProjectErrors[keyof DiscoverCmoTrendWatchlistForProjectErrors];
+
+export type DiscoverCmoTrendWatchlistForProjectResponses = {
+    /**
+     * Discovered accounts and updated Trend Radar watchlist
+     */
+    200: {
+        data: ProjectTrendDiscoverResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DiscoverCmoTrendWatchlistForProjectResponse = DiscoverCmoTrendWatchlistForProjectResponses[keyof DiscoverCmoTrendWatchlistForProjectResponses];
+
 export type RemoveCmoTrendSourceForProjectData = {
     body?: never;
     path: {
@@ -103442,6 +103597,7 @@ export type ListCmoTrendBreakoutsForProjectData = {
         platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
         hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
         formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        scope?: 'all' | 'global' | 'market';
         windowDays?: number;
         limit?: number;
         includeNichePeers?: 'true' | 'false';
@@ -107211,6 +107367,81 @@ export type RequestCmoStrategyForProjectResponses = {
 };
 
 export type RequestCmoStrategyForProjectResponse = RequestCmoStrategyForProjectResponses[keyof RequestCmoStrategyForProjectResponses];
+
+export type CreateCmoStrategyShareForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/strategy/share';
+};
+
+export type CreateCmoStrategyShareForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso or strategy not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateCmoStrategyShareForProjectError = CreateCmoStrategyShareForProjectErrors[keyof CreateCmoStrategyShareForProjectErrors];
+
+export type CreateCmoStrategyShareForProjectResponses = {
+    /**
+     * Public strategy share link
+     */
+    200: {
+        data: CmoStrategyShare;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateCmoStrategyShareForProjectResponse = CreateCmoStrategyShareForProjectResponses[keyof CreateCmoStrategyShareForProjectResponses];
 
 export type StartCmoTopUpForProjectData = {
     body?: {
@@ -125285,7 +125516,7 @@ export type PostTasksByIdX402PaymentsResponse = PostTasksByIdX402PaymentsRespons
 export type PostTasksByIdX402JobsData = {
     body: {
         /**
-         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         * The paid https resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources, or, for an agent with a source for all its resources, be on the origin of the agent's discovery URL.
          */
         resource: string;
         /**

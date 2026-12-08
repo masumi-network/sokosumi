@@ -38,6 +38,8 @@ const forProject = Object.fromEntries(
     "fixCmoBrandSectionForProject",
     "getCmoCalendarEntryTextForProject",
     "getCmoTrendPostForProject",
+    "createCmoStrategyShareForProject",
+    "discoverCmoTrendWatchlistForProject",
     "getCmoTrendWatchlistForProject",
     "initiateCmoSocialConnectionForProject",
     "launchCmoSearchAdForProject",
@@ -121,11 +123,13 @@ const {
   loadMessages,
   loadPieceText,
   loadState,
+  discoverTrendWatchlist,
   loadTrendBreakouts,
   loadTrendPost,
   loadTrendWatchlist,
   pauseEntry,
   refreshTrends,
+  shareStrategy,
   removeTrendSource,
   requestStrategy,
   retryLearning,
@@ -1319,6 +1323,76 @@ describe("the Cuso on screen", () => {
       expect(offline).toEqual({
         summary: null,
         error: "Could not refresh your watchlist right now. Try again.",
+      });
+
+      // Discover watchlist success and network error
+      forProject.discoverCmoTrendWatchlistForProject.mockResolvedValueOnce({
+        data: {
+          data: {
+            added: 4,
+            sources: [],
+            maxSources: 15,
+            remainingSlots: 11,
+          },
+        },
+        response: { status: 200 },
+      });
+      const discovered = await discoverTrendWatchlist("project-2", {
+        onlyIfNeverSeeded: true,
+      });
+      expect(discovered).toEqual({
+        result: {
+          added: 4,
+          sources: [],
+          maxSources: 15,
+          remainingSlots: 11,
+        },
+        error: null,
+      });
+      expect(
+        forProject.discoverCmoTrendWatchlistForProject,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+          body: { onlyIfNeverSeeded: true },
+        }),
+      );
+
+      forProject.discoverCmoTrendWatchlistForProject.mockRejectedValueOnce(
+        new Error("ECONNRESET"),
+      );
+      const discoverOffline = await discoverTrendWatchlist("project-2");
+      expect(discoverOffline).toEqual({
+        result: null,
+        error: "Could not find accounts for your market right now. Try again.",
+      });
+    });
+
+    it("mints a public strategy share link via createCmoStrategyShareForProject", async () => {
+      forProject.createCmoStrategyShareForProject.mockResolvedValueOnce({
+        data: {
+          data: {
+            token: "abc.sig",
+            shareUrl: "https://app.cmo.xyz/share/strategy/abc.sig",
+          },
+        },
+        response: { status: 200 },
+      });
+
+      await expect(shareStrategy("project-2")).resolves.toEqual({
+        shareUrl: "https://app.cmo.xyz/share/strategy/abc.sig",
+        error: null,
+      });
+
+      forProject.createCmoStrategyShareForProject.mockResolvedValueOnce({
+        data: undefined,
+        response: { status: 404 },
+      });
+
+      await expect(shareStrategy("project-2")).resolves.toEqual({
+        shareUrl: null,
+        error: "There is no strategy to share yet.",
       });
     });
   });

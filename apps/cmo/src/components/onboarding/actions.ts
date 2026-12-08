@@ -61,6 +61,11 @@ export interface OnboardingPlanActions {
     overview: CmoOverview | null;
     error: string | null;
   }>;
+  /** Returns a public read-only link for sharing the current strategy. */
+  shareStrategy?: () => Promise<{
+    shareUrl: string | null;
+    error: string | null;
+  }>;
 }
 
 /** Connect accounts and leave hiring for the app. */

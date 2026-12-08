@@ -409,7 +409,6 @@ export const CMO_EXPERIMENT_OUTCOMES = [
   "inconclusive",
   "none",
 ] as const;
-export type CmoExperimentOutcome = (typeof CMO_EXPERIMENT_OUTCOMES)[number];
 
 /**
  * Weekly experiment ledger entry recorded on `report_update(kind: "weekly")`.

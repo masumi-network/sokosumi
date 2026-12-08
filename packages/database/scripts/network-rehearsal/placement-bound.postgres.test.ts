@@ -22,7 +22,8 @@ import {
 } from "./catalog.js";
 import { sequenceChecksum } from "./checks.js";
 import { admitDestination } from "./destination.js";
-import { move } from "./move.js";
+import { listCatalogs } from "./empty-catalog.js";
+import { checkPendingMove, move } from "./move.js";
 import {
   boundCounts,
   inventory,
@@ -38,6 +39,7 @@ import {
   withPlacement,
 } from "./placement-session.js";
 import {
+  bootstrapEmpty,
   checkpoint,
   createRecord,
   type MoveDelta,
@@ -48,6 +50,8 @@ import {
   sealReceipt,
   stepEnd,
 } from "./record.js";
+
+import { heapFilenodes, wipeWitness } from "./wipe.js";
 
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
 // Measured locally at load 24: the slowest case 0.4 s, the setup hook under
@@ -927,6 +931,484 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       expect(await sentinels(db)).toEqual(untouched);
     },
   );
+  describe("wipe witness", () => {
+    const allTargets = [...targets, table("preprod", "loose")];
+    const cleanupTable = table("shared", "sync_metadata");
+    const names = (tables: typeof targets) =>
+      tables
+        .map(({ schema, name }) => `ONLY ${qualified(schema, name)}`)
+        .join(", ");
+    const truncate = (db: Client, tables = allTargets, restart = false) =>
+      db.query(
+        `TRUNCATE ${names(tables)} ${restart ? "RESTART" : "CONTINUE"} IDENTITY RESTRICT`,
+      );
+    const clean = (db: Client) =>
+      db.query(
+        "DELETE FROM shared.sync_metadata WHERE pg_catalog.starts_with(key, 'preprod:')",
+      );
+
+    async function fixture() {
+      const database = await copy();
+      const db = await connect(database);
+      await db.query(`SET search_path = pg_catalog;
+        ALTER TABLE preprod.p ADD COLUMN lock_key pg_catalog.text REFERENCES shared."Lock";
+        INSERT INTO shared."Lock" VALUES ('held');
+        UPDATE preprod.p SET lock_key = 'held';
+        INSERT INTO preprod.empty(id) VALUES (19);
+        INSERT INTO mainnet.extra VALUES ('kept');
+        INSERT INTO shared.sync_metadata VALUES ('preprod:cursor','cursor'), ('mainnet:cursor','cursor')`);
+      const recorded = await record(db);
+      const ledger = recorded.relations.find(
+        (r) => r.schema === "preprod" && r.name === "ledger",
+      )!.oid;
+      const observer = await connect(database);
+      return { db, observer, database, recorded, ledger };
+    }
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+    async function bind(
+      f: Fixture,
+      tables = allTargets,
+      mode: "ACCESS EXCLUSIVE" | "ACCESS SHARE" = "ACCESS EXCLUSIVE",
+    ) {
+      const { db, recorded, ledger } = f;
+      await begin(db);
+      const namespaces = await lockSchemas(db, recorded.namespaces);
+      const targets = await lockRelations(
+        db,
+        await inventory(db, tables),
+        mode,
+      );
+      const written = await lockRelations(
+        db,
+        await inventory(db, [cleanupTable]),
+        "ROW EXCLUSIVE",
+      );
+      await refuseOutsideReferences(db, targets);
+      return {
+        input: { namespaces, members: recorded.members, ledger, targets },
+        written,
+      };
+    }
+
+    async function start(f: Fixture) {
+      const { input, written } = await bind(f);
+      const baseline = await heapFilenodes(f.db, input);
+      return { baseline, written };
+    }
+
+    async function counts(db: Client) {
+      const result = [];
+      for (const { schema, name } of allTargets)
+        result.push(await fresh(db, qualified(schema, name)));
+      return result;
+    }
+
+    async function allNodes(db: Client) {
+      const { rows } = await db.query<{ oid: string }>(
+        `SELECT c.oid::pg_catalog.text FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+         WHERE n.nspname OPERATOR(pg_catalog.<>) ALL('{pg_catalog,information_schema}'::pg_catalog.name[])
+           AND c.relpersistence OPERATOR(pg_catalog.<>) 't'
+           AND c.relkind OPERATOR(pg_catalog.=) ANY('{r,p,m,S}'::pg_catalog."char"[])`,
+      );
+      return filenodes(db, rows);
+    }
+
+    async function refused(
+      f: Fixture,
+      run: Awaited<ReturnType<typeof start>>,
+      expected = [1, 1, 3, 1],
+      message?: string,
+    ) {
+      const outcome = wipeWitness(f.db, run.baseline, run.written);
+      await outcome.catch(() => {});
+      expect(f.db.getTransactionStatus()).toBe("I");
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual(expected);
+      expect((await sentinels(verifier)).mainnet).toEqual(untouched.mainnet);
+      await expect(outcome).rejects.toBeInstanceOf(RehearsalError);
+      if (message) await expect(outcome).rejects.toThrow(message);
+      return verifier;
+    }
+
+    it("commits exactly the target heap changes and the Preprod cleanup", async () => {
+      const f = await fixture();
+      await f.db.query("DELETE FROM preprod.loose");
+      expect(await fresh(f.observer, "preprod.loose")).toBe(0);
+      const before = await allNodes(f.observer);
+      const { input, written } = await bind(f);
+      const targetOids = new Set(input.targets.map(({ oid }) => oid));
+      const baseline = await heapFilenodes(f.db, input);
+      await truncate(f.db);
+      await clean(f.db);
+      await wipeWitness(f.db, baseline, written);
+      expect(f.db.getTransactionStatus()).toBe("I");
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([0, 0, 0, 0]);
+      expect(await fresh(verifier, 'shared."Lock"')).toBe(1);
+      expect(await fresh(verifier, "preprod.ledger")).toBe(1);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await fresh(verifier, "mainnet.extra")).toBe(1);
+      const observed = await sentinels(verifier);
+      expect(observed.pause).toContainEqual({
+        key: "mainnet:cursor",
+        cursorId: "cursor",
+      });
+      expect({
+        ...observed,
+        pause: observed.pause.filter(
+          (r: { key: string }) => r.key !== "mainnet:cursor",
+        ),
+      }).toEqual(untouched);
+      const after = await allNodes(verifier);
+      expect(new Set(after.keys())).toEqual(new Set(before.keys()));
+      for (const [oid, node] of before)
+        expect(after.get(oid) !== node).toBe(targetOids.has(oid));
+    });
+
+    it.each(["Mainnet sequence", "owned Preprod sequence"] as const)(
+      "rolls back a restarted %s",
+      async (which) => {
+        const f = await fixture();
+        const owned = which === "owned Preprod sequence";
+        const seq = owned ? "preprod.empty_id_seq" : "mainnet.kept_seq";
+        if (!owned)
+          await f.db.query(
+            `CREATE SEQUENCE ${seq} START 19; SELECT pg_catalog.nextval('${seq}')`,
+          );
+        const state = async (db: Client) =>
+          (await db.query(`SELECT last_value, is_called FROM ${seq}`)).rows;
+        const before = await state(f.observer);
+        const seqRelation = (
+          await f.db.query<{ oid: string }>(
+            "SELECT $1::pg_catalog.regclass::pg_catalog.oid::pg_catalog.text AS oid",
+            [seq],
+          )
+        ).rows;
+        const beforeNodes = await filenodes(f.observer, seqRelation);
+        const run = await start(f);
+        await truncate(f.db, allTargets, owned);
+        if (!owned) await f.db.query(`ALTER SEQUENCE ${seq} RESTART WITH 23`);
+        expect(await filenodes(f.db, seqRelation)).not.toEqual(beforeNodes);
+        const verifier = await refused(f, run);
+        expect(await state(verifier)).toEqual(before);
+        expect(await filenodes(verifier, seqRelation)).toEqual(beforeNodes);
+      },
+    );
+
+    it("rolls back a delete on a kept Mainnet table", async () => {
+      const f = await fixture();
+      const before = await sentinels(f.observer);
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("DELETE FROM mainnet.c");
+      const verifier = await refused(f, run);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await sentinels(verifier)).toEqual(before);
+    });
+
+    it("rolls back a kept table truncated in place", async () => {
+      const f = await fixture();
+      const { input, written } = await bind(f);
+      await f.db.query("TRUNCATE mainnet.extra");
+      const extra = await inventory(f.db, [table("mainnet", "extra")]);
+      const before = await filenodes(f.db, extra);
+      const baseline = await heapFilenodes(f.db, input);
+      await truncate(f.db);
+      await f.db.query("TRUNCATE mainnet.extra");
+      expect(await filenodes(f.db, extra)).toEqual(before);
+      const verifier = await refused(f, { baseline, written });
+      expect(await fresh(verifier, "mainnet.extra")).toBe(1);
+    });
+
+    it("refuses a peer's committed rewrite of a kept table", async () => {
+      const f = await fixture();
+      const mainnet = f.recorded.relations.filter(
+        (r) => r.schema === "mainnet" && r.name === "p",
+      );
+      const before = await filenodes(f.observer, mainnet);
+      const run = await start(f);
+      await truncate(f.db);
+      await f.observer.query(
+        "ALTER TABLE mainnet.p ALTER COLUMN note TYPE pg_catalog.text USING note OPERATOR(pg_catalog.||) ''",
+      );
+      expect(await filenodes(f.observer, mainnet)).not.toEqual(before);
+      await refused(f, run);
+    });
+
+    it.each(["before", "after"] as const)(
+      "decides a peer's addition %s the final snapshot",
+      async (when) => {
+        const f = await fixture();
+        const run = await start(f);
+        await truncate(f.db);
+        const addTable = () =>
+          f.observer.query(
+            "CREATE TABLE preprod.new_table(id pg_catalog.int4)",
+          );
+        if (when === "before") {
+          await addTable();
+          await refused(f, run);
+        } else {
+          const query = f.db.query.bind(f.db);
+          let pending = true;
+          const writer = Object.create(f.db) as Client;
+          writer.query = (async (sql: string, values?: unknown[]) => {
+            const result = await query(sql, values);
+            if (pending && sql.includes("pg_catalog.pg_class")) {
+              pending = false;
+              await addTable();
+            }
+            return result;
+          }) as Client["query"];
+          await wipeWitness(writer, run.baseline, run.written);
+          expect(await counts(await connect(f.database))).toEqual([0, 0, 0, 0]);
+        }
+        expect(
+          await fresh(await connect(f.database), "preprod.new_table"),
+        ).toBe(0);
+      },
+    );
+
+    it("refuses changed recorded membership before a target can be wiped", async () => {
+      const f = await fixture();
+      await f.observer.query(`BEGIN; DROP TABLE preprod.loose; ALTER TABLE mainnet.extra SET SCHEMA preprod;
+        ALTER TABLE preprod.extra RENAME TO loose; COMMIT`);
+      const { input } = await bind(f);
+      await expect(heapFilenodes(f.db, input)).rejects.toBeInstanceOf(
+        RehearsalError,
+      );
+      await f.db.query("ROLLBACK");
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([1, 1, 3, 1]);
+      expect(
+        (
+          await verifier.query(
+            "SELECT FROM preprod.loose WHERE id OPERATOR(pg_catalog.=) 'kept'",
+          )
+        ).rowCount,
+      ).toBe(1);
+    });
+
+    it("refuses a target list that leaves out a Preprod table", async () => {
+      const f = await fixture();
+      const { input } = await bind(f, targets);
+      await expect(heapFilenodes(f.db, input)).rejects.toBeInstanceOf(
+        RehearsalError,
+      );
+      await f.db.query("ROLLBACK");
+      expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
+    });
+
+    it("requires a new heap for every target", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db, targets);
+      await refused(f, run);
+    });
+
+    it("requires a new heap for an empty target", async () => {
+      const f = await fixture();
+      await f.db.query("DELETE FROM preprod.loose");
+      expect(await fresh(f.observer, "preprod.loose")).toBe(0);
+      const run = await start(f);
+      await truncate(f.db, targets);
+      await refused(f, run, [1, 1, 3, 0]);
+    });
+
+    it("rolls back with an open holdable cursor", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("DECLARE wipe_cursor CURSOR WITH HOLD FOR SELECT 1");
+      await refused(f, run);
+    });
+
+    it("refuses a wipe whose caller holds a savepoint", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("SAVEPOINT caller_hold");
+      await refused(
+        f,
+        run,
+        [1, 1, 3, 1],
+        "The wipe requires a top-level transaction.",
+      );
+    });
+
+    it.each([
+      ["cleanup table", "shared.sync_metadata", "DEFERRED"],
+      ["target", "preprod.loose", "IMMEDIATE"],
+    ])(
+      "rolls back with a deferrable trigger on a %s",
+      async (_, relation, timing) => {
+        const f = await fixture();
+        await f.db.query(`CREATE FUNCTION shared.no_op() RETURNS pg_catalog.trigger LANGUAGE plpgsql
+        AS 'BEGIN RETURN NULL; END';
+        CREATE CONSTRAINT TRIGGER wipe_check AFTER DELETE ON ${relation}
+        DEFERRABLE INITIALLY ${timing} FOR EACH ROW EXECUTE FUNCTION shared.no_op()`);
+        const run = await start(f);
+        await truncate(f.db);
+        await clean(f.db);
+        const verifier = await refused(f, run);
+        expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+      },
+    );
+
+    it.each(["same", "other"] as const)(
+      "rolls back a later transaction on the %s client",
+      async (client) => {
+        const f = await fixture();
+        const { baseline } = await start(f);
+        await f.db.query("ROLLBACK");
+        const db = client === "same" ? f.db : await connect(f.database);
+        await db.query("SET search_path = pg_catalog");
+        const writer = { ...f, db };
+        const { written } = await bind(writer);
+        await truncate(db);
+        await db.query(
+          "INSERT INTO shared.sync_metadata VALUES ('receipt', 'done')",
+        );
+        const verifier = await refused(writer, { baseline, written });
+        expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+      },
+    );
+
+    it("refuses a completed wipe's baseline on an idle client", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await wipeWitness(f.db, run.baseline, run.written);
+      await f.db.query(
+        "SET row_security = off; SET default_transaction_read_only = on",
+      );
+      await expect(
+        wipeWitness(f.db, run.baseline, run.written),
+      ).rejects.toBeInstanceOf(RehearsalError);
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([0, 0, 0, 0]);
+      expect((await sentinels(verifier)).mainnet).toEqual(untouched.mainnet);
+    });
+
+    it("rolls back a share row exclusive lock on a cleanup table", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query(
+        "LOCK TABLE ONLY shared.sync_metadata IN SHARE ROW EXCLUSIVE MODE",
+      );
+      await refused(f, run);
+    });
+
+    it("checks a deferred cleanup trigger's write before committing", async () => {
+      const f = await fixture();
+      await f.db.query(`CREATE FUNCTION shared.clear_child() RETURNS pg_catalog.trigger LANGUAGE plpgsql
+        AS 'BEGIN DELETE FROM mainnet.c; RETURN NULL; END';
+        CREATE CONSTRAINT TRIGGER cleanup_child AFTER DELETE ON shared.sync_metadata
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shared.clear_child()`);
+      const run = await start(f);
+      await truncate(f.db);
+      await clean(f.db);
+      const verifier = await refused(f, run);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+    });
+
+    it("ends a refused wipe before its caller can commit", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("DELETE FROM mainnet.c");
+      let status;
+      await wipeWitness(f.db, run.baseline, run.written).catch(
+        async (error) => {
+          expect(error).toBeInstanceOf(RehearsalError);
+          status = f.db.getTransactionStatus();
+          await f.db.query("COMMIT");
+        },
+      );
+      const verifier = await connect(f.database);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await counts(verifier)).toEqual([1, 1, 3, 1]);
+      expect(status).toBe("I");
+    });
+
+    describe.each(["baseline", "final witness"] as const)(
+      "%s session",
+      (phase) => {
+        it.each([
+          "REPEATABLE READ",
+          "SERIALIZABLE",
+          "READ UNCOMMITTED",
+          "row_security",
+          "search_path",
+          "session-local text",
+        ])("refuses %s", async (setting) => {
+          const f = await fixture();
+          const { input, written } = await bind(f);
+          const baseline = await heapFilenodes(f.db, input);
+          const isolation = ![
+            "row_security",
+            "search_path",
+            "session-local text",
+          ].includes(setting);
+          if (phase === "baseline" || isolation) {
+            await f.db.query("ROLLBACK");
+            await begin(f.db, isolation ? `ISOLATION LEVEL ${setting}` : "");
+            await f.db.query(
+              `LOCK TABLE ${names(allTargets)} IN ACCESS EXCLUSIVE MODE`,
+            );
+          }
+          if (setting === "row_security")
+            await f.db.query("SET LOCAL row_security = on");
+          if (setting === "search_path")
+            await f.db.query("SET LOCAL search_path = public");
+          if (setting === "session-local text")
+            await f.db.query("CREATE DOMAIN pg_temp.text AS pg_catalog.text");
+          if (phase === "baseline") {
+            await expect(heapFilenodes(f.db, input)).rejects.toBeInstanceOf(
+              RehearsalError,
+            );
+            await f.db.query("ROLLBACK");
+          } else {
+            await truncate(f.db);
+            await refused(
+              f,
+              { baseline, written },
+              [1, 1, 3, 1],
+              isolation
+                ? "Placement checks read after their locks: READ COMMITTED only."
+                : undefined,
+            );
+          }
+          expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
+        });
+      },
+    );
+
+    it.each(["outside Preprod", "only access-share locked"] as const)(
+      "refuses a target %s",
+      async (which) => {
+        const f = await fixture();
+        const outside = which === "outside Preprod";
+        const extra = table("mainnet", "extra");
+        const { input } = await bind(
+          f,
+          outside ? [...allTargets, extra] : allTargets,
+          outside ? "ACCESS EXCLUSIVE" : "ACCESS SHARE",
+        );
+        const check = outside
+          ? "mainnet.extra is not a locked ordinary Preprod target."
+          : "is not a locked ordinary Preprod target.";
+        await expect(heapFilenodes(f.db, input)).rejects.toThrow(check);
+        await f.db.query("ROLLBACK");
+        expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
+        expect(await fresh(await connect(f.database), "mainnet.extra")).toBe(1);
+      },
+    );
+  });
 });
 
 // PostgreSQL 17 measured 1.25 s for the slowest record case, including its moved fixture.
@@ -1746,6 +2228,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
           members.entries ? digest(members.entries) : "",
         );
       }
+      if (record.origin !== "move") throw new Error("Expected move.");
       const before = await evidence(db);
       await expect(
         createRecord(db, destination, pending, runId, record.delta),
@@ -2704,6 +3187,879 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         state: "pending",
         record: { revision: "1", checkpoint: { role: "mainnet" } },
       });
+    });
+  });
+
+  describe("whole-empty bootstrap", () => {
+    const bootstrapDbs = new Set<string>();
+
+    async function emptyDatabase(tag: string) {
+      const database = `empty_${tag}_${randomBytes(5).toString("hex")}`;
+      await admin.query(
+        `CREATE DATABASE ${quote(database)} TEMPLATE template0`,
+      );
+      databases.add(database);
+      bootstrapDbs.add(database);
+      return database;
+    }
+
+    async function dropNow(database: string) {
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "SELECT FROM pg_catalog.pg_stat_activity WHERE datname = $1",
+                [database],
+              )
+            ).rowCount,
+          { timeout },
+        )
+        .toBe(0);
+      await admin.query(`DROP DATABASE IF EXISTS ${quote(database)}`);
+      databases.delete(database);
+      bootstrapDbs.delete(database);
+    }
+
+    afterEach(async () => {
+      for (const db of sessions) await close(db);
+      for (const database of [...bootstrapDbs]) await dropNow(database);
+    }, hookTimeout);
+
+    const endpoint = (
+      database: string,
+      endpointDigest = destination.endpointDigest,
+    ) => ({
+      endpointDigest,
+      pgConfig: { ...destination.pgConfig, database },
+    });
+
+    async function assertUnchangedEmpty(database: string) {
+      const observer = await connect(database);
+      try {
+        const { rows: schemas } = await observer.query<{ nspname: string }>(
+          `SELECT nspname FROM pg_catalog.pg_namespace
+           WHERE nspname = ANY(ARRAY['shared','mainnet','preprod']::pg_catalog.name[])`,
+        );
+        expect(schemas).toEqual([]);
+        const { rows: records } = await observer.query(
+          `SELECT FROM pg_catalog.pg_class c
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relname = $1`,
+          [name],
+        );
+        expect(records).toEqual([]);
+      } finally {
+        await close(observer);
+      }
+    }
+
+    function afterRecordInsert(db: Client, change: () => Promise<unknown>) {
+      let fired = false;
+      return new Proxy(db, {
+        get(target, key, receiver) {
+          if (key !== "query") return Reflect.get(target, key, receiver);
+          return async (query: string, values?: unknown[]) => {
+            const result = await target.query(query, values);
+            if (
+              !fired &&
+              typeof query === "string" &&
+              query.includes(`INSERT INTO ${table}`)
+            ) {
+              fired = true;
+              await change();
+            }
+            return result;
+          };
+        },
+      });
+    }
+
+    it("bootstraps an empty database with canonical schemas and an empty-origin pending record", async () => {
+      const targetDb = await emptyDatabase("pos");
+      const templateDb = await emptyDatabase("tpl");
+      const runId = randomUUID();
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+
+      const result = await withPlacement(targetDest, ({ db }) =>
+        bootstrapEmpty(db, targetDest, templateDest, runId),
+      );
+      expect(result.outcome).toBe("done");
+      if (result.outcome !== "done") throw new Error("Expected done.");
+
+      const observer = await connect(targetDb);
+      await begin(observer);
+      await lockSchemas(observer);
+      const read = await readPlacement(observer, targetDest);
+      expect(read).toEqual({ state: "pending", record: result.value });
+      if (read.state !== "pending") throw new Error("Expected pending.");
+      expect(read.record).toMatchObject({
+        format: 1,
+        revision: "0",
+        origin: "empty",
+        runId,
+        checkpoint: null,
+        delta: null,
+        bindings: {
+          databaseName: targetDb,
+          endpointDigest: destination.endpointDigest,
+          ledgerOid: null,
+        },
+        receipts: {
+          shared: "pending",
+          mainnet: "pending",
+          preprod: "pending",
+        },
+      });
+
+      const schemaMetaSql = `SELECT nspname, nspowner::pg_catalog.text AS owner, nspacl::pg_catalog.text AS acl
+        FROM pg_catalog.pg_namespace
+        WHERE nspname = ANY(ARRAY['shared','mainnet','preprod']::pg_catalog.name[])
+        ORDER BY nspname COLLATE pg_catalog."C"`;
+      const bootstrappedSchemas = (await observer.query(schemaMetaSql)).rows;
+      const moved = await recorded();
+      const movedSchemas = (await moved.db.query(schemaMetaSql)).rows;
+      expect(bootstrappedSchemas).toEqual(movedSchemas);
+
+      await expect(
+        checkPendingMove(observer, destination.endpointDigest, runId),
+      ).rejects.toThrow("Check placement record: origin differs.");
+    });
+
+    it("refuses an old-public migrated database and a recorded split database without modifying them", async () => {
+      const templateDb = await emptyDatabase("tpl");
+      const templateDest = endpoint(templateDb);
+
+      const oldTarget = endpoint(migrated);
+      const beforeOld = await connect(migrated);
+      const oldEvidence = await evidence(beforeOld);
+      await close(beforeOld);
+      expect(
+        await withPlacement(oldTarget, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, oldTarget, templateDest, randomUUID()),
+          ).rejects.toThrow(/Database is not empty: pg_/);
+          return true;
+        }),
+      ).toEqual({ outcome: "done", value: true });
+      const afterOld = await connect(migrated);
+      expect(await evidence(afterOld)).toEqual(oldEvidence);
+      await close(afterOld);
+
+      const moved = await recorded();
+      await moved.db.query("COMMIT");
+      const movedEvidence = await evidence(moved.db);
+      await close(moved.db);
+      expect(
+        await withPlacement(oldTarget, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, oldTarget, templateDest, randomUUID()),
+          ).rejects.toThrow(/Database is not empty: pg_/);
+          return true;
+        }),
+      ).toEqual({ outcome: "done", value: true });
+      const afterMoved = await connect(migrated);
+      expect(await evidence(afterMoved)).toEqual(movedEvidence);
+      await close(afterMoved);
+    });
+
+    it("refuses a function-only database and creates nothing", async () => {
+      const targetDb = await emptyDatabase("fn");
+      const templateDb = await emptyDatabase("tpl");
+      const setup = await connect(targetDb);
+      await setup.query(
+        "CREATE FUNCTION public.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+      );
+      await close(setup);
+
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+      const result = await withPlacement(targetDest, async ({ db }) => {
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow(/pg_proc/);
+        return true;
+      });
+      expect(result).toEqual({ outcome: "done", value: true });
+      await assertUnchangedEmpty(targetDb);
+    });
+
+    it("refuses every non-empty user object, built-in change, public ACL change and shared catalog row", async () => {
+      const templateDb = await emptyDatabase("tpl");
+      const templateDest = endpoint(templateDb);
+
+      const cases: [string, (dbName: string) => string, RegExp][] = [
+        ["table in public", () => "CREATE TABLE public.t (id int)", /pg_class/],
+        [
+          "public._prisma_migrations",
+          () => "CREATE TABLE public._prisma_migrations (id text PRIMARY KEY)",
+          /pg_class/,
+        ],
+        ["type", () => "CREATE TYPE public.e AS ENUM ('a')", /pg_enum|pg_type/],
+        [
+          "operator",
+          () =>
+            "CREATE OPERATOR public.### (LEFTARG = pg_catalog.int4, RIGHTARG = pg_catalog.int4, FUNCTION = pg_catalog.int4pl)",
+          /pg_operator/,
+        ],
+        [
+          "cast between owner types",
+          () =>
+            "CREATE TYPE public.c1 AS (a int); CREATE TYPE public.c2 AS (a int); CREATE CAST (public.c1 AS public.c2) WITH INOUT",
+          /pg_cast/,
+        ],
+        ["schema", () => "CREATE SCHEMA extra", /pg_namespace/],
+        [
+          "extension",
+          () => "CREATE EXTENSION pg_trgm",
+          /Database is not empty: pg_/,
+        ],
+        [
+          "default privileges",
+          () =>
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO PUBLIC",
+          /pg_default_acl/,
+        ],
+        ["publication", () => "CREATE PUBLICATION my_pub", /pg_publication/],
+        [
+          "event trigger",
+          () =>
+            "CREATE FUNCTION public.evt_fn() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$; CREATE EVENT TRIGGER my_evt ON ddl_command_start EXECUTE FUNCTION public.evt_fn()",
+          /pg_event_trigger/,
+        ],
+        [
+          "low-OID large object",
+          () => "SELECT pg_catalog.lo_create(1000)",
+          /pg_largeobject_metadata/,
+        ],
+        [
+          "GRANT CREATE ON SCHEMA public TO PUBLIC",
+          () => "GRANT CREATE ON SCHEMA public TO PUBLIC",
+          /pg_namespace/,
+        ],
+        [
+          "ALTER DATABASE SET work_mem",
+          (dbName) => `ALTER DATABASE ${quote(dbName)} SET work_mem = '8MB'`,
+          /pg_db_role_setting/,
+        ],
+        [
+          "GRANT USAGE ON SCHEMA public TO role",
+          () => `GRANT USAGE ON SCHEMA public TO ${quote(reader)}`,
+          /pg_namespace|pg_shdepend/,
+        ],
+        [
+          "GRANT EXECUTE on built-in function to role",
+          () =>
+            `GRANT EXECUTE ON FUNCTION pg_catalog.version() TO ${quote(reader)}`,
+          /pg_shdepend/,
+        ],
+        [
+          "COMMENT ON DATABASE",
+          (dbName) =>
+            `COMMENT ON DATABASE ${quote(dbName)} IS 'bootstrap-check'`,
+          /pg_shdescription/,
+        ],
+      ];
+
+      for (const [label, ddl, pattern] of cases) {
+        const targetDb = await emptyDatabase("b3");
+        try {
+          const setup = await connect(targetDb);
+          try {
+            await setup.query(ddl(targetDb));
+          } finally {
+            await close(setup);
+          }
+
+          const targetDest = endpoint(targetDb);
+          const result = await withPlacement(targetDest, async ({ db }) => {
+            await expect(
+              bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+              label,
+            ).rejects.toThrow(pattern);
+            return true;
+          });
+          expect(result, label).toEqual({ outcome: "done", value: true });
+          await assertUnchangedEmpty(targetDb);
+        } finally {
+          await dropNow(targetDb);
+        }
+      }
+    });
+
+    it("rolls back when another session commits a table between record insert and final check", async () => {
+      const targetDb = await emptyDatabase("race");
+      const templateDb = await emptyDatabase("tpl");
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+      const peer = await connect(targetDb);
+
+      const result = await withPlacement(targetDest, async ({ db }) => {
+        const wrapped = afterRecordInsert(db, () =>
+          peer.query("CREATE TABLE public.late ()"),
+        );
+        await expect(
+          bootstrapEmpty(wrapped, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow(/pg_class/);
+        return true;
+      });
+      expect(result).toEqual({ outcome: "done", value: true });
+      await assertUnchangedEmpty(targetDb);
+      expect(
+        (
+          await peer.query(
+            "SELECT pg_catalog.to_regclass('public.late') IS NOT NULL AS present",
+          )
+        ).rows,
+      ).toEqual([{ present: true }]);
+    });
+
+    it("refuses a dirty template, the target as its own template, and a template on another endpoint", async () => {
+      const cleanTarget = await emptyDatabase("clean");
+      const matchingTarget = await emptyDatabase("same_obj");
+      const dirtyTemplate = await emptyDatabase("dirty_tpl");
+      const cleanTemplate = await emptyDatabase("clean_tpl");
+
+      for (const dbName of [matchingTarget, dirtyTemplate]) {
+        const setup = await connect(dbName);
+        await setup.query("CREATE TABLE public.seed (id int)");
+        await close(setup);
+      }
+
+      const cleanTargetDest = endpoint(cleanTarget);
+      const matchingTargetDest = endpoint(matchingTarget);
+      const dirtyTemplateDest = endpoint(dirtyTemplate);
+      const otherEndpointDest = endpoint(
+        cleanTemplate,
+        digest("another-endpoint"),
+      );
+      const otherHostSameDigest = {
+        endpointDigest: cleanTargetDest.endpointDigest,
+        pgConfig: {
+          ...cleanTargetDest.pgConfig,
+          database: cleanTemplate,
+          host:
+            cleanTargetDest.pgConfig.host === "127.0.0.1"
+              ? "localhost"
+              : "127.0.0.1",
+        },
+      };
+
+      for (const [label, targetDest, templateDest] of [
+        [
+          "dirty template with clean target",
+          cleanTargetDest,
+          dirtyTemplateDest,
+        ],
+        [
+          "dirty template with matching object in target",
+          matchingTargetDest,
+          dirtyTemplateDest,
+        ],
+        ["template is the target", cleanTargetDest, cleanTargetDest],
+        ["template on another endpoint", cleanTargetDest, otherEndpointDest],
+        [
+          "template host differs with matching digest",
+          cleanTargetDest,
+          otherHostSameDigest,
+        ],
+      ] as const) {
+        const result = await withPlacement(targetDest, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+            label,
+          ).rejects.toThrow(/Template is not a clean twin/);
+          return true;
+        });
+        expect(result, label).toEqual({ outcome: "done", value: true });
+        await assertUnchangedEmpty(targetDest.pgConfig.database);
+      }
+    });
+
+    it("refuses without the placement lock, with a non-catalog path, in repeatable read, or inside a transaction", async () => {
+      const targetDb = await emptyDatabase("lock");
+      const templateDb = await emptyDatabase("tpl");
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+
+      const plain = await connect(targetDb);
+      await plain.query("SET search_path = pg_catalog");
+      await expect(
+        bootstrapEmpty(plain, targetDest, templateDest, randomUUID()),
+      ).rejects.toThrow("Placement lock and catalog path required.");
+      await assertUnchangedEmpty(targetDb);
+
+      const result = await withPlacement(targetDest, async ({ db }) => {
+        await db.query("SET search_path = public, pg_catalog");
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow("Placement lock and catalog path required.");
+        await db.query("SET search_path = pg_catalog");
+
+        await db.query("SET default_transaction_isolation = 'repeatable read'");
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow("READ COMMITTED only");
+        await db.query("SET default_transaction_isolation = 'read committed'");
+
+        await db.query("BEGIN");
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow("Empty bootstrap requires an idle session.");
+        await db.query("ROLLBACK");
+        return true;
+      });
+      expect(result).toEqual({ outcome: "done", value: true });
+      await assertUnchangedEmpty(targetDb);
+    });
+
+    it("keeps createRecord on origin move only and exposes no empty token outside bootstrapEmpty", async () => {
+      const rejectExternalEmpty = () => {
+        const externalToken = { state: "empty-bootstrap" as const };
+        // @ts-expect-error createRecord accepts no empty token type from outside
+        const badToken: Parameters<typeof createRecord>[2] = externalToken;
+        // @ts-expect-error createRecord accepts no null delta from outside
+        const badDelta: Parameters<typeof createRecord>[4] = null;
+        return [badToken, badDelta];
+      };
+      void rejectExternalEmpty;
+
+      const emptyDb = await emptyDatabase("tok_empty");
+      const db = await connect(emptyDb);
+      await begin(db);
+      await lockSchemas(db, undefined, ["public"]);
+      const previous = await readPlacement(db, endpoint(emptyDb));
+      expect(previous).toEqual({ state: "old-public" });
+      await db.query(
+        "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+      );
+      await expect(
+        createRecord(
+          db,
+          endpoint(emptyDb),
+          previous,
+          randomUUID(),
+          fixtureDelta(),
+        ),
+      ).rejects.toThrow("Placement creation requires complete bindings.");
+      await db.query("ROLLBACK");
+
+      await db.query(
+        "CREATE TABLE public._prisma_migrations (id text PRIMARY KEY)",
+      );
+      await begin(db);
+      await lockSchemas(db, undefined, ["public"]);
+      const withLedger = await readPlacement(db, endpoint(emptyDb));
+      await db.query(
+        "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+      );
+      const created = await createRecord(
+        db,
+        endpoint(emptyDb),
+        withLedger,
+        randomUUID(),
+        fixtureDelta(),
+      );
+      expect(created.origin).toBe("move");
+      await db.query("COMMIT");
+    });
+
+    it("enforces the empty-origin cross-field rule and binds a null ledgerOid", async () => {
+      const targetDb = await emptyDatabase("fmt");
+      const templateDb = await emptyDatabase("tpl");
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+
+      const booted = await withPlacement(targetDest, ({ db }) =>
+        bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+      );
+      expect(booted.outcome).toBe("done");
+
+      const db = await connect(targetDb);
+      await begin(db);
+      await lockSchemas(db);
+      const deltaJson = JSON.stringify(fixtureDelta());
+      for (const expr of [
+        `jsonb_set(payload, '{delta}', '${deltaJson}'::jsonb)`,
+        `jsonb_set(payload, '{bindings,ledgerOid}', '"16384"')`,
+        `jsonb_set(payload, '{origin}', '"move"')`,
+        `jsonb_set(jsonb_set(payload, '{origin}', '"move"'), '{delta}', '${deltaJson}'::jsonb)`,
+      ]) {
+        await db.query("SAVEPOINT fmt");
+        await db.query(`UPDATE ${table} SET payload = ${expr}`);
+        expect(await readPlacement(db, targetDest), expr).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await db.query("ROLLBACK TO fmt");
+      }
+
+      await db.query(
+        "CREATE TABLE public._prisma_migrations (id text PRIMARY KEY)",
+      );
+      expect(await readPlacement(db, targetDest)).toEqual({
+        state: "invalid",
+        check: "binding ledgerOid",
+      });
+      await db.query("ROLLBACK");
+
+      const sealed = await withPlacement(
+        targetDest,
+        async ({ db: session }) => {
+          const runId = randomUUID();
+          const step = {
+            destination: targetDest,
+            runId,
+            role: "shared" as Role,
+          };
+          await begin(session);
+          expect(
+            await checkpoint(session, "0", {
+              ...step,
+              artifact: digest("empty-artifact"),
+              ledger: digest("empty-ledger"),
+            }),
+          ).toBe("advanced");
+          expect(await sealReceipt(session, "1", step)).toBe("advanced");
+          expect(await stepEnd(session, "2", step)).toBe("advanced");
+          await session.query("COMMIT");
+          return true;
+        },
+      );
+      expect(sealed).toEqual({ outcome: "done", value: true });
+
+      const sealedDb = await connect(targetDb);
+      await begin(sealedDb);
+      await lockSchemas(sealedDb);
+      expect(await readPlacement(sealedDb, targetDest)).toMatchObject({
+        state: "pending",
+        record: {
+          revision: "3",
+          origin: "empty",
+          receipts: { shared: "applied on empty" },
+        },
+      });
+      for (const expr of [
+        `jsonb_set(payload, '{delta}', '${deltaJson}'::jsonb)`,
+        `jsonb_set(payload, '{bindings,ledgerOid}', '"16384"')`,
+        `jsonb_set(payload, '{origin}', '"move"')`,
+      ]) {
+        await sealedDb.query("SAVEPOINT fmt_sealed");
+        await sealedDb.query(`UPDATE ${table} SET payload = ${expr}`);
+        expect(await readPlacement(sealedDb, targetDest), expr).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await sealedDb.query("ROLLBACK TO fmt_sealed");
+      }
+      await sealedDb.query("ROLLBACK");
+    });
+
+    it("derives the shared catalogs referencing pg_database from pg_get_catalog_foreign_keys", async () => {
+      const targetDb = await emptyDatabase("r2");
+      const db = await connect(targetDb);
+      const discovered = await listCatalogs(db);
+      expect(discovered.shared).toEqual(
+        expect.arrayContaining([
+          { name: "pg_db_role_setting", column: "setdatabase" },
+          { name: "pg_shdepend", column: "dbid" },
+          { name: "pg_subscription", column: "subdbid" },
+        ]),
+      );
+    });
+
+    it("refuses an unreadable catalog by name for a non-superuser owner without pg_read_all_data and commits with it", async () => {
+      const owner = `empty_owner_${randomBytes(5).toString("hex")}`;
+      const ownerPass = randomBytes(16).toString("hex");
+      const targetDb = `empty_own_t_${randomBytes(5).toString("hex")}`;
+      const templateDb = `empty_own_r_${randomBytes(5).toString("hex")}`;
+      await admin.query(
+        `CREATE ROLE ${quote(owner)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${ownerPass}'`,
+      );
+      try {
+        await admin.query(
+          `CREATE DATABASE ${quote(targetDb)} OWNER ${quote(owner)} TEMPLATE template0`,
+        );
+        databases.add(targetDb);
+        bootstrapDbs.add(targetDb);
+        await admin.query(
+          `CREATE DATABASE ${quote(templateDb)} OWNER ${quote(owner)} TEMPLATE template0`,
+        );
+        databases.add(templateDb);
+        bootstrapDbs.add(templateDb);
+
+        const ownerEndpoint = (database: string) => ({
+          endpointDigest: destination.endpointDigest,
+          pgConfig: {
+            ...destination.pgConfig,
+            user: owner,
+            password: ownerPass,
+            database,
+          },
+        });
+        const targetDest = ownerEndpoint(targetDb);
+        const templateDest = ownerEndpoint(templateDb);
+
+        const refused = await withPlacement(targetDest, async ({ db }) => {
+          const { rows } = await db.query<{ rolsuper: boolean }>(
+            "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user",
+          );
+          expect(rows).toEqual([{ rolsuper: false }]);
+          const err = await bootstrapEmpty(
+            db,
+            targetDest,
+            templateDest,
+            randomUUID(),
+          ).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(RehearsalError);
+          expect((err as Error).message).toMatch(/cannot read pg_user_mapping/);
+          expect((err as Error).message).not.toMatch(/not a clean twin/);
+          return true;
+        });
+        expect(refused).toEqual({ outcome: "done", value: true });
+        await assertUnchangedEmpty(targetDb);
+
+        await admin.query(`GRANT pg_read_all_data TO ${quote(owner)}`);
+        const runId = randomUUID();
+        const booted = await withPlacement(targetDest, ({ db }) =>
+          bootstrapEmpty(db, targetDest, templateDest, runId),
+        );
+        expect(booted.outcome).toBe("done");
+        if (booted.outcome !== "done") throw new Error("Expected done.");
+
+        const observer = await connect(targetDb);
+        await begin(observer);
+        await lockSchemas(observer);
+        expect(await readPlacement(observer, targetDest)).toEqual({
+          state: "pending",
+          record: booted.value,
+        });
+        await observer.query("ROLLBACK");
+      } finally {
+        for (const db of sessions) await close(db);
+        for (const dbName of [targetDb, templateDb])
+          if (bootstrapDbs.has(dbName)) await dropNow(dbName);
+        await admin.query(`DROP ROLE IF EXISTS ${quote(owner)}`);
+      }
+    });
+
+    it("refuses matching non-empty state present in both the reference and the target", async () => {
+      const cases: [
+        string,
+        (dbName: string) => string,
+        (observer: Client, dbName: string) => Promise<void>,
+      ][] = [
+        [
+          "low-OID large object",
+          () => "SELECT pg_catalog.lo_create(1000)",
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  "SELECT FROM pg_catalog.pg_largeobject_metadata WHERE oid = 1000",
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "ALTER DATABASE SET",
+          (dbName) => `ALTER DATABASE ${quote(dbName)} SET work_mem = '8MB'`,
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  `SELECT FROM pg_catalog.pg_db_role_setting r
+                   JOIN pg_catalog.pg_database d ON d.oid = r.setdatabase
+                   WHERE d.datname = pg_catalog.current_database() AND r.setrole = 0`,
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "COMMENT ON DATABASE",
+          (dbName) =>
+            `COMMENT ON DATABASE ${quote(dbName)} IS 'bootstrap-check'`,
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  `SELECT FROM pg_catalog.pg_shdescription s
+                   JOIN pg_catalog.pg_database d ON d.oid = s.objoid
+                   WHERE s.classoid = 'pg_catalog.pg_database'::pg_catalog.regclass
+                     AND d.datname = pg_catalog.current_database()`,
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "role setting in database",
+          (dbName) =>
+            `ALTER ROLE ${quote(reader)} IN DATABASE ${quote(dbName)} SET work_mem = '8MB'`,
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  `SELECT FROM pg_catalog.pg_db_role_setting r
+                   JOIN pg_catalog.pg_database d ON d.oid = r.setdatabase
+                   JOIN pg_catalog.pg_roles u ON u.oid = r.setrole
+                   WHERE d.datname = pg_catalog.current_database() AND u.rolname = $1`,
+                  [reader],
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "grant on schema public",
+          () => "GRANT CREATE ON SCHEMA public TO PUBLIC",
+          async (observer) => {
+            const { rows } = await observer.query<{ acl: string }>(
+              "SELECT nspacl::pg_catalog.text AS acl FROM pg_catalog.pg_namespace WHERE nspname = 'public'",
+            );
+            expect(rows[0].acl).toContain("=UC/");
+          },
+        ],
+        [
+          "changed owner of schema public",
+          () => `ALTER SCHEMA public OWNER TO ${quote(reader)}`,
+          async (observer) => {
+            const { rows } = await observer.query<{ owner: string }>(
+              `SELECT r.rolname AS owner FROM pg_catalog.pg_namespace n
+               JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner
+               WHERE n.nspname = 'public'`,
+            );
+            expect(rows).toEqual([{ owner: reader }]);
+          },
+        ],
+      ];
+
+      for (const [label, ddl, assertState] of cases) {
+        const targetDb = await emptyDatabase("r4t");
+        const templateDb = await emptyDatabase("r4r");
+        try {
+          for (const dbName of [targetDb, templateDb]) {
+            const setup = await connect(dbName);
+            try {
+              await setup.query(ddl(dbName));
+            } finally {
+              await close(setup);
+            }
+          }
+          const targetDest = endpoint(targetDb);
+          const templateDest = endpoint(templateDb);
+          const result = await withPlacement(targetDest, async ({ db }) => {
+            await expect(
+              bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+              label,
+            ).rejects.toThrow(/Template is not a clean twin/);
+            return true;
+          });
+          expect(result, label).toEqual({ outcome: "done", value: true });
+          await assertUnchangedEmpty(targetDb);
+          const observer = await connect(targetDb);
+          try {
+            await assertState(observer, targetDb);
+          } finally {
+            await close(observer);
+          }
+        } finally {
+          await dropNow(targetDb);
+          await dropNow(templateDb);
+        }
+      }
+
+      const subRole = `empty_sub_${randomBytes(5).toString("hex")}`;
+      const subPass = randomBytes(16).toString("hex");
+      const subTarget = `empty_r4st_${randomBytes(5).toString("hex")}`;
+      const subTemplate = `empty_r4sr_${randomBytes(5).toString("hex")}`;
+      const subNameTarget = `sub_t_${randomBytes(4).toString("hex")}`;
+      const subNameTemplate = `sub_r_${randomBytes(4).toString("hex")}`;
+      await admin.query(
+        `CREATE ROLE ${quote(subRole)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${subPass}' IN ROLE pg_create_subscription`,
+      );
+      try {
+        for (const dbName of [subTarget, subTemplate]) {
+          await admin.query(
+            `CREATE DATABASE ${quote(dbName)} OWNER ${quote(subRole)} TEMPLATE template0`,
+          );
+          databases.add(dbName);
+          bootstrapDbs.add(dbName);
+        }
+        for (const [dbName, subName] of [
+          [subTarget, subNameTarget],
+          [subTemplate, subNameTemplate],
+        ] as const) {
+          const setup = new Client({
+            ...destination.pgConfig,
+            user: subRole,
+            password: subPass,
+            database: dbName,
+          });
+          await setup.connect();
+          try {
+            expect(
+              (
+                await setup.query<{ rolsuper: boolean }>(
+                  "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user",
+                )
+              ).rows,
+            ).toEqual([{ rolsuper: false }]);
+            await setup.query(
+              `CREATE SUBSCRIPTION ${quote(subName)}
+               CONNECTION 'host=127.0.0.1 port=1 dbname=none user=none password=none'
+               PUBLICATION p WITH (connect = false, create_slot = false, enabled = false, slot_name = NONE)`,
+            );
+          } finally {
+            await setup.end();
+          }
+        }
+        const targetDest = endpoint(subTarget);
+        const templateDest = endpoint(subTemplate);
+        const result = await withPlacement(targetDest, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+            "disabled subscription",
+          ).rejects.toThrow(/Template is not a clean twin: pg_subscription/);
+          return true;
+        });
+        expect(result).toEqual({ outcome: "done", value: true });
+        await assertUnchangedEmpty(subTarget);
+        const observer = await connect(subTarget);
+        try {
+          expect(
+            (
+              await observer.query(
+                `SELECT FROM pg_catalog.pg_subscription s
+                 JOIN pg_catalog.pg_database d ON d.oid = s.subdbid
+                 WHERE d.datname = pg_catalog.current_database()`,
+              )
+            ).rowCount,
+          ).toBe(1);
+        } finally {
+          await close(observer);
+        }
+      } finally {
+        for (const [dbName, subName] of [
+          [subTarget, subNameTarget],
+          [subTemplate, subNameTemplate],
+        ] as const) {
+          if (!bootstrapDbs.has(dbName)) continue;
+          const cleanup = await connect(dbName);
+          try {
+            await cleanup.query(
+              `DROP SUBSCRIPTION IF EXISTS ${quote(subName)}`,
+            );
+          } finally {
+            await close(cleanup);
+          }
+          await dropNow(dbName);
+        }
+        await admin.query(`DROP ROLE IF EXISTS ${quote(subRole)}`);
+      }
     });
   });
 });

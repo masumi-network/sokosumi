@@ -338,6 +338,7 @@ export function OnboardingFlow({
               // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}
+            onShare={actions.shareStrategy}
             topUp={topUp}
             subscribe={subscribe}
             skip={skip}

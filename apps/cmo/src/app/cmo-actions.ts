@@ -36,8 +36,10 @@ import {
   connectCmoMeasurementForProject,
   createCmoMetaCampaignForProject,
   createCmoNewsletterIssueForProject,
+  createCmoStrategyShareForProject,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
+  discoverCmoTrendWatchlistForProject,
   editCmoDraftForProject,
   finalizeCmoAdsForProject,
   finalizeCmoMeasurementForProject,
@@ -158,6 +160,8 @@ import {
   type TrendAddSourceResult,
   type TrendBreakoutFilters,
   type TrendBreakoutsResult,
+  type TrendDiscoverOptions,
+  type TrendDiscoverResult,
   type TrendPostDetailResult,
   type TrendRefreshResult,
   type TrendRemoveSourceResult,
@@ -1891,6 +1895,33 @@ export async function loadTrendWatchlist(
   }
 }
 
+/** Auto-discovers relevant market and competitor accounts for Trend Radar. */
+export async function discoverTrendWatchlist(
+  projectId: string,
+  options: TrendDiscoverOptions = {},
+): Promise<TrendDiscoverResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await discoverCmoTrendWatchlistForProject(
+      {
+        ...core,
+        path: { projectId },
+        body: options.onlyIfNeverSeeded ? { onlyIfNeverSeeded: true } : {},
+      },
+    );
+    if (data) return { result: data.data, error: null };
+    return {
+      result: null,
+      error: describeTrendApiError("discover", response?.status, error),
+    };
+  } catch {
+    return {
+      result: null,
+      error: describeTrendApiError("discover", undefined, null),
+    };
+  }
+}
+
 /** Adds an account to this Project's Trend Radar watchlist. */
 export async function addTrendSource(
   projectId: string,
@@ -1958,6 +1989,9 @@ export async function loadTrendBreakouts(
       query: {
         ...(filters.platform ? { platform: filters.platform } : {}),
         ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
+        ...(filters.scope && filters.scope !== "all"
+          ? { scope: filters.scope }
+          : {}),
         limit: 30,
         includeNichePeers: "true",
       },
@@ -2018,6 +2052,32 @@ export async function refreshTrends(
     return {
       summary: null,
       error: describeTrendApiError("refresh", undefined, null),
+    };
+  }
+}
+
+/** Creates or returns a public read-only link for this Cuso's strategy. */
+export async function shareStrategy(
+  projectId: string,
+): Promise<{ shareUrl: string | null; error: string | null }> {
+  try {
+    const core = await requireCore();
+    const { data, response } = await createCmoStrategyShareForProject({
+      ...core,
+      path: { projectId },
+    });
+    if (data) return { shareUrl: data.data.shareUrl, error: null };
+    if (response?.status === 404) {
+      return { shareUrl: null, error: "There is no strategy to share yet." };
+    }
+    return {
+      shareUrl: null,
+      error: "Could not create a share link right now. Try again.",
+    };
+  } catch {
+    return {
+      shareUrl: null,
+      error: "Could not create a share link right now. Try again.",
     };
   }
 }

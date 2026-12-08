@@ -38,7 +38,7 @@ import {
 } from "./types.js";
 
 const SCRAPECREATORS_BASE_URL = "https://api.scrapecreators.com";
-const SCRAPECREATORS_TIMEOUT_MS = 20_000;
+const SCRAPECREATORS_TIMEOUT_MS = 30_000;
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 const TRANSCRIPT_MAX_CHARS = 20_000;
@@ -149,6 +149,8 @@ const tiktokResponseSchema = z
     aweme_list: z.array(tiktokVideoItemSchema).optional(),
     videos: z.array(tiktokVideoItemSchema).optional(),
     data: z.array(tiktokVideoItemSchema).optional(),
+    has_more: z.union([z.boolean(), z.number()]).optional(),
+    max_cursor: idLikeSchema,
     user: z
       .object({
         id: idLikeSchema,
@@ -222,6 +224,8 @@ const instagramResponseSchema = z
     items: z.array(instagramItemSchema).optional(),
     posts: z.array(instagramItemSchema).optional(),
     data: z.array(instagramItemSchema).optional(),
+    more_available: z.boolean().optional(),
+    next_max_id: z.string().nullable().optional(),
     user: z
       .object({
         id: idLikeSchema,
@@ -356,43 +360,69 @@ const linkedinPostItemSchema = z
     urn: z.string().nullable().optional(),
     id: idLikeSchema,
     url: z.string().nullable().optional(),
+    link: z.string().nullable().optional(),
     permalink: z.string().nullable().optional(),
     publishedAt: dateLikeSchema,
+    datePublished: dateLikeSchema,
     postedAt: dateLikeSchema,
     createdAt: dateLikeSchema,
     date: dateLikeSchema,
     text: z.string().nullable().optional(),
+    title: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
     commentary: z.string().nullable().optional(),
     caption: z.string().nullable().optional(),
     type: z.string().nullable().optional(),
     mediaType: z.string().nullable().optional(),
+    activityType: z.string().nullable().optional(),
     thumbnailUrl: z.string().nullable().optional(),
     imageUrl: z.string().nullable().optional(),
     duration: numLikeSchema,
     views: numLikeSchema,
     impressions: numLikeSchema,
     likes: numLikeSchema,
+    likeCount: numLikeSchema,
     numLikes: numLikeSchema,
     reactionCount: numLikeSchema,
     comments: numLikeSchema,
-    numComments: numLikeSchema,
     commentCount: numLikeSchema,
+    numComments: numLikeSchema,
     shares: numLikeSchema,
     reposts: numLikeSchema,
     numReposts: numLikeSchema,
   })
   .passthrough();
 
+const linkedinPostDetailSchema = z
+  .object({
+    likeCount: numLikeSchema,
+    likes: numLikeSchema,
+    reactionCount: numLikeSchema,
+    commentCount: numLikeSchema,
+    comments: z.union([numLikeSchema, z.array(z.unknown())]).optional(),
+    description: z.string().nullable().optional(),
+    image: z.string().nullable().optional(),
+    media: z.string().nullable().optional(),
+    images: z.array(z.string()).nullable().optional(),
+  })
+  .passthrough();
+
 const linkedinResponseSchema = z
   .object({
     posts: z.array(linkedinPostItemSchema).optional(),
+    recentPosts: z.array(linkedinPostItemSchema).optional(),
     data: z.array(linkedinPostItemSchema).optional(),
+    id: idLikeSchema,
+    name: z.string().nullable().optional(),
+    url: z.string().nullable().optional(),
+    followers: numLikeSchema,
     company: z
       .object({
         id: idLikeSchema,
         name: z.string().nullable().optional(),
         url: z.string().nullable().optional(),
         followerCount: numLikeSchema,
+        followers: numLikeSchema,
       })
       .passthrough()
       .nullable()
@@ -403,6 +433,7 @@ const linkedinResponseSchema = z
         name: z.string().nullable().optional(),
         url: z.string().nullable().optional(),
         followerCount: numLikeSchema,
+        followers: numLikeSchema,
       })
       .passthrough()
       .nullable()
@@ -412,9 +443,11 @@ const linkedinResponseSchema = z
   .refine(
     (d) =>
       Array.isArray(d.posts) ||
+      Array.isArray(d.recentPosts) ||
       Array.isArray(d.data) ||
       d.company != null ||
-      d.profile != null,
+      d.profile != null ||
+      d.name != null,
     { message: "Expected LinkedIn posts collection or profile field" },
   );
 
@@ -482,12 +515,23 @@ const youtubeFallbackItemSchema = z
     lengthSeconds: numLikeSchema,
     durationSec: numLikeSchema,
     duration: z.union([z.number(), z.string()]).nullable().optional(),
+    viewCountInt: numLikeSchema,
     viewCount: numLikeSchema,
     views: numLikeSchema,
     likeCount: numLikeSchema,
     likes: numLikeSchema,
     commentCount: numLikeSchema,
     comments: numLikeSchema,
+    channel: z
+      .object({
+        id: idLikeSchema,
+        title: z.string().nullable().optional(),
+        name: z.string().nullable().optional(),
+        handle: z.string().nullable().optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
   })
   .passthrough();
 
@@ -882,12 +926,34 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
   ): Promise<TrendFetchResult> {
     const data = await this.requestJson(
       "tiktok",
-      "/v1/tiktok/profile/videos",
+      "/v3/tiktok/profile/videos",
       { handle },
       apiKey,
       tiktokResponseSchema,
     );
-    const items = data.aweme_list ?? data.videos ?? data.data ?? [];
+    let providerUnitsUsed = 1;
+    const items = [...(data.aweme_list ?? data.videos ?? data.data ?? [])];
+    const nextCursor = idToString(data.max_cursor);
+    if (
+      items.length < limit &&
+      Boolean(data.has_more) &&
+      nextCursor &&
+      nextCursor !== "0"
+    ) {
+      try {
+        const page2 = await this.requestJson(
+          "tiktok",
+          "/v3/tiktok/profile/videos",
+          { handle, max_cursor: nextCursor },
+          apiKey,
+          tiktokResponseSchema,
+        );
+        providerUnitsUsed += 1;
+        items.push(...(page2.aweme_list ?? page2.videos ?? page2.data ?? []));
+      } catch {
+        // Fail-open on optional page-2 fetch.
+      }
+    }
     const firstAuthor = items[0]?.author;
     const allowedHosts = PLATFORM_URL_HOSTS.tiktok;
 
@@ -956,7 +1022,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       platform: "tiktok",
       account,
       posts: finalizeNormalizedPosts(posts, { since, limit }),
-      providerUnitsUsed: 1,
+      providerUnitsUsed,
     };
   }
 
@@ -973,7 +1039,24 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       apiKey,
       instagramResponseSchema,
     );
-    const items = data.items ?? data.posts ?? data.data ?? [];
+    let providerUnitsUsed = 1;
+    const items = [...(data.items ?? data.posts ?? data.data ?? [])];
+    const nextMaxId = nonEmptyString(data.next_max_id);
+    if (items.length < limit && data.more_available && nextMaxId) {
+      try {
+        const page2 = await this.requestJson(
+          "instagram",
+          "/v2/instagram/user/posts",
+          { handle, next_max_id: nextMaxId },
+          apiKey,
+          instagramResponseSchema,
+        );
+        providerUnitsUsed += 1;
+        items.push(...(page2.items ?? page2.posts ?? page2.data ?? []));
+      } catch {
+        // Fail-open on optional page-2 fetch.
+      }
+    }
     const firstUser = items[0]?.user;
     const allowedHosts = PLATFORM_URL_HOSTS.instagram;
 
@@ -1067,7 +1150,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       platform: "instagram",
       account,
       posts: finalizeNormalizedPosts(posts, { since, limit }),
-      providerUnitsUsed: 1,
+      providerUnitsUsed,
     };
   }
 
@@ -1210,7 +1293,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       ? `https://www.linkedin.com/in/${encodeURIComponent(slug)}`
       : `https://www.linkedin.com/company/${encodeURIComponent(slug)}`;
     const endpoint = isPersonalProfile
-      ? "/v1/linkedin/profile/posts"
+      ? "/v1/linkedin/profile"
       : "/v1/linkedin/company/posts";
 
     const data = await this.requestJson(
@@ -1220,27 +1303,55 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       apiKey,
       linkedinResponseSchema,
     );
-    const items = data.posts ?? data.data ?? [];
+    let providerUnitsUsed = 1;
+    const items = [...(data.posts ?? data.recentPosts ?? data.data ?? [])];
+    if (!isPersonalProfile && items.length >= 6 && items.length < limit) {
+      try {
+        const page2 = await this.requestJson(
+          "linkedin",
+          endpoint,
+          { url: profileUrl, page: "2" },
+          apiKey,
+          linkedinResponseSchema,
+        );
+        providerUnitsUsed += 1;
+        items.push(...(page2.posts ?? page2.data ?? []));
+      } catch {
+        // Fail-open on optional page-2 fetch.
+      }
+    }
     const owner = data.company ?? data.profile;
     const allowedHosts = PLATFORM_URL_HOSTS.linkedin;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
-      externalAccountId: idToString(owner?.id),
-      displayName: nonEmptyString(owner?.name),
-      profileUrl: sanitizeHttpUrl(owner?.url, { allowedHosts }) ?? profileUrl,
-      followerCount: toNonNegativeInt(owner?.followerCount),
+      externalAccountId: idToString(owner?.id ?? data.id),
+      displayName: nonEmptyString(owner?.name ?? data.name),
+      profileUrl:
+        sanitizeHttpUrl(owner?.url ?? data.url, { allowedHosts }) ?? profileUrl,
+      followerCount: toNonNegativeInt(
+        owner?.followerCount ?? owner?.followers ?? data.followers,
+      ),
     };
 
     const posts: NormalizedTrendPost[] = [];
     for (const item of items) {
       const externalPostId = nonEmptyString(item.urn) ?? idToString(item.id);
       const publishedAt = parseFlexibleDate(
-        item.publishedAt ?? item.postedAt ?? item.createdAt ?? item.date,
+        item.publishedAt ??
+          item.datePublished ??
+          item.postedAt ??
+          item.createdAt ??
+          item.date,
       );
       if (!externalPostId || !publishedAt) continue;
 
-      const kind = (item.mediaType ?? item.type ?? "").toLowerCase();
+      const kind = (
+        item.mediaType ??
+        item.type ??
+        item.activityType ??
+        ""
+      ).toLowerCase();
       let format: TrendPostFormat = "text";
       if (
         kind.includes("carousel") ||
@@ -1259,20 +1370,27 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
         externalPostId,
         postUrl:
           sanitizeHttpUrl(item.url, { allowedHosts }) ??
+          sanitizeHttpUrl(item.link, { allowedHosts }) ??
           sanitizeHttpUrl(item.permalink, { allowedHosts }) ??
           profileUrl,
         publishedAt,
         format,
-        caption: clipCaption(item.text ?? item.commentary ?? item.caption),
+        caption: clipCaption(
+          item.text ??
+            item.title ??
+            item.description ??
+            item.commentary ??
+            item.caption,
+        ),
         thumbnailUrl:
           sanitizeHttpUrl(item.thumbnailUrl) ?? sanitizeHttpUrl(item.imageUrl),
         durationSec: toNonNegativeInt32(item.duration),
         views: toNonNegativeInt(item.views ?? item.impressions),
         likes: toNonNegativeInt32(
-          item.likes ?? item.numLikes ?? item.reactionCount,
+          item.likes ?? item.likeCount ?? item.numLikes ?? item.reactionCount,
         ),
         comments: toNonNegativeInt32(
-          item.comments ?? item.numComments ?? item.commentCount,
+          item.comments ?? item.commentCount ?? item.numComments,
         ),
         shares: toNonNegativeInt32(
           item.shares ?? item.reposts ?? item.numReposts,
@@ -1283,12 +1401,67 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
       });
     }
 
+    const finalized = finalizeNormalizedPosts(posts, { since, limit });
+    // ScrapeCreators LinkedIn list endpoints omit engagement counts; hydrate the
+    // newest unmeasured posts via /v1/linkedin/post (bounded & fail-open) so
+    // baselines and breakouts work cleanly for LinkedIn accounts.
+    const toHydrate = finalized
+      .filter(
+        (post) =>
+          post.likes === null &&
+          post.comments === null &&
+          post.postUrl !== profileUrl,
+      )
+      .slice(0, 12);
+    if (toHydrate.length > 0) {
+      await Promise.all(
+        toHydrate.map(async (post) => {
+          try {
+            const detail = await this.requestJson(
+              "linkedin",
+              "/v1/linkedin/post",
+              { url: post.postUrl },
+              apiKey,
+              linkedinPostDetailSchema,
+            );
+            providerUnitsUsed += 1;
+            const likes = toNonNegativeInt32(
+              detail.likeCount ?? detail.likes ?? detail.reactionCount,
+            );
+            const comments = toNonNegativeInt32(
+              detail.commentCount ??
+                (Array.isArray(detail.comments) ? undefined : detail.comments),
+            );
+            if (likes !== null) post.likes = likes;
+            if (comments !== null) post.comments = comments;
+            if (!post.thumbnailUrl) {
+              post.thumbnailUrl =
+                sanitizeHttpUrl(detail.image) ?? sanitizeHttpUrl(detail.media);
+            }
+            if (post.format === "text") {
+              if (detail.images && detail.images.length > 1) {
+                post.format = "carousel";
+              } else if (
+                (detail.images && detail.images.length === 1) ||
+                detail.image ||
+                detail.media
+              ) {
+                post.format = "image";
+              }
+            }
+          } catch {
+            // Fail-open: keep the list-level post even if per-post enrichment fails.
+          }
+        }),
+      );
+    }
+
     return {
       provider: this.id,
       platform: "linkedin",
       account,
-      posts: finalizeNormalizedPosts(posts, { since, limit }),
-      providerUnitsUsed: 1,
+      posts: finalized,
+      providerUnitsUsed,
     };
   }
 
@@ -1382,23 +1555,30 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
           ? handle
           : null;
     const params: Record<string, string> = channelId
-      ? { channelId }
-      : { handle };
+      ? { channelId, sort: "latest" }
+      : { handle, sort: "latest" };
 
     const data = await this.requestJson(
       "youtube",
-      "/v1/youtube/channel/videos",
+      "/v1/youtube/channel-videos",
       params,
       apiKey,
       youtubeFallbackResponseSchema,
     );
     const items = data.videos ?? data.data ?? [];
+    const firstChannel = items[0]?.channel;
     const allowedHosts = PLATFORM_URL_HOSTS.youtube;
 
     const account: TrendAccountSnapshot = {
       canonicalHandle: handle,
-      externalAccountId: idToString(data.channel?.id) ?? channelId,
-      displayName: nonEmptyString(data.channel?.name),
+      externalAccountId:
+        idToString(data.channel?.id) ??
+        idToString(firstChannel?.id) ??
+        channelId,
+      displayName:
+        nonEmptyString(data.channel?.name) ??
+        nonEmptyString(firstChannel?.title) ??
+        nonEmptyString(firstChannel?.name),
       profileUrl:
         sanitizeHttpUrl(data.channel?.url, { allowedHosts }) ??
         (channelId
@@ -1444,7 +1624,9 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
         thumbnailUrl:
           sanitizeHttpUrl(item.thumbnailUrl) ?? sanitizeHttpUrl(item.thumbnail),
         durationSec,
-        views: toNonNegativeInt(item.viewCount ?? item.views),
+        views: toNonNegativeInt(
+          item.viewCountInt ?? item.viewCount ?? item.views,
+        ),
         likes: toNonNegativeInt32(item.likeCount ?? item.likes),
         comments: toNonNegativeInt32(item.commentCount ?? item.comments),
         shares: null,

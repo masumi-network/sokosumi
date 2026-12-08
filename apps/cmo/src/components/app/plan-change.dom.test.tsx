@@ -123,6 +123,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           },
           trends: {
             loadWatchlist: async () => ({ watchlist: null, error: null }),
+            discoverSources: async () => ({ result: null, error: null }),
             addSource: async () => ({
               source: null,
               watchlist: null,

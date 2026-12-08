@@ -38,6 +38,7 @@ const m = vi.hoisted(() => ({
   listProjectTrendSources: vi.fn(),
   addProjectTrendSource: vi.fn(),
   removeProjectTrendSource: vi.fn(),
+  seedProjectTrendWatchlist: vi.fn(),
   listProjectBreakouts: vi.fn(),
   listProjectRisingFormats: vi.fn(),
   getProjectTrendPostDetail: vi.fn(),
@@ -64,6 +65,7 @@ vi.mock("@/services/trend-watchlist.service", async (original) => ({
   listProjectTrendSources: m.listProjectTrendSources,
   addProjectTrendSource: m.addProjectTrendSource,
   removeProjectTrendSource: m.removeProjectTrendSource,
+  seedProjectTrendWatchlist: m.seedProjectTrendWatchlist,
 }));
 vi.mock("@/services/trend-query.service", () => ({
   listProjectBreakouts: m.listProjectBreakouts,
@@ -519,6 +521,7 @@ describe("CMO Trend Radar routes (/v1/cmo/projects/{projectId}/trends/*)", () =>
 
     for (const [method, path, body] of [
       ["POST", `${BASE}/watchlist`, { platform: "tiktok", handle: "@acme" }],
+      ["POST", `${BASE}/watchlist/discover`, { onlyIfNeverSeeded: true }],
       ["DELETE", `${BASE}/watchlist/${SOURCE_ID}`, undefined],
       ["POST", `${BASE}/refresh`, undefined],
     ] as const) {
@@ -527,6 +530,7 @@ describe("CMO Trend Radar routes (/v1/cmo/projects/{projectId}/trends/*)", () =>
       expect(await res.json()).toMatchObject({ kind: "cmo_client_required" });
     }
     expect(m.addProjectTrendSource).not.toHaveBeenCalled();
+    expect(m.seedProjectTrendWatchlist).not.toHaveBeenCalled();
     expect(m.removeProjectTrendSource).not.toHaveBeenCalled();
     expect(m.refreshProjectTrendAccounts).not.toHaveBeenCalled();
 
@@ -540,10 +544,40 @@ describe("CMO Trend Radar routes (/v1/cmo/projects/{projectId}/trends/*)", () =>
     ).toBe(403);
   });
 
-  it("rejects Preprod requests on all 6 routes via mainnetOnly (422 mainnet_only_feature) before touching handlers", async () => {
+  it("auto-discovers watchlist accounts via POST /watchlist/discover and returns updated slots", async () => {
+    m.seedProjectTrendWatchlist.mockResolvedValue({
+      added: 1,
+      skippedAlreadyTracked: 0,
+      skippedRemoved: 0,
+      skippedCap: 0,
+      totalActive: 1,
+      matchedNicheKeys: ["devtool_apis_sdks"],
+    });
+    m.listProjectTrendSources.mockResolvedValue([SAMPLE_SOURCE]);
+
+    const res = await send("POST", `${BASE}/watchlist/discover`, {
+      onlyIfNeverSeeded: true,
+    });
+    expect(res.status).toBe(200);
+    expect(m.seedProjectTrendWatchlist).toHaveBeenCalledWith(PROJECT_ID, {
+      discover: true,
+      onlyIfNeverSeeded: true,
+    });
+    expect(await res.json()).toMatchObject({
+      data: {
+        added: 1,
+        maxSources: MAX_PROJECT_TREND_SOURCES,
+        remainingSlots: MAX_PROJECT_TREND_SOURCES - 1,
+        sources: [{ id: SOURCE_ID }],
+      },
+    });
+  });
+
+  it("rejects Preprod requests on all 7 routes via mainnetOnly (422 mainnet_only_feature) before touching handlers", async () => {
     for (const [method, path, body] of [
       ["GET", `${BASE}/watchlist`, undefined],
       ["POST", `${BASE}/watchlist`, { platform: "tiktok", handle: "@acme" }],
+      ["POST", `${BASE}/watchlist/discover`, {}],
       ["DELETE", `${BASE}/watchlist/${SOURCE_ID}`, undefined],
       ["GET", `${BASE}/breakouts`, undefined],
       ["GET", `${BASE}/posts/${POST_ID}`, undefined],
@@ -558,6 +592,7 @@ describe("CMO Trend Radar routes (/v1/cmo/projects/{projectId}/trends/*)", () =>
     expect(m.requireCuso).not.toHaveBeenCalled();
     expect(m.listProjectTrendSources).not.toHaveBeenCalled();
     expect(m.addProjectTrendSource).not.toHaveBeenCalled();
+    expect(m.seedProjectTrendWatchlist).not.toHaveBeenCalled();
     expect(m.removeProjectTrendSource).not.toHaveBeenCalled();
     expect(m.listProjectBreakouts).not.toHaveBeenCalled();
     expect(m.getProjectTrendPostDetail).not.toHaveBeenCalled();

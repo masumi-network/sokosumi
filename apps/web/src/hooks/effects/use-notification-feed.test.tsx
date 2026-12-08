@@ -103,6 +103,23 @@ describe("useNotificationFeed", () => {
     expect(getNotificationsMock).toHaveBeenCalledTimes(2);
   });
 
+  it("does not refetch on a rerender in the same workspace", async () => {
+    const { result, rerender } = renderHook(
+      ({ organizationId }: { organizationId: string | null }) =>
+        useNotificationFeed(organizationId),
+      { initialProps: { organizationId: "org-1" as string | null } },
+    );
+    await waitFor(() => {
+      expect(result.current.value.isLoading).toBe(false);
+    });
+
+    rerender({ organizationId: "org-1" });
+    await act(async () => {});
+
+    expect(getNotificationsMock).toHaveBeenCalledTimes(1);
+    expect(getNotificationsCountsMock).toHaveBeenCalledTimes(1);
+  });
+
   it("marks hasFetchError when the initial fetch rejects", async () => {
     expectConsole("error", "Failed to fetch notifications");
     getNotificationsMock.mockRejectedValueOnce(new Error("network down"));

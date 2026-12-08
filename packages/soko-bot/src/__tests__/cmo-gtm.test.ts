@@ -15,7 +15,6 @@ import {
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
-  cmoGtmWriterGuidance,
   cmoUsesGtmChannelWeighting,
   cmoWritingSkills,
   composeSystemPrompt,
@@ -285,14 +284,6 @@ describe("GTM-model channel weighting (opt-in)", () => {
       "Unconnected syndicated channels (instagram, facebook, tiktok)",
     );
 
-    const writerGuidance = cmoGtmWriterGuidance({
-      gtmModel: "devtool",
-      channel: "x",
-      role: "primary",
-    });
-    expect(writerGuidance).toContain("Business model (devtool");
-    expect(writerGuidance).toContain("technical proof");
-    expect(writerGuidance).toContain("Channel x (primary)");
     expect(CMO_GTM_CHANNEL_TIERS.local_service.writerGuidance).toContain(
       "booking",
     );

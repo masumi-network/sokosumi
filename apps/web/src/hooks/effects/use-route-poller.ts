@@ -1,10 +1,9 @@
 "use client";
 
 import type { useRouter } from "next/navigation";
-import { type RefObject, type TransitionStartFunction, useEffect } from "react";
+import { type TransitionStartFunction, useEffect, useRef } from "react";
 
 export interface UseRoutePollerOptions {
-  asked: RefObject<number>;
   everyMs: number;
   isPending: boolean;
   router: Pick<ReturnType<typeof useRouter>, "refresh">;
@@ -18,13 +17,13 @@ export interface UseRoutePollerOptions {
  * `times` refreshes.
  */
 export function useRoutePoller({
-  asked,
   everyMs,
   isPending,
   router,
   startTransition,
   times,
 }: UseRoutePollerOptions): void {
+  const asked = useRef(0);
   useEffect(() => {
     if (isPending) return;
 
@@ -35,5 +34,5 @@ export function useRoutePoller({
       startTransition(() => router.refresh());
     }, everyMs);
     return () => clearInterval(id);
-  }, [everyMs, isPending, router, times]);
+  }, [everyMs, isPending, router, startTransition, times]);
 }

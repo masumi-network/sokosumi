@@ -13,7 +13,6 @@ import {
   type WorkspaceCalendarEntry,
   type WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { isValidTimezone } from "@sokosumi/utils";
 import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -85,7 +84,6 @@ import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { createProjectSocialPost } from "@/lib/actions/project/action";
 import { createTaskSchedule } from "@/lib/actions/task-schedule/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
-import { getDefaultTimezone } from "@/lib/schedules/timezones";
 import {
   utcToDateTimeLocalInTimezone,
   zonedDateTimeLocalToUtc,
@@ -240,10 +238,7 @@ function WorkspaceCalendarView({
   const router = useRouter();
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
-  const timeZone = isValidTimezone(state.timezone)
-    ? state.timezone
-    : getDefaultTimezone();
-  useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
+  const timeZone = useUrlTimezone(renderedTimezone);
   useCalendarMobileAgendaDefault(isMobile, embed !== undefined);
   const { handleOpenWithDefaults } = useCreateTaskModal();
   const reportSocialRescheduleFailure = useReportSocialRescheduleFailure();
