@@ -99,4 +99,20 @@ describe("migration ledger prefix", () => {
       "L-CORRUPT",
     );
   });
+  it("reports a changed finished prefix before an unfinished attempt", () => {
+    expect(
+      classifyLedger(
+        [
+          { ...finished(0), checksum: digest("changed") },
+          { ...finished(1), finished: null },
+        ],
+        history,
+      ),
+    ).toMatchObject({
+      state: "L-UNFINISHED",
+      prefixMatches: false,
+      applied: 1,
+      unfinished: [{ name: history[1].name, checksum: history[1].checksum }],
+    });
+  });
 });
