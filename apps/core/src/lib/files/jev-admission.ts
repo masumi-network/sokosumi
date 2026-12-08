@@ -164,6 +164,7 @@ export const ADMISSION_LOCK_KEY = 8_143_072_901_553_001n;
 const admissionQueue = pLimit(1);
 const LOCK_BUSY = Symbol("admission lock busy");
 const ADMISSION_LOCK_WAIT_MS = 3_000;
+let nextLockTimeoutReportAt = 0;
 
 /** How long an admission row is kept after its window has passed. */
 const ADMISSION_RETENTION_DAYS = 30;
@@ -192,14 +193,6 @@ export async function admitJevRequest(input: {
   /** The epoch this request was prepared under; a change denies admission. */
   preparedEpoch: string;
 }): Promise<AdmissionGrant | null> {
-  // Re-read the authorization clocks at the admission point rather than
-  // trusting the value retrieval used a moment ago.
-  const currentEpoch = await resolveScopeEpoch({
-    workspaceId: input.workspaceId,
-    actor: input.actor,
-  });
-  if (currentEpoch !== input.preparedEpoch) return null;
-
   /**
    * The ceiling that actually holds across runtimes.
    *
@@ -221,18 +214,13 @@ export async function admitJevRequest(input: {
    * the sequential scan's predicate lock was relation-wide and one tenant's
    * traffic denied another's.
    *
-   * Retrying the aborts would have been the wrong shape: the contention is
-   * not rare, it is every wave. Taking one transaction-scoped advisory lock
-   * makes concurrent admissions *queue* for a few milliseconds instead of
-   * aborting, which is what a shared ceiling means anyway — the ceiling is
-   * global, so the check has to be serialized somewhere, and a lock does it
-   * without throwing work away. `READ COMMITTED` is then correct: each
-   * statement takes a fresh snapshot, and the count runs after the lock is
-   * held, so it sees every admission committed before it.
-   * During a burst, wait outside the transaction so a lock queue cannot
-   * occupy the shared pool or consume the interactive transaction timeout.
+   * The transaction-scoped advisory lock serializes the global quota check
+   * and write across runtimes. `READ COMMITTED` takes a fresh snapshot for
+   * each statement, so the count sees every admission committed by a prior
+   * lock holder. A busy caller waits outside the transaction to keep the
+   * shared pool available and the lock wait outside the transaction timeout.
    */
-  function tryAdmission() {
+  function tryAdmission(currentEpoch: string) {
     return prisma.$transaction<AdmissionGrant | null | typeof LOCK_BUSY>(
       async (tx) => {
         // Held until this transaction ends, so the count and the insert that
@@ -444,18 +432,35 @@ export async function admitJevRequest(input: {
     );
   }
 
-  const deadline = performance.now() + ADMISSION_LOCK_WAIT_MS;
   try {
     return await admissionQueue(async () => {
+      // Re-read the authorization clocks at the admission point rather than
+      // trusting the value retrieval used a moment ago.
+      const currentEpoch = await resolveScopeEpoch({
+        workspaceId: input.workspaceId,
+        actor: input.actor,
+      });
+      if (currentEpoch !== input.preparedEpoch) return null;
+
+      const deadline = performance.now() + ADMISSION_LOCK_WAIT_MS;
       let backoffMs = 10;
       while (performance.now() < deadline) {
-        const result = await tryAdmission();
+        const result = await tryAdmission(currentEpoch);
         if (result !== LOCK_BUSY) return result;
 
-        const remainingMs = deadline - performance.now();
-        if (remainingMs <= 0) return null;
+        const remainingMs = Math.max(1, deadline - performance.now());
         await delay(Math.min(backoffMs * (1 + Math.random()), remainingMs));
         backoffMs = Math.min(backoffMs * 2, 100);
+      }
+
+      const now = performance.now();
+      if (now >= nextLockTimeoutReportAt) {
+        nextLockTimeoutReportAt = now + 60_000;
+        Sentry.captureMessage("Jev admission lock wait timed out", {
+          level: "warning",
+          tags: { area: "files-jev-admission", reason: "lock-wait-timeout" },
+          extra: { purpose: input.purpose, timeoutMs: ADMISSION_LOCK_WAIT_MS },
+        });
       }
       return null;
     });

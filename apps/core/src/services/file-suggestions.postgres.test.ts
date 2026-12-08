@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 
 import * as Sentry from "@sentry/node";
 import {
@@ -1446,16 +1445,15 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
     expect(isAdmissionDispatchable(grant)).toBe(true);
   }, 30_000);
 
-  it("defers a burst of label admissions behind a busy global lock without expiring transactions", async () => {
+  it("reports a busy admission lock once during a burst and lets queued callers try", async () => {
     const { ADMISSION_LOCK_KEY } = await import("@/lib/files/jev-admission");
     const { PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE } = await import(
       "@/lib/files/jev-scheduler"
     );
     const capture = vi.spyOn(Sentry, "captureException");
+    const report = vi.spyOn(Sentry, "captureMessage");
     const blocker = new Client({ connectionString: process.env.DATABASE_URL });
     const inputTokens = PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE / 2;
-    const burst = () =>
-      Promise.all(Array.from({ length: 12 }, () => admit(inputTokens)));
 
     await blocker.connect();
     try {
@@ -1464,15 +1462,24 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
         ADMISSION_LOCK_KEY,
       ]);
 
-      const [deferred] = await Promise.all([
-        burst(),
-        delay(5_500).then(() => blocker.query("COMMIT")),
-      ]);
+      let deferred = 0;
+      const burst = Promise.all(
+        Array.from({ length: 12 }, async () => {
+          const grant = await admit(inputTokens);
+          if (grant === null) deferred += 1;
+          return grant;
+        }),
+      );
+      try {
+        await vi.waitFor(() => expect(deferred).toBeGreaterThanOrEqual(2), {
+          timeout: 12_000,
+        });
+      } finally {
+        await blocker.query("COMMIT");
+        await burst;
+      }
 
-      expect(deferred).toEqual(Array(12).fill(null));
-      expect(capture).not.toHaveBeenCalled();
-
-      const grants = (await burst()).filter((grant) => grant !== null);
+      const grants = (await burst).filter((grant) => grant !== null);
       expect(grants).toHaveLength(2);
       expect(new Set(grants.map((grant) => grant.id)).size).toBe(2);
       expect(
@@ -1480,9 +1487,19 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
           where: { workspaceId: ceilingWorkspaceId },
         }),
       ).toBe(2);
+      expect(capture).not.toHaveBeenCalled();
+      expect(report).toHaveBeenCalledExactlyOnceWith(
+        "Jev admission lock wait timed out",
+        {
+          level: "warning",
+          tags: { area: "files-jev-admission", reason: "lock-wait-timeout" },
+          extra: { purpose: "label-suggest", timeoutMs: 3_000 },
+        },
+      );
     } finally {
       await blocker.end();
       capture.mockRestore();
+      report.mockRestore();
     }
   }, 15_000);
 
