@@ -64,6 +64,10 @@ it("opens every other page from More, and closes on a pick or Escape", async () 
     links.find((l) => l.textContent === "Settings")?.click(),
   );
   expect(container.querySelector(".tabbar-more")).toBeNull();
+  // Settings itself is on screen, not Today kept while its chunk loads.
+  expect(
+    [...container.querySelectorAll(".page-body h3")].map((h) => h.textContent),
+  ).toContain("Credits");
   // A page under More marks More as where you are.
   expect(container.querySelector(".tabbar .tab.active")?.textContent).toBe(
     "More",
