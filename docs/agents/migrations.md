@@ -35,6 +35,28 @@ A migration file is not one transaction. When a statement fails, the statements 
 
 With Prisma 7.10.1, a `DO` block can commit between batches when it is the only statement in its migration file. Adding another statement makes the runner submit both in one transaction, so the first internal `COMMIT` fails with `2D000` and the file rolls back.
 
+## Preprod charges on the shared dev branch
+
+After the shared Neon dev branch is reset from its parent, `migrate deploy` can stop at `20261201071001_history_reads_task_event_charge` with `P3018` / `55000`: `History cannot read task_event_charge yet: N charged Task events without an equal link`. The rows are Preprod charges: `transactionId` set, `network` NULL, and a `task_payment_claim` on `Preprod`. The catch-up folder before it tags and links Mainnet charges only, and `task_event_charge` has `CHECK ("network" = 'mainnet')`, so running it again links none of them.
+
+On the dev branch only, never on production, clear the charge column on exactly those events, over the direct URL (`DATABASE_URL_UNPOOLED`):
+
+```sql
+BEGIN;
+UPDATE "taskEvent" e SET "transactionId" = NULL
+WHERE e."transactionId" IS NOT NULL
+  AND e."network" IS NULL
+  AND NOT EXISTS (SELECT FROM "task_event_charge" l WHERE l."taskEventId" = e."id")
+  AND EXISTS (SELECT FROM "task_payment_claim" c WHERE c."taskEventId" = e."id" AND c."network" = 'Preprod');
+```
+
+`COMMIT` when the updated row count equals `N`. Any other count means another cause is mixed in: `ROLLBACK` and explain those rows first (the failed migration's header lists the causes). Then, from `packages/database`:
+
+```bash
+pnpm exec prisma migrate resolve --rolled-back 20261201071001_history_reads_task_event_charge
+pnpm exec prisma migrate deploy
+```
+
 ## Lock timeouts
 
 Set a 5-second lock timeout before statements that take `ACCESS EXCLUSIVE`. A waiting exclusive lock queues later reads and writes on the table.
