@@ -3,6 +3,7 @@ import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
+import { openAgents } from "./open-agents.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
 
 /**
@@ -37,13 +38,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       await signUpWithOrganization(page, BASE_URL);
-      // Home links the team's Soko Bots; the tablet keeps it behind a toggle.
-      const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-      if (name === "tablet" && (await showSidebar.isVisible())) {
-        await showSidebar.click();
-      }
-      await page.getByRole("link", { name: "Soko Bots" }).first().click();
-      await page.waitForURL(`${BASE_URL}/agents`);
+      await openAgents(page, name);
 
       await page.getByRole("button", { name: "New Soko Bot" }).click();
       await page.getByRole("textbox", { name: "Name" }).fill("Team Helper");
