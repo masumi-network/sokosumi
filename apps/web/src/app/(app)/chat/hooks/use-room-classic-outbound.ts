@@ -19,6 +19,7 @@ import {
 import {
   confirmOutboundMessage,
   failOutboundMessage,
+  isOutboundLocalMessage,
   listJustConfirmedOutboundMessageIds,
   markOutboundMessagePending,
   OUTBOUND_SENT_TICK_MS,
@@ -27,7 +28,11 @@ import {
   removeOutboundMessage,
   shouldFlashOutboundSentCheck,
 } from "@/app/chat/utils/outbound-room-message";
-import { markOutboundSentTick } from "@/app/chat/utils/outbound-sent-tick";
+import {
+  isOutboundSentTickActive,
+  markOutboundSentTick,
+} from "@/app/chat/utils/outbound-sent-tick";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useRoomsClientClassicOutboundCleanup } from "@/hooks/effects/use-rooms-client-classic-outbound-cleanup";
 import { useScheduledTimeoutMap } from "@/hooks/effects/use-scheduled-timeout";
 
@@ -37,6 +42,7 @@ interface RoomClassicOutboundOptions {
   selectedRoomId: string | null;
   isStillSelectedRoom: (roomId: string) => boolean;
   threadParentMessageIdRef: RefObject<string | null>;
+  threadMessages: ChatRoomMessage[];
   setMessages: SetMessages;
   setThreadMessages: SetMessages;
   updateParentThreadPreview: (
@@ -55,6 +61,24 @@ function createQueueRefs(): ClassicOutboundQueueRefs {
   };
 }
 
+function forEachSlowOutboundConfirmation(
+  previous: ChatRoomMessage[],
+  next: ChatRoomMessage[],
+  onConfirmed: (messageId: string, turnId: string) => void,
+) {
+  for (const messageId of listJustConfirmedOutboundMessageIds(previous, next)) {
+    const row = next.find((message) => message.id === messageId);
+    const turnId = row != null ? readClientTurnId(row) : null;
+    if (turnId == null) continue;
+    const pendingShell = previous.find(
+      (message) => message.id === outboundLocalMessageId(turnId),
+    );
+    if (pendingShell && shouldFlashOutboundSentCheck(pendingShell.createdAt)) {
+      onConfirmed(messageId, turnId);
+    }
+  }
+}
+
 /**
  * Classic POST sends for the room view: a pending shell per send, one
  * single-flight queue per composer (channel vs thread) and the check that
@@ -65,6 +89,7 @@ export function useRoomClassicOutbound({
   selectedRoomId,
   isStillSelectedRoom,
   threadParentMessageIdRef,
+  threadMessages,
   setMessages,
   setThreadMessages,
   updateParentThreadPreview,
@@ -72,6 +97,7 @@ export function useRoomClassicOutbound({
 }: RoomClassicOutboundOptions) {
   const channelRefs = useRef(createQueueRefs()).current;
   const threadRefs = useRef(createQueueRefs()).current;
+  const committedThreadMessages = useLatestRef(threadMessages);
   /** Server message ids briefly showing a check in the timestamp slot. */
   const [outboundSentTickIds, setOutboundSentTickIds] = useState<
     ReadonlySet<string>
@@ -123,31 +149,36 @@ export function useRoomClassicOutbound({
     let slowPathConfirmed: { messageId: string; turnId: string | null }[] = [];
     setRows((current) => {
       const next = computeNext(current);
-      const confirmedIds = listJustConfirmedOutboundMessageIds(current, next);
       slowPathConfirmed = [];
-      for (const messageId of confirmedIds) {
-        const row = next.find((message) => message.id === messageId);
-        const turnId = row != null ? readClientTurnId(row) : null;
-        const pendingShell =
-          turnId != null
-            ? current.find(
-                (message) => message.id === outboundLocalMessageId(turnId),
-              )
-            : null;
-        if (
-          pendingShell == null ||
-          !shouldFlashOutboundSentCheck(pendingShell.createdAt)
-        ) {
-          continue;
-        }
+      forEachSlowOutboundConfirmation(current, next, (messageId, turnId) => {
         markOutboundSentTick([messageId, turnId]);
         slowPathConfirmed.push({ messageId, turnId });
-      }
+      });
       return next;
     });
     for (const { messageId, turnId } of slowPathConfirmed) {
       flashOutboundSentTick(messageId, turnId);
     }
+  }
+
+  function applyThreadMessagesFlashingOutboundConfirms(
+    computeNext: (current: ChatRoomMessage[]) => ChatRoomMessage[],
+  ) {
+    // Only a shell that reached the UI can have shown a spinner. Arm its tick
+    // before dispatch, where React may replay the pure message update.
+    const previous = committedThreadMessages.current;
+    if (previous.some(isOutboundLocalMessage)) {
+      forEachSlowOutboundConfirmation(
+        previous,
+        computeNext(previous),
+        (messageId, turnId) => {
+          if (!isOutboundSentTickActive(messageId, turnId)) {
+            flashOutboundSentTick(messageId, turnId);
+          }
+        },
+      );
+    }
+    setThreadMessages(computeNext);
   }
 
   function isThreadShellVisible(job: ClassicOutboundJob): boolean {
@@ -240,7 +271,7 @@ export function useRoomClassicOutbound({
           return;
         }
         if (isThreadShellVisible(job)) {
-          applyMessagesFlashingOutboundConfirms(setThreadMessages, (current) =>
+          applyThreadMessagesFlashingOutboundConfirms((current) =>
             confirmOutboundMessage(current, confirmed, job.clientMessageId),
           );
         }
@@ -309,6 +340,7 @@ export function useRoomClassicOutbound({
   return {
     outboundSentTickIds,
     applyMessagesFlashingOutboundConfirms,
+    applyThreadMessagesFlashingOutboundConfirms,
     enqueueChannelJob,
     enqueueThreadJob,
     retryOutbound,

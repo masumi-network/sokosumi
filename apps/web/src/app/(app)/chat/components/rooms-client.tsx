@@ -17,6 +17,7 @@ import {
   type SetStateAction,
   useCallback,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -39,10 +40,7 @@ import { chatMobileHeightShellClass } from "@/app/chat/components/chat-mobile-ta
 import DaySeparator from "@/app/chat/components/day-separator";
 import { PinnedMessagesPanel } from "@/app/chat/components/pinned-messages-panel";
 import { ThreadListPanel } from "@/app/chat/components/thread-list-panel";
-import {
-  TranscriptBoundaryRow,
-  type TranscriptBoundaryStatus,
-} from "@/app/chat/components/transcript-boundary-row";
+import { TranscriptBoundaryRow } from "@/app/chat/components/transcript-boundary-row";
 import {
   TranscriptViewport,
   type TranscriptViewportHandle,
@@ -108,6 +106,10 @@ import {
 import { roomMentionNames as buildRoomMentionNames } from "@/app/chat/utils/room-mention-names";
 import { endsWithAttachmentRow } from "@/app/chat/utils/room-message-segments";
 import { isRoomStatusMessage } from "@/app/chat/utils/room-status-message";
+import {
+  CLOSED_ROOM_THREAD,
+  roomThreadReducer,
+} from "@/app/chat/utils/room-thread-reducer";
 import {
   type RoomTranscriptCache,
   type RoomTranscriptEntry,
@@ -865,20 +867,37 @@ function RoomView({
   }, []);
   const [pinnedOpen, setPinnedOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
-  const [threadOpenedFromList, setThreadOpenedFromList] = useState(false);
-  const [threadParentMessage, setThreadParentMessage] =
-    useState<ChatRoomMessage | null>(null);
-  const threadParentMessageRef = useRef<ChatRoomMessage | null>(null);
-  threadParentMessageRef.current = threadParentMessage;
-  const [threadMessages, setThreadMessages] = useState<ChatRoomMessage[]>([]);
-  const [threadOlderNextCursor, setThreadOlderNextCursor] = useState<
-    string | null
-  >(null);
+  const [
+    {
+      parent: threadParentMessage,
+      replies: threadMessages,
+      olderNextCursor: threadOlderNextCursor,
+      olderLoadStatus: threadOlderLoadStatus,
+      isLoading: isThreadLoading,
+      openedFromList: threadOpenedFromList,
+    },
+    dispatchThread,
+  ] = useReducer(roomThreadReducer, CLOSED_ROOM_THREAD);
+  const setThreadMessages = useCallback(
+    (update: SetStateAction<ChatRoomMessage[]>) =>
+      dispatchThread({ type: "updateReplies", update }),
+    [],
+  );
+  const setThreadParentMessage = useCallback(
+    (update: SetStateAction<ChatRoomMessage | null>) =>
+      dispatchThread({ type: "updateParent", update }),
+    [],
+  );
+  const threadParentMessageIdRef = useRef<string | null>(null);
+  threadParentMessageIdRef.current = threadParentMessage?.id ?? null;
   const threadOlderLoadRef = useRef(false);
-  const [threadOlderLoadStatus, setThreadOlderLoadStatus] =
-    useState<TranscriptBoundaryStatus>("idle");
-  const [pendingThreadQuote, setPendingThreadQuote] =
-    useState<PendingRoomQuote | null>(null);
+  const threadLoadGenerationRef = useRef(0);
+
+  function resetThread() {
+    threadLoadGenerationRef.current += 1;
+    threadOlderLoadRef.current = false;
+    dispatchThread({ type: "close" });
+  }
   const {
     pinnedListGeneration,
     setPinnedListGeneration,
@@ -903,35 +922,24 @@ function RoomView({
     isStillSelectedRoom,
     messagesState: topLevelRoomMessages,
     setMessagesState,
+    threadMessages,
     setThreadMessages,
     threadParentMessage,
     setThreadParentMessage,
   });
   const roomEditSession = editSession?.inThread ? null : editSession;
-  // Explicit flag (not useTransition): open must paint loading before any
-  // await. mark-read used to run first with replies=[] + isLoading false →
-  // "No replies yet" blink. Generation invalidates in-flight opens/closes.
-  const [isThreadLoading, setIsThreadLoading] = useState(false);
-  const threadLoadGenerationRef = useRef(0);
   const composeSurfaceEpoch = selectedRoomId ?? "";
   const [syncedComposeSurfaceEpoch, setSyncedComposeSurfaceEpoch] =
     useState(composeSurfaceEpoch);
   if (composeSurfaceEpoch !== syncedComposeSurfaceEpoch) {
     setSyncedComposeSurfaceEpoch(composeSurfaceEpoch);
     setPendingQuote(null);
-    setThreadParentMessage(null);
-    setThreadMessages([]);
-    setPendingThreadQuote(null);
+    resetThread();
     setThreadListOpen(false);
     setRosterOpen(false);
     setPinnedOpen(false);
     setPinnedListGeneration(0);
-    setThreadOpenedFromList(false);
     setEditSession(null);
-    threadLoadGenerationRef.current += 1;
-    setIsThreadLoading(false);
-    threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
   }
 
   const roomComposerRef = useRef<RoomSessionComposerHandle | null>(null);
@@ -990,11 +998,10 @@ function RoomView({
   // Stream rooms still pass isCoworkerStreaming into isSending* props below.
   const [_isRetryingMention, startMentionRetryTransition] = useTransition();
   const pendingMentionRetriesRef = useRef<Set<string>>(new Set());
-  const threadParentMessageIdRef = useRef<string | null>(null);
-  threadParentMessageIdRef.current = threadParentMessage?.id ?? null;
   const {
     outboundSentTickIds,
     applyMessagesFlashingOutboundConfirms,
+    applyThreadMessagesFlashingOutboundConfirms,
     enqueueChannelJob: enqueueClassicChannelJob,
     enqueueThreadJob: enqueueClassicThreadJob,
     retryOutbound: retryClassicOutbound,
@@ -1004,6 +1011,7 @@ function RoomView({
     selectedRoomId,
     isStillSelectedRoom,
     threadParentMessageIdRef,
+    threadMessages,
     setMessages: setMessagesState,
     setThreadMessages,
     updateParentThreadPreview,
@@ -1148,7 +1156,7 @@ function RoomView({
       // Prefer open panel; fall back to sessionStorage so settle still refreshes
       // the thread when the panel was closed mid-stream / after remount.
       const threadParentId =
-        threadParentMessageRef.current?.id ??
+        threadParentMessageIdRef.current ??
         readStoredStreamParentMessageId(roomId);
       const threadGeneration = threadLoadGenerationRef.current;
       let threadRead: ReturnType<typeof listThreadMessagesAction> | undefined;
@@ -1171,7 +1179,7 @@ function RoomView({
         },
         merge: ({ room, thread }) => {
           setTranscript((current) => mergeRoomHeadPage(current, room));
-          const openThreadParentId = threadParentMessageRef.current?.id ?? null;
+          const openThreadParentId = threadParentMessageIdRef.current;
           if (
             thread?.ok &&
             threadParentId &&
@@ -1180,21 +1188,11 @@ function RoomView({
               openThreadParentId === threadParentId) &&
             !historicalThreadRef.current
           ) {
-            setThreadMessages((current) =>
-              mergeRoomMessages(current, thread.value.messages),
-            );
-            setThreadParentMessage((current) => {
-              const fromRoom =
-                room.messages.find(
-                  (message) => message.id === threadParentId,
-                ) ?? null;
-              if (current) {
-                return (
-                  room.messages.find((message) => message.id === current.id) ??
-                  current
-                );
-              }
-              return fromRoom;
+            dispatchThread({
+              type: "refreshAfterStream",
+              parentId: threadParentId,
+              roomMessages: room.messages,
+              replies: thread.value.messages,
             });
           }
         },
@@ -1269,6 +1267,7 @@ function RoomView({
         refreshLatestRef.current();
         return;
       }
+      const deletedAt = new Date();
 
       const route = routeRealtimeChatRoomMessage(
         {
@@ -1289,7 +1288,9 @@ function RoomView({
             return current;
           }
           return filterTopLevelChatRoomMessages(
-            mergeRoomMessages(current, [tombstoneChatRoomMessage(existing)]),
+            mergeRoomMessages(current, [
+              tombstoneChatRoomMessage(existing, deletedAt),
+            ]),
           );
         });
       }
@@ -1298,7 +1299,7 @@ function RoomView({
         if (current?.id !== action.messageId) {
           return current;
         }
-        return tombstoneChatRoomMessage(current);
+        return tombstoneChatRoomMessage(current, deletedAt);
       });
 
       if (route.mergeIntoOpenThread) {
@@ -1310,7 +1311,7 @@ function RoomView({
             return current;
           }
           return mergeRoomMessages(current, [
-            tombstoneChatRoomMessage(existing),
+            tombstoneChatRoomMessage(existing, deletedAt),
           ]);
         });
       }
@@ -1409,11 +1410,9 @@ function RoomView({
     });
 
     if (route.mergeIntoOpenThread) {
-      applyMessagesFlashingOutboundConfirms(setThreadMessages, (current) => {
-        if (
-          historicalThreadRef.current &&
-          !current.some((row) => row.id === message.id)
-        ) {
+      const historical = historicalThreadRef.current;
+      applyThreadMessagesFlashingOutboundConfirms((current) => {
+        if (historical && !current.some((row) => row.id === message.id)) {
           return current;
         }
         return applyFullChatRoomMessageEvent(current, {
@@ -1848,12 +1847,13 @@ function RoomView({
         threadLoadGenerationRef.current === threadGeneration &&
         !historicalThreadRef.current
       ) {
-        setThreadMessages((current) =>
-          mergeRoomMessages(current, threadResult.messages),
-        );
+        dispatchThread({
+          type: "refreshReplies",
+          messages: threadResult.messages,
+        });
       }
     },
-    [noteUnreadDivider, retained, setTranscript],
+    [noteUnreadDivider, retained, setThreadParentMessage, setTranscript],
   );
   refreshLatestRef.current = useChatRefreshScheduler({
     key: selectedRoom?.id ?? null,
@@ -1925,31 +1925,21 @@ function RoomView({
   async function handleOpenThreadFromMessage(
     parentMessage: ChatRoomMessage,
   ): Promise<boolean> {
-    setThreadOpenedFromList(false);
     setThreadListOpen(false);
     setRosterOpen(false);
-    return loadThreadMessages(parentMessage);
+    return loadThreadMessages(parentMessage, "message");
   }
 
   async function handleOpenThreadFromList(
     parentMessage: ChatRoomMessage,
   ): Promise<boolean> {
-    setThreadOpenedFromList(true);
-    return loadThreadMessages(parentMessage);
+    return loadThreadMessages(parentMessage, "list");
   }
 
   function closeThreadSidePanel() {
-    threadLoadGenerationRef.current += 1;
     historicalThreadRef.current = false;
     setSearchHoldOffBottom(false);
-    setIsThreadLoading(false);
-    setThreadParentMessage(null);
-    setThreadMessages([]);
-    setThreadOlderNextCursor(null);
-    threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
-    setPendingThreadQuote(null);
-    setThreadOpenedFromList(false);
+    resetThread();
     clearThreadOutbound();
   }
 
@@ -2121,9 +2111,7 @@ function RoomView({
     // into (or fail on) the list it did not start.
     threadLoadGenerationRef.current += 1;
     threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
-    setThreadMessages(messages);
-    setThreadOlderNextCursor(nextCursor);
+    dispatchThread({ type: "replaceWindow", page: { messages, nextCursor } });
   }
 
   const { handleSearchJump, handleJumpToMessage, invalidateJump } =
@@ -2159,16 +2147,8 @@ function RoomView({
     setRosterOpen(false);
     setPinnedOpen(false);
     if (threadParentMessage) {
-      threadLoadGenerationRef.current += 1;
-      setIsThreadLoading(false);
-      setThreadParentMessage(null);
-      setThreadMessages([]);
-      setThreadOlderNextCursor(null);
-      threadOlderLoadRef.current = false;
-      setThreadOlderLoadStatus("idle");
-      setPendingThreadQuote(null);
+      resetThread();
       clearThreadOutbound();
-      setThreadOpenedFromList(false);
       setThreadListOpen(true);
       return;
     }
@@ -2256,6 +2236,7 @@ function RoomView({
 
   async function loadThreadMessages(
     parentMessage: ChatRoomMessage,
+    source?: "message" | "list",
   ): Promise<boolean> {
     if (!selectedRoom) {
       return false;
@@ -2266,14 +2247,10 @@ function RoomView({
     // reopen cannot keep orphan retries after the shells are gone (ADR: no outbox).
     clearThreadOutbound();
     historicalThreadRef.current = false;
-    setThreadParentMessage(parentMessage);
-    setThreadMessages([]);
-    setThreadOlderNextCursor(null);
     threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
     // Loading true in the same tick as clear — before any await — so the
     // panel never paints Thread.empty while mark-read / list are in flight.
-    setIsThreadLoading(true);
+    dispatchThread({ type: "open", parent: parentMessage, source });
     try {
       // Look state first, then room mark-read so dual-baseline unreadCount
       // already excludes this thread when the sidebar event lands.
@@ -2298,14 +2275,11 @@ function RoomView({
       }
       // Merge, not replace: a reply sent while this list loaded is a pending
       // row here, and replacing would drop it until the next refresh.
-      setThreadMessages((current) =>
-        mergeRoomMessages(current, result.value.messages),
-      );
-      setThreadOlderNextCursor(result.value.nextCursor);
+      dispatchThread({ type: "mergePage", page: result.value });
       return markedRead;
     } finally {
       if (generation === threadLoadGenerationRef.current) {
-        setIsThreadLoading(false);
+        dispatchThread({ type: "finishOpen" });
       }
     }
   }
@@ -2329,7 +2303,7 @@ function RoomView({
     const cursor = threadOlderNextCursor;
     const generation = threadLoadGenerationRef.current;
     threadOlderLoadRef.current = true;
-    setThreadOlderLoadStatus("loading");
+    dispatchThread({ type: "loadOlder" });
     void (async () => {
       const isCurrentLoad = () =>
         isStillSelectedRoom(roomId) &&
@@ -2342,17 +2316,13 @@ function RoomView({
           return;
         }
         if (!result.ok) {
-          setThreadOlderLoadStatus("failed");
+          dispatchThread({ type: "failOlder" });
           return;
         }
-        setThreadMessages((current) =>
-          mergeRoomMessages(current, result.value.messages),
-        );
-        setThreadOlderNextCursor(result.value.nextCursor);
-        setThreadOlderLoadStatus("idle");
+        dispatchThread({ type: "mergePage", page: result.value });
       } catch {
         if (isCurrentLoad()) {
-          setThreadOlderLoadStatus("failed");
+          dispatchThread({ type: "failOlder" });
         }
       } finally {
         if (generation === threadLoadGenerationRef.current) {
@@ -2394,10 +2364,6 @@ function RoomView({
     requestAnimationFrame(() => {
       roomComposerRef.current?.focusAtEnd();
     });
-  }
-
-  function handleQuoteThreadMessage(message: ChatRoomMessage) {
-    setPendingThreadQuote(pendingQuoteFromMessage(message));
   }
 
   function resolveCurrentUserParticipant(): ChatRoomUserParticipant | null {
@@ -2607,6 +2573,7 @@ function RoomView({
 
   async function handleThreadSend(
     request: RoomSessionSendRequest,
+    pendingQuoteForShell: PendingRoomQuote | null,
   ): Promise<RoomSessionSendResult> {
     if (!selectedRoom || !threadParentMessage) return { ok: false };
     const roomId = selectedRoom.id;
@@ -2641,7 +2608,6 @@ function RoomView({
     const { mentionedCoworkerIds, mentionedSokoBotIds, mentionedUserIds } =
       partitionMentionIds(request.mentionedIds);
 
-    const pendingQuoteForShell = pendingThreadQuote;
     const pending = createPendingRoomMessage({
       clientTurnId: request.clientMessageId,
       roomId,
@@ -3184,9 +3150,7 @@ function RoomView({
                     ? undefined
                     : stableMessageHandlers.onToggleReaction
                 }
-                onQuote={
-                  selectedRoom.isReadOnly ? undefined : handleQuoteThreadMessage
-                }
+                canQuote={!selectedRoom.isReadOnly}
                 currentUserId={currentUserId}
                 canOpenHumanDirect={canOpenHumanDirect}
                 onOpenDirectMessage={stableMessageHandlers.onOpenDirectMessage}
@@ -3201,9 +3165,6 @@ function RoomView({
                 onSaveEdit={stableMessageHandlers.onSaveEdit}
                 isSavingEdit={isSavingEdit}
                 savingMessageIds={savingMessageIds}
-                pendingQuote={pendingThreadQuote}
-                onClearPendingQuote={() => setPendingThreadQuote(null)}
-                onSetPendingQuote={setPendingThreadQuote}
                 onResolveMessageLink={handleResolveMessageLink}
                 requireBody={isCoworkerStreamRoom}
                 allowSkills={shouldAllowRoomSkills(selectedRoom)}
