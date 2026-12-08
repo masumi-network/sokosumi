@@ -38,6 +38,7 @@ const forProject = Object.fromEntries(
     "fixCmoBrandSectionForProject",
     "getCmoCalendarEntryTextForProject",
     "getCmoTrendPostForProject",
+    "createCmoStrategyShareForProject",
     "discoverCmoTrendWatchlistForProject",
     "getCmoTrendWatchlistForProject",
     "initiateCmoSocialConnectionForProject",
@@ -128,6 +129,7 @@ const {
   loadTrendWatchlist,
   pauseEntry,
   refreshTrends,
+  shareStrategy,
   removeTrendSource,
   requestStrategy,
   retryLearning,
@@ -1364,6 +1366,33 @@ describe("the Cuso on screen", () => {
       expect(discoverOffline).toEqual({
         result: null,
         error: "Could not find accounts for your market right now. Try again.",
+      });
+    });
+
+    it("mints a public strategy share link via createCmoStrategyShareForProject", async () => {
+      forProject.createCmoStrategyShareForProject.mockResolvedValueOnce({
+        data: {
+          data: {
+            token: "abc.sig",
+            shareUrl: "https://app.cmo.xyz/share/strategy/abc.sig",
+          },
+        },
+        response: { status: 200 },
+      });
+
+      await expect(shareStrategy("project-2")).resolves.toEqual({
+        shareUrl: "https://app.cmo.xyz/share/strategy/abc.sig",
+        error: null,
+      });
+
+      forProject.createCmoStrategyShareForProject.mockResolvedValueOnce({
+        data: undefined,
+        response: { status: 404 },
+      });
+
+      await expect(shareStrategy("project-2")).resolves.toEqual({
+        shareUrl: null,
+        error: "There is no strategy to share yet.",
       });
     });
   });

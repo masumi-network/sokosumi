@@ -12,6 +12,10 @@ import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
 import { CusoVideo } from "../cuso";
 import { EntrySheet } from "../entry-sheet";
+import {
+  ShareStrategyButton,
+  type ShareStrategyResult,
+} from "../share-strategy-button";
 import { AdsChoice } from "../strategy-core";
 import { outcomeLine } from "../strategy-reveal";
 import { SubmitButton } from "../submit-button";
@@ -234,6 +238,8 @@ interface PlanStepProps {
   subscribe?: StartTopUp | null;
   /** Continues without a subscription, for a tester Core allows it. */
   skip?: SkipSubscription | null;
+  /** Mints a public link so the founder can share this strategy with teammates. */
+  onShare?: () => Promise<ShareStrategyResult>;
 }
 
 /**
@@ -439,6 +445,7 @@ export function PlanReview({
   topUp = null,
   subscribe = null,
   skip = null,
+  onShare,
 }: PlanReviewProps) {
   const strategy = overview.strategy as Strategy;
   const tabs = planTabs(strategy);
@@ -1041,7 +1048,7 @@ export function PlanReview({
         </div>
       </div>
 
-      {locked && !primary ? null : (
+      {locked && !primary && (!onShare || readOnly) ? null : (
         <div className="ob-bar">
           {locked ? null : (
             <button
@@ -1057,6 +1064,9 @@ export function PlanReview({
               Ask for a change
             </button>
           )}
+          {onShare && !readOnly ? (
+            <ShareStrategyButton onShare={onShare} disabled={busy} />
+          ) : null}
           {primary}
         </div>
       )}
