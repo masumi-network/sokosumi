@@ -6891,17 +6891,18 @@
           "filteredCount": "Mostrando {shown} de {total}",
           "empty": "No se encontraron agentes.",
           "emptyFilter": "Ningún agente coincide con el filtro seleccionado.",
-          "displayName": "Nombre mostrado",
-          "registryName": "Nombre del registro",
-          "override": "Anulación",
           "hasOverride": "Personalizado",
-          "noOverride": "Solo registro",
           "status": "Estado",
           "created": "Creado",
           "actions": "Acciones",
           "manage": "Gestionar",
           "loadMore": "Cargar más",
-          "loadError": "No se pudieron cargar los agentes."
+          "loadError": "No se pudieron cargar los agentes.",
+          "agent": "Agente",
+          "type": "Tipo",
+          "registration": "Registro",
+          "override": "Personalización",
+          "registryNameHint": "Registro: {name}"
         },
         "AgentDetail": {
           "subtitle": "Los campos del registro son de solo lectura. Los overrides cambian la visualización en el marketplace.",
@@ -6952,7 +6953,41 @@
             "legalOther": "Otra URL legal"
           },
           "hasOverride": "Fila de sobrescritura presente",
-          "noOverride": "Solo valores del registro"
+          "noOverride": "Solo valores del registro",
+          "summary": {
+            "type": "Tipo",
+            "registration": "Registro",
+            "status": "Estado",
+            "metadataVersion": "Versión de metadatos",
+            "openApiSpecUrl": "URL de la especificación OpenAPI",
+            "x402ResourcesUrl": "URL de recursos x402",
+            "createdAt": "Creado",
+            "updatedAt": "Actualizado",
+            "image": "Imagen del agente",
+            "authorImage": "Imagen del autor",
+            "icon": "Icono",
+            "noImage": "Sin imagen"
+          }
+        },
+        "Registry": {
+          "type": {
+            "STANDARD": "Masumi",
+            "OPEN_API": "OpenAPI",
+            "X402": "x402",
+            "UNKNOWN": "Desconocido"
+          },
+          "registration": {
+            "WEB3_CARDANO_V1": "Masumi V1",
+            "WEB3_CARDANO_V2": "Masumi V2",
+            "NONE": "No registrado",
+            "UNKNOWN": "Desconocido"
+          },
+          "status": {
+            "ONLINE": "En línea",
+            "OFFLINE": "Sin conexión",
+            "DEREGISTERED": "Dado de baja",
+            "INVALID": "No válido"
+          }
         }
       },
       "Tasks": {

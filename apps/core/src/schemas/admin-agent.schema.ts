@@ -127,6 +127,8 @@ export const adminAgentListItemSchema = z
     hasOverride: z.boolean(),
     displayName: z.string(),
     displayImage: z.string().nullable(),
+    type: agentEntryTypeSchema,
+    paymentType: paymentTypeSchema,
     status: agentStatusSchema,
     isShown: z.boolean(),
     createdAt: dateTimeSchema,
