@@ -40,14 +40,22 @@ it("never shows or keeps a /login secret: live input, transcript and history", a
     everything += String(chunk);
   });
 
-  const instance = render(createElement(CmoTuiApp, { harness, cwd: "." }), {
-    debug: true,
-    stdin,
-    stdout,
-    exitOnCtrlC: false,
-    patchConsole: false,
-    interactive: true,
-  });
+  const instance = render(
+    createElement(CmoTuiApp, {
+      harness,
+      cwd: ".",
+      // Signed out opens the onboarding wizard; this test types at the prompt.
+      autoWizard: false,
+    }),
+    {
+      debug: true,
+      stdin,
+      stdout,
+      exitOnCtrlC: false,
+      patchConsole: false,
+      interactive: true,
+    },
+  );
   /** Clears the captured frames, acts, then waits for a frame showing `text`. */
   async function step(act: () => void, text: string) {
     output = "";

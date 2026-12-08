@@ -134,7 +134,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -144,6 +144,26 @@ describe("GitHub OIDC remote cache wiring", () => {
       jobBlock(test, "packages"),
       /turbo run test:ci --filter="\.\/packages\/\*"\n/,
     );
+  });
+
+  it("runs every app's test:ci in some CI job", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const filtered = new Set(
+      [...ci.matchAll(/turbo run test:ci ([^\n]+)/g)].flatMap(([, flags]) =>
+        [...flags.matchAll(/--filter=([^\s]+)/g)].map(([, name]) => name),
+      ),
+    );
+    const untested = [];
+    for (const dir of await readdir(path.join(repoRoot, "apps"))) {
+      const manifest = await readFile(
+        path.join(repoRoot, "apps", dir, "package.json"),
+        "utf8",
+      ).catch(() => null);
+      if (!manifest) continue;
+      const { name, scripts = {} } = JSON.parse(manifest);
+      if (scripts["test:ci"] && !filtered.has(name)) untested.push(name);
+    }
+    assert.deepEqual(untested, []);
   });
 
   it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
