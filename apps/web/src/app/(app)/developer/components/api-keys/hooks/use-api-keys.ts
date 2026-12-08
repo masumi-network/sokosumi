@@ -104,7 +104,7 @@ export function useApiKeys(): UseApiKeysReturn {
         updatingKeyIds.current.delete(data.keyId);
       }
     },
-    [refresh, t],
+    [refresh, setApiKeys, t],
   );
 
   const deleteApiKey = useCallback(
