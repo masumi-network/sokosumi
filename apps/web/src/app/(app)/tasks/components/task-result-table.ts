@@ -20,7 +20,7 @@ export class TaskResultTableTooLarge extends Error {}
 export function taskTableSource(
   task: Pick<
     Task,
-    "id" | "name" | "projectId" | "visibility" | "organizationId"
+    "id" | "identifier" | "name" | "projectId" | "visibility" | "organizationId"
   > & { workspace: Pick<Task["workspace"], "id"> },
 ) {
   if (task.organizationId && task.visibility === TaskVisibility.PRIVATE)
@@ -30,6 +30,8 @@ export function taskTableSource(
     // Where the Task sits now. A move changes it but keeps the billing organization (`organizationId`).
     workspaceId: task.workspace.id,
     title: task.name,
+    // Names a saved Document, so two Tasks of the same name keep two Documents.
+    identifier: task.identifier,
     projectId: task.projectId,
   };
 }

@@ -141,6 +141,7 @@ it("starts a fresh copy once the Task moves to another workspace", async () => {
   // A move changes the workspace only: the Task id, its billing organization and its (empty) project stay.
   const task = {
     id: `task-${taskId}`,
+    identifier: null,
     name: "Find leads",
     projectId: null,
     visibility: "PUBLIC" as const,

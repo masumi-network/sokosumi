@@ -88,6 +88,7 @@ describe("taskResultTablePlan", () => {
 describe("taskTableSource", () => {
   const task = {
     id: "task-1",
+    identifier: "SOK-12",
     workspace: { id: "workspace-1" },
     name: "Find leads",
     projectId: null,
@@ -99,6 +100,7 @@ describe("taskTableSource", () => {
       taskId: "task-1",
       workspaceId: "workspace-1",
       title: "Find leads",
+      identifier: "SOK-12",
       projectId: null,
     });
     expect(
@@ -107,6 +109,7 @@ describe("taskTableSource", () => {
       taskId: "task-1",
       workspaceId: "workspace-1",
       title: "Find leads",
+      identifier: "SOK-12",
       projectId: null,
     });
   });
