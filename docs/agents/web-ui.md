@@ -57,7 +57,7 @@ Use an effect only when React must keep an external system in sync, such as a br
 
 If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment.
 
-Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
+Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly. An Effect Event throws `can't be called during rendering` when the browser dispatches its event while React renders; Firefox fires window `error` mid-render (Sentry SOKOSUMI-VD). A listener for an event like that registers a plain function in its own hook, as `useStaleDeploymentRefresh` does, not through `useEventListener`.
 
 Return the cleanup from the setup that opened an external request or registered a reader. Activity hide or unmount must release that same request or reader even after props change.
 
