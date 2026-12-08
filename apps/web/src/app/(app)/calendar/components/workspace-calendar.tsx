@@ -1090,10 +1090,13 @@ function WorkspaceCalendarView({
   const viewingAs = state.viewAs
     ? people.find((person) => person.id === state.viewAs)
     : null;
+  // Only what the person narrowed counts: Sokosumi's layers start off and
+  // only ever add to the calendar, so the default view is not filtered.
   const filtered =
     needle !== "" ||
-    shownTypes.length < availableTypes.length ||
-    state.people !== null;
+    state.people !== null ||
+    hideMe ||
+    hiddenCalendars.length > 0;
 
   const emptyState: ReactNode =
     embed === "leave"
@@ -1102,7 +1105,9 @@ function WorkspaceCalendarView({
         ? t("empty.socialOnly")
         : filtered
           ? t("empty.filtered")
-          : t("empty.nothingComing");
+          : isMobile
+            ? t("empty.nothingComingTouch")
+            : t("empty.nothingComing");
 
   const socialCounts = new Map<(typeof SOCIAL_POST_STATUSES)[number], number>();
   if (embed === "social") {

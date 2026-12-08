@@ -12697,6 +12697,7 @@
         "filtered": "Nada programado coincide con estos filtros.",
         "socialOnly": "No hay publicaciones sociales programadas en este periodo.",
         "nothingComing": "Nada planeado. Pulsa C para añadir algo.",
+        "nothingComingTouch": "Nada planeado. Toca + para añadir algo.",
         "noLeave": "No days away yet."
       },
       "agenda": {

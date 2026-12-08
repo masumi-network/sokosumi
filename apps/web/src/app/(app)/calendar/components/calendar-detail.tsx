@@ -24,6 +24,7 @@ import {
   runCount,
 } from "@/app/calendar/calendar-model";
 import { calendarTypeOf } from "@/app/calendar/calendar-types";
+import { storeTasksReturnPath } from "@/app/tasks/components/task-navigation";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -367,7 +368,15 @@ export function CalendarDetail({
                 {openLabel}
               </a>
             ) : (
-              <Link href={href}>{openLabel}</Link>
+              <Link
+                href={href}
+                onClick={() => {
+                  // A task opened here offers Back to this view, period and filters.
+                  if (href.startsWith("/tasks/")) storeTasksReturnPath(href);
+                }}
+              >
+                {openLabel}
+              </Link>
             )}
           </Button>
         ) : null}

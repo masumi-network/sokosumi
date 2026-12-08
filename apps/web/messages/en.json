@@ -12697,6 +12697,7 @@
         "filtered": "Nothing here with these filters.",
         "socialOnly": "No social posts are scheduled in this period.",
         "nothingComing": "Nothing planned. Press C to add something.",
+        "nothingComingTouch": "Nothing planned. Tap + to add something.",
         "noLeave": "No days away yet."
       },
       "agenda": {

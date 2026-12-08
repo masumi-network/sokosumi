@@ -92,7 +92,7 @@ export function CalendarAgenda({
               className="border-border grid grid-cols-[64px_1fr] gap-3 border-b py-3 md:grid-cols-[88px_1fr]"
               key={day}
             >
-              <h3 className="text-sm font-medium tabular-nums">
+              <h2 className="text-sm font-medium tabular-nums">
                 <span className={cn(day === todayKey && "font-medium")}>
                   {format.dateTime(date, { weekday: "short", timeZone: "UTC" })}{" "}
                   {Number(day.slice(8, 10))}
@@ -103,7 +103,7 @@ export function CalendarAgenda({
                     ? ` · ${away.map((item) => firstName(item.name)).join(", ")} ${t("rail.away")}`
                     : ""}
                 </small>
-              </h3>
+              </h2>
               <ul className="flex min-w-0 flex-col gap-0.5">
                 {items.map(({ entry }) => {
                   const person = entry.person;
@@ -127,12 +127,12 @@ export function CalendarAgenda({
                     >
                       <button
                         aria-pressed={entry.id === selectedId}
-                        className="grid min-w-0 flex-1 grid-cols-[44px_1fr] items-center gap-2 rounded-md px-2 py-1.5 text-start md:grid-cols-[52px_1fr] md:gap-3"
+                        className="grid min-w-0 flex-1 grid-cols-[3.75rem_1fr] items-center gap-2 rounded-md px-2 py-1.5 text-start md:grid-cols-[4rem_1fr] md:gap-3"
                         data-testid="calendar-agenda-row"
                         onClick={() => onSelect(entry)}
                         type="button"
                       >
-                        <span className="text-muted-foreground text-xs tabular-nums">
+                        <span className="text-muted-foreground text-xs whitespace-nowrap tabular-nums">
                           {isAllDay(entry)
                             ? t("week.allDay")
                             : time(entry.scheduledAt)}

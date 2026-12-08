@@ -716,6 +716,66 @@ describe("WorkspaceCalendar", () => {
     ).toHaveTextContent('agenda.leftOut {"count":3}');
   });
 
+  it("keeps each Agenda time on one line and its days under the page heading", () => {
+    renderCalendar("?view=agenda&timezone=UTC", {
+      prefs: prefs(["tasks"], ["user-2"]),
+    });
+    const agenda = screen.getByTestId("calendar-agenda");
+    expect(
+      within(agenda).getAllByRole("heading", { level: 2 }),
+    ).not.toHaveLength(0);
+    expect(within(agenda).queryAllByRole("heading", { level: 3 })).toHaveLength(
+      0,
+    );
+    const time = within(agenda).getAllByTestId("calendar-agenda-row")[0]!
+      .firstElementChild!;
+    expect(time).toHaveClass("whitespace-nowrap");
+  });
+
+  it("calls an empty default calendar empty, not filtered", () => {
+    renderCalendar("?view=agenda&timezone=UTC", { items: [] });
+    expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    expect(screen.queryByText("empty.filtered")).toBeNull();
+  });
+
+  it("says Tap + instead of a key on a phone", () => {
+    isMobileMock.mockReturnValue(true);
+    renderCalendar("?view=agenda&timezone=UTC", { items: [] });
+    expect(screen.getByText("empty.nothingComingTouch")).toBeInTheDocument();
+  });
+
+  it("calls the calendar filtered when a link narrows its people", () => {
+    renderCalendar("?view=agenda&timezone=UTC&people=user-2", { items: [] });
+    expect(screen.getByText("empty.filtered")).toBeInTheDocument();
+  });
+
+  it("remembers the Calendar before opening a task, so the task's Back returns here", () => {
+    window.history.replaceState({}, "", "/calendar?view=agenda&timezone=UTC");
+    window.sessionStorage.clear();
+    renderCalendar("?view=agenda&timezone=UTC", {
+      prefs: prefs(["tasks"]),
+      items: [
+        {
+          ...ITEMS[0]!,
+          id: "run-at-1",
+          kind: "RUN_AT",
+          taskId: "task-9",
+          scheduledAt: new Date("2026-12-01T09:00:00.000Z"),
+        } as WorkspaceCalendarEntry,
+      ],
+    });
+    fireEvent.click(screen.getAllByTestId("calendar-agenda-row")[0]!);
+    const open = screen.getByRole("link", { name: "detail.openTask" });
+    open.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(open);
+    expect(window.sessionStorage.getItem("sokosumi.tasks.returnPath")).toBe(
+      "/calendar?view=agenda&timezone=UTC",
+    );
+    expect(window.sessionStorage.getItem("sokosumi.tasks.returnTask")).toBe(
+      "/tasks/task-9",
+    );
+  });
+
   it("lays the phone out with three days, bars in Month and a sheet for details", () => {
     isMobileMock.mockReturnValue(true);
     const { container } = renderCalendar(
