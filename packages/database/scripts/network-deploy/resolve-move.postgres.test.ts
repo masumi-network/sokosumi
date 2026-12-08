@@ -90,6 +90,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       pgDump: string;
     let expectedOutcome: Awaited<ReturnType<typeof readAssetOutcome>>;
     const owned: string[] = [];
+    const originalMainnet = new Map<string, string[]>();
     const url = (name: string) =>
       `postgresql://canary_user:canary_pw@127.0.0.1:${port}/${name}?sslmode=verify-full&channel_binding=require`;
     const environment = (name: string) => ({
@@ -143,7 +144,8 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       return witness(async (db) => {
         const tables = (
           await db.query<{ oid: string; name: string; schema: string }>(
-            `SELECT c.oid::text,c.relname AS name,n.nspname AS schema FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('mainnet','public') AND c.relkind IN ('r','p') AND c.relname NOT IN ('_prisma_migrations','sokosumi_network_placement') ORDER BY n.nspname,c.relname`,
+            `SELECT c.oid::text,c.relname AS name,n.nspname AS schema FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE (n.nspname IN ('mainnet','public') OR c.oid=ANY($1::oid[])) AND c.relkind IN ('r','p') AND c.relname NOT IN ('_prisma_migrations','sokosumi_network_placement') ORDER BY n.nspname,c.relname`,
+            [originalMainnet.get(database) ?? []],
           )
         ).rows;
         const rows = [];
@@ -315,6 +317,10 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           "INSERT INTO shared.shared_fixture VALUES(1); INSERT INTO mainnet.network_fixture VALUES(1,1,'mainnet-preserved'); INSERT INTO preprod.network_fixture VALUES(2,1,'preprod-preserved')",
         );
       });
+      originalMainnet.set(
+        database,
+        (await preserved()).map((table) => table.oid),
+      );
     }
 
     beforeAll(async () => {
@@ -634,6 +640,14 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           await sql(
             "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{receipts,shared}','\"applied on empty\"')",
           );
+        if (kind === "invalid")
+          expect(
+            (await preserved()).some(
+              (table) =>
+                table.schema === "preprod" &&
+                originalMainnet.get(database)?.includes(table.oid),
+            ),
+          ).toBe(true);
         const before = await preserved();
         expect(await run()).toBe(2);
         expect(await preserved()).toEqual(before);
