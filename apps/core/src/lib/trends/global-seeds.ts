@@ -83,43 +83,7 @@ export const GLOBAL_TREND_SEED_ACCOUNTS: readonly GlobalTrendSeedAccount[] = [
     profileUrl: "https://www.tiktok.com/@hubspot",
   },
 
-  // X (8)
-  {
-    platform: "x",
-    handle: "paulg",
-    displayName: "Paul Graham",
-    profileUrl: "https://x.com/paulg",
-  },
-  {
-    platform: "x",
-    handle: "garrytan",
-    displayName: "Garry Tan",
-    profileUrl: "https://x.com/garrytan",
-  },
-  {
-    platform: "x",
-    handle: "gregisenberg",
-    displayName: "Greg Isenberg",
-    profileUrl: "https://x.com/gregisenberg",
-  },
-  {
-    platform: "x",
-    handle: "sahilbloom",
-    displayName: "Sahil Bloom",
-    profileUrl: "https://x.com/sahilbloom",
-  },
-  {
-    platform: "x",
-    handle: "levelsio",
-    displayName: "Pieter Levels",
-    profileUrl: "https://x.com/levelsio",
-  },
-  {
-    platform: "x",
-    handle: "dickiebush",
-    displayName: "Dickie Bush",
-    profileUrl: "https://x.com/dickiebush",
-  },
+  // X (8 — verified active public accounts with fresh chronological feeds)
   {
     platform: "x",
     handle: "stripe",
@@ -131,6 +95,42 @@ export const GLOBAL_TREND_SEED_ACCOUNTS: readonly GlobalTrendSeedAccount[] = [
     handle: "linear",
     displayName: "Linear",
     profileUrl: "https://x.com/linear",
+  },
+  {
+    platform: "x",
+    handle: "vercel",
+    displayName: "Vercel",
+    profileUrl: "https://x.com/vercel",
+  },
+  {
+    platform: "x",
+    handle: "figma",
+    displayName: "Figma",
+    profileUrl: "https://x.com/figma",
+  },
+  {
+    platform: "x",
+    handle: "notionhq",
+    displayName: "Notion",
+    profileUrl: "https://x.com/notionhq",
+  },
+  {
+    platform: "x",
+    handle: "supabase",
+    displayName: "Supabase",
+    profileUrl: "https://x.com/supabase",
+  },
+  {
+    platform: "x",
+    handle: "shopify",
+    displayName: "Shopify",
+    profileUrl: "https://x.com/shopify",
+  },
+  {
+    platform: "x",
+    handle: "canva",
+    displayName: "Canva",
+    profileUrl: "https://x.com/canva",
   },
 
   // Instagram (8)
@@ -148,9 +148,9 @@ export const GLOBAL_TREND_SEED_ACCOUNTS: readonly GlobalTrendSeedAccount[] = [
   },
   {
     platform: "instagram",
-    handle: "stripe",
-    displayName: "Stripe",
-    profileUrl: "https://www.instagram.com/stripe/",
+    handle: "duolingo",
+    displayName: "Duolingo",
+    profileUrl: "https://www.instagram.com/duolingo/",
   },
   {
     platform: "instagram",
