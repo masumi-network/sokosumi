@@ -1,6 +1,8 @@
+import { setTimeout as delay } from "node:timers/promises";
 import * as Sentry from "@sentry/node";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import pLimit from "p-limit";
 import { v7 as uuidv7 } from "uuid";
 
 import prisma from "@/lib/db/prisma";
@@ -159,6 +161,11 @@ const SHARED_WINDOW_MS = 60_000;
  */
 export const ADMISSION_LOCK_KEY = 8_143_072_901_553_001n;
 
+const admissionQueue = pLimit(1);
+const LOCK_BUSY = Symbol("admission lock busy");
+export const ADMISSION_LOCK_WAIT_MS = 3_000;
+let nextLockTimeoutReportAt = 0;
+
 /** How long an admission row is kept after its window has passed. */
 const ADMISSION_RETENTION_DAYS = 30;
 
@@ -186,14 +193,6 @@ export async function admitJevRequest(input: {
   /** The epoch this request was prepared under; a change denies admission. */
   preparedEpoch: string;
 }): Promise<AdmissionGrant | null> {
-  // Re-read the authorization clocks at the admission point rather than
-  // trusting the value retrieval used a moment ago.
-  const currentEpoch = await resolveScopeEpoch({
-    workspaceId: input.workspaceId,
-    actor: input.actor,
-  });
-  if (currentEpoch !== input.preparedEpoch) return null;
-
   /**
    * The ceiling that actually holds across runtimes.
    *
@@ -215,23 +214,21 @@ export async function admitJevRequest(input: {
    * the sequential scan's predicate lock was relation-wide and one tenant's
    * traffic denied another's.
    *
-   * Retrying the aborts would have been the wrong shape: the contention is
-   * not rare, it is every wave. Taking one transaction-scoped advisory lock
-   * makes concurrent admissions *queue* for a few milliseconds instead of
-   * aborting, which is what a shared ceiling means anyway — the ceiling is
-   * global, so the check has to be serialized somewhere, and a lock does it
-   * without throwing work away. `READ COMMITTED` is then correct: each
-   * statement takes a fresh snapshot, and the count runs after the lock is
-   * held, so it sees every admission committed before it.
+   * The transaction-scoped advisory lock serializes the global quota check
+   * and write across runtimes. `READ COMMITTED` takes a fresh snapshot for
+   * each statement, so the count sees every admission committed by a prior
+   * lock holder. A busy caller waits outside the transaction to keep the
+   * shared pool available and the lock wait outside the transaction timeout.
    */
-  try {
-    return await prisma.$transaction<AdmissionGrant | null>(
+  function tryAdmission(currentEpoch: string) {
+    return prisma.$transaction<AdmissionGrant | null | typeof LOCK_BUSY>(
       async (tx) => {
         // Held until this transaction ends, so the count and the insert that
         // depends on it cannot interleave with another admission's.
-        await tx.$executeRaw(
-          PrismaRaw.sql`SELECT pg_advisory_xact_lock(${ADMISSION_LOCK_KEY})`,
-        );
+        const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
+          SELECT pg_try_advisory_xact_lock(${ADMISSION_LOCK_KEY}) AS locked
+        `;
+        if (!lock?.locked) return LOCK_BUSY;
 
         /**
          * The clock starts here, and the position of this line is the whole
@@ -433,6 +430,50 @@ export async function admitJevRequest(input: {
       },
       { isolationLevel: "ReadCommitted" },
     );
+  }
+
+  // The budget starts at entry, not at the front of the queue. Started per
+  // caller after `admissionQueue`, a burst of N waited N x the budget in
+  // series behind a held lock, and a search rank queued behind a label burst
+  // blocked for all of it. Every caller still gets one lock attempt even
+  // when its budget ran out in the queue.
+  const deadline = performance.now() + ADMISSION_LOCK_WAIT_MS;
+  try {
+    return await admissionQueue(async () => {
+      // Re-read the authorization clocks at the admission point rather than
+      // trusting the value retrieval used a moment ago.
+      const currentEpoch = await resolveScopeEpoch({
+        workspaceId: input.workspaceId,
+        actor: input.actor,
+      });
+      if (currentEpoch !== input.preparedEpoch) return null;
+
+      // The first attempt is unconditional; every retry is checked against
+      // the deadline after its backoff, so a late wake cannot mint a grant
+      // past the budget and skip the timeout warning.
+      let backoffMs = 10;
+      for (;;) {
+        const result = await tryAdmission(currentEpoch);
+        if (result !== LOCK_BUSY) return result;
+
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) break;
+        await delay(Math.min(backoffMs * (1 + Math.random()), remainingMs));
+        backoffMs = Math.min(backoffMs * 2, 100);
+        if (performance.now() >= deadline) break;
+      }
+
+      const now = performance.now();
+      if (now >= nextLockTimeoutReportAt) {
+        nextLockTimeoutReportAt = now + 60_000;
+        Sentry.captureMessage("Jev admission lock wait timed out", {
+          level: "warning",
+          tags: { area: "files-jev-admission", reason: "lock-wait-timeout" },
+          extra: { purpose: input.purpose, timeoutMs: ADMISSION_LOCK_WAIT_MS },
+        });
+      }
+      return null;
+    });
   } catch (error) {
     // Refusing is still the safe answer — the caller falls back to the
     // deterministic order — but it is not the *same* answer as being over
