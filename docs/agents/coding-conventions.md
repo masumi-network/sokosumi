@@ -103,6 +103,7 @@ function handler(_req, res) {
 ## Security
 
 - **Redirect targets keep the host.** Never build a redirect as `new URL(requestPath, base)`: a path like `//evil.example/x` is protocol-relative, so only the scheme survives and the target leaves the site. Strip leading `/` and `\` from the path, assign it to `target.pathname`, and assert `new URL(location).host` in the test.
+- **Redact a caught error without assigning to a read-only `message`.** A `DOMException`'s `message` is a getter, so assigning to it throws a `TypeError` that replaces the original error. When the error has no writable own `message`, throw a new `Error` with the redacted text and the same `name` (`apps/cmo-cli/src/mcp/client.ts`).
 
 ## Testing Guidelines
 

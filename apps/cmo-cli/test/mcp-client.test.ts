@@ -266,6 +266,22 @@ describe("CmoMcpClient error redaction", () => {
     await expect(first).rejects.toThrow("bad token [redacted]");
   });
 
+  it("replaces an error whose message is read-only", async () => {
+    const fetchImpl: typeof fetch = async () => {
+      throw new DOMException("bad token tok-read-only", "AbortError");
+    };
+    const client = new CmoMcpClient({
+      mcpUrl: "https://mcp.cmo.xyz",
+      getAccessToken: () => "tok-read-only",
+      fetchImpl,
+    });
+
+    await expect(client.callTool("cuso_plans")).rejects.toMatchObject({
+      name: "AbortError",
+      message: "bad token [redacted]",
+    });
+  });
+
   it("rethrows an abort unchanged", async () => {
     const controller = new AbortController();
     controller.abort();

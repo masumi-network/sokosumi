@@ -27,13 +27,16 @@ vi.mock("@/lib/db/prisma", () => ({
 
 const sokoBotsRouter = (await import("./index")).default;
 
-/** Every by-id write route of the Soko Bots router, as `METHOD /path`. */
+/**
+ * Every by-id write route of the Soko Bots router, as `METHOD /path`: any
+ * route whose first segment is a parameter, whatever it is named.
+ */
 const byIdWrites = [
   ...new Set(
     sokoBotsRouter.routes
       .filter(
         ({ method, path }) =>
-          !["GET", "ALL"].includes(method) && path.startsWith("/:sokoBotId"),
+          !["GET", "ALL"].includes(method) && path.startsWith("/:"),
       )
       .map(({ method, path }) => `${method} ${path}`),
   ),
@@ -41,7 +44,7 @@ const byIdWrites = [
 
 function lockedRoute(route: string) {
   const [method = "", path = ""] = route.split(" ");
-  const concrete = path.replace(":sokoBotId", CUSO);
+  const concrete = path.replace(/^\/:[^/]+/, `/${CUSO}`);
   return cusoLockedBotId(method, `/v1/soko-bots${concrete}`) !== null;
 }
 
@@ -78,14 +81,33 @@ const OPEN = [
   "POST /:sokoBotId/decisions/:decisionId",
 ];
 
+/**
+ * Writes the path lock leaves to the route: API keys call `requireNotCuso`
+ * (listed in `DIRECT_LOCKED`), and keys, setup and MCP servers refuse every
+ * shared bot through `requireOwnedPersonalSokoBot`.
+ */
+const GUARDED_IN_ROUTE = [
+  "POST /:id/api-keys",
+  "PATCH /:id/api-keys/:keyId",
+  "DELETE /:id/api-keys/:keyId",
+  "PUT /:id/secrets/:name",
+  "DELETE /:id/secrets/:name",
+  "PUT /:id/sandbox-setup",
+  "POST /:id/mcp-servers",
+  "POST /:id/mcp-servers/:serverId/refresh",
+  "POST /:id/mcp-servers/:serverId/sign-in",
+  "PATCH /:id/mcp-servers/:serverId/tools",
+  "DELETE /:id/mcp-servers/:serverId",
+];
+
 describe("cusoLockedBotId on the Soko Bots router", () => {
   it("locks the writes that change Cuso", () => {
     expect(byIdWrites.filter(lockedRoute).sort()).toEqual([...LOCKED].sort());
   });
 
-  it("leaves chat, decisions and integration completion open", () => {
+  it("leaves chat, decisions, integration completion and route-guarded writes to the route", () => {
     expect(byIdWrites.filter((route) => !lockedRoute(route)).sort()).toEqual(
-      [...OPEN].sort(),
+      [...OPEN, ...GUARDED_IN_ROUTE].sort(),
     );
   });
 });
