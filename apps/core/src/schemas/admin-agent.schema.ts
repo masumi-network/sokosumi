@@ -237,3 +237,13 @@ export const patchAdminAgentMetadataOverrideBodySchema = z
     exampleOutputs: z.array(adminAgentMetadataOverrideExampleSchema).optional(),
   })
   .openapi("PatchAdminAgentMetadataOverrideBody");
+
+export const patchAdminAgentBodySchema = z
+  .object({
+    isShown: z.boolean().openapi({
+      description:
+        "Whether the catalog may list the agent. Sync sets it to false again when the agent's endpoint or discovery URL changes.",
+      example: true,
+    }),
+  })
+  .openapi("PatchAdminAgentBody");

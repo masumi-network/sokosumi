@@ -7166,6 +7166,17 @@
           "examplesInvalid": "Each example line must be name|mimeType|url",
           "hasOverride": "Override row present",
           "noOverride": "Using registry values only",
+          "visibility": {
+            "label": "Show in catalog",
+            "shown": "Shown",
+            "hidden": "Hidden",
+            "saving": "Saving…",
+            "shownSuccess": "Agent marked as shown",
+            "hiddenSuccess": "Agent marked as hidden",
+            "notOnlineHint": "Not listed while the agent is {status, select, OFFLINE {offline} DEREGISTERED {deregistered} INVALID {invalid} other {not online}}.",
+            "preprodHint": "On Preprod, this switch does not affect x402 and OpenAPI agents.",
+            "error": "Failed to change agent visibility"
+          },
           "fields": {
             "name": "Name",
             "description": "Description",

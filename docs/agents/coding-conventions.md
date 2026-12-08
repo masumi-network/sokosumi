@@ -49,6 +49,7 @@ The monorepo uses a shared Biome configuration at the repo root (`biome.jsonc`).
 `@biomejs/biome` is a **root-only** `devDependency`. Root-level and workspace scripts all invoke `biome …` the same way; `pnpm run` puts `node_modules/.bin` on `PATH`, so the hoisted `@biomejs/biome` binary is used for full-repo commands (`pnpm check`, `pnpm lint`, `pnpm format`, …) and for per-package scripts without duplicating the dependency in each workspace package.
 
 - **Workspace overrides.** Use paths relative to the owning `biome.json` so overrides match the intended files. Verify that the normal check catches a deliberate violation in scope.
+- **Rules on for every workspace.** Turn a rule on in the root `biome.jsonc`, not in workspace or per-file switches. `useExhaustiveDependencies` is an error there; fix each finding as [Web UI conventions](web-ui.md#effects) describes rather than scoping the rule off.
 
 **Import Organization**:
 

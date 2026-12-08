@@ -45,6 +45,8 @@ const DIRECT_LOCKED = new Set([
   "PUT /image-studio-agent/assets/{assetId}/headline",
   "POST /soko-bots",
   "POST /soko-bots/{sokoBotId}",
+  "POST /soko-bots/me/turns/{turnId}/cancel",
+  "POST /soko-bots/{sokoBotId}/turns/{turnId}/cancel",
   "POST /soko-bots/{id}/api-keys",
   "PATCH /soko-bots/{id}/api-keys/{keyId}",
   "DELETE /soko-bots/{id}/api-keys/{keyId}",

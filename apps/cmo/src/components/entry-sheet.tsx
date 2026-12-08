@@ -361,7 +361,8 @@ function ParkedPanel({
       <div className="sheet-parked">
         <p className="sheet-parked-title">Not generated yet</p>
         <p className="note">
-          0 credits used. Connect {network} and {AGENT_NAME} writes and creates{" "}
+          No credits spent on this channel yet. Connect {network} and{" "}
+          {AGENT_NAME} writes and creates{" "}
           {count === 1
             ? `this ${network} post`
             : `all ${count} ${network} ${noun}`}

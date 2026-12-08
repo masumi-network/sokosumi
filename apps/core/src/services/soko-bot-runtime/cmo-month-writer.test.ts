@@ -3222,6 +3222,128 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
       spy.mockRestore();
     }
   });
+
+  it("routes supporting, syndicated, and side channel roles to version.model at low effort while keeping primary on strongModel", () => {
+    const version = {
+      profile: "cmo" as const,
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true as const,
+    };
+
+    for (const primaryRole of ["primary", "main", undefined, null]) {
+      expect(cmoWriterModelConfig(version, primaryRole)).toEqual({
+        modelId: "openai/gpt-6.2-sol",
+        reasoningEffort: "medium",
+        chunkTimeoutMs: 85_000,
+      });
+    }
+
+    for (const volumeRole of ["supporting", "syndicated", "side"]) {
+      expect(cmoWriterModelConfig(version, volumeRole)).toEqual({
+        modelId: "openai/gpt-6-luna",
+        reasoningEffort: "low",
+        chunkTimeoutMs: 75_000,
+      });
+    }
+  });
+
+  it("uses strongModel for primary channel chunks and version.model for syndicated/supporting chunks in the same batch", async () => {
+    const sokoBot = await import("@sokosumi/soko-bot");
+    const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");
+    const spy = vi.spyOn(sokoBot, "getSokoBotVersion").mockReturnValue({
+      ...baseVersion,
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+    });
+    try {
+      m.referenceFindMany.mockResolvedValue([]);
+      const primaryPiece = piece("x-1", {
+        channel: "x",
+        format: "post",
+        claim: "Primary angle.",
+      });
+      const syndicatedPiece = piece("fb-1", {
+        channel: "facebook",
+        format: "image",
+        claim: "Syndicated angle.",
+      });
+      const tieredStrategy = {
+        ...strategy,
+        channels: [
+          { channel: "x", cadence: "6 a day", why: "Primary", role: "primary" },
+          {
+            channel: "facebook",
+            cadence: "2 a day",
+            why: "Syndicated",
+            role: "syndicated",
+          },
+        ],
+        calendar: [primaryPiece, syndicatedPiece],
+      };
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: tieredStrategy,
+          pending: [primaryPiece, syndicatedPiece],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...tieredStrategy,
+            calendar: [
+              { ...primaryPiece, draft: "X draft." },
+              { ...syndicatedPiece, draft: "FB draft." },
+            ],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockImplementation(async (req: { prompt: string }) => {
+        if (req.prompt.includes("- x-1 ")) {
+          return {
+            output: { pieces: [written("x-1", { draft: "X draft." })] },
+            usage: { inputTokens: 800, outputTokens: 200 },
+          };
+        }
+        return {
+          output: { pieces: [written("fb-1", { draft: "FB draft." })] },
+          usage: { inputTokens: 800, outputTokens: 200 },
+        };
+      });
+
+      await writeCmoMonthPieces(runtime() as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v25",
+        },
+      } as never);
+
+      const xCall = m.generateText.mock.calls.find(([req]) =>
+        (req.prompt as string).includes("- x-1 "),
+      )?.[0];
+      const fbCall = m.generateText.mock.calls.find(([req]) =>
+        (req.prompt as string).includes("- fb-1 "),
+      )?.[0];
+
+      expect(xCall?.providerOptions?.openai).toEqual({
+        reasoningEffort: "medium",
+      });
+      expect(fbCall?.providerOptions?.openai).toEqual({
+        reasoningEffort: "low",
+      });
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "agent", model: "openai/gpt-6.2-sol" }),
+      );
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "agent", model: "openai/gpt-6-luna" }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 // 2026-11-25: an optional key made OpenAI's strict structured output refuse
