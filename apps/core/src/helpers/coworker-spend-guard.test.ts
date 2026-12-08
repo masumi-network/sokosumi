@@ -44,6 +44,7 @@ vi.mock("@/helpers/task-notifications", () => ({
 
 import {
   assertCoworkerGrantActiveForSpend,
+  assertCoworkerGrantNotBlocked,
   enforceCoworkerSpendGuard,
   preflightCoworkerSpendGuard,
 } from "./coworker-spend-guard";
@@ -279,6 +280,102 @@ describe("enforceCoworkerSpendGuard", () => {
     });
 
     expect(result.consumeApprovalId).toBeNull();
+  });
+
+  it("refuses autoApproveSpendWithinCap bypass under APPROVE_EACH when no explicit cap exists", async () => {
+    const sideTx = {
+      $executeRaw: vi.fn().mockResolvedValue(0),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      taskSpendApproval: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findFirst: vi.fn().mockResolvedValueOnce(null),
+        create: vi.fn().mockResolvedValueOnce({
+          id: "apr_uncapped",
+          quotedCents: 5n * CENTS,
+          reason: TaskSpendApprovalReason.APPROVE_EACH,
+        }),
+      },
+      task: {
+        update: vi.fn().mockResolvedValueOnce({ id: "tsk_1" }),
+      },
+      taskEvent: {
+        create: vi.fn().mockResolvedValueOnce({ id: "evt_uncapped" }),
+      },
+    };
+    prismaTransactionMock.mockImplementationOnce(
+      async (cb: (t: unknown) => unknown) => cb(sideTx),
+    );
+
+    const tx = makeMainTx({
+      task: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "tsk_1",
+          maxCents: null,
+          autoApproveSpendWithinCap: true,
+        }),
+      },
+    });
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.X402_JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 5n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: {
+        kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_REQUIRED,
+        extensions: { approvalId: "apr_uncapped" },
+      },
+    });
+  });
+
+  it("assertCoworkerGrantNotBlocked blocks paused/revoked coworkers on VERIFIED x402 replay but allows spendPolicy=NONE", async () => {
+    const tx = makeMainTx();
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_paused",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: new Date("2026-12-01T00:00:00Z"),
+      expiresAt: null,
+      scopes: [],
+      spendPolicy: CoworkerSpendPolicy.CAPPED,
+    } as never);
+    await expect(
+      assertCoworkerGrantNotBlocked({
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        network: "mainnet",
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED },
+    });
+
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_none",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: [],
+      spendPolicy: CoworkerSpendPolicy.NONE,
+    } as never);
+    await expect(
+      assertCoworkerGrantNotBlocked({
+        authContext: thirdPartyAuth,
+        workspaceId: "ws_1",
+        network: "mainnet",
+        tx,
+      }),
+    ).resolves.toBeUndefined();
   });
 
   it("validates APPROVED voucher and rejects tampered agentId or higher quote", async () => {

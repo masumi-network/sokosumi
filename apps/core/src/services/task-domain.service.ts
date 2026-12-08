@@ -268,6 +268,11 @@ export async function createTaskForActor(
   input: CreateTaskDomainInput,
   tx: Prisma.TransactionClient,
 ): Promise<Task> {
+  if (input.actor.kind !== "user" && input.autoApproveSpendWithinCap === true) {
+    throw forbidden(
+      "Only a human workspace member may enable auto-approve spend on a Task",
+    );
+  }
   requireAssigneeXor(
     input.assigneeId,
     input.assigneeSokoBotId,
@@ -370,7 +375,8 @@ export async function createTaskForActor(
       runAt: input.runAt ?? null,
       dueOn: input.dueOn ?? null,
       maxCents: input.maxCents ?? null,
-      autoApproveSpendWithinCap: input.autoApproveSpendWithinCap ?? false,
+      autoApproveSpendWithinCap:
+        input.actor.kind === "user" && input.autoApproveSpendWithinCap === true,
       events: {
         create: taskCreationEvents({
           status,

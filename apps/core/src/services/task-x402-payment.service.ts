@@ -18,7 +18,10 @@ import {
   isRestrictedThirdPartyCoworker,
   requireTaskStatusChargeable,
 } from "@/helpers/coworker-credit-safety";
-import { assertCoworkerGrantActiveForSpend } from "@/helpers/coworker-spend-guard";
+import {
+  assertCoworkerGrantActiveForSpend,
+  assertCoworkerGrantNotBlocked,
+} from "@/helpers/coworker-spend-guard";
 import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   badGateway,
@@ -262,6 +265,13 @@ async function runX402ChargePhase(
     // inside a real transaction, so wrap VERIFIED here. FAILED/REFUNDED are
     // immutable and stay on the unlocked client.
     if (preflightPayment.status === TaskX402PaymentStatus.VERIFIED) {
+      // Kill-switch check: a paused, revoked, or expired third-party coworker
+      // must not re-extract a live settleable EIP-3009 bearer header.
+      await assertCoworkerGrantNotBlocked({
+        authContext,
+        workspaceId: task.workspaceId,
+        network: paymentRows.network,
+      });
       return await prisma.$transaction(async (tx) =>
         resolveExistingPayment(preflightPayment, replayArgs, task.ownerId, tx),
       );
@@ -324,6 +334,13 @@ async function runX402ChargePhase(
       if (existing) {
         if (existing.status === TaskX402PaymentStatus.PENDING) {
           await assertCoworkerGrantActiveForSpend({
+            authContext,
+            workspaceId: task.workspaceId,
+            network: paymentRows.network,
+            tx,
+          });
+        } else if (existing.status === TaskX402PaymentStatus.VERIFIED) {
+          await assertCoworkerGrantNotBlocked({
             authContext,
             workspaceId: task.workspaceId,
             network: paymentRows.network,

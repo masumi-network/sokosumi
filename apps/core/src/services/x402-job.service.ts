@@ -17,6 +17,7 @@ import { v7 as uuidv7 } from "uuid";
 import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import {
   assertCoworkerGrantActiveForSpend,
   type CoworkerSpendGuardContext,
@@ -256,7 +257,29 @@ export async function hireX402Job(
       input.catalogScope.network,
     );
   }
-  const release = await admitHire(billed);
+  // Refuse paused, revoked, expired, or spendPolicy=NONE third-party coworkers
+  // BEFORE admission so a blocked coworker cannot burn the payer's shared x402
+  // rate-limit quota or probe external resources.
+  let coworkerConcurrencyKey: string | undefined;
+  if (input.coworkerSpendGuard) {
+    await assertCoworkerGrantActiveForSpend({
+      authContext: input.coworkerSpendGuard.authContext,
+      workspaceId: input.coworkerSpendGuard.workspaceId,
+      network: input.catalogScope.network,
+    });
+    if (
+      isRestrictedThirdPartyCoworker(
+        input.coworkerSpendGuard.authContext,
+        input.catalogScope.network,
+      )
+    ) {
+      coworkerConcurrencyKey = `${input.coworkerSpendGuard.authContext.coworkerId}:${input.coworkerSpendGuard.workspaceId}`;
+    }
+  }
+  const release = await admitHire(
+    billed,
+    coworkerConcurrencyKey ? { coworkerConcurrencyKey } : undefined,
+  );
   try {
     return await hireAdmitted(input, idempotencyKey, billed);
   } finally {
@@ -424,6 +447,22 @@ async function hireAdmitted(
     requireMainnetMasumiPayment(scope);
   }
   await preflightPayer(payer, scope, cents);
+
+  // Enforce third-party Coworker Spend Guard BEFORE LLM name generation or
+  // signing at the payment node so unapproved, paused, revoked, or over-cap
+  // coworkers cannot burn OpenRouter calls, trigger EIP-3009 signing, or
+  // consume payment-node signing quota.
+  if (input.coworkerSpendGuard) {
+    await preflightCoworkerSpendGuard({
+      guard: {
+        ...input.coworkerSpendGuard,
+        agentName: request.name?.trim() || listed.agent.name,
+      },
+      scope,
+      quotedCents: cents,
+    });
+  }
+
   const name =
     request.name?.trim() ||
     (
@@ -433,20 +472,6 @@ async function hireAdmitted(
       )
     )?.trim() ||
     null;
-
-  // Enforce third-party Coworker Spend Guard BEFORE signing at the payment node
-  // so unapproved, paused, revoked, or over-cap coworkers cannot trigger
-  // EIP-3009 signing or consume payment-node signing quota.
-  if (input.coworkerSpendGuard) {
-    await preflightCoworkerSpendGuard({
-      guard: {
-        ...input.coworkerSpendGuard,
-        agentName: name ?? listed.agent.name,
-      },
-      scope,
-      quotedCents: cents,
-    });
-  }
 
   // 8. Sign. Nothing is charged yet, so every failure here charges nothing.
   const jobId = uuidv7();

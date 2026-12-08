@@ -235,6 +235,32 @@ async function parkTaskSpendApprovalCommitted(params: {
 }
 
 /**
+ * Emergency kill-switch check: refuses paused, revoked/denied, or expired
+ * grants for restricted third-party coworkers, without blocking on spendPolicy.
+ * Used before re-issuing a live bearer x402 payment header on VERIFIED replay.
+ */
+export async function assertCoworkerGrantNotBlocked(params: {
+  authContext: AuthenticationContext;
+  workspaceId: string;
+  network: NetworkScope["network"];
+  tx?: SharedDb;
+  now?: Date;
+}): Promise<void> {
+  if (!isRestrictedThirdPartyCoworker(params.authContext, params.network)) {
+    return;
+  }
+  const now = params.now ?? new Date();
+  const grant = await getCoworkerGrant(
+    {
+      coworkerId: params.authContext.coworkerId,
+      workspaceId: params.workspaceId,
+    },
+    (params.tx ?? prisma) as unknown as Prisma.TransactionClient,
+  );
+  assertGrantNotBlocked(grant, now);
+}
+
+/**
  * Fast fail-closed check that a restricted third-party coworker is not paused,
  * revoked/denied, expired, or set to `spendPolicy: NONE` in the workspace.
  * Run before outbound HTTP calls (x402 402 fetches) and before re-signing
@@ -293,10 +319,10 @@ export async function preflightCoworkerSpendGuard(params: {
   });
 }
 
-function assertGrantAllowsSpend(
+function assertGrantNotBlocked(
   grant: Awaited<ReturnType<typeof getCoworkerGrant>>,
   now: Date,
-): CoworkerSpendPolicy {
+): void {
   if (grant?.pausedAt) {
     throw forbidden("This Coworker is paused in this workspace", {
       kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED,
@@ -318,6 +344,13 @@ function assertGrantAllowsSpend(
       kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
     });
   }
+}
+
+function assertGrantAllowsSpend(
+  grant: Awaited<ReturnType<typeof getCoworkerGrant>>,
+  now: Date,
+): CoworkerSpendPolicy {
+  assertGrantNotBlocked(grant, now);
 
   const spendPolicy = grant?.spendPolicy ?? CoworkerSpendPolicy.APPROVE_EACH;
   if (spendPolicy === CoworkerSpendPolicy.NONE) {
@@ -451,9 +484,18 @@ export async function enforceCoworkerSpendGuard(params: {
   checkCap(task?.maxCents, rolling.taskSpentCents + quotedCents);
 
   const hasOverage = maxOverageCents > 0n;
+  const hasExplicitCap =
+    task?.maxCents != null ||
+    grant?.maxPerChargeCents != null ||
+    grant?.maxDailyCents != null ||
+    grant?.maxMonthlyCents != null;
   const requiresApproveEach =
     spendPolicy === CoworkerSpendPolicy.APPROVE_EACH &&
-    !(task?.autoApproveSpendWithinCap === true && !hasOverage);
+    !(
+      task?.autoApproveSpendWithinCap === true &&
+      hasExplicitCap &&
+      !hasOverage
+    );
 
   if (requiresApproveEach || hasOverage) {
     const reason = hasOverage
