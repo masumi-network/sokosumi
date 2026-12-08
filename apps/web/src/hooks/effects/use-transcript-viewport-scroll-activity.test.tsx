@@ -85,13 +85,14 @@ describe("useTranscriptViewportScrollActivity", () => {
 
     props.scroller.dispatchEvent(new Event("scroll"));
     vi.advanceTimersByTime(100);
-    const updated = { ...props, onScrollIdle: vi.fn(props.onScrollIdle) };
+    const updated = { ...props, onScrollIdle: vi.fn() };
     rerender(updated);
     expect(resizeCallbacks).toHaveLength(1);
     expect(disconnected).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(100);
-    expect(props.onScrollIdle).toHaveBeenCalledOnce();
+    expect(updated.onScrollIdle).toHaveBeenCalledOnce();
+    expect(props.onScrollIdle).not.toHaveBeenCalled();
     expect(props.scrollingRef.current).toBe(false);
 
     props.scroller.dispatchEvent(new Event("scroll"));
@@ -103,7 +104,7 @@ describe("useTranscriptViewportScrollActivity", () => {
     expect(resizeCallbacks).toHaveLength(2);
     expect(disconnected).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(200);
-    expect(props.onScrollIdle).toHaveBeenCalledOnce();
+    expect(updated.onScrollIdle).toHaveBeenCalledOnce();
 
     const scroller = document.body.appendChild(document.createElement("div"));
     rerender({ ...replacement, scroller });
