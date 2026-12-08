@@ -7076,7 +7076,7 @@
             "saving": "Wird gespeichert…",
             "shownSuccess": "Agent wird im Katalog angezeigt, solange er online ist",
             "hiddenSuccess": "Agent ist im Katalog ausgeblendet",
-            "notOnlineHint": "Nicht gelistet, solange der Agent {status} ist. Er wird wieder gelistet, wenn er online und angezeigt ist.",
+            "notOnlineHint": "Nicht gelistet, solange der Agent {status, select, OFFLINE {offline} DEREGISTERED {abgemeldet} INVALID {ungültig} other {nicht online}} ist. Er wird wieder gelistet, wenn er online und angezeigt ist.",
             "preprodHint": "Auf Preprod werden Online-x402- und OpenAPI-Agenten unabhängig von diesem Schalter gelistet.",
             "error": "Sichtbarkeit des Agenten konnte nicht geändert werden"
           },

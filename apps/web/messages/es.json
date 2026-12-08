@@ -6917,7 +6917,7 @@
             "saving": "Guardando…",
             "shownSuccess": "El agente se muestra en el catálogo mientras está en línea",
             "hiddenSuccess": "El agente está oculto en el catálogo",
-            "notOnlineHint": "No aparece mientras el agente está {status}. Vuelve a aparecer cuando está en línea y mostrado.",
+            "notOnlineHint": "No aparece mientras el agente está {status, select, OFFLINE {fuera de línea} DEREGISTERED {dado de baja} INVALID {no válido} other {sin conexión}}. Vuelve a aparecer cuando está en línea y mostrado.",
             "preprodHint": "En Preprod, los agentes x402 y OpenAPI en línea aparecen sin importar este interruptor.",
             "error": "No se pudo cambiar la visibilidad del agente"
           },

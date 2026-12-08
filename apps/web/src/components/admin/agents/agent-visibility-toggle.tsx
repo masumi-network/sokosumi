@@ -72,7 +72,10 @@ export function AgentVisibilityToggle({
         </span>
       </div>
       {hint ? (
-        <p id={`${id}-hint`} className="text-muted-foreground max-w-xs text-xs">
+        <p
+          id={`${id}-hint`}
+          className="text-muted-foreground max-w-prose text-xs"
+        >
           {hint}
         </p>
       ) : null}
