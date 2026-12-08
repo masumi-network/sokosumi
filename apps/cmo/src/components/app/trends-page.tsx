@@ -37,17 +37,21 @@ import {
   safeExternalUrl,
   TREND_PLATFORMS,
   TREND_ROLES,
+  TREND_SCOPES,
   TREND_WINDOWS,
   type TrendActions,
   type TrendPlatform,
   type TrendRole,
+  type TrendScopeFilter,
   type TrendWindowDays,
   trendFormatLabel,
   trendHookLabel,
   trendMomentumLabel,
   trendPlatformLabel,
   trendPlatformPlaceholder,
+  trendRisingScopeLabel,
   trendRoleLabel,
+  trendSourceScopeLabel,
   trendStatusLabel,
 } from "../../lib/trends";
 import { ChannelIcon } from "../channel-icon";
@@ -88,6 +92,7 @@ function risingFormatKey(item: ProjectTrendRisingFormat): string {
  */
 export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const { loadBreakouts, loadWatchlist } = actions;
+  const [scope, setScope] = useState<TrendScopeFilter>("all");
   const [platform, setPlatform] = useState<TrendPlatform | null>(null);
   const [windowDays, setWindowDays] = useState<TrendWindowDays>(14);
   const [selectedFormat, setSelectedFormat] =
@@ -103,7 +108,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const discoveringRef = useRef(false);
   const refreshingRef = useRef(false);
 
-  const filterKey = `${platform ?? "all"}:${windowDays}`;
+  const filterKey = `${scope}:${platform ?? "all"}:${windowDays}`;
 
   const fetchWatchlist = useCallback(() => loadWatchlist(), [loadWatchlist]);
   const watchlistState = useLoaded(fetchWatchlist);
@@ -112,10 +117,11 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     const result = await loadBreakouts({
       platform: platform ?? undefined,
       windowDays,
+      ...(scope !== "all" ? { scope } : {}),
     });
     fetchSeqRef.current += 1;
     return { key: filterKey, version: fetchSeqRef.current, result };
-  }, [loadBreakouts, platform, windowDays, filterKey]);
+  }, [loadBreakouts, platform, windowDays, scope, filterKey]);
   const breakoutsState = useLoaded(fetchBreakouts);
 
   const watchlistResult = watchlistState.value;
@@ -361,6 +367,41 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
 
         <section className="card trend-controls">
           <div className="trend-controls-row">
+            <div className="cal-filters" role="group" aria-label="Trend lens">
+              {TREND_SCOPES.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className="cal-filter"
+                  aria-pressed={scope === option.key}
+                  onClick={() => {
+                    setScope(option.key);
+                    setSelectedFormat(null);
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div
+              className="cal-filters trend-windows"
+              role="group"
+              aria-label="Time window"
+            >
+              {TREND_WINDOWS.map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  className="cal-filter num"
+                  aria-pressed={windowDays === days}
+                  onClick={() => setWindowDays(days)}
+                >
+                  {days}d
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="trend-controls-row">
             <div className="cal-filters" role="group" aria-label="Network">
               <button
                 type="button"
@@ -385,23 +426,6 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
                 >
                   <ChannelIcon channel={key} size={13} />
                   {trendPlatformLabel(key)}
-                </button>
-              ))}
-            </div>
-            <div
-              className="cal-filters trend-windows"
-              role="group"
-              aria-label="Time window"
-            >
-              {TREND_WINDOWS.map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  className="cal-filter num"
-                  aria-pressed={windowDays === days}
-                  onClick={() => setWindowDays(days)}
-                >
-                  {days}d
                 </button>
               ))}
             </div>
@@ -565,6 +589,9 @@ function RisingFormatsStrip({
                 <span className="tag num">
                   <TrendingUp size={12} aria-hidden="true" />
                   {trendMomentumLabel(item.trendStatus, item.velocity)}
+                </span>
+                <span className="tag">
+                  {trendRisingScopeLabel(item.nicheKey)}
                 </span>
               </span>
               <span className="trend-rising-name">
@@ -828,9 +855,13 @@ function BreakoutCard({
           <Flame size={12} aria-hidden="true" />
           {badge}
         </span>
-        {breakout.sourceScope === "niche_peer" ? (
-          <span className="tag">Market peer</span>
-        ) : null}
+        {(() => {
+          const scopeBadge = trendSourceScopeLabel(
+            breakout.sourceScope,
+            breakout.platform,
+          );
+          return scopeBadge ? <span className="tag">{scopeBadge}</span> : null;
+        })()}
         <span className="note num trend-date">
           {shortDay(breakout.publishedAt)}
         </span>
@@ -1101,6 +1132,7 @@ function WatchlistPanel({
         ) : null}
       </div>
       <p className="muted">
+        Global formats update automatically across every network, and{" "}
         {AGENT_NAME} picks competitors and category creators in your market
         automatically. Ask him to find more or add a specific account below.
       </p>

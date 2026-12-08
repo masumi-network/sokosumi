@@ -38320,7 +38320,8 @@ export const ProjectTrendBreakoutSchema = {
             type: 'string',
             enum: [
                 'watchlist',
-                'niche_peer'
+                'niche_peer',
+                'global_platform'
             ]
         },
         account: {

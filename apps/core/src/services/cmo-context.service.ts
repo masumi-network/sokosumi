@@ -56,6 +56,7 @@ import {
   cmoWorkingStrategy,
 } from "@/services/cmo-strategy.service";
 import {
+  buildDailyTrendPacket,
   buildMonthlyTrendPacket,
   buildWeeklyTrendPacket,
 } from "@/services/cmo-trend-packet.service";
@@ -756,6 +757,28 @@ export async function buildCmoBeatPacket(
             message: "Could not build weekly trend packet",
             why: "Trend Radar packet query threw",
             fix: "Weekly review continues without Trend Radar signals.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
+      });
+      if (trends.markdown) {
+        adaptationSections.push("", trends.markdown);
+      }
+    } else if (key === "cmo-daily-run") {
+      const trends = await buildDailyTrendPacket({
+        projectId: cuso.projectId,
+        now,
+      }).catch((error) => {
+        recordCoreWarning(
+          {
+            operation: "cmo_trend_packet",
+            project: { id: cuso.projectId },
+          },
+          {
+            message: "Could not build daily trend packet",
+            why: "Trend Radar packet query threw",
+            fix: "Daily run continues without Trend Radar breaking formats.",
           },
           { failure: messageSafeErrorFields(error) },
         );
