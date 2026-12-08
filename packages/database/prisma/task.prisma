@@ -89,7 +89,6 @@ model Task {
 
   events             TaskEvent[]
   spendApprovals     TaskSpendApproval[]
-  transactions       Transaction[]
   sokoBotWatches     SokoBotTaskWatch[]
   jobs               Job[]
   files              TaskFile[]

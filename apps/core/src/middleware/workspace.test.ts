@@ -8,6 +8,7 @@ const {
   getSessionMock,
   coworkerApiKeyFindUniqueMock,
   coworkerApiKeyUpdateManyMock,
+  vendorFindUniqueMock,
   prismaTransactionMock,
   resolveWorkspaceForContextMock,
   memberFindFirstMock,
@@ -20,6 +21,7 @@ const {
   getSessionMock: vi.fn(),
   coworkerApiKeyFindUniqueMock: vi.fn(),
   coworkerApiKeyUpdateManyMock: vi.fn(),
+  vendorFindUniqueMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
   resolveWorkspaceForContextMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
@@ -57,6 +59,9 @@ vi.mock("@/lib/db/prisma", () => ({
     coworkerApiKey: {
       findUnique: coworkerApiKeyFindUniqueMock,
       updateMany: coworkerApiKeyUpdateManyMock,
+    },
+    vendor: {
+      findUnique: vendorFindUniqueMock,
     },
     user: {
       findUnique: userFindUniqueMock,
@@ -110,6 +115,7 @@ describe("workspaceMiddleware", () => {
     getSessionMock.mockResolvedValue(null);
     coworkerApiKeyFindUniqueMock.mockResolvedValue(null);
     coworkerApiKeyUpdateManyMock.mockResolvedValue({ count: 1 });
+    vendorFindUniqueMock.mockResolvedValue({ trustTier: "FIRST_PARTY" });
     memberFindFirstMock.mockResolvedValue(null);
     userFindUniqueMock.mockResolvedValue(null);
     memberFindUniqueMock.mockResolvedValue(null);
@@ -361,6 +367,8 @@ describe("workspaceMiddleware", () => {
         actor: "coworker",
         coworkerId: "cow_123",
         vendorId: TEST_VENDOR_ID,
+        trustTier: "FIRST_PARTY",
+        legacyUnrestricted: false,
       },
       workspaceContext: null,
     });
@@ -429,6 +437,8 @@ describe("workspaceMiddleware", () => {
         actor: "coworker",
         coworkerId: "cow_123",
         vendorId: TEST_VENDOR_ID,
+        trustTier: "FIRST_PARTY",
+        legacyUnrestricted: false,
         context: {
           userId: "user_delegate",
           organizationId: null,

@@ -103,11 +103,6 @@ export async function resolveAgentApiKeyAuthContext(
           archivedAt: true,
           vendorId: true,
           legacyUnrestricted: true,
-          vendor: {
-            select: {
-              trustTier: true,
-            },
-          },
         },
       },
       sokoBot: {
@@ -141,13 +136,21 @@ export async function resolveAgentApiKeyAuthContext(
       return null;
     }
 
+    // Load the coworker's vendor trust tier sequentially instead of nesting it
+    // under coworkerApiKey.findUnique, which avoids a wasted vendor query on
+    // Soko Bot keys and prevents Prisma from racing sibling depth-2 relations
+    // (coworker.vendor vs sokoBot.user).
+    const vendor = await prisma.vendor.findUnique({
+      where: { id: apiKey.coworker.vendorId },
+      select: { trustTier: true },
+    });
+
     recordAgentApiKeyUse(apiKey, now);
     return {
       actor: "coworker",
       coworkerId: apiKey.coworkerId,
       vendorId: apiKey.coworker.vendorId,
-      trustTier:
-        apiKey.coworker.vendor?.trustTier ?? VendorTrustTier.THIRD_PARTY,
+      trustTier: vendor?.trustTier ?? VendorTrustTier.THIRD_PARTY,
       legacyUnrestricted: apiKey.coworker.legacyUnrestricted ?? false,
     };
   }

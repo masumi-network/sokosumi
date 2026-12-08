@@ -190,7 +190,6 @@ model Workspace {
   thirdPartyCoworkerTaskPolicy ThirdPartyCoworkerTaskPolicy @default(APPROVE_EACH_TASK)
 
   jobs                     Job[]
-  transactions             Transaction[]
   taskViewPreferences      TaskViewPreference[]
   tasks                    Task[]
   socialPosts              SocialPost[]
@@ -1785,14 +1784,11 @@ model Transaction {
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   /// Coworker billing attribution (stamped on coworker-initiated spends and copied onto refunds).
-  coworkerId String?
-  coworker   Coworker? @relation(fields: [coworkerId], references: [id], onDelete: SetNull)
-
-  workspaceId String?    @db.Uuid
-  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
-
-  taskId String?
-  task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  /// Plain indexed attribution columns (no cross-schema FKs to Shared tables, avoiding split-layout
+  /// crossing keys and Postgres diamond ON DELETE CASCADE/SET NULL conflicts on organization deletion).
+  coworkerId  String?
+  workspaceId String? @db.Uuid
+  taskId      String?
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
@@ -2553,7 +2549,6 @@ model Coworker {
   workspaceAccess    CoworkerWorkspaceAccess[]
   coworkerGrants     CoworkerGrant[]
   taskSpendApprovals TaskSpendApproval[]
-  transactions       Transaction[]
 
   assignedTasks           Task[]                   @relation("TaskAssignee")
   createdTasks            Task[]                   @relation("TaskCreatorCoworker")

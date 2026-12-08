@@ -163,7 +163,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1,
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))": 1
         }
       },
@@ -504,7 +504,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -811,7 +811,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -1058,7 +1058,7 @@
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -1440,7 +1440,7 @@
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -1578,8 +1578,8 @@
         "status": 422,
         "body": {
           "error": "UnprocessableEntity",
-          "message": "Task in status COMPLETED cannot be charged credits",
-          "kind": "task_status_not_chargeable",
+          "message": "Insufficient balance: tried to consume 10000000000 but only 0 available",
+          "kind": "insufficient_balance",
           "meta": {
             "path": "/v1/tasks/<short person's finished Task>/events",
             "method": "POST"
@@ -1615,6 +1615,15 @@
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": [
+                "<short person, finished Task>",
+                "<time>",
+                "<time>",
+                "10000000000"
+              ]
+            },
+            {
               "sql": "ROLLBACK",
               "values": []
             }
@@ -1625,7 +1634,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -1648,10 +1657,11 @@
     },
     "a refused Network": {
       "answer": {
-        "status": 422,
+        "status": 403,
         "body": {
-          "error": "UnprocessableEntity",
+          "error": "Forbidden",
           "message": "Preprod is switched off",
+          "kind": "preprod_off",
           "meta": {
             "path": "/v1/tasks/<refused person's Task>/events",
             "method": "POST"
@@ -1697,7 +1707,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -1848,7 +1858,7 @@
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -2054,7 +2064,7 @@
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -2319,7 +2329,7 @@
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -2566,7 +2576,7 @@
             "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -3104,7 +3114,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 2
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
         }
       },
       "rows": {
@@ -3619,7 +3629,7 @@
           "SELECT \"public\".\"coworker_api_key\".\"id\", \"public\".\"coworker_api_key\".\"lastUsedAt\", \"public\".\"coworker_api_key\".\"coworkerId\", \"public\".\"coworker_api_key\".\"sokoBotId\", \"public\".\"coworker_api_key\".\"revokedAt\", \"public\".\"coworker_api_key\".\"expiresAt\" FROM \"public\".\"coworker_api_key\" WHERE (\"public\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
           "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"archivedAt\", \"public\".\"soko_bot\".\"deletedAt\", \"public\".\"soko_bot\".\"userId\", \"public\".\"soko_bot\".\"projectId\", \"public\".\"soko_bot\".\"workspaceId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
           "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
-          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2": 2
+          "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
         }
       },
       "rows": {
@@ -4384,7 +4394,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1,
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "UPDATE \"shared\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"coworker_api_key\".\"id\" = $3 AND (\"shared\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"shared\".\"coworker_api_key\".\"lastUsedAt\" <= $4))": 1
         }
       },
@@ -4725,7 +4735,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -5032,7 +5042,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -5275,7 +5285,7 @@
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -5657,7 +5667,7 @@
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -5795,8 +5805,8 @@
         "status": 422,
         "body": {
           "error": "UnprocessableEntity",
-          "message": "Task in status COMPLETED cannot be charged credits",
-          "kind": "task_status_not_chargeable",
+          "message": "Insufficient balance: tried to consume 10000000000 but only 0 available",
+          "kind": "insufficient_balance",
           "meta": {
             "path": "/v1/tasks/<short person's finished Task>/events",
             "method": "POST"
@@ -5832,6 +5842,15 @@
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": [
+                "<short person, finished Task>",
+                "<time>",
+                "<time>",
+                "10000000000"
+              ]
+            },
+            {
               "sql": "ROLLBACK",
               "values": []
             }
@@ -5842,7 +5861,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -5865,10 +5884,11 @@
     },
     "a refused Network": {
       "answer": {
-        "status": 422,
+        "status": 403,
         "body": {
-          "error": "UnprocessableEntity",
+          "error": "Forbidden",
           "message": "Preprod is switched off",
+          "kind": "preprod_off",
           "meta": {
             "path": "/v1/tasks/<refused person's Task>/events",
             "method": "POST"
@@ -5914,7 +5934,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
         }
       },
       "rows": {
@@ -6065,7 +6085,7 @@
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -6271,7 +6291,7 @@
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -6534,7 +6554,7 @@
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -6779,7 +6799,7 @@
             "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
             "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 1,
             "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 1,
-            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 1
+            "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1
           }
         },
         "rows": {
@@ -7313,7 +7333,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 2
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
         }
       },
       "rows": {
@@ -7824,7 +7844,7 @@
           "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
           "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
           "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2": 2
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
         }
       },
       "rows": {

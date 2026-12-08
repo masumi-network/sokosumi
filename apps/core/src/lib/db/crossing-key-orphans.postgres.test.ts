@@ -27,9 +27,9 @@ async function plantNetworkOrphans(
 ): Promise<void> {
   const missing = randomUUID();
   await tx.$executeRaw`
-    INSERT INTO ${netTable(network, "Transaction")} (id, "updatedAt", amount, "userId", "organizationId", "coworkerId", "workspaceId", "taskId")
-    VALUES (${transaction}, now(), 1, ${missing}, ${missing}, ${missing}, ${missing}::uuid, ${missing}),
-           (gen_random_uuid(), now(), 1, NULL, NULL, NULL, NULL, NULL)`;
+    INSERT INTO ${netTable(network, "Transaction")} (id, "updatedAt", amount, "userId", "organizationId")
+    VALUES (${transaction}, now(), 1, ${missing}, ${missing}),
+           (gen_random_uuid(), now(), 1, NULL, NULL)`;
   await tx.$executeRaw`
     INSERT INTO ${netTable(network, "credit_bucket")}
       (id, "updatedAt", amount, "sourceTransactionId", "userId", "organizationId", "projectId")

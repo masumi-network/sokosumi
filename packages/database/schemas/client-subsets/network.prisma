@@ -344,14 +344,11 @@ model Transaction {
 
 
   /// Coworker billing attribution (stamped on coworker-initiated spends and copied onto refunds).
-  coworkerId String?
-
-
-  workspaceId String?    @db.Uuid
-
-
-  taskId String?
-
+  /// Plain indexed attribution columns (no cross-schema FKs to Shared tables, avoiding split-layout
+  /// crossing keys and Postgres diamond ON DELETE CASCADE/SET NULL conflicts on organization deletion).
+  coworkerId  String?
+  workspaceId String? @db.Uuid
+  taskId      String?
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")

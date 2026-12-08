@@ -265,13 +265,15 @@ function mountTaskEventRoute(
         if (credits != null && credits > 0) {
           requireDirectCoworkerBillingAllowed(authContext);
         }
-        requireTaskStatusChargeable(task.status);
         const namedNetwork = masumiPayment?.PaymentSource?.network;
         const scope = await paymentScope(c, {
           payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
+        if (isRestrictedThirdPartyCoworker(authContext, scope.network)) {
+          requireTaskStatusChargeable(task.status);
+        }
         // SEO audits are Mainnet's: their billing reads Mainnet's ledger
         // only. `prepareAuditSettlement`'s read above tells (a settlement
         // without an analysis never gets here), so this reads nothing; never

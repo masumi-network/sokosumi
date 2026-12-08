@@ -2420,7 +2420,6 @@ model Workspace {
   thirdPartyCoworkerTaskPolicy ThirdPartyCoworkerTaskPolicy @default(APPROVE_EACH_TASK)
 
 
-
   taskViewPreferences      TaskViewPreference[]
   tasks                    Task[]
   socialPosts              SocialPost[]
@@ -4163,7 +4162,6 @@ model Coworker {
   workspaceAccess    CoworkerWorkspaceAccess[]
   coworkerGrants     CoworkerGrant[]
   taskSpendApprovals TaskSpendApproval[]
-
 
   assignedTasks           Task[]                   @relation("TaskAssignee")
   createdTasks            Task[]                   @relation("TaskCreatorCoworker")
@@ -8704,7 +8702,6 @@ model Task {
 
   events             TaskEvent[]
   spendApprovals     TaskSpendApproval[]
-
   sokoBotWatches     SokoBotTaskWatch[]
 
   files              TaskFile[]

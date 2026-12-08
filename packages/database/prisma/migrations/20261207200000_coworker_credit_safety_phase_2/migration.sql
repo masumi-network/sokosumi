@@ -98,11 +98,6 @@ CREATE TABLE "task_spend_approval" (
 );
 
 -- AddForeignKey
-ALTER TABLE "Transaction"
-  ADD CONSTRAINT "Transaction_coworkerId_fkey" FOREIGN KEY ("coworkerId") REFERENCES "coworker"("id") ON DELETE SET NULL ON UPDATE CASCADE,
-  ADD CONSTRAINT "Transaction_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspace"("id") ON DELETE SET NULL ON UPDATE CASCADE,
-  ADD CONSTRAINT "Transaction_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "task"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
 ALTER TABLE "coworker_grant"
   ADD CONSTRAINT "coworker_grant_coworkerId_fkey" FOREIGN KEY ("coworkerId") REFERENCES "coworker"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT "coworker_grant_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE,

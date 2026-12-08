@@ -209,8 +209,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -452,8 +452,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -891,8 +891,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -1294,8 +1294,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -1533,8 +1533,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -1808,8 +1808,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"task_x402_payment\" SET \"status\" = CAST($1::text AS \"public\".\"TaskX402PaymentStatus\"), \"attemptId\" = $2, \"xPaymentHeader\" = $3, \"caip2Network\" = $4, \"asset\" = $5, \"amount\" = $6, \"payTo\" = $7, \"payerAddress\" = $8, \"paymentPayloadHash\" = $9, \"payloadNonce\" = $10, \"validBefore\" = $11, \"signRiskExpiresAt\" = $12, \"failureReason\" = $13, \"updatedAt\" = $14 WHERE (\"public\".\"task_x402_payment\".\"id\" = $15 AND \"public\".\"task_x402_payment\".\"status\" = CAST($16::text AS \"public\".\"TaskX402PaymentStatus\"))",
@@ -2289,8 +2289,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -2523,8 +2523,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -2845,8 +2845,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -3134,8 +3134,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"task_x402_payment\" SET \"signAttemptCount\" = (\"public\".\"task_x402_payment\".\"signAttemptCount\" + $1), \"updatedAt\" = $2 WHERE (\"public\".\"task_x402_payment\".\"id\" = $3 AND 1=1) RETURNING \"public\".\"task_x402_payment\".\"id\", \"public\".\"task_x402_payment\".\"createdAt\", \"public\".\"task_x402_payment\".\"updatedAt\", \"public\".\"task_x402_payment\".\"idempotencyKey\", \"public\".\"task_x402_payment\".\"status\"::text, \"public\".\"task_x402_payment\".\"caip2Network\", \"public\".\"task_x402_payment\".\"asset\", \"public\".\"task_x402_payment\".\"amount\", \"public\".\"task_x402_payment\".\"payTo\", \"public\".\"task_x402_payment\".\"demandFingerprint\", \"public\".\"task_x402_payment\".\"attemptId\", \"public\".\"task_x402_payment\".\"xPaymentHeader\", \"public\".\"task_x402_payment\".\"failureReason\", \"public\".\"task_x402_payment\".\"signAttemptCount\", \"public\".\"task_x402_payment\".\"processingAt\", \"public\".\"task_x402_payment\".\"signRiskExpiresAt\", \"public\".\"task_x402_payment\".\"payerAddress\", \"public\".\"task_x402_payment\".\"payloadNonce\", \"public\".\"task_x402_payment\".\"paymentPayloadHash\", \"public\".\"task_x402_payment\".\"validBefore\", \"public\".\"task_x402_payment\".\"taskId\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"taskEventId\", \"public\".\"task_x402_payment\".\"transactionId\", \"public\".\"task_x402_payment\".\"refundTransactionId\", \"public\".\"task_x402_payment\".\"refundKind\"::text",
@@ -3407,8 +3407,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -3579,8 +3579,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -3755,8 +3755,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -3942,8 +3942,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -4038,8 +4038,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -4533,12 +4533,12 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -5184,12 +5184,12 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE \"public\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"public\".\"vendor\".\"id\", \"public\".\"vendor\".\"trustTier\"::text FROM \"public\".\"vendor\" WHERE (\"public\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"public\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"coworker_api_key\".\"id\" = $3 AND (\"public\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"public\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -10789,8 +10789,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = (\"mainnet\".\"task_x402_payment\".\"signAttemptCount\" + $1), \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_x402_payment\".\"id\" = $3 AND 1=1) RETURNING \"mainnet\".\"task_x402_payment\".\"id\", \"mainnet\".\"task_x402_payment\".\"createdAt\", \"mainnet\".\"task_x402_payment\".\"updatedAt\", \"mainnet\".\"task_x402_payment\".\"idempotencyKey\", \"mainnet\".\"task_x402_payment\".\"status\"::text, \"mainnet\".\"task_x402_payment\".\"caip2Network\", \"mainnet\".\"task_x402_payment\".\"asset\", \"mainnet\".\"task_x402_payment\".\"amount\", \"mainnet\".\"task_x402_payment\".\"payTo\", \"mainnet\".\"task_x402_payment\".\"demandFingerprint\", \"mainnet\".\"task_x402_payment\".\"attemptId\", \"mainnet\".\"task_x402_payment\".\"xPaymentHeader\", \"mainnet\".\"task_x402_payment\".\"failureReason\", \"mainnet\".\"task_x402_payment\".\"signAttemptCount\", \"mainnet\".\"task_x402_payment\".\"processingAt\", \"mainnet\".\"task_x402_payment\".\"signRiskExpiresAt\", \"mainnet\".\"task_x402_payment\".\"payerAddress\", \"mainnet\".\"task_x402_payment\".\"payloadNonce\", \"mainnet\".\"task_x402_payment\".\"paymentPayloadHash\", \"mainnet\".\"task_x402_payment\".\"validBefore\", \"mainnet\".\"task_x402_payment\".\"taskId\", \"mainnet\".\"task_x402_payment\".\"agentId\", \"mainnet\".\"task_x402_payment\".\"taskEventId\", \"mainnet\".\"task_x402_payment\".\"transactionId\", \"mainnet\".\"task_x402_payment\".\"refundTransactionId\", \"mainnet\".\"task_x402_payment\".\"refundKind\"::text",
@@ -11028,8 +11028,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -11466,8 +11466,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = (\"mainnet\".\"task_x402_payment\".\"signAttemptCount\" + $1), \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_x402_payment\".\"id\" = $3 AND 1=1) RETURNING \"mainnet\".\"task_x402_payment\".\"id\", \"mainnet\".\"task_x402_payment\".\"createdAt\", \"mainnet\".\"task_x402_payment\".\"updatedAt\", \"mainnet\".\"task_x402_payment\".\"idempotencyKey\", \"mainnet\".\"task_x402_payment\".\"status\"::text, \"mainnet\".\"task_x402_payment\".\"caip2Network\", \"mainnet\".\"task_x402_payment\".\"asset\", \"mainnet\".\"task_x402_payment\".\"amount\", \"mainnet\".\"task_x402_payment\".\"payTo\", \"mainnet\".\"task_x402_payment\".\"demandFingerprint\", \"mainnet\".\"task_x402_payment\".\"attemptId\", \"mainnet\".\"task_x402_payment\".\"xPaymentHeader\", \"mainnet\".\"task_x402_payment\".\"failureReason\", \"mainnet\".\"task_x402_payment\".\"signAttemptCount\", \"mainnet\".\"task_x402_payment\".\"processingAt\", \"mainnet\".\"task_x402_payment\".\"signRiskExpiresAt\", \"mainnet\".\"task_x402_payment\".\"payerAddress\", \"mainnet\".\"task_x402_payment\".\"payloadNonce\", \"mainnet\".\"task_x402_payment\".\"paymentPayloadHash\", \"mainnet\".\"task_x402_payment\".\"validBefore\", \"mainnet\".\"task_x402_payment\".\"taskId\", \"mainnet\".\"task_x402_payment\".\"agentId\", \"mainnet\".\"task_x402_payment\".\"taskEventId\", \"mainnet\".\"task_x402_payment\".\"transactionId\", \"mainnet\".\"task_x402_payment\".\"refundTransactionId\", \"mainnet\".\"task_x402_payment\".\"refundKind\"::text",
@@ -11868,8 +11868,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = (\"mainnet\".\"task_x402_payment\".\"signAttemptCount\" + $1), \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_x402_payment\".\"id\" = $3 AND 1=1) RETURNING \"mainnet\".\"task_x402_payment\".\"id\", \"mainnet\".\"task_x402_payment\".\"createdAt\", \"mainnet\".\"task_x402_payment\".\"updatedAt\", \"mainnet\".\"task_x402_payment\".\"idempotencyKey\", \"mainnet\".\"task_x402_payment\".\"status\"::text, \"mainnet\".\"task_x402_payment\".\"caip2Network\", \"mainnet\".\"task_x402_payment\".\"asset\", \"mainnet\".\"task_x402_payment\".\"amount\", \"mainnet\".\"task_x402_payment\".\"payTo\", \"mainnet\".\"task_x402_payment\".\"demandFingerprint\", \"mainnet\".\"task_x402_payment\".\"attemptId\", \"mainnet\".\"task_x402_payment\".\"xPaymentHeader\", \"mainnet\".\"task_x402_payment\".\"failureReason\", \"mainnet\".\"task_x402_payment\".\"signAttemptCount\", \"mainnet\".\"task_x402_payment\".\"processingAt\", \"mainnet\".\"task_x402_payment\".\"signRiskExpiresAt\", \"mainnet\".\"task_x402_payment\".\"payerAddress\", \"mainnet\".\"task_x402_payment\".\"payloadNonce\", \"mainnet\".\"task_x402_payment\".\"paymentPayloadHash\", \"mainnet\".\"task_x402_payment\".\"validBefore\", \"mainnet\".\"task_x402_payment\".\"taskId\", \"mainnet\".\"task_x402_payment\".\"agentId\", \"mainnet\".\"task_x402_payment\".\"taskEventId\", \"mainnet\".\"task_x402_payment\".\"transactionId\", \"mainnet\".\"task_x402_payment\".\"refundTransactionId\", \"mainnet\".\"task_x402_payment\".\"refundKind\"::text",
@@ -12107,8 +12107,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -12382,8 +12382,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"status\" = CAST($1::text AS \"mainnet\".\"TaskX402PaymentStatus\"), \"attemptId\" = $2, \"xPaymentHeader\" = $3, \"caip2Network\" = $4, \"asset\" = $5, \"amount\" = $6, \"payTo\" = $7, \"payerAddress\" = $8, \"paymentPayloadHash\" = $9, \"payloadNonce\" = $10, \"validBefore\" = $11, \"signRiskExpiresAt\" = $12, \"failureReason\" = $13, \"updatedAt\" = $14 WHERE (\"mainnet\".\"task_x402_payment\".\"id\" = $15 AND \"mainnet\".\"task_x402_payment\".\"status\" = CAST($16::text AS \"mainnet\".\"TaskX402PaymentStatus\"))",
@@ -12862,8 +12862,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = (\"mainnet\".\"task_x402_payment\".\"signAttemptCount\" + $1), \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_x402_payment\".\"id\" = $3 AND 1=1) RETURNING \"mainnet\".\"task_x402_payment\".\"id\", \"mainnet\".\"task_x402_payment\".\"createdAt\", \"mainnet\".\"task_x402_payment\".\"updatedAt\", \"mainnet\".\"task_x402_payment\".\"idempotencyKey\", \"mainnet\".\"task_x402_payment\".\"status\"::text, \"mainnet\".\"task_x402_payment\".\"caip2Network\", \"mainnet\".\"task_x402_payment\".\"asset\", \"mainnet\".\"task_x402_payment\".\"amount\", \"mainnet\".\"task_x402_payment\".\"payTo\", \"mainnet\".\"task_x402_payment\".\"demandFingerprint\", \"mainnet\".\"task_x402_payment\".\"attemptId\", \"mainnet\".\"task_x402_payment\".\"xPaymentHeader\", \"mainnet\".\"task_x402_payment\".\"failureReason\", \"mainnet\".\"task_x402_payment\".\"signAttemptCount\", \"mainnet\".\"task_x402_payment\".\"processingAt\", \"mainnet\".\"task_x402_payment\".\"signRiskExpiresAt\", \"mainnet\".\"task_x402_payment\".\"payerAddress\", \"mainnet\".\"task_x402_payment\".\"payloadNonce\", \"mainnet\".\"task_x402_payment\".\"paymentPayloadHash\", \"mainnet\".\"task_x402_payment\".\"validBefore\", \"mainnet\".\"task_x402_payment\".\"taskId\", \"mainnet\".\"task_x402_payment\".\"agentId\", \"mainnet\".\"task_x402_payment\".\"taskEventId\", \"mainnet\".\"task_x402_payment\".\"transactionId\", \"mainnet\".\"task_x402_payment\".\"refundTransactionId\", \"mainnet\".\"task_x402_payment\".\"refundKind\"::text",
@@ -13096,8 +13096,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -13413,8 +13413,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"shared\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"coworker_api_key\".\"id\" = $3 AND (\"shared\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"shared\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -13696,8 +13696,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"mainnet\".\"task_x402_payment\" SET \"signAttemptCount\" = (\"mainnet\".\"task_x402_payment\".\"signAttemptCount\" + $1), \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_x402_payment\".\"id\" = $3 AND 1=1) RETURNING \"mainnet\".\"task_x402_payment\".\"id\", \"mainnet\".\"task_x402_payment\".\"createdAt\", \"mainnet\".\"task_x402_payment\".\"updatedAt\", \"mainnet\".\"task_x402_payment\".\"idempotencyKey\", \"mainnet\".\"task_x402_payment\".\"status\"::text, \"mainnet\".\"task_x402_payment\".\"caip2Network\", \"mainnet\".\"task_x402_payment\".\"asset\", \"mainnet\".\"task_x402_payment\".\"amount\", \"mainnet\".\"task_x402_payment\".\"payTo\", \"mainnet\".\"task_x402_payment\".\"demandFingerprint\", \"mainnet\".\"task_x402_payment\".\"attemptId\", \"mainnet\".\"task_x402_payment\".\"xPaymentHeader\", \"mainnet\".\"task_x402_payment\".\"failureReason\", \"mainnet\".\"task_x402_payment\".\"signAttemptCount\", \"mainnet\".\"task_x402_payment\".\"processingAt\", \"mainnet\".\"task_x402_payment\".\"signRiskExpiresAt\", \"mainnet\".\"task_x402_payment\".\"payerAddress\", \"mainnet\".\"task_x402_payment\".\"payloadNonce\", \"mainnet\".\"task_x402_payment\".\"paymentPayloadHash\", \"mainnet\".\"task_x402_payment\".\"validBefore\", \"mainnet\".\"task_x402_payment\".\"taskId\", \"mainnet\".\"task_x402_payment\".\"agentId\", \"mainnet\".\"task_x402_payment\".\"taskEventId\", \"mainnet\".\"task_x402_payment\".\"transactionId\", \"mainnet\".\"task_x402_payment\".\"refundTransactionId\", \"mainnet\".\"task_x402_payment\".\"refundKind\"::text",
@@ -13964,8 +13964,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"shared\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"coworker_api_key\".\"id\" = $3 AND (\"shared\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"shared\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -14131,8 +14131,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -14302,8 +14302,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },
@@ -14489,8 +14489,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         },
         {
           "sql": "UPDATE \"shared\".\"coworker_api_key\" SET \"lastUsedAt\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"coworker_api_key\".\"id\" = $3 AND (\"shared\".\"coworker_api_key\".\"lastUsedAt\" IS NULL OR \"shared\".\"coworker_api_key\".\"lastUsedAt\" <= $4))",
@@ -14585,8 +14585,8 @@
           "values": ["0"]
         },
         {
-          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE \"shared\".\"vendor\".\"id\" IN ($1) OFFSET $2",
-          "values": ["<vendor>", "0"]
+          "sql": "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+          "values": ["<vendor>", "1", "0"]
         }
       ]
     },

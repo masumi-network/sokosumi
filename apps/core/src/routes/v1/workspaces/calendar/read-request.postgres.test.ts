@@ -341,6 +341,16 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
         assigneeId: coworker.id,
       },
     });
+    const activeBindingTask = await prisma.task.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId,
+        name: "Active binding task",
+        ownerId: world.memberId,
+        status: "READY",
+        assigneeId: coworker.id,
+      },
+    });
     const actor = {
       actor: "coworker",
       coworkerId: coworker.id,
@@ -404,6 +414,7 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
       await prisma.taskSchedule.deleteMany({
         where: { workspaceId: world.workspaceId },
       });
+      await prisma.task.delete({ where: { id: activeBindingTask.id } });
       await prisma.task.delete({ where: { id: baseline.id } });
       await prisma.vendorGrant.deleteMany({ where: { vendorId: vendor.id } });
       await prisma.coworker.deleteMany({ where: { vendorId: vendor.id } });
