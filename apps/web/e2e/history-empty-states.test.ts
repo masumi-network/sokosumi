@@ -43,53 +43,68 @@ for (const { name, width, height, isMobile, hasTouch } of PROJECTS) {
         isMobile,
         hasTouch,
       });
-      const page = await context.newPage();
-      const pageErrors: string[] = [];
-      page.on("pageerror", (error) => pageErrors.push(error.message));
-
-      await signUpWithOrganization(page, BASE_URL);
-      await page.goto(`${BASE_URL}/history`);
-      await page
-        .getByRole("heading", { name: "No transactions yet" })
-        .waitFor();
-      // The zero count stays for screen readers (sr-only, 1px) but must not
-      // show above the empty state.
-      const countBox = await page.getByText("No results found").boundingBox();
-      assert.ok(
-        !countBox || countBox.width <= 1,
-        "the zero count repeats the empty state",
-      );
-      await page.screenshot({ path: `${RESULTS_DIR}${name}-history-none.png` });
-
-      // Hold the search's page load so its in-between state can be read.
+      // Released and closed in `finally`, so a failed step never leaves the
+      // held request or the browser context open.
       let release = () => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await page.route(
-        (url) => url.pathname === "/history" && url.searchParams.has("q"),
-        async (route) => {
-          await held;
-          await route.continue();
-        },
-      );
-      await page.getByRole("searchbox").fill(QUERY);
-      const busy = page.locator('main [aria-busy="true"]');
-      await busy.waitFor();
-      await page.screenshot({ path: `${RESULTS_DIR}${name}-history-busy.png` });
-      release();
+      const pageErrors: string[] = [];
+      try {
+        const page = await context.newPage();
+        page.on("pageerror", (error) => pageErrors.push(error.message));
 
-      await page
-        .getByRole("heading", { name: `No results for “${QUERY}”` })
-        .waitFor();
-      await busy.waitFor({ state: "detached" });
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth,
-      );
-      await context.close();
-      assert.equal(overflow, 0, `/history overflows by ${overflow}px`);
+        await signUpWithOrganization(page, BASE_URL);
+        await page.goto(`${BASE_URL}/history`);
+        await page
+          .getByRole("heading", { name: "No transactions yet" })
+          .waitFor();
+        // The zero count stays for screen readers (sr-only, 1px) but must not
+        // show above the empty state.
+        const countBox = await page.getByText("No results found").boundingBox();
+        assert.ok(
+          !countBox || countBox.width <= 1,
+          "the zero count repeats the empty state",
+        );
+        await page.screenshot({
+          path: `${RESULTS_DIR}${name}-history-none.png`,
+        });
+
+        // Hold the search's page load so its in-between state can be read.
+        await page.route(
+          (url) => url.pathname === "/history" && url.searchParams.has("q"),
+          async (route) => {
+            await held;
+            await route.continue();
+          },
+        );
+        await page.getByRole("searchbox").fill(QUERY);
+        const busy = page.locator('main [aria-busy="true"]');
+        await busy.waitFor();
+        assert.equal(
+          await busy.locator('[data-slot="button-loading-bar"]').count(),
+          1,
+          "no loading bar over the old results",
+        );
+        await page.screenshot({
+          path: `${RESULTS_DIR}${name}-history-busy.png`,
+        });
+        release();
+
+        await page
+          .getByRole("heading", { name: `No results for “${QUERY}”` })
+          .waitFor();
+        await busy.waitFor({ state: "detached" });
+        const overflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        );
+        assert.equal(overflow, 0, `/history overflows by ${overflow}px`);
+      } finally {
+        release();
+        await context.close();
+      }
       assert.deepEqual(pageErrors, []);
     });
   });

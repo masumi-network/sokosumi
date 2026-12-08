@@ -225,7 +225,13 @@ describe("HistoryList while a search or filter loads", () => {
   it("marks the old results busy until the new ones arrive", () => {
     pending.pathname = "/history";
     const { container } = renderList();
-    expect(container.firstElementChild).toHaveAttribute("aria-busy", "true");
+    const results = container.firstElementChild;
+    expect(results).toHaveAttribute("aria-busy", "true");
+    expect(
+      results?.querySelector('[data-slot="button-loading-bar"]'),
+    ).not.toBeNull();
+    // Dimmed text fails contrast; the bar is the cue.
+    expect(results?.className).not.toMatch(/opacity-/);
     pending.pathname = null;
   });
 
@@ -233,6 +239,9 @@ describe("HistoryList while a search or filter loads", () => {
     pending.pathname = "/tasks";
     const { container } = renderList();
     expect(container.firstElementChild).not.toHaveAttribute("aria-busy");
+    expect(
+      container.querySelector('[data-slot="button-loading-bar"]'),
+    ).toBeNull();
     pending.pathname = null;
   });
 });
