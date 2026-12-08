@@ -72,7 +72,7 @@ When a handler-started async job uses `useAbortController` and also holds UI bus
 
 Parameters for hooks in `src/hooks/effects/`:
 
-- **Refs passed by callers**: verify each caller supplies a stable `useRef` object, then depend on that object. Read or write `.current` within the effect. Depending on the contents can replay a server snapshot after a local change, such as advancing a cursor. When only the hook reads and writes a ref, own that `useRef` inside the hook instead of taking a `RefObject` parameter.
+- **Refs passed by callers**: verify each caller supplies a stable `useRef` object, then depend on that object. Read or write `.current` within the effect. Depending on the contents can replay a server snapshot after a local change, such as advancing a cursor. When only the hook reads and writes a ref, own that `useRef` inside the hook instead of taking a `RefObject` parameter. When a caller only mirrors a changing value or callback into a ref during render so an effect does not re-run, pass the value directly and read it with `useEffectEvent` inside the hook.
 - **Job callbacks, never React state setters**: hooks may accept job callbacks, never a React state setter (`Dispatch<SetStateAction<…>>` or `setX`). A one-job hook names the callback for its job (`onVisible`, `onScrollIdle`, `probe`, `publish`, `refresh`); shared timer primitives (`useInterval`, `useTimeout`) keep `callback`. When only the hook writes a piece of state, move that `useState` into the hook.
 - **Own `nuqs` inside the hook**: call `useQueryState` inside the hook rather than accepting a `nuqs` writer parameter (`apps/web/src/hooks/effects/use-normalized-query-tab.ts` is the precedent). `nuqs` is the external store, so a hook that calls `useQueryState` forwards nothing.
 
