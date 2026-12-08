@@ -49,12 +49,13 @@ export function AgentVisibilityToggle({
 
   // Catalog rules: only ONLINE Agents are listed, and Preprod lists online
   // x402 and OpenAPI Agents without curation (requiresX402AgentCuration).
-  const hint =
-    status !== AgentStatus.ONLINE
-      ? t("notOnlineHint", { status })
-      : type === AgentEntryType.X402 || type === AgentEntryType.OPEN_API
-        ? t("preprodHint")
-        : null;
+  const hints = [
+    status !== AgentStatus.ONLINE ? t("notOnlineHint", { status }) : null,
+    type === AgentEntryType.X402 || type === AgentEntryType.OPEN_API
+      ? t("preprodHint")
+      : null,
+  ].filter(Boolean);
+  const hint = hints.length > 0 ? hints.join(" ") : null;
 
   return (
     <div className="flex flex-col gap-1">

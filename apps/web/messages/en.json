@@ -7171,9 +7171,9 @@
             "shown": "Shown",
             "hidden": "Hidden",
             "saving": "Saving…",
-            "shownSuccess": "Agent is shown in the catalog while it is online",
-            "hiddenSuccess": "Agent is hidden from the catalog",
-            "notOnlineHint": "Not listed while the agent is {status, select, OFFLINE {offline} DEREGISTERED {deregistered} INVALID {invalid} other {not online}}. It is listed again when it is online and shown.",
+            "shownSuccess": "Agent marked as shown",
+            "hiddenSuccess": "Agent marked as hidden",
+            "notOnlineHint": "Not listed while the agent is {status, select, OFFLINE {offline} DEREGISTERED {deregistered} INVALID {invalid} other {not online}}.",
             "preprodHint": "On Preprod, online x402 and OpenAPI agents are listed whatever this switch says.",
             "error": "Failed to change agent visibility"
           },
