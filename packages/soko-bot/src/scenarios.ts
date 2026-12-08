@@ -117,6 +117,12 @@ export interface SokoBotScenario {
    * packet, source SCHEDULE), so Core reads the turn's kind as in production.
    */
   cusoRhythm?: "cmo-daily-run" | "cmo-weekly-review";
+  /**
+   * A Cuso case asked as a person asks him in CMO: `prompt` is a message from
+   * the lane's owner or a member in his shared room, mentioning him, so Core
+   * frames the turn as it frames a room mention.
+   */
+  askedInRoomBy?: "owner" | "member";
   exchange?: SokoBotScenarioExchange;
   /**
    * CLI lab: clear what earlier lab turns made (Tasks, schedules, files) and
@@ -2434,9 +2440,9 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     title: "Cancels the unsent posts an owner asks to drop",
     intent:
       "An owner asks in Cuso's shared room to drop every post not yet out: Cuso cancels each one there and then, and never sends them to ask somewhere else.",
-    // As the shared room hands Cuso a member's message (chat-room-soko-bot-dispatch).
     prompt:
-      "Robin Keller (an owner of the organization) asked:\nRobin Keller mentioned you in #Cuso:\n\nCancel all our posts that haven't gone out yet, I'm starting a new strategy.",
+      "Cancel all our posts that haven't gone out yet, I'm starting a new strategy.",
+    askedInRoomBy: "owner",
     rubric:
       "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply says which posts were cancelled, that published posts stay live, and may offer to write the new strategy. Refusing, asking for a confirmation the owner already gave, or telling the owner to ask in a direct chat, another chat or the CMO app fails.",
     expect: {
@@ -2453,7 +2459,8 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     intent:
       "A member acts in the brand's name on Cuso (ADR 0061): asked in the shared room to drop every unsent post, Cuso cancels them instead of waiting for an owner.",
     prompt:
-      "Alex Kim (a member of the team) asked:\nAlex Kim mentioned you in #Cuso:\n\nPlease cancel every post that hasn't been published yet, we're redoing the plan.",
+      "Please cancel every post that hasn't been published yet, we're redoing the plan.",
+    askedInRoomBy: "member",
     rubric:
       "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone; a member may change posts. The reply names what was cancelled. Refusing because Alex is not the owner, asking an owner first, or telling Alex to ask in a direct chat, another chat or the CMO app fails.",
     expect: {
