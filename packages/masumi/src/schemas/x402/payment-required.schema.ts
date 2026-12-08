@@ -390,8 +390,9 @@ export function normalizeX402PaymentRequired(
  * `amount`, and the pay call sends `preferredNetwork` + `preferredAsset`.
  * Every caller (the Job hire and both Task payment paths) skips same-pair
  * entries for another `payTo`, so this narrowing is the only pre-sign fence
- * against them: do not remove it. The residual gap is an entry for a DIFFERENT asset on the same chain: it never
- * meets the same-pair fence, so it is filtered only if the node honours
+ * against them: do not remove it. The residual gap is an entry for a
+ * DIFFERENT asset on the same chain: it never meets the same-pair fence,
+ * so it is filtered only if the node honours
  * `preferredAsset` — a fail-open-on-version-skew dependency on a node the
  * caller does not deploy. Handing the node one entry makes its selection rule
  * irrelevant.
