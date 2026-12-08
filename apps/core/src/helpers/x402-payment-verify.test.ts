@@ -441,6 +441,27 @@ describe("verifyX402DemandAgainstAgentSources", () => {
     );
   });
 
+  it("ignoreOtherPayTo pays the registered entry beside another recipient, never a same-payTo price variant", () => {
+    const demand = verifyX402DemandAgainstAgentSources(
+      [createEntry({ payTo: OTHER_PAY_TO, amount: "1" }), createEntry()],
+      [createSource()],
+      "Preprod",
+      { ignoreOtherPayTo: true },
+    );
+    expect(demand.payTo).toBe(PAY_TO);
+    expect(demand.entry.payTo).toBe(PAY_TO);
+    expect422(
+      () =>
+        verifyX402DemandAgainstAgentSources(
+          [createEntry(), createEntry({ amount: "100" })],
+          [createSource()],
+          "Preprod",
+          { ignoreOtherPayTo: true },
+        ),
+      /Conflicting 402 entries/,
+    );
+  });
+
   it("tolerates unmatched entries on OTHER pairs and picks the first registered match", () => {
     const demand = verifyX402DemandAgainstAgentSources(
       [

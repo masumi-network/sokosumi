@@ -204,6 +204,35 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
   );
 
   it(
+    "pays the registered entry of a 402 that offers other recipients on the same pair, and forwards it alone",
+    () =>
+      withWorld(async (world) => {
+        // Shaped like Exa's live 402: Base USDC to two payTos, the unregistered
+        // one first.
+        const agentId = await world.agent();
+        serveResource(outside.resource, () => ({
+          ...demandOf(),
+          accepts: [accepted(OTHER_PAY_TO, 1_000_000_000n), accepted()],
+        }));
+        const person = await world.person("multi-entry payer");
+        const answer = await post(
+          `/agents/${agentId}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(answer.status).toBe(201);
+        expect(outside.payX402).toHaveBeenCalledTimes(1);
+        expect(
+          outside.payX402.mock.calls[0]?.[0].paymentRequired.accepts,
+        ).toEqual([accepted()]);
+        expect(await world.debits()).toEqual([
+          { amount: -2n * CREDIT, userId: person.userId, organizationId: null },
+        ]);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
     "pays an agent-wide source for a resource on its discovery origin, nowhere else",
     () =>
       withWorld(async (world) => {
