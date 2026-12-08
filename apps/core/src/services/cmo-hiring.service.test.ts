@@ -786,6 +786,8 @@ describe("startCmoOnboarding", () => {
         callerUserId: "user-1",
         workspaceId: "ws-1",
         projectId: "project-1",
+        roomName: "Cuso - acme.io",
+        initialRoomMemberIds: ["user-1"],
         versionId: CMO_SOKO_BOT_VERSION_ID,
       }),
     );
