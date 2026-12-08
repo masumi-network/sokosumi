@@ -56,7 +56,7 @@ describe("RoomsClient Ably island", () => {
       /const route = routeRealtimeChatRoomMessage\(\s*message,\s*threadParentMessageIdRef\.current,\s*event\.eventType,\s*\)/,
     );
     expect(source).toMatch(
-      /if \(route\.mergeIntoRoomTimeline\) \{\s*setMessagesState/,
+      /if \(route\.mergeIntoRoomTimeline\) \{\s*invalidateTranscriptReads\(\);\s*setMessagesState/,
     );
     expect(source).toMatch(
       /if \(route\.mergeIntoOpenThread\) \{\s*setThreadMessages/,

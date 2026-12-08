@@ -440,6 +440,8 @@ interface RetainedTranscriptBinding {
   ) => Promise<void>;
   positionChanged: (position: TranscriptPosition) => void;
   dirty: () => void;
+  /** Reads in flight read again; for a realtime change to a row not loaded. */
+  invalidateReads: () => void;
   readThenMerge: typeof readThenMerge;
   /** The click's open-at-unread read, when that click opened this visit. */
   takeUnreadWindow: () => Promise<RoomMessagesPage | null> | undefined;
@@ -516,8 +518,9 @@ function RetainedRoomsClient({
         return next;
       });
     },
+    // Called during render, before a switch's layout effect moves cacheRef.
     joinWindow: (page) =>
-      cacheRef.current.setTranscript(roomId, lifetime, (current) =>
+      cache.setTranscript(roomId, lifetime, (current) =>
         mergeRoomJumpWindow(current, page),
       ),
     refresh: async (isCurrent, onHead) => {
@@ -545,6 +548,7 @@ function RetainedRoomsClient({
         refreshRef.current();
     },
     dirty: () => cacheRef.current.markDirty(roomId),
+    invalidateReads: () => cacheRef.current.invalidateReads(roomId, lifetime),
     takeUnreadWindow: () => cacheRef.current.takeUnreadWindow(roomId),
     readThenMerge: (request) =>
       readThenMerge(
@@ -695,6 +699,12 @@ function RoomView({
     [],
   );
   const transcript = retained?.entry.transcript ?? localTranscript;
+  // A realtime event can change a row the transcript has not loaded, which no
+  // write records; a read in flight may still carry that row.
+  const invalidateTranscriptReads = () => {
+    if (retained) retained.invalidateReads();
+    else localRevisionRef.current += 1;
+  };
   const setTranscript = retained?.setTranscript ?? setFencedLocalTranscript;
   const readRoomTranscript = retained?.readThenMerge ?? readLocalTranscript;
   const messagesState = transcript.messages;
@@ -845,7 +855,7 @@ function RoomView({
     // During render: the retained cache, never its parent's state.
     if (retained) retained.joinWindow(unreadWindow);
     else
-      setLocalTranscript((current) =>
+      setFencedLocalTranscript((current) =>
         mergeRoomJumpWindow(current, unreadWindow),
       );
   }
@@ -1383,6 +1393,7 @@ function RoomView({
       );
 
       if (route.mergeIntoRoomTimeline) {
+        invalidateTranscriptReads();
         setMessagesState((current) => {
           const existing = current.find(
             (message) => message.id === action.messageId,
@@ -1437,6 +1448,7 @@ function RoomView({
       );
 
       if (route.mergeIntoRoomTimeline) {
+        invalidateTranscriptReads();
         setMessagesState((current) => {
           const existing = current.find(
             (message) => message.id === event.messageId,
@@ -1490,6 +1502,7 @@ function RoomView({
       event.eventType === "delete" && message.deletedAt == null;
 
     if (route.mergeIntoRoomTimeline) {
+      invalidateTranscriptReads();
       applyMessagesFlashingOutboundConfirms(setMessagesState, (current) => {
         return filterTopLevelChatRoomMessages(
           applyFullChatRoomMessageEvent(current, {
@@ -1860,9 +1873,9 @@ function RoomView({
     // merge so client-loaded older pages are not wiped by the latest page.
     const page = { messages, nextCursor: messagesNextCursor };
     if (isChannelSwitch) {
-      setLocalTranscript(mergeRoomHeadPage(emptyRoomTranscript(), page));
+      setFencedLocalTranscript(mergeRoomHeadPage(emptyRoomTranscript(), page));
     } else {
-      setLocalTranscript((current) => mergeRoomHeadPage(current, page));
+      setFencedLocalTranscript((current) => mergeRoomHeadPage(current, page));
     }
     setMessageLoadFailedState(messageLoadFailed);
     setThreadParentMessage((current) =>

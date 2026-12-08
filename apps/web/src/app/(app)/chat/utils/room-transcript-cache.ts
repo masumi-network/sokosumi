@@ -300,6 +300,18 @@ export class RoomTranscriptCache {
     });
   }
 
+  /**
+   * Advance the revision without a write: a realtime change to a row the
+   * transcript has not loaded changes nothing here, but a read in flight may
+   * carry that row's old state.
+   */
+  invalidateReads(roomId: string, lifetime: object) {
+    this.update(roomId, lifetime, (entry) => ({
+      ...entry,
+      revision: entry.revision + 1,
+    }));
+  }
+
   markDirty(roomId: string) {
     const entry = this.get(roomId);
     if (entry)
