@@ -2,7 +2,7 @@ import { appendFile, cp, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import * as session from "../network-rehearsal/placement-session.js";
-import { buildArtifact, packageRoot } from "./artifact.js";
+import * as deployArtifact from "./artifact.js";
 import { runDeploySupervisor } from "./supervisor.js";
 
 const fixtures = join(import.meta.dirname, "__fixtures__");
@@ -15,7 +15,10 @@ const canary = "supervisor-private-value";
 const direct = `postgresql://${canary}:${canary}@${canary}.invalid/${canary}`;
 const environment = { ...names, DATABASE_URL_UNPOOLED: direct };
 const fixture = () =>
-  buildArtifact(join(fixtures, "shared"), join(fixtures, "network"));
+  deployArtifact.buildArtifact(
+    join(fixtures, "shared"),
+    join(fixtures, "network"),
+  );
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,11 +32,14 @@ it("refuses before connecting and reports only the admission decision", async ({
   });
   const artifact = fixture();
   const directory = await mkdtemp(
-    join(packageRoot, ".network-deploy-admission-"),
+    join(deployArtifact.packageRoot, ".network-deploy-admission-"),
   );
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   await cp(join(fixtures, "network"), directory, { recursive: true });
-  const changed = buildArtifact(join(fixtures, "shared"), directory);
+  const changed = deployArtifact.buildArtifact(
+    join(fixtures, "shared"),
+    directory,
+  );
   const network = changed.roles.preprod;
   await appendFile(
     join(network.path, network.migrations[0].name, "migration.sql"),
@@ -106,11 +112,15 @@ it("redacts connection refusals and unknown placement outcomes", async () => {
     env: environment,
     log: (line: string) => lines.push(line),
   };
+  const verify = vi
+    .spyOn(deployArtifact, "verifyArtifact")
+    .mockImplementation(async (value) => value);
   vi.spyOn(session, "withPlacement")
     .mockResolvedValueOnce({ outcome: "refused", reason: canary })
     .mockRejectedValueOnce(new Error(canary));
   expect(await runDeploySupervisor(options)).toBe(2);
   expect(await runDeploySupervisor(options)).toBe(1);
+  expect(verify).toHaveBeenCalledTimes(2);
   expect(lines.join("\n")).toContain("outcome unknown");
   expect(lines.join("\n")).not.toContain(canary);
 });

@@ -27,6 +27,7 @@ import {
   type JevAnswer,
   type JevQuestion,
 } from "@/lib/soko-bot/jev";
+import { readRecentCmoDailyNewsFacts } from "@/services/cmo-daily-news.service";
 import {
   type CmoIndustryResearch,
   readCmoIndustry,
@@ -1321,17 +1322,27 @@ async function enrichFactsForVersion(
       .then((row) => row?.projectId)
       .catch(() => undefined));
   if (!resolvedProjectId) return facts;
-  const [site, industry] = await Promise.all([
+  const [site, industry, dailyNewsFacts] = await Promise.all([
     needSite
       ? readCmoSitePages(resolvedProjectId).catch(() => null)
       : Promise.resolve(null),
     needIndustry
       ? readCmoIndustry(resolvedProjectId).catch(() => null)
       : Promise.resolve(null),
+    needIndustry
+      ? readRecentCmoDailyNewsFacts(resolvedProjectId).catch(() => [])
+      : Promise.resolve([]),
   ]);
   const sitePages = facts.sitePages ?? formatSitePagesForFacts(site?.pages);
+  const combinedIndustryResearch = [
+    ...(formatIndustryForFacts(industry?.items) ?? []),
+    ...dailyNewsFacts,
+  ];
   const industryResearch =
-    facts.industryResearch ?? formatIndustryForFacts(industry?.items);
+    facts.industryResearch ??
+    (combinedIndustryResearch.length > 0
+      ? combinedIndustryResearch
+      : undefined);
   const enriched: CmoBrandFacts = {
     ...facts,
     ...(sitePages ? { sitePages } : {}),

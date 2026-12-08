@@ -26,8 +26,11 @@ import { RoomCacheProvider } from "../room-cache-provider";
 import { RoomsClient } from "../rooms-client";
 import {
   channelRoom,
+  coworkerParticipant,
   listRoomMessagesAction,
+  mockPathname,
   mockSearch,
+  type RoomsClientProps,
   roomsClientBaseProps,
   sendRoomMessageAction,
   useChatRoomRealtimeMock,
@@ -134,10 +137,14 @@ vi.mock("../edit-channel-dialog", () => ({
   ),
 }));
 
-function message(id: string, minute: number): ChatRoomMessage {
+function message(
+  id: string,
+  minute: number,
+  roomId = "room-channel",
+): ChatRoomMessage {
   return {
     id,
-    roomId: "room-channel",
+    roomId,
     parentMessageId: null,
     content: `body ${id}`,
     createdAt: new Date(
@@ -174,29 +181,54 @@ const props = roomsClientBaseProps({
   rooms: [channelRoom({ starredAt: new Date("2026-07-01T11:00:00.000Z") })],
   messages,
 });
+const coworkerRoomId = "room-coworker";
+const coworkerMessages = [
+  message("m1", 1, coworkerRoomId),
+  message("m2", 2, coworkerRoomId),
+  message("m3", 3, coworkerRoomId),
+];
+// Pinned coworker Direct: streaming is enabled and the room stays open across workspace switches.
+const coworkerProps = roomsClientBaseProps({
+  rooms: [
+    channelRoom({
+      id: coworkerRoomId,
+      name: "Ada, Eve",
+      slug: "direct",
+      kind: "direct",
+      discoverability: "private",
+      starredAt: new Date("2026-07-01T11:00:00.000Z"),
+      coworkerMembers: [coworkerParticipant("coworker-1", "Eve")],
+    }),
+  ],
+  selectedRoomId: coworkerRoomId,
+  messages: coworkerMessages,
+});
 
-function transcriptKey(workspaceId: string) {
-  return chatQueryKeys.transcript(
-    { userId: "user-1", workspaceId },
-    "room-channel",
-  );
+function transcriptKey(workspaceId: string, roomId = "room-channel") {
+  return chatQueryKeys.transcript({ userId: "user-1", workspaceId }, roomId);
 }
 
 let queryClient: QueryClient;
 
-function Shell({ workspaceId }: { workspaceId: string }) {
+function Shell({
+  workspaceId,
+  clientProps = props,
+}: {
+  workspaceId: string;
+  clientProps?: RoomsClientProps;
+}) {
   return (
     <QueryClientProvider client={queryClient}>
       <RoomCacheProvider currentUserId="user-1" workspaceId={workspaceId}>
-        <RoomsClient {...props} />
+        <RoomsClient {...clientProps} />
       </RoomCacheProvider>
     </QueryClientProvider>
   );
 }
 
-function entry(workspaceId: string) {
+function entry(workspaceId: string, roomId = "room-channel") {
   return queryClient.getQueryData<RoomTranscriptEntry>(
-    transcriptKey(workspaceId),
+    transcriptKey(workspaceId, roomId),
   );
 }
 
@@ -215,6 +247,7 @@ function realtime() {
 
 function stream() {
   return latestOptions<{
+    enabled: boolean;
     onStreamSettled: (roomId: string) => Promise<boolean>;
   }>(useCoworkerDirectRoomStreamMock);
 }
@@ -239,16 +272,32 @@ function rowIds() {
     .map((row) => row.getAttribute("data-message-id"));
 }
 
-async function mountAndSwitchWorkspace() {
-  const view = render(<Shell workspaceId="org-1" />);
+async function mountAndSwitchWorkspace(clientProps = props) {
+  const roomId = clientProps.selectedRoomId ?? "room-channel";
+  mockPathname.mockReturnValue(`/chat/rooms/${roomId}`);
+  queryClient.setQueryData<RoomTranscriptEntry>(
+    transcriptKey("org-1", roomId),
+    {
+      bootstrap: clientProps,
+      transcript: {
+        messages: clientProps.messages,
+        rangeEdges: [],
+        oldestHasMore: false,
+      },
+      resolved: true,
+      failed: false,
+      dirtyIds: [],
+      revision: 0,
+      lifetime: {},
+    },
+  );
+  const view = render(<Shell workspaceId="org-1" clientProps={clientProps} />);
   await act(async () => {});
-  view.rerender(<Shell workspaceId="org-2" />);
+  view.rerender(<Shell workspaceId="org-2" clientProps={clientProps} />);
   await act(async () => {});
-  expect(entry("org-2")?.transcript.messages.map(({ id }) => id)).toEqual([
-    "m1",
-    "m2",
-    "m3",
-  ]);
+  expect(
+    entry("org-2", roomId)?.transcript.messages.map(({ id }) => id),
+  ).toEqual(["m1", "m2", "m3"]);
   return view;
 }
 
@@ -266,19 +315,6 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
       defaultOptions: {
         queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
       },
-    });
-    queryClient.setQueryData<RoomTranscriptEntry>(transcriptKey("org-1"), {
-      bootstrap: props,
-      transcript: {
-        messages,
-        rangeEdges: [],
-        oldestHasMore: false,
-      },
-      resolved: true,
-      failed: false,
-      dirtyIds: [],
-      revision: 0,
-      lifetime: {},
     });
   });
 
@@ -328,25 +364,75 @@ describe("RoomsClient callbacks on a room kept across a workspace switch", () =>
   });
 
   it("reads the room once per settled stream and merges it into the cache the room moved to", async () => {
-    const view = await mountAndSwitchWorkspace();
+    fetchRoomMessagesMock.mockResolvedValue({
+      messages: coworkerMessages,
+      nextCursor: null,
+    });
+    const view = await mountAndSwitchWorkspace(coworkerProps);
+    expect(stream().enabled).toBe(true);
     listRoomMessagesAction.mockResolvedValue({
       ok: true,
-      value: { messages: [...messages, message("m4", 4)], nextCursor: null },
+      value: {
+        messages: [...coworkerMessages, message("m4", 4, coworkerRoomId)],
+        nextCursor: null,
+      },
     });
     const readsBefore = listRoomMessagesAction.mock.calls.length;
 
-    view.rerender(<Shell workspaceId="org-2" />);
+    view.rerender(<Shell workspaceId="org-2" clientProps={coworkerProps} />);
     await act(async () => {});
     expect(listRoomMessagesAction.mock.calls.length).toBe(readsBefore);
 
     let settled = false;
     await act(async () => {
-      settled = await stream().onStreamSettled("room-channel");
+      settled = await stream().onStreamSettled(coworkerRoomId);
     });
 
     expect(settled).toBe(true);
     expect(listRoomMessagesAction.mock.calls.length).toBe(readsBefore + 1);
     expect(rowIds()).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(
+      entry("org-2", coworkerRoomId)?.transcript.messages.map(({ id }) => id),
+    ).toEqual(["m1", "m2", "m3", "m4"]);
+  });
+
+  it("keeps an edit received while the settled stream reads the transcript", async () => {
+    await mountAndSwitchWorkspace();
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof listRoomMessagesAction>>
+      >();
+    const edited = { ...message("m2", 2), content: "edited m2" };
+    const savedReply = message("m4", 4);
+    listRoomMessagesAction
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({
+        ok: true,
+        value: {
+          messages: [messages[0], edited, messages[2], savedReply],
+          nextCursor: null,
+        },
+      });
+    const settling = stream().onStreamSettled("room-channel");
+    const event = chatRoomMessageEventDataSchema.parse(
+      JSON.parse(JSON.stringify({ eventType: "update", message: edited })),
+    );
+    await act(async () => {
+      realtime().onMessage?.(event);
+    });
+    expect(screen.getByText("edited m2")).toBeTruthy();
+
+    await act(async () => {
+      pending.resolve({
+        ok: true,
+        value: { messages: [...messages, savedReply], nextCursor: null },
+      });
+      expect(await settling).toBe(true);
+    });
+
+    expect(screen.queryByText("body m2")).toBeNull();
+    expect(screen.getByText("edited m2")).toBeTruthy();
+    expect(screen.getByText("body m4")).toBeTruthy();
   });
 
   it("merges a notification's jump window into the cache the room moved to", async () => {

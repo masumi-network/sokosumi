@@ -20,6 +20,8 @@
    */
   --line: light-dark(#000000, rgb(255 255 255 / 0.52));
   --border: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.18));
+  /* Opaque press tint for buttons and pickers so coloured/inverted surfaces never bleed through. */
+  --press: light-dark(#e5e5e5, #262626);
   --control-line-strong: light-dark(#000000, rgb(255 255 255 / 0.8));
   /* Anything you type in or tick: grey until you use it. */
   --field-line: light-dark(rgb(0 0 0 / 0.5), rgb(255 255 255 / 0.5));
@@ -282,21 +284,21 @@ p {
     transform 80ms;
 }
 
-.button:hover {
+.button:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
 /*
- * Pressed: it sinks into its shadow and takes the press tint. An answer
- * already given stays pressed in, so it reads on a white or a grey row.
+ * Pressed: it sinks into its shadow and takes the opaque press tint. An answer
+ * already given stays pressed in, so it reads on a white, grey, yellow or strip row.
  */
 .button:active:not(:disabled),
 .button[aria-pressed="true"]:not(.button-ghost),
 .button-down {
   transform: translate(var(--offset), var(--offset));
   box-shadow: none;
-  background: var(--border);
+  background: var(--press);
 }
 
 .button:focus-visible {
@@ -663,7 +665,7 @@ body:has(.app) .site-header {
   text-underline-offset: 3px;
 }
 
-.button-ghost:hover {
+.button-ghost:hover:not(:disabled) {
   border-color: var(--clear);
   background: var(--clear);
   color: var(--foreground);
@@ -678,11 +680,11 @@ body:has(.app) .site-header {
   border-color: var(--line);
   background: var(--card);
   box-shadow: none;
-  opacity: 0.35;
   transform: none;
 }
 
 .button:disabled {
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
@@ -787,18 +789,18 @@ a.button {
     transform 80ms;
 }
 
-.chip:hover,
-.cal-filter:hover,
-.ob-tabs button:hover {
+.chip:hover:not(:disabled),
+.cal-filter:hover:not(:disabled),
+.ob-tabs button:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.chip:active,
-.cal-filter:active,
-.ob-tabs button:active {
+.chip:active:not(:disabled),
+.cal-filter:active:not(:disabled),
+.ob-tabs button:active:not(:disabled) {
   transform: translate(1px, 1px);
-  background: var(--border);
+  background: var(--press);
 }
 
 .chip[aria-pressed="true"],
@@ -1128,10 +1130,14 @@ textarea:focus {
   cursor: pointer;
 }
 
-.brand-button:hover,
+.brand-button:hover:not(:disabled),
 .brand-button[aria-expanded="true"] {
   border-color: var(--control-line-strong);
   background: var(--surface);
+}
+
+.brand-button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .brand-button:focus-visible {
@@ -1390,7 +1396,7 @@ textarea:focus {
 
 .nav a:active {
   transform: translate(1px, 1px);
-  background: var(--border);
+  background: var(--press);
 }
 
 /* The page you are on: the strong line on the card, as the sidebar is the tint. */
@@ -2952,9 +2958,18 @@ video.draft-media {
   cursor: pointer;
 }
 
-.sheet-close:hover {
+.sheet-close:hover:not(:disabled) {
   background: var(--surface);
   color: var(--foreground);
+}
+
+.sheet-close:active:not(:disabled) {
+  background: var(--press);
+}
+
+.sheet-close:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
 }
 
 .sheet-when {
@@ -4108,6 +4123,11 @@ video.draft-media {
   cursor: pointer;
 }
 
+.bb-undo-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
 .bb-offer {
   position: relative;
   display: flex;
@@ -4262,8 +4282,13 @@ video.draft-media {
 }
 
 /* A piece you can open takes the light tint under the pointer. */
-button.cal-card:hover {
+button.cal-card:hover:not(:disabled) {
   background: var(--surface);
+}
+
+button.cal-card:disabled {
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 .cal-thumb {
@@ -5266,6 +5291,12 @@ button.cal-card.cal-placeholder:hover {
   margin-left: auto;
 }
 
+/* The Needs you card stays yellow in dark mode, so focus rings must use dark ink. */
+.needs :is(.button, a):focus-visible {
+  outline: 2px solid var(--primary-foreground);
+  outline-offset: 3px;
+}
+
 /* The latest comments Cuso handled: what was said, then his reply. */
 .cmts {
   display: grid;
@@ -5462,13 +5493,31 @@ button.week-post {
     transform 80ms;
 }
 
-button.week-post:hover {
+button.week-post:hover:not(:disabled) {
   border-color: var(--control-line-strong);
 }
 
-button.week-post:active {
+button.week-post:active:not(:disabled) {
   transform: translate(var(--offset), var(--offset));
   box-shadow: none;
+}
+
+button.week-post:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.week-today button.week-post:focus-visible,
+.week-today button.week-more:focus-visible {
+  outline: 2px solid var(--primary-foreground);
+  outline-offset: 2px;
+}
+
+button.week-post:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
 }
 
 button.week-post svg {
@@ -5835,7 +5884,7 @@ button.week-more {
 }
 
 .tabbar-more a:hover,
-.tabbar-more-item:hover {
+.tabbar-more-item:hover:not(:disabled) {
   background: var(--surface);
 }
 
@@ -6755,14 +6804,19 @@ button.trend-rising-item {
 }
 
 /* A trend to pick: a picker, so no shadow; the picked one is the line and the tint. */
-button.trend-rising-item:hover {
+button.trend-rising-item:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-button.trend-rising-item:active {
+button.trend-rising-item:active:not(:disabled) {
   transform: translate(1px, 1px);
-  background: var(--border);
+  background: var(--press);
+}
+
+button.trend-rising-item:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 button.trend-rising-item:focus-visible {

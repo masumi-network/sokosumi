@@ -57,10 +57,7 @@ import {
   useCoworkerDirectRoomStream,
 } from "@/app/chat/hooks/use-coworker-direct-room-stream";
 import { useOpenRoomUnreadRecheck } from "@/app/chat/hooks/use-open-room-unread-recheck";
-import {
-  TRANSCRIPT_SNAPSHOT_RETRIES,
-  useRoomMessageJumps,
-} from "@/app/chat/hooks/use-room-message-jumps";
+import { useRoomMessageJumps } from "@/app/chat/hooks/use-room-message-jumps";
 import { useRoomMessageMutations } from "@/app/chat/hooks/use-room-message-mutations";
 import { useRoomNotificationDeepLink } from "@/app/chat/hooks/use-room-notification-deep-link";
 import { useRoomReadReceipts } from "@/app/chat/hooks/use-room-read-receipts";
@@ -136,9 +133,10 @@ import {
 import { roomMentionNames as buildRoomMentionNames } from "@/app/chat/utils/room-mention-names";
 import { endsWithAttachmentRow } from "@/app/chat/utils/room-message-segments";
 import { isRoomStatusMessage } from "@/app/chat/utils/room-status-message";
-import type {
-  RoomTranscriptCache,
-  RoomTranscriptEntry,
+import {
+  type RoomTranscriptCache,
+  type RoomTranscriptEntry,
+  readThenMerge,
 } from "@/app/chat/utils/room-transcript-cache";
 import {
   buildRoomTranscriptRows,
@@ -442,7 +440,7 @@ interface RetainedTranscriptBinding {
   ) => Promise<void>;
   positionChanged: (position: TranscriptPosition) => void;
   dirty: () => void;
-  captureSnapshot: () => () => boolean;
+  readThenMerge: typeof readThenMerge;
   /** The click's open-at-unread read, when that click opened this visit. */
   takeUnreadWindow: () => Promise<RoomMessagesPage | null> | undefined;
 }
@@ -539,16 +537,7 @@ function RetainedRoomsClient({
     },
     dirty: () => cache.markDirty(roomId),
     takeUnreadWindow: () => cache.takeUnreadWindow(roomId),
-    captureSnapshot: () => {
-      const transcript = cache.get(roomId)?.transcript;
-      return () => {
-        const valid =
-          cache.current(roomId, lifetime) &&
-          cache.get(roomId)?.transcript === transcript;
-        if (!valid) refreshRef.current();
-        return valid;
-      };
-    },
+    readThenMerge: (request) => cache.readThenMerge(roomId, lifetime, request),
   };
   useMarkRoomCacheDirtyOnExit(cache, roomId);
   return (
@@ -676,6 +665,7 @@ function RoomView({
   );
   const transcript = retained?.entry.transcript ?? localTranscript;
   const setTranscript = retained?.setTranscript ?? setLocalTranscript;
+  const readRoomTranscript = retained?.readThenMerge ?? readThenMerge;
   const messagesState = transcript.messages;
   // Defense in depth: never render thread replies in the main room timeline,
   // even if stale state still holds a leaked reply from before this fix.
@@ -1224,50 +1214,57 @@ function RoomView({
         threadParentMessageRef.current?.id ??
         readStoredStreamParentMessageId(roomId);
       const threadGeneration = threadLoadGenerationRef.current;
-      const [roomResult, threadResult] = await Promise.all([
-        listRoomMessagesAction(roomId),
-        threadParentId
-          ? listThreadMessagesAction(roomId, threadParentId)
-          : Promise.resolve(null),
-      ]);
-      if (!roomResult.ok) {
-        toast.error(roomResult.error.message);
-        return false;
-      }
-      if (selectedRoomIdRef.current !== roomId) {
-        return false;
-      }
-      setTranscript((current) => mergeRoomHeadPage(current, roomResult.value));
-      const openThreadParentId = threadParentMessageRef.current?.id ?? null;
-      if (
-        threadResult?.ok &&
-        threadParentId &&
-        threadLoadGenerationRef.current === threadGeneration &&
-        (openThreadParentId === null ||
-          openThreadParentId === threadParentId) &&
-        !historicalThreadRef.current
-      ) {
-        setThreadMessages((current) =>
-          mergeRoomMessages(current, threadResult.value.messages),
-        );
-        setThreadParentMessage((current) => {
-          const fromRoom =
-            roomResult.value.messages.find(
-              (message) => message.id === threadParentId,
-            ) ?? null;
-          if (current) {
-            return (
-              roomResult.value.messages.find(
-                (message) => message.id === current.id,
-              ) ?? current
-            );
+      let threadRead: ReturnType<typeof listThreadMessagesAction> | undefined;
+      const result = await readRoomTranscript({
+        isCurrent: () => selectedRoomIdRef.current === roomId,
+        read: async () => {
+          const roomRead = listRoomMessagesAction(roomId);
+          if (threadParentId) {
+            threadRead ??= listThreadMessagesAction(roomId, threadParentId);
           }
-          return fromRoom;
-        });
-      }
-      return true;
+          const [roomResult, thread] = await Promise.all([
+            roomRead,
+            threadRead,
+          ]);
+          if (!roomResult.ok) {
+            toast.error(roomResult.error.message);
+            return roomResult;
+          }
+          return { ok: true, value: { room: roomResult.value, thread } };
+        },
+        merge: ({ room, thread }) => {
+          setTranscript((current) => mergeRoomHeadPage(current, room));
+          const openThreadParentId = threadParentMessageRef.current?.id ?? null;
+          if (
+            thread?.ok &&
+            threadParentId &&
+            threadLoadGenerationRef.current === threadGeneration &&
+            (openThreadParentId === null ||
+              openThreadParentId === threadParentId) &&
+            !historicalThreadRef.current
+          ) {
+            setThreadMessages((current) =>
+              mergeRoomMessages(current, thread.value.messages),
+            );
+            setThreadParentMessage((current) => {
+              const fromRoom =
+                room.messages.find(
+                  (message) => message.id === threadParentId,
+                ) ?? null;
+              if (current) {
+                return (
+                  room.messages.find((message) => message.id === current.id) ??
+                  current
+                );
+              }
+              return fromRoom;
+            });
+          }
+        },
+      });
+      return result?.ok === true;
     },
-    [setTranscript],
+    [readRoomTranscript, setTranscript],
   );
 
   const {
@@ -2236,7 +2233,11 @@ function RoomView({
       releaseStickToBottomSuppress,
       setSearchHoldOffBottom,
       mergeRoomJumpWindow: applyRoomJumpWindow,
-      captureSnapshot: retained?.captureSnapshot,
+      readThenMerge: (request) =>
+        readRoomTranscript({
+          ...request,
+          onStale: () => refreshLatestRef.current(),
+        }),
       historicalThreadRef,
       replaceThreadWindow,
       handleOpenThreadFromMessage,
@@ -2426,37 +2427,25 @@ function RoomView({
         isStillSelectedRoom(roomId) &&
         generation === boundaryLoadGenerationRef.current;
       try {
-        for (
-          let attempt = 0;
-          attempt < TRANSCRIPT_SNAPSHOT_RETRIES && isCurrentLoad();
-          attempt++
-        ) {
-          const snapshotCurrent = retained?.captureSnapshot();
-          const result = await listRoomMessagesAction(roomId, {
-            cursor: cursorMessageId,
-            limit: ROOM_HISTORY_WINDOW_LIMIT,
-          });
-          if (!isCurrentLoad()) {
-            return;
-          }
-          if (!result.ok) {
-            setBoundaryStatus((current) => ({
-              ...current,
-              [cursorMessageId]: "failed",
-            }));
-            return;
-          }
-          if (snapshotCurrent && !snapshotCurrent()) continue;
-          setTranscript((current) =>
-            mergeRoomOlderPage(current, cursorMessageId, result.value),
-          );
-          setBoundaryStatus((current) => {
-            const { [cursorMessageId]: _done, ...rest } = current;
-            return rest;
-          });
-          return;
-        }
-        if (isCurrentLoad()) {
+        const result = await readRoomTranscript({
+          isCurrent: isCurrentLoad,
+          onStale: () => refreshLatestRef.current(),
+          read: () =>
+            listRoomMessagesAction(roomId, {
+              cursor: cursorMessageId,
+              limit: ROOM_HISTORY_WINDOW_LIMIT,
+            }),
+          merge: (page) => {
+            setTranscript((current) =>
+              mergeRoomOlderPage(current, cursorMessageId, page),
+            );
+            setBoundaryStatus((current) => {
+              const { [cursorMessageId]: _done, ...rest } = current;
+              return rest;
+            });
+          },
+        });
+        if (!result?.ok && isCurrentLoad()) {
           setBoundaryStatus((current) => ({
             ...current,
             [cursorMessageId]: "failed",
