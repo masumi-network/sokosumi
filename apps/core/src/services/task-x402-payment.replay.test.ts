@@ -10,10 +10,12 @@ vi.mock("@sentry/node", () => ({ captureMessage: captureMessageMock }));
 
 import {
   AGENT_ID,
+  agentRow,
   BASE_MAINNET,
   BASE_SEPOLIA,
   captureThrow,
   createTx,
+  OTHER_PAY_TO,
   PAY_TO,
   PAYMENT_ID,
   paymentRequired,
@@ -267,6 +269,55 @@ describe("resolveExistingPayment", () => {
     );
 
     expect(outcome.kind).toBe("replay_verified");
+    expect(tx.agent.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("returns the stored VERIFIED result when a sibling for another payTo changes, with no catalog", async () => {
+    // Other-payTo entries are never forwarded and are not in the fingerprint,
+    // so changing them is the same demand: never the key-reused 409.
+    const tx = createTx(null);
+    const storedEntry = {
+      scheme: "exact",
+      network: BASE_SEPOLIA,
+      asset: USDC,
+      amount: "250000",
+      payTo: PAY_TO,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USDC", version: "2" },
+    };
+    const outcome = await resolveExistingPayment(
+      storedRecord({
+        status: "VERIFIED",
+        attemptId: "attempt_stored",
+        xPaymentHeader: STORED_PAYMENT_HEADER,
+      }),
+      replayInput({
+        accepts: [
+          {
+            ...storedEntry,
+            payTo: OTHER_PAY_TO,
+            amount: "999999999",
+            maxTimeoutSeconds: 1,
+            extra: { name: "GatewayWalletBatched", version: "1" },
+          },
+          storedEntry,
+        ],
+        readySources: [],
+      }),
+      TASK_OWNER_ID,
+      tx,
+    );
+
+    expect(outcome).toEqual({
+      kind: "replay_verified",
+      payment: expect.objectContaining({
+        paymentId: PAYMENT_ID,
+        paymentHeader: expect.objectContaining({
+          value: STORED_PAYMENT_HEADER,
+        }),
+      }),
+    });
+    expect(tx.taskX402Payment.update).not.toHaveBeenCalled();
     expect(tx.agent.findFirst).not.toHaveBeenCalled();
   });
 
@@ -548,6 +599,48 @@ describe("resolveExistingPayment", () => {
       expect.objectContaining({
         tags: { error_type: "task_x402_payment_pending_held" },
       }),
+    );
+    expect(tx.taskX402Payment.update).not.toHaveBeenCalled();
+  });
+
+  it("holds, never burns the key, when another registered payTo's entry now comes first", async () => {
+    // The verifier takes the first registered entry, so this replay selects
+    // OTHER_PAY_TO. The supplied 402 still contains the stored demand, so the
+    // answer is the held 502 (same key later), never the key-reused 409.
+    const [source] = agentRow().paymentSources;
+    const tx = createTx(
+      agentRow({
+        paymentSources: [
+          source,
+          { ...source, sourceIndex: 1, payTo: OTHER_PAY_TO },
+        ],
+      }),
+    );
+    const storedEntry = {
+      scheme: "exact",
+      network: BASE_SEPOLIA,
+      asset: USDC,
+      amount: "250000",
+      payTo: PAY_TO,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USDC", version: "2" },
+    };
+    const err = await captureThrow(
+      resolveExistingPayment(
+        storedRecord(),
+        replayInput({
+          accepts: [{ ...storedEntry, payTo: OTHER_PAY_TO }, storedEntry],
+        }),
+        TASK_OWNER_ID,
+        tx,
+      ),
+    );
+
+    expect(err.status).toBe(502);
+    expect(err.cause?.kind).toBe("x402_pay_pending_held");
+    expect(captureMessageMock).toHaveBeenCalledWith(
+      expect.stringContaining("selected a different entry"),
+      expect.anything(),
     );
     expect(tx.taskX402Payment.update).not.toHaveBeenCalled();
   });
