@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Fragment, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -18,9 +17,7 @@ import {
 } from "@/app/history/utils/group-soko-bot-turns";
 import type { HistoryFilters } from "@/app/history/utils/history-filters";
 import { EmptyState } from "@/components/common/empty-state";
-import { usePendingPathname } from "@/components/navigation-progress.client";
 import { Button } from "@/components/ui/button";
-import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
 import type { TransactionHistoryItem } from "@/lib/services/history.service";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 
@@ -62,10 +59,6 @@ export function HistoryList({
     () => groupSokoBotTurns(items, (date) => new Date(date).toDateString()),
     [items],
   );
-  // A search or filter change reloads this page. Until the new rows arrive the
-  // old ones would otherwise look like the answer, so sweep a bar over them and
-  // say busy. They keep full contrast: dimming text fails WCAG 1.4.3.
-  const isRefreshing = usePendingPathname() === usePathname();
   const hasHistory = items.length > 0;
   const showEmptyState = !hasHistory && !isPending;
 
@@ -84,17 +77,7 @@ export function HistoryList({
   }
 
   return (
-    <div
-      key={filterResetKey}
-      aria-busy={isRefreshing || undefined}
-      className="relative flex flex-col gap-5"
-    >
-      {isRefreshing ? (
-        // Clips only the sweep, so focus rings below are not cut off.
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden rounded-t-xl">
-          <ButtonLoadingBar label="" className="top-0 bottom-auto" />
-        </div>
-      ) : null}
+    <div key={filterResetKey} className="flex flex-col gap-5">
       {hasHistory ? (
         <div className="bg-card-background overflow-hidden rounded-xl p-2">
           <ul className="flex flex-col gap-2">

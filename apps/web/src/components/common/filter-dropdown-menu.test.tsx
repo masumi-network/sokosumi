@@ -296,4 +296,33 @@ describe("FilterDropdownMenu", () => {
     await user.keyboard("{Enter}");
     expect(onChange).toHaveBeenCalledWith("COMPLETED");
   });
+
+  it("marks both triggers busy and keeps the menu shut while a pick loads", async () => {
+    const user = userEvent.setup();
+    render(
+      <FilterDropdownMenu
+        buttonLabel="Filters"
+        searchPlaceholder="Search..."
+        emptyResultsLabel="No results"
+        loading
+        sections={[
+          {
+            id: "type",
+            label: "Source",
+            icon: Folder,
+            value: null,
+            onChange: vi.fn(),
+            options: [{ value: "task", label: "Task" }],
+          },
+        ]}
+      />,
+    );
+    const triggers = screen.getAllByRole("button", { name: "Filters" });
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) {
+      expect(trigger).toHaveAttribute("aria-busy", "true");
+    }
+    await user.click(triggers[0]);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
 });

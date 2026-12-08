@@ -15,11 +15,6 @@ vi.mock("./history-soko-bot-group", () => ({
 vi.mock("@/app/components/new-task-button.client", () => ({
   NewTaskButton: () => <button type="button">New task</button>,
 }));
-const pending = vi.hoisted(() => ({ pathname: null as string | null }));
-vi.mock("@/components/navigation-progress.client", () => ({
-  usePendingPathname: () => pending.pathname,
-}));
-vi.mock("next/navigation", () => ({ usePathname: () => "/history" }));
 vi.mock("@/lib/utils/datetime.client", () => ({
   useLocalizedDateTime: () => ({
     formatMonthYear: (date: string | Date) =>
@@ -197,51 +192,5 @@ describe("HistoryList empty states", () => {
     });
     expect(heading.querySelector("b")).toBeNull();
     expect(heading.closest(".wrap-anywhere")).not.toBeNull();
-  });
-});
-
-describe("HistoryList while a search or filter loads", () => {
-  const filters = {
-    q: null,
-    scope: "owned" as const,
-    type: null,
-    projectId: null,
-    taskId: null,
-  };
-
-  function renderList() {
-    return render(
-      <HistoryList
-        history={[]}
-        nextCursor={null}
-        filterResetKey="k"
-        filters={filters}
-        labels={labels}
-        activeOrganizationId={null}
-      />,
-    );
-  }
-
-  it("marks the old results busy until the new ones arrive", () => {
-    pending.pathname = "/history";
-    const { container } = renderList();
-    const results = container.firstElementChild;
-    expect(results).toHaveAttribute("aria-busy", "true");
-    expect(
-      results?.querySelector('[data-slot="button-loading-bar"]'),
-    ).not.toBeNull();
-    // Dimmed text fails contrast; the bar is the cue.
-    expect(results?.className).not.toMatch(/opacity-/);
-    pending.pathname = null;
-  });
-
-  it("leaves the results alone while another page opens", () => {
-    pending.pathname = "/tasks";
-    const { container } = renderList();
-    expect(container.firstElementChild).not.toHaveAttribute("aria-busy");
-    expect(
-      container.querySelector('[data-slot="button-loading-bar"]'),
-    ).toBeNull();
-    pending.pathname = null;
   });
 });

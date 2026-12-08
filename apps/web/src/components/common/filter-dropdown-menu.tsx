@@ -101,6 +101,8 @@ interface FilterDropdownMenuProps {
   onSheetOpenChange?: (open: boolean) => void;
   /** A last item that resets every filter in the menu; omit it when none is set. */
   resetAction?: { label: string; onReset: () => void };
+  /** A pick is still loading: the triggers sweep their loading bar and stay shut. */
+  loading?: boolean;
 }
 
 const ALL_FILTER_VALUE = "__all__";
@@ -124,6 +126,7 @@ export function FilterDropdownMenu({
   sheetOpen: sheetOpenProp,
   onSheetOpenChange,
   resetAction,
+  loading = false,
 }: FilterDropdownMenuProps) {
   const [uncontrolledDropdownOpen, setUncontrolledDropdownOpen] =
     useState(false);
@@ -170,10 +173,15 @@ export function FilterDropdownMenu({
   return (
     <>
       <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
-        <DropdownMenuTrigger asChild className="hidden sm:flex">
+        <DropdownMenuTrigger
+          asChild
+          className="hidden sm:flex"
+          disabled={loading}
+        >
           <Button
             variant="outline"
             size="sm"
+            loading={loading}
             className={cn("relative gap-2", triggerClassName)}
             aria-label={activeCount ? triggerLabel : undefined}
           >
@@ -223,6 +231,7 @@ export function FilterDropdownMenu({
         <Button
           variant="outline"
           size="sm"
+          loading={loading}
           className={cn("relative gap-2 sm:hidden", triggerClassName)}
           aria-label={triggerLabel}
           onClick={() => setSheetOpen(true)}

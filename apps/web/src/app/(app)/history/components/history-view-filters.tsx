@@ -3,7 +3,7 @@
 import { Building2, FolderKanban, Receipt } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useTransition } from "react";
 
 import {
   buildHistoryFiltersSearchParams,
@@ -45,6 +45,8 @@ function useHistoryFilters(
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  // Pending until the filtered page arrives, so Filters shows it is working.
+  const [isPending, startTransition] = useTransition();
 
   const filters = useMemo(
     () =>
@@ -75,12 +77,14 @@ function useHistoryFilters(
       );
       const nextQuery = nextSearchParams.toString();
 
-      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
+      startTransition(() => {
+        router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
+      });
     },
     [activeOrganizationId, pathname, projectOptions, router, searchParams],
   );
 
-  return { filters, handleFilterChange };
+  return { filters, handleFilterChange, isPending };
 }
 
 export function HistoryViewFilters({
@@ -89,7 +93,7 @@ export function HistoryViewFilters({
   labels,
 }: HistoryViewFiltersProps) {
   const t = useTranslations("App.TransactionHistory.Filters");
-  const { filters, handleFilterChange } = useHistoryFilters(
+  const { filters, handleFilterChange, isPending } = useHistoryFilters(
     activeOrganizationId,
     projectOptions,
   );
@@ -174,6 +178,7 @@ export function HistoryViewFilters({
       searchPlaceholder={labels.searchPlaceholder}
       emptyResultsLabel={labels.emptyResults}
       sections={sections}
+      loading={isPending}
       activeCount={
         activeCount
           ? {
