@@ -1445,15 +1445,17 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
     expect(isAdmissionDispatchable(grant)).toBe(true);
   }, 30_000);
 
-  it("reports a busy admission lock once during a burst and lets queued callers try", async () => {
-    const { ADMISSION_LOCK_KEY } = await import("@/lib/files/jev-admission");
-    const { PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE } = await import(
-      "@/lib/files/jev-scheduler"
+  it("bounds a burst's wait behind a held admission lock and reports it once", async () => {
+    // Each caller's budget runs from entry, not from the front of the
+    // queue. When it ran from the front, twelve callers behind a held lock
+    // returned at 3, 6, 9 … 36 s, and a search rank behind a label burst
+    // waited for all of them.
+    const { ADMISSION_LOCK_KEY, ADMISSION_LOCK_WAIT_MS } = await import(
+      "@/lib/files/jev-admission"
     );
     const capture = vi.spyOn(Sentry, "captureException");
     const report = vi.spyOn(Sentry, "captureMessage");
     const blocker = new Client({ connectionString: process.env.DATABASE_URL });
-    const inputTokens = PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE / 2;
 
     await blocker.connect();
     try {
@@ -1462,40 +1464,40 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
         ADMISSION_LOCK_KEY,
       ]);
 
-      let deferred = 0;
-      const burst = Promise.all(
+      const startedAt = performance.now();
+      const burst = await Promise.all(
         Array.from({ length: 12 }, async () => {
-          const grant = await admit(inputTokens);
-          if (grant === null) deferred += 1;
-          return grant;
+          const grant = await admit(10);
+          return { grant, waitedMs: performance.now() - startedAt };
         }),
       );
-      try {
-        await vi.waitFor(() => expect(deferred).toBeGreaterThanOrEqual(2), {
-          timeout: 12_000,
-        });
-      } finally {
-        await blocker.query("COMMIT");
-        await burst;
-      }
+      await blocker.query("COMMIT");
 
-      const grants = (await burst).filter((grant) => grant !== null);
-      expect(grants).toHaveLength(2);
-      expect(new Set(grants.map((grant) => grant.id)).size).toBe(2);
-      expect(
-        await prisma.fileAuthorizationAdmission.count({
-          where: { workspaceId: ceilingWorkspaceId },
-        }),
-      ).toBe(2);
+      expect(burst.every(({ grant }) => grant === null)).toBe(true);
+      // One budget plus the queued callers' single attempts, never N x it.
+      expect(Math.max(...burst.map(({ waitedMs }) => waitedMs))).toBeLessThan(
+        ADMISSION_LOCK_WAIT_MS + 1_500,
+      );
       expect(capture).not.toHaveBeenCalled();
       expect(report).toHaveBeenCalledExactlyOnceWith(
         "Jev admission lock wait timed out",
         {
           level: "warning",
           tags: { area: "files-jev-admission", reason: "lock-wait-timeout" },
-          extra: { purpose: "label-suggest", timeoutMs: 3_000 },
+          extra: {
+            purpose: "label-suggest",
+            timeoutMs: ADMISSION_LOCK_WAIT_MS,
+          },
         },
       );
+
+      // The queue is not wedged once the lock is free.
+      expect(await admit(10)).not.toBeNull();
+      expect(
+        await prisma.fileAuthorizationAdmission.count({
+          where: { workspaceId: ceilingWorkspaceId },
+        }),
+      ).toBe(1);
     } finally {
       await blocker.end();
       capture.mockRestore();

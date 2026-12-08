@@ -163,7 +163,7 @@ export const ADMISSION_LOCK_KEY = 8_143_072_901_553_001n;
 
 const admissionQueue = pLimit(1);
 const LOCK_BUSY = Symbol("admission lock busy");
-const ADMISSION_LOCK_WAIT_MS = 3_000;
+export const ADMISSION_LOCK_WAIT_MS = 3_000;
 let nextLockTimeoutReportAt = 0;
 
 /** How long an admission row is kept after its window has passed. */
@@ -432,6 +432,12 @@ export async function admitJevRequest(input: {
     );
   }
 
+  // The budget starts at entry, not at the front of the queue. Started per
+  // caller after `admissionQueue`, a burst of N waited N x the budget in
+  // series behind a held lock, and a search rank queued behind a label burst
+  // blocked for all of it. Every caller still gets one lock attempt even
+  // when its budget ran out in the queue.
+  const deadline = performance.now() + ADMISSION_LOCK_WAIT_MS;
   try {
     return await admissionQueue(async () => {
       // Re-read the authorization clocks at the admission point rather than
@@ -442,11 +448,11 @@ export async function admitJevRequest(input: {
       });
       if (currentEpoch !== input.preparedEpoch) return null;
 
-      const deadline = performance.now() + ADMISSION_LOCK_WAIT_MS;
       let backoffMs = 10;
-      while (performance.now() < deadline) {
+      for (;;) {
         const result = await tryAdmission(currentEpoch);
         if (result !== LOCK_BUSY) return result;
+        if (performance.now() >= deadline) break;
 
         const remainingMs = Math.max(1, deadline - performance.now());
         await delay(Math.min(backoffMs * (1 + Math.random()), remainingMs));
