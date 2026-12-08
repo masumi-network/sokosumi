@@ -5,14 +5,11 @@ import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ComponentPropsWithoutRef, useId, useMemo, useState } from "react";
 import type { Components } from "react-markdown";
-
-import {
-  contentUrl,
-  MAX_TEXT_PREVIEW_BYTES,
-} from "@/app/drive/components/drive-file-preview";
+import { MAX_TEXT_PREVIEW_BYTES } from "@/app/drive/components/drive-file-preview";
 import Markdown from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
+import { contentUrl } from "@/lib/utils/drive-file-list.client";
 import {
   type FileStore,
   fetchFolderFile,

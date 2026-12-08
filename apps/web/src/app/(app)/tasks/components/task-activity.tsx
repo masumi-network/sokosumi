@@ -108,6 +108,7 @@ interface TaskActivityProps {
   tableSource?: {
     taskId: string;
     workspaceId: string;
+    workspaceOrganizationId: string | null;
     title: string;
     identifier: string | null;
     projectId: string | null;

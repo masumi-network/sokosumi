@@ -3,6 +3,7 @@
 import type { DriveItem } from "@sokosumi/core-client";
 import { getDriveFiles } from "@sokosumi/core-client";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
+import type { FileStore } from "@/lib/utils/file-search.client";
 import type { FilesSortBy, FilesSortOrder } from "@/lib/utils/files-sort";
 
 /** Core max page size — fewer round trips than the default 20. */
@@ -82,4 +83,18 @@ export async function listDriveItems(
   }
 
   return items;
+}
+
+/** The app route that reads a Drive file's bytes for the signed-in reader. */
+export function contentUrl(input: {
+  resourceId: string;
+  store: FileStore;
+  download?: boolean;
+}): string {
+  const params = new URLSearchParams({ scope: input.store.scope });
+  if (input.store.scope === "org" && input.store.organizationId) {
+    params.set("organizationId", input.store.organizationId);
+  }
+  if (input.download) params.set("download", "true");
+  return `/api/drive/files/${input.resourceId}/content?${params.toString()}`;
 }

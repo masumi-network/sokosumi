@@ -19,6 +19,7 @@ import {
 } from "@/lib/documents/is-document";
 import { spreadsheetKind } from "@/lib/spreadsheet-file";
 import { isTeamFileName } from "@/lib/team-file";
+import { contentUrl } from "@/lib/utils/drive-file-list.client";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
 import type { FileStore } from "@/lib/utils/file-search.client";
 
@@ -95,19 +96,6 @@ export function rendersAsImage(type: string): boolean {
 
 /** Text is read into the page, so it needs a ceiling of its own. */
 export const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
-
-export function contentUrl(input: {
-  resourceId: string;
-  store: FileStore;
-  download?: boolean;
-}): string {
-  const params = new URLSearchParams({ scope: input.store.scope });
-  if (input.store.scope === "org" && input.store.organizationId) {
-    params.set("organizationId", input.store.organizationId);
-  }
-  if (input.download) params.set("download", "true");
-  return `/api/drive/files/${input.resourceId}/content?${params.toString()}`;
-}
 
 /**
  * What to fall back to when the catalog has no recorded type.

@@ -21,7 +21,7 @@ export function taskTableSource(
   task: Pick<
     Task,
     "id" | "identifier" | "name" | "projectId" | "visibility" | "organizationId"
-  > & { workspace: Pick<Task["workspace"], "id"> },
+  > & { workspace: Pick<Task["workspace"], "id" | "organizationId"> },
 ) {
   if (task.organizationId && task.visibility === TaskVisibility.PRIVATE)
     return undefined;
@@ -29,6 +29,8 @@ export function taskTableSource(
     taskId: task.id,
     // Where the Task sits now. A move changes it but keeps the billing organization (`organizationId`).
     workspaceId: task.workspace.id,
+    // Whose Files a saved Document goes to: the workspace's organization, null for a personal one.
+    workspaceOrganizationId: task.workspace.organizationId,
     title: task.name,
     // Names a saved Document, so two Tasks of the same name keep two Documents.
     identifier: task.identifier,

@@ -7,7 +7,6 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { CropForSocial } from "@/app/drive/components/crop-for-social";
 import {
-  contentUrl,
   effectiveType,
   rendersAsMarkdown,
 } from "@/app/drive/components/drive-file-preview";
@@ -33,6 +32,7 @@ import { isCapTableFileName } from "@/lib/cap-table-file";
 import { spreadsheetKind } from "@/lib/spreadsheet-file";
 import { isTeamFileName } from "@/lib/team-file";
 import { cn } from "@/lib/utils";
+import { contentUrl } from "@/lib/utils/drive-file-list.client";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { formatBytes } from "@/lib/utils/format-bytes";

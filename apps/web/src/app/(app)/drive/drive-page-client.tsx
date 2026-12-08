@@ -59,7 +59,6 @@ import {
   DriveDataRoomDialog,
   type DriveDataRoomFolder,
 } from "@/app/drive/components/drive-data-room-dialog";
-import { contentUrl } from "@/app/drive/components/drive-file-preview";
 import {
   DriveFileViewer,
   type DriveFileViewerFile,
@@ -144,6 +143,7 @@ import {
 import { cn } from "@/lib/utils";
 import { dataRoomOf, fetchDataRooms } from "@/lib/utils/data-room.client";
 import {
+  contentUrl,
   driveStoreForActiveWorkspace,
   driveWorkspaceRootLabel,
   listDriveItems,
