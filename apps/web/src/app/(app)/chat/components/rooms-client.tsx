@@ -32,7 +32,6 @@ import {
   retryRoomMentionAction,
   sendRoomMessageAction,
   sendRoomMessageToSelfAction,
-  setMessageReactionAction,
 } from "@/app/chat/actions";
 import {
   CHAT_MESSAGE_LIST_ATTRIBUTE,
@@ -60,6 +59,7 @@ import { useOpenRoomUnreadRecheck } from "@/app/chat/hooks/use-open-room-unread-
 import { useRoomBoundaryLoads } from "@/app/chat/hooks/use-room-boundary-loads";
 import { useRoomMessageJumps } from "@/app/chat/hooks/use-room-message-jumps";
 import { useRoomMessageMutations } from "@/app/chat/hooks/use-room-message-mutations";
+import { useRoomMessageReactions } from "@/app/chat/hooks/use-room-message-reactions";
 import { useRoomNotificationDeepLink } from "@/app/chat/hooks/use-room-notification-deep-link";
 import { useRoomReadReceipts } from "@/app/chat/hooks/use-room-read-receipts";
 import { useRoomShellRoster } from "@/app/chat/hooks/use-room-shell-roster";
@@ -119,13 +119,6 @@ import {
 } from "@/app/chat/utils/outbound-room-message";
 import { markOutboundSentTick } from "@/app/chat/utils/outbound-sent-tick";
 import { applyReplyToParentThreadPreview } from "@/app/chat/utils/parent-thread-preview";
-import {
-  mergeConfirmedReaction,
-  overlayPendingReactions,
-  type PendingReaction,
-  type PendingReactionKey,
-  pendingReactionKey,
-} from "@/app/chat/utils/pending-reactions";
 import {
   CHAT_PRIVATE_REPLY_PARAM,
   handOffPrivateReply,
@@ -925,6 +918,7 @@ function RoomView({
     handleRemoveUnfurl,
     handleDeleteMessage,
     mergeUpdatedMessage,
+    patchMessage,
   } = useRoomMessageMutations({
     getSelectedRoomId: () => selectedRoom?.id,
     isStillSelectedRoom,
@@ -1016,15 +1010,6 @@ function RoomView({
   // Classic outbound uses pending shells + a queue; composer stays unlocked.
   // Stream rooms still pass isCoworkerStreaming into isSending* props below.
   const [_isRetryingMention, startMentionRetryTransition] = useTransition();
-  // Pending reactions: the viewer's latest intent per message and emoji,
-  // shown on top of confirmed rows until the request settles (ADR 0032).
-  // Keyed by message id, so leaving the room hides them without clearing.
-  const [pendingReactions, setPendingReactions] = useState<
-    ReadonlyMap<PendingReactionKey, PendingReaction>
-  >(new Map());
-  const pendingReactionsRef = useRef(pendingReactions);
-  pendingReactionsRef.current = pendingReactions;
-  const inFlightReactionsRef = useRef<Set<PendingReactionKey>>(new Set());
   const pendingMentionRetriesRef = useRef<Set<string>>(new Set());
   // Classic POST: single-flight queue per composer (channel vs thread).
   const classicChannelRefs = useRef<ClassicOutboundQueueRefs>({
@@ -1564,27 +1549,14 @@ function RoomView({
     return rows;
   }, [threadMessages, threadParentMessage, topLevelRoomMessages]);
 
-  const reactionViewer = useMemo(
-    () => ({
-      id: currentUserId,
-      name:
-        selectedRoom?.userMembers.find((user) => user.id === currentUserId)
-          ?.name ??
-        organizationMembers.find((member) => member.user.id === currentUserId)
-          ?.user.name ??
-        null,
-    }),
-    [currentUserId, organizationMembers, selectedRoom],
-  );
-  const overlayReactions = useCallback(
-    (rows: ChatRoomMessage[]) =>
-      pendingReactions.size === 0
-        ? rows
-        : rows.map((row) =>
-            overlayPendingReactions(row, pendingReactions, reactionViewer),
-          ),
-    [pendingReactions, reactionViewer],
-  );
+  const { handleToggleReaction, overlayReaction, overlayReactions } =
+    useRoomMessageReactions({
+      room: selectedRoom,
+      currentUserId,
+      organizationMembers,
+      isStillSelectedRoom,
+      patchMessage,
+    });
 
   const displayMessages = useMemo(() => {
     const rows = overlayReactions(
@@ -1672,15 +1644,8 @@ function RoomView({
     );
   }, [overlayReactions, persistedThreadMessages, threadStreamOverlayMessages]);
   const displayThreadParentMessage = useMemo(
-    () =>
-      threadParentMessage
-        ? overlayPendingReactions(
-            threadParentMessage,
-            pendingReactions,
-            reactionViewer,
-          )
-        : null,
-    [pendingReactions, reactionViewer, threadParentMessage],
+    () => (threadParentMessage ? overlayReaction(threadParentMessage) : null),
+    [overlayReaction, threadParentMessage],
   );
 
   // Re-open thread panel when a thread stream is active/resumed so overlays
@@ -2004,19 +1969,6 @@ function RoomView({
     messagesPending,
     requestRefresh: refreshLatestRef.current,
   });
-
-  /** Only `emoji`'s entry moves; edits and other reactions stay (ADR 0032). */
-  function mergeConfirmedReactionIntoState(
-    messageId: string,
-    emoji: string,
-    response: ChatRoomMessage,
-  ) {
-    const merge = (row: ChatRoomMessage) =>
-      row.id === messageId ? mergeConfirmedReaction(row, response, emoji) : row;
-    setMessagesState((current) => current.map(merge));
-    setThreadMessages((current) => current.map(merge));
-    setThreadParentMessage((current) => (current ? merge(current) : current));
-  }
 
   function handleRetryMention(shell: ChatRoomMessage) {
     if (!selectedRoom) {
@@ -2507,58 +2459,6 @@ function RoomView({
         if (generation === threadLoadGenerationRef.current) {
           threadOlderLoadRef.current = false;
         }
-      }
-    })();
-  }
-
-  function handleToggleReaction(message: ChatRoomMessage, emoji: string) {
-    if (!selectedRoom) return;
-    const roomId = selectedRoom.id;
-    const key = pendingReactionKey(message.id, emoji);
-    // `message` is the displayed row, overlay included, so flipping it is
-    // "last tap wins": every tap shows at once and records the newest intent.
-    const reacted = !message.reactions.some(
-      (entry) => entry.emoji === emoji && entry.reactedByCurrentUser,
-    );
-    const intent: PendingReaction = { messageId: message.id, emoji, reacted };
-    setPendingReactions((current) => new Map(current).set(key, intent));
-    if (inFlightReactionsRef.current.has(key)) {
-      // The running request sends the newest intent once it returns.
-      return;
-    }
-    inFlightReactionsRef.current.add(key);
-    void (async () => {
-      let sent = reacted;
-      try {
-        for (;;) {
-          const result = await setMessageReactionAction(
-            roomId,
-            message.id,
-            emoji,
-            sent,
-          );
-          if (!result.ok) {
-            // Rollback is dropping the overlay: rows underneath are confirmed.
-            toast.error(result.error.message);
-            return;
-          }
-          if (isStillSelectedRoom(roomId)) {
-            mergeConfirmedReactionIntoState(message.id, emoji, result.value);
-          }
-          const latest = pendingReactionsRef.current.get(key)?.reacted;
-          if (latest == null || latest === sent) {
-            return;
-          }
-          sent = latest;
-        }
-      } finally {
-        inFlightReactionsRef.current.delete(key);
-        setPendingReactions((current) => {
-          if (!current.has(key)) return current;
-          const next = new Map(current);
-          next.delete(key);
-          return next;
-        });
       }
     })();
   }
