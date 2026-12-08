@@ -115,12 +115,33 @@ export function clearNotificationTargetFromUrl(): void {
 }
 
 /**
- * Parses the raw `notification` URL parameter into a validated target, or
- * returns `null` when the value is malformed or unroutable.
+ * The target this page was opened for, read off the URL and left there.
+ *
+ * A parameter that will not parse names no notification, which is the same
+ * answer as no parameter at all. That one is spent here rather than left: it
+ * has nothing to carry across a sign-in, and leaving it would put a string
+ * that can never work in the address bar and in every link built from it.
  */
-export function parseNotificationTargetParam(
-  raw: string,
-): NotificationTarget | null {
+export function readNotificationTargetFromUrl(): NotificationTarget | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const raw = new URL(window.location.href).searchParams.get(
+    NOTIFICATION_TARGET_PARAM,
+  );
+  if (raw === null) {
+    return null;
+  }
+
+  const target = parseNotificationTargetParam(raw);
+  if (!target) {
+    clearNotificationTargetFromUrl();
+  }
+  return target;
+}
+
+function parseNotificationTargetParam(raw: string): NotificationTarget | null {
   try {
     const parsed = notificationTargetSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;

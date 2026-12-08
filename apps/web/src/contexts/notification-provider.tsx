@@ -2,7 +2,7 @@
 
 import { makeUserTasksChannelName } from "@sokosumi/utils";
 import { ChannelProvider } from "ably/react";
-import { createContext, Suspense, use } from "react";
+import { createContext, use } from "react";
 import { NotificationToastListener } from "@/app/components/notification-toast-listener";
 import { NotificationUrlTargetOpener } from "@/app/components/notification-url-target-opener";
 import { NeedsYouTasksRealtimeRefresh } from "@/components/notifications/notification-waiting-tasks";
@@ -153,9 +153,7 @@ export function NotificationProvider({
       {/* Outside the lazy provider: a window the push worker opened carries
           its target on the URL, and spending that must not wait on the Ably
           chunk or on a client that will not start. */}
-      <Suspense fallback={null}>
-        <NotificationUrlTargetOpener markRead={markRead} />
-      </Suspense>
+      <NotificationUrlTargetOpener markRead={markRead} />
       <LazyAblyProvider>
         <ChannelProvider
           channelName={makeCurrentUserNotificationsChannelName(userId)}

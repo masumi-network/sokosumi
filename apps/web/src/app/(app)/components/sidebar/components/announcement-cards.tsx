@@ -3,7 +3,6 @@
 import { parseNoticeTemplate } from "@sokosumi/utils";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Suspense } from "react";
 import { NoticeCover } from "@/app/components/notice-dialog";
 import { useNoticeDialog } from "@/app/components/notice-dialog-context";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -14,14 +13,6 @@ import { useSidebar } from "@/components/ui/sidebar";
  * card casts a shadow, so it reads as on top. Open it, or close it with the x.
  */
 export default function AnnouncementCards() {
-  return (
-    <Suspense fallback={null}>
-      <AnnouncementCardsContent />
-    </Suspense>
-  );
-}
-
-function AnnouncementCardsContent() {
   const t = useTranslations("App.NoticeDialog");
   const { openNotice, dismissNotice, announcementNotices } = useNoticeDialog();
   const { state } = useSidebar();

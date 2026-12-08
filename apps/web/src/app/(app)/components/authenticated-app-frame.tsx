@@ -20,7 +20,7 @@ import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
 import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
 import { getRequestPath, signInRedirectPath } from "@/lib/auth/auth.server";
 import { readRenderRouteSession } from "@/lib/auth/route-session";
-import { coreClient, coreClientNoRedirect } from "@/lib/clients/core.client";
+import { coreClient } from "@/lib/clients/core.client";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
@@ -33,6 +33,7 @@ import {
 } from "@/lib/workspace-gate";
 import { AccountNoticeToast } from "./account-notice-toast.client";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
+import AppShellOverlays from "./app-shell-overlays";
 import {
   APP_MAIN_MOBILE_PT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
@@ -62,13 +63,7 @@ import {
 } from "./workspace-switcher/sidebar-workspace-row";
 import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.client";
 
-/** Never rejects: a Core failure costs the shell its notices, not its nav. */
-function loadPendingNotices(): Promise<Notice[]> {
-  return coreClientNoRedirect.getPendingNotices().catch((error: unknown) => {
-    console.error("Failed to load pending notices for the shell", error);
-    return [];
-  });
-}
+const EMPTY_NOTICES: Notice[] = [];
 
 /** Never rejects: a Core failure costs the sidebar its New badges, not its nav. */
 function loadBadgeCampaigns(): Promise<BadgeCampaignSummary[]> {
@@ -176,7 +171,10 @@ export default async function AuthenticatedAppFrame({
                 notice={null}
                 sessionId={session.session.id}
               >
-                <NoticeDialogProvider pendingNotices={loadPendingNotices()}>
+                <NoticeDialogProvider
+                  legalNotices={EMPTY_NOTICES}
+                  announcementNotices={EMPTY_NOTICES}
+                >
                   <NotificationToaster />
                   <AccountNoticeToast />
                   {/* Sidebar "New Task" opens the wizard in place, so the
@@ -237,6 +235,9 @@ export default async function AuthenticatedAppFrame({
                             {/* Right after the sidebar: it follows the sidebar's
                           `data-state` as its peer. */}
                             <SidebarEdgeHandle />
+                            <Suspense fallback={null}>
+                              <AppShellOverlays />
+                            </Suspense>
                             {/* Reads the project scope from the URL's search
                             params, which wait for the request. */}
                             <Suspense fallback={null}>

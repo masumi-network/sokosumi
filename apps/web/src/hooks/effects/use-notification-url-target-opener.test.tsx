@@ -16,10 +16,6 @@ const TARGET = {
 const openNotificationMock = vi.fn();
 let isLoading = false;
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
-
 vi.mock("@/contexts/notification-provider", () => ({
   useNotifications: () => ({ isLoading }),
 }));
@@ -84,16 +80,6 @@ describe("useNotificationUrlTargetOpener", () => {
 
   it("leaves unrelated URL parameters untouched when no target is present", () => {
     setUrl("?keep=1");
-
-    renderHook(() => useNotificationUrlTargetOpener(markRead));
-
-    expect(openNotificationMock).not.toHaveBeenCalled();
-    expect(window.location.search).toBe("?keep=1");
-  });
-
-  it("clears an unparseable target parameter immediately while preserving other params", () => {
-    isLoading = true;
-    setUrl(`?${NOTIFICATION_TARGET_PARAM}=not-json&keep=1`);
 
     renderHook(() => useNotificationUrlTargetOpener(markRead));
 

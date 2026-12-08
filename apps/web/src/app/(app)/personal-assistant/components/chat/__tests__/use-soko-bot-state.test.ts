@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SokoBotChatState } from "@/lib/soko-bot/chat-state";
@@ -205,23 +206,56 @@ describe("useSokoBotState polling", () => {
     expect(countOf(fetchMock, "/state")).toBeGreaterThan(beforeRecovery);
   });
 
-  it("syncs local state during render when a new initial snapshot arrives", () => {
+  it("commits a new initial snapshot without an intermediate stale frame and preserves refresh state across unrelated rerenders", async () => {
+    const refreshed = chatState("COMPLETED");
     vi.stubGlobal(
       "fetch",
-      vi.fn(() => new Promise(() => {})),
+      vi.fn((url: string) => {
+        if (String(url).includes("/activity")) {
+          return new Promise(() => {});
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ state: refreshed }),
+        });
+      }),
     );
     const first = emptyState();
     const second = chatState("RUNNING");
+    const committedSnapshots: SokoBotChatState[] = [];
 
     const { result, rerender } = renderHook(
-      ({ initial }: { initial: SokoBotChatState }) => useSokoBotState(initial),
-      { initialProps: { initial: first } },
+      ({
+        initial,
+        tick: _tick,
+      }: {
+        initial: SokoBotChatState;
+        tick: number;
+      }) => {
+        const model = useSokoBotState(initial);
+        useLayoutEffect(() => {
+          committedSnapshots.push(model.state);
+        });
+        return model;
+      },
+      { initialProps: { initial: first, tick: 0 } },
     );
 
-    expect(result.current.state).toBe(first);
+    expect(committedSnapshots).toEqual([first]);
 
-    rerender({ initial: second });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.state).toBe(refreshed);
 
+    // Unrelated rerender with the same initial reference keeps refreshed state.
+    rerender({ initial: first, tick: 1 });
+    expect(result.current.state).toBe(refreshed);
+
+    // New initial snapshot replaces state during render before commit (no stale frame).
+    committedSnapshots.length = 0;
+    rerender({ initial: second, tick: 2 });
+    expect(committedSnapshots).toEqual([second]);
     expect(result.current.state).toBe(second);
   });
 
