@@ -6,6 +6,8 @@ import {
   type CmoMonthWriter,
   cmoCalendarEntrySchema,
   type MarketingStrategyPlan,
+  normalizeCmoChannelKey,
+  resolveCmoChannelTier,
 } from "@sokosumi/soko-bot";
 import {
   type CmoVolumeLevel,
@@ -83,12 +85,21 @@ import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
 /** The strong model (owner, 2026-11-25: never Haiku or Sonnet for this). */
 export const CMO_MONTH_CALENDAR_MODEL = "openai/gpt-6.2-sol";
+/** Fast model for supporting and syndicated channel chunks (matching cmo-month-writer). */
+export const CMO_MONTH_CALENDAR_SUPPORTING_MODEL = "openai/gpt-6-luna";
 const PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
+const SUPPORTING_PRICE = { input: 0.4 / 1e6, output: 1.6 / 1e6 };
 /** Posts one call writes: a network's week, two calls for X at the top plan. */
 const SLOTS_PER_CHUNK = 24;
 /** Calls at once; the rest queue behind them. */
-const CONCURRENT_CHUNKS = 8;
-const MODEL_TIMEOUT_MS = 150_000;
+const CONCURRENT_CHUNKS = 16;
+const MODEL_TIMEOUT_MS = 90_000;
+/**
+ * Soft wall-clock budget inside a 300s Vercel serverless invocation so a large
+ * six-channel all-in month persists written entries instead of timing out at 300s.
+ */
+export const CMO_MONTH_CALENDAR_DEADLINE_MS = 210_000;
+const MIN_CHUNK_REMAINING_MS = 15_000;
 /** Tries a chunk gets within one write. */
 const CHUNK_TRIES = 2;
 /** Rounds that rewrite the posts that repeat another post. */
@@ -654,6 +665,37 @@ interface WriteContext {
   key: string;
   /** Optional seam for offline unit tests to verify cmoSpreadPoints wiring. */
   spreadPoints?: typeof cmoSpreadPoints;
+  /** Optional wall-clock budget override (defaults to CMO_MONTH_CALENDAR_DEADLINE_MS). */
+  deadlineMs?: number;
+}
+
+/**
+ * Selects the calendar-planning model for a single-channel chunk.
+ * Primary channels stay on the strong model (`openai/gpt-6.2-sol`);
+ * supporting and syndicated channels use `openai/gpt-6-luna` so six-channel
+ * all-in months finish well inside Vercel's 300s invocation budget.
+ */
+export function cmoMonthCalendarChunkModel(
+  plan: Pick<MarketingStrategyPlan, "channels">,
+  chunk: readonly Pick<CmoMonthSlot, "channel">[],
+  gtmModel?: BrandBrain["gtmModel"] | null,
+): string {
+  const channel = chunk[0]?.channel;
+  if (!channel) return CMO_MONTH_CALENDAR_MODEL;
+  const normalized = normalizeCmoChannelKey(channel) ?? channel.toLowerCase();
+  const matched = plan.channels.find(
+    (item) =>
+      (normalizeCmoChannelKey(item.channel) ?? item.channel.toLowerCase()) ===
+      normalized,
+  );
+  const tier = resolveCmoChannelTier({
+    role: matched?.role,
+    channel: normalized,
+    gtmModel: gtmModel ?? null,
+  });
+  return tier === "supporting" || tier === "syndicated"
+    ? CMO_MONTH_CALENDAR_SUPPORTING_MODEL
+    : CMO_MONTH_CALENDAR_MODEL;
 }
 
 /** Writes slots in chunks at once; returns the entries written and the cost. */
@@ -663,20 +705,57 @@ async function writeSlots(
   slots: readonly CmoMonthSlot[],
   avoid: (chunk: readonly CmoMonthSlot[]) => string[],
   round: string,
-  repair?: (chunk: readonly CmoMonthSlot[]) => {
-    repeated: ReadonlyMap<string, string>;
-    spent: readonly string[];
-  },
+  options: {
+    gtmModel?: BrandBrain["gtmModel"] | null;
+    deadlineAtMs?: number;
+    repair?: (chunk: readonly CmoMonthSlot[]) => {
+      repeated: ReadonlyMap<string, string>;
+      spent: readonly string[];
+    };
+  } = {},
 ): Promise<{ entries: CmoCalendarEntry[]; costUsd: number }> {
   const chunks = cmoMonthChunks(slots, context.start, SLOTS_PER_CHUNK);
   let costUsd = 0;
-  const request = sokoBotModelRequest({
-    role: "agent",
-    model: CMO_MONTH_CALENDAR_MODEL,
-    purpose: "cmo",
-  });
+  const requestByModel = new Map<
+    string,
+    ReturnType<typeof sokoBotModelRequest>
+  >();
+  const getRequest = (model: string) => {
+    let request = requestByModel.get(model);
+    if (!request) {
+      request = sokoBotModelRequest({
+        role: "agent",
+        model,
+        purpose: "cmo",
+      });
+      requestByModel.set(model, request);
+    }
+    return request;
+  };
   const writeChunk = async (chunk: CmoMonthSlot[], index: number) => {
+    const model = cmoMonthCalendarChunkModel(
+      context.plan,
+      chunk,
+      options.gtmModel,
+    );
+    const request = getRequest(model);
+    const fallbackPrice =
+      model === CMO_MONTH_CALENDAR_SUPPORTING_MODEL ? SUPPORTING_PRICE : PRICE;
     for (let attempt = 1; ; attempt++) {
+      const remaining =
+        options.deadlineAtMs !== undefined
+          ? options.deadlineAtMs - Date.now()
+          : MODEL_TIMEOUT_MS;
+      if (attempt > 1 && remaining < MIN_CHUNK_REMAINING_MS) {
+        return [];
+      }
+      const timeoutMs =
+        options.deadlineAtMs !== undefined
+          ? Math.max(
+              MIN_CHUNK_REMAINING_MS,
+              Math.min(MODEL_TIMEOUT_MS, remaining),
+            )
+          : MODEL_TIMEOUT_MS;
       try {
         const call = await generateText({
           ...request,
@@ -686,15 +765,20 @@ async function writeSlots(
             openai: { reasoningEffort: "low" },
           },
           system,
-          prompt: cmoMonthChunkPrompt(chunk, avoid(chunk), repair?.(chunk)),
+          prompt: cmoMonthChunkPrompt(
+            chunk,
+            avoid(chunk),
+            options.repair?.(chunk),
+          ),
           output: Output.object({ schema: writtenSchema }),
           maxOutputTokens: 16_000,
-          abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+          abortSignal: AbortSignal.timeout(timeoutMs),
         }).catch(rethrowAiGatewayFailure);
         const usage = gatewayCallUsage(call as never);
         const cost =
           gatewayCostUsd(call.providerMetadata) ||
-          usage.inputTokens * PRICE.input + usage.outputTokens * PRICE.output;
+          usage.inputTokens * fallbackPrice.input +
+            usage.outputTokens * fallbackPrice.output;
         costUsd += cost;
         await recordSokoBotCheckUsage({
           sokoBotId: context.cuso.sokoBotId,
@@ -752,6 +836,8 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   costUsd: number;
 }> {
   const { cuso, plan } = context;
+  const deadlineAtMs =
+    Date.now() + (context.deadlineMs ?? CMO_MONTH_CALENDAR_DEADLINE_MS);
   const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
   const [industry, production, trendFormats] = await Promise.all([
     readCmoIndustry(cuso.projectId).catch(() => null),
@@ -792,6 +878,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     slots,
     () => examples.map((entry) => entry.title),
     "write",
+    { gtmModel: brain?.gtmModel, deadlineAtMs },
   );
   let costUsd = praise.costUsd + first.costUsd;
   const written = new Map(first.entries.map((entry) => [entry.id, entry]));
@@ -809,13 +896,14 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   let repeats = 0;
   let claimRepeats = false;
   for (let round = 1; round <= REPAIR_ROUNDS; round++) {
+    if (Date.now() >= deadlineAtMs) break;
     const month = [...examples, ...order(written.values())];
     const found = await cmoMonthRepeats(month);
     costUsd += found.costUsd;
     const rawAgain = slots.filter((slot) => found.ids.has(slot.id));
     repeats = rawAgain.length;
     claimRepeats = rawAgain.length > 0 && found.spent.length > 0;
-    if (rawAgain.length === 0) break;
+    if (rawAgain.length === 0 || Date.now() >= deadlineAtMs) break;
     const kept = month.filter((entry) => !found.ids.has(entry.id));
     const repairDistributor =
       industryPool.length > 0
@@ -843,20 +931,24 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       again,
       (chunk) => pillarTitles(kept, chunk),
       `repair${round}`,
-      (chunk) => {
-        const pillars = new Set(chunk.map((slot) => slot.pillar));
-        return {
-          repeated: found.repeated,
-          spent: found.spent
-            .filter((point) => !point.pillar || pillars.has(point.pillar))
-            .map((point) => point.claim),
-        };
+      {
+        gtmModel: brain?.gtmModel,
+        deadlineAtMs,
+        repair: (chunk) => {
+          const pillars = new Set(chunk.map((slot) => slot.pillar));
+          return {
+            repeated: found.repeated,
+            spent: found.spent
+              .filter((point) => !point.pillar || pillars.has(point.pillar))
+              .map((point) => point.claim),
+          };
+        },
       },
     ).catch(() => ({ entries: [], costUsd: 0 }));
     costUsd += rewrite.costUsd;
     for (const entry of rewrite.entries) written.set(entry.id, entry);
   }
-  if (repeats > 0 && claimRepeats) {
+  if (repeats > 0 && claimRepeats && Date.now() < deadlineAtMs) {
     const month = [...examples, ...order(written.values())];
     const spreadFacts = [
       ...cmoPointFacts(brain, praise.points),
