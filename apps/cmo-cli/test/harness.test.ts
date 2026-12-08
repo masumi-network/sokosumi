@@ -366,7 +366,8 @@ describe("redactInput", () => {
     expect(redactInput("/login --token=secret-value")).toBe(
       "/login [redacted]",
     );
-    expect(redactInput("/LOGIN   secret-value")).toBe("/LOGIN   [redacted]");
+    expect(redactInput("/LOGIN   secret-value")).toBe("/login [redacted]");
+    expect(redactInput("  /login\tsecret-value")).toBe("/login [redacted]");
   });
 
   it("leaves other input as typed", () => {

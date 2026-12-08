@@ -5684,6 +5684,8 @@ describe("SokoBotControlPlane lifecycle", () => {
       eveSessionId: "session_1",
       eveTurnId: "eve_turn_1",
       requestedByUserId: "user_1",
+      source: "CHAT",
+      chainDepth: 0,
       sokoBotId: BOT_ID,
       workspaceId: "workspace_1",
       sokoBot: { userId: "user_1", workspaceId: "workspace_1" },
@@ -5776,6 +5778,44 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
   });
 
+  it("cancels a member's chat with Cuso but not a run CMO assigned to a member (ADR 0066)", async () => {
+    const cusoTurn = (source: string) => ({
+      id: "turn_1",
+      status: "RUNNING",
+      eveSessionId: "session_1",
+      eveTurnId: "eve_turn_1",
+      requestedByUserId: "user_1",
+      source,
+      chainDepth: 0,
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      sokoBot: { userId: "user_1", workspaceId: "cuso_workspace" },
+    });
+    turnUpdateManyMock.mockResolvedValue({ count: 1 });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.cancelTurn = vi.fn<SokoBotRuntime["cancelTurn"]>();
+    const plane = new SokoBotControlPlane(runtime);
+
+    turnFindFirstMock.mockResolvedValue(cusoTurn("CHAT"));
+    await plane.cancelTurn("user_1", "turn_1");
+    expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
+
+    turnFindFirstMock.mockResolvedValue(cusoTurn("SCHEDULE"));
+    botFindFirstMock.mockResolvedValueOnce({ id: BOT_ID });
+    await expect(plane.cancelTurn("user_1", "turn_1")).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(botFindFirstMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: BOT_ID,
+          workspaceId: "cuso_workspace",
+        }),
+      }),
+    );
+    expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
+  });
+
   it("never sends a session-wide cancellation before Eve turn binding", async () => {
     turnFindFirstMock.mockResolvedValue({
       id: "turn_1",
@@ -5783,6 +5823,8 @@ describe("SokoBotControlPlane lifecycle", () => {
       eveSessionId: "session_1",
       eveTurnId: null,
       requestedByUserId: "user_1",
+      source: "CHAT",
+      chainDepth: 0,
       sokoBotId: BOT_ID,
       workspaceId: "workspace_1",
       sokoBot: { userId: "user_1", workspaceId: "workspace_1" },

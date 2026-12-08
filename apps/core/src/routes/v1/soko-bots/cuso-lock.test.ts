@@ -69,7 +69,7 @@ const LOCKED = [
 
 /**
  * Writes the path lock leaves open on Cuso: chat, decisions and integration
- * completion. Cancel locks a CMO-started run in its own handler.
+ * completion. `sokoBotControlPlane.cancelTurn` locks Cuso's runs that are not member chat.
  */
 const OPEN = [
   "POST /:sokoBotId/integrations/complete-auth",

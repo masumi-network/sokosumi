@@ -179,7 +179,14 @@ export interface CmoHarnessOptions {
   maxChatWaitRounds?: number;
 }
 
-const LOGIN_ARGS = /^(\/login)(\s+)\S.*$/is;
+/** The one split of a slash command line, shared by dispatch and masking. */
+export function parseSlashCommand(
+  line: string,
+): { cmd: string; rest: string } | null {
+  const match = /^(\/\S*)(?:\s+([\s\S]*))?$/.exec(line.trim());
+  if (!match?.[1]) return null;
+  return { cmd: match[1].toLowerCase(), rest: match[2]?.trim() ?? "" };
+}
 
 /**
  * The line as the TUI shows it, live and in the transcript. Every argument of
@@ -187,7 +194,8 @@ const LOGIN_ARGS = /^(\/login)(\s+)\S.*$/is;
  * never kept in input history.
  */
 export function redactInput(line: string): string {
-  return line.replace(LOGIN_ARGS, "$1$2[redacted]");
+  const command = parseSlashCommand(line);
+  return command?.cmd === "/login" && command.rest ? "/login [redacted]" : line;
 }
 
 export function formatHelpText(): string {
@@ -620,11 +628,7 @@ export class CmoHarness {
     line: string,
     callbacks: HarnessCallbacks,
   ): Promise<HarnessTurnResult> {
-    const spaceIdx = line.indexOf(" ");
-    const cmd = (
-      spaceIdx === -1 ? line : line.slice(0, spaceIdx)
-    ).toLowerCase();
-    const rest = spaceIdx === -1 ? "" : line.slice(spaceIdx + 1).trim();
+    const { cmd, rest } = parseSlashCommand(line) ?? { cmd: "", rest: "" };
 
     if (cmd === "/help" || cmd === "/?") {
       return { kind: "system", title: "Help", text: formatHelpText() };

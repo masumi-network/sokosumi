@@ -40,7 +40,6 @@ const BOT_ID = "01960001-0001-7001-8001-000000000099";
 const PROJECT_ID = "01960001-0001-7001-8001-000000000077";
 const CMO_PROJECT_ID = "01960001-0001-7001-8001-0000000000c0";
 const TURN_ID = "01960001-0001-7001-8001-000000000055";
-const CUSO_ID = "01960001-0001-7001-8001-0000000000c1";
 const DECISION_ID = "01960001-0001-7001-8001-000000000066";
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -112,15 +111,8 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotTurn: { findFirst: turnFindFirstMock },
     // Cuso lives in the CMO Project only.
     sokoBot: {
-      findFirst: async ({
-        where,
-      }: {
-        where: { id?: string; projectId?: unknown };
-      }) =>
-        where.projectId === CMO_PROJECT_ID ||
-        (where.id === CUSO_ID && where.projectId !== undefined)
-          ? { id: "cuso" }
-          : null,
+      findFirst: async ({ where }: { where: { projectId?: string } }) =>
+        where.projectId === CMO_PROJECT_ID ? { id: "cuso" } : null,
     },
     sokoBotPendingDecision: { findFirst: decisionFindFirstMock },
   },
@@ -482,45 +474,14 @@ describe("shared Soko Bot routes", () => {
       expect(cancelTurnMock).not.toHaveBeenCalled();
       expect(turnFindFirstMock).toHaveBeenCalledWith({
         where: { id: TURN_ID, sokoBotId: BOT_ID },
-        select: { sokoBotId: true, requestedByUserId: true },
+        select: { id: true },
       });
 
-      turnFindFirstMock.mockResolvedValueOnce({
-        sokoBotId: BOT_ID,
-        requestedByUserId: USER_ID,
-      });
+      turnFindFirstMock.mockResolvedValueOnce({ id: TURN_ID });
       const own = await post(`/${BOT_ID}/turns/${TURN_ID}/cancel`);
 
       expect(own.status).toBe(200);
       expect(cancelTurnMock).toHaveBeenCalledWith(USER_ID, TURN_ID);
-    });
-
-    it("cancels a member's chat with Cuso but not a run CMO started (ADR 0066)", async () => {
-      resolveMock.mockResolvedValue({ id: CUSO_ID });
-
-      turnFindFirstMock.mockResolvedValue({
-        sokoBotId: CUSO_ID,
-        requestedByUserId: USER_ID,
-      });
-      const chat = await post(`/${CUSO_ID}/turns/${TURN_ID}/cancel`);
-      expect(chat.status).toBe(200);
-      expect(cancelTurnMock).toHaveBeenCalledTimes(1);
-
-      turnFindFirstMock.mockResolvedValue({
-        sokoBotId: CUSO_ID,
-        requestedByUserId: null,
-      });
-      for (const path of [
-        `/${CUSO_ID}/turns/${TURN_ID}/cancel`,
-        `/me/turns/${TURN_ID}/cancel`,
-      ]) {
-        const run = await post(path);
-        expect(run.status).toBe(409);
-        expect(await run.json()).toMatchObject({
-          kind: "cmo_project_read_only",
-        });
-      }
-      expect(cancelTurnMock).toHaveBeenCalledTimes(1);
     });
 
     it("resolves only a decision of the named bot", async () => {
