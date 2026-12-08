@@ -76,6 +76,45 @@ describe("useTranscriptViewportScrollActivity", () => {
     expect(h.onScrollIdle).toHaveBeenCalledOnce();
   });
 
+  it("keeps the idle timer on a callback rerender and replaces observers when the virtualizer or scroller changes", () => {
+    const props = createHarness();
+    const { rerender } = renderHook(useTranscriptViewportScrollActivity, {
+      initialProps: props,
+    });
+    expect(resizeCallbacks).toHaveLength(1);
+
+    props.scroller.dispatchEvent(new Event("scroll"));
+    vi.advanceTimersByTime(100);
+    const updated = { ...props, onScrollIdle: vi.fn(props.onScrollIdle) };
+    rerender(updated);
+    expect(resizeCallbacks).toHaveLength(1);
+    expect(disconnected).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(100);
+    expect(props.onScrollIdle).toHaveBeenCalledOnce();
+    expect(props.scrollingRef.current).toBe(false);
+
+    props.scroller.dispatchEvent(new Event("scroll"));
+    const replacement = {
+      ...updated,
+      virtualizer: { isScrolling: false } as typeof props.virtualizer,
+    };
+    rerender(replacement);
+    expect(resizeCallbacks).toHaveLength(2);
+    expect(disconnected).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(200);
+    expect(props.onScrollIdle).toHaveBeenCalledOnce();
+
+    const scroller = document.body.appendChild(document.createElement("div"));
+    rerender({ ...replacement, scroller });
+    expect(resizeCallbacks).toHaveLength(3);
+    expect(disconnected).toHaveBeenCalledTimes(2);
+    props.recordDistance.mockClear();
+    props.scroller.dispatchEvent(new Event("scroll"));
+    scroller.dispatchEvent(new Event("scroll"));
+    expect(props.recordDistance).toHaveBeenCalledExactlyOnceWith(scroller);
+  });
+
   it("records scroll activity and waits for momentum to settle before calling onScrollIdle", () => {
     const h = createHarness();
     renderHook(() => useTranscriptViewportScrollActivity(h));

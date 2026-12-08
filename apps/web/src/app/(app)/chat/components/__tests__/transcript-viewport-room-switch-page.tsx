@@ -117,17 +117,18 @@ function renderRow(row: RoomTranscriptRenderRow): ReactNode {
 
 function Room({ room }: { room: string }) {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const [rows, setRows] = useState(() => {
+  const [initialRows] = useState(() => {
     const cached = transcripts.get(room) ?? roomRows(room);
     transcripts.set(room, cached);
     return cached;
   });
+  const [rows, setRows] = useState(initialRows);
   const [initialPosition] = useState(() => positions.get(room));
   useEffect(() => {
     if (!REFRESH) return;
     // The mount refresh: same messages, every object new.
     const timer = setTimeout(() => {
-      const next = rows.map((row) =>
+      const next = initialRows.map((row) =>
         row.kind === "message"
           ? { ...row, message: { ...row.message } }
           : { ...row },
@@ -136,7 +137,7 @@ function Room({ room }: { room: string }) {
       setRows(next);
     }, 50);
     return () => clearTimeout(timer);
-  }, []);
+  }, [initialRows, room]);
   return (
     <RoomShellLayout
       rootClassName="flex h-[600px] min-h-0 min-w-0 flex-col overflow-hidden"
