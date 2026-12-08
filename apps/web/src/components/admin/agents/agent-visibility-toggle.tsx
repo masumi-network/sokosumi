@@ -17,7 +17,8 @@ interface AgentVisibilityToggleProps {
 
 /**
  * Sets the Agent's isShown flag. The switch moves only after Core confirms.
- * The flag alone does not list an Agent: the hint names the cases it cannot.
+ * The flag alone does not list an Agent: the hint names the status and type
+ * cases where it does not decide.
  */
 export function AgentVisibilityToggle({
   agentId,

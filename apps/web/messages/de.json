@@ -7077,7 +7077,7 @@
             "shownSuccess": "Agent als angezeigt markiert",
             "hiddenSuccess": "Agent als ausgeblendet markiert",
             "notOnlineHint": "Nicht gelistet, solange der Agent {status, select, OFFLINE {offline} DEREGISTERED {abgemeldet} INVALID {ungültig} other {nicht online}} ist.",
-            "preprodHint": "Auf Preprod werden Online-x402- und OpenAPI-Agenten unabhängig von diesem Schalter gelistet.",
+            "preprodHint": "Auf Preprod wirkt dieser Schalter nicht auf x402- und OpenAPI-Agenten.",
             "error": "Sichtbarkeit des Agenten konnte nicht geändert werden"
           },
           "overrideTitle": "Sokosumi-Overrides",

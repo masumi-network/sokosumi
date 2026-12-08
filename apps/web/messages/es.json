@@ -6917,8 +6917,8 @@
             "saving": "Guardando…",
             "shownSuccess": "Agente marcado como mostrado",
             "hiddenSuccess": "Agente marcado como oculto",
-            "notOnlineHint": "No aparece mientras el agente está {status, select, OFFLINE {fuera de línea} DEREGISTERED {dado de baja} INVALID {no válido} other {sin conexión}}.",
-            "preprodHint": "En Preprod, los agentes x402 y OpenAPI en línea aparecen sin importar este interruptor.",
+            "notOnlineHint": "No aparece mientras el agente está {status, select, OFFLINE {fuera de línea} DEREGISTERED {dado de baja} INVALID {en estado no válido} other {sin conexión}}.",
+            "preprodHint": "En Preprod, este interruptor no afecta a los agentes x402 y OpenAPI.",
             "error": "No se pudo cambiar la visibilidad del agente"
           },
           "overrideTitle": "Overrides de Sokosumi",
