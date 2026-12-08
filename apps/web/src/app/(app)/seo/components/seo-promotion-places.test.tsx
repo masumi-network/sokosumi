@@ -8,6 +8,7 @@ import messages from "../../../../../messages/en.json";
 import { SeoActions } from "./seo-actions";
 import { SeoPromotionPlaces } from "./seo-promotion-places";
 import { seoReviewDismissals } from "./seo-review-dismissals";
+import { SeoSiteHealthTab } from "./seo-site-health-tab";
 import {
   seoTestObservation,
   seoTestStrategy,
@@ -267,8 +268,8 @@ describe("SeoPromotionPlaces", () => {
   });
 });
 
-describe("SeoActions 3-subtab navigation", () => {
-  it("separates Fixes & actions, Promotion, and Site health without duplicating places or place notes", async () => {
+describe("SeoActions 2-subtab navigation and top-level Site health", () => {
+  it("separates Fixes & actions and Promotion while Site health lives in its own top-level tab without duplicating places or place notes", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.observations = [seoTestObservation(workspace)];
@@ -352,7 +353,7 @@ describe("SeoActions 3-subtab navigation", () => {
       ),
     ).toHaveAttribute("aria-pressed", "true");
 
-    // On Site health, internal diagnostics fold under Advanced & diagnostics while placesNotes and contextless strategy stay out.
+    // On the top-level Site health tab, internal diagnostics fold under Advanced & diagnostics while placesNotes and contextless strategy stay out.
     rerender(
       <NextIntlClientProvider
         locale="en"
@@ -361,9 +362,9 @@ describe("SeoActions 3-subtab navigation", () => {
         now={new Date("2026-11-10T12:00:00Z")}
         timeZone="UTC"
       >
-        <SeoActions
+        <SeoSiteHealthTab
           model={makeModel(workspace, {
-            filters: { ...model.filters, actions: "health" },
+            filters: { ...model.filters, tab: "health" },
           })}
           openPage={vi.fn()}
         />
@@ -401,7 +402,7 @@ describe("SeoActions 3-subtab navigation", () => {
     expect(screen.getByText("Dismissed (1)")).toBeVisible();
   });
 
-  it("scrolls to #seo-site-crawl after Site health mounts asynchronously from View in Site health", async () => {
+  it("switches to top-level Site health and scrolls to #seo-site-crawl after mount from View in Site health", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     const observation = {
@@ -439,8 +440,9 @@ describe("SeoActions 3-subtab navigation", () => {
       gaps: [],
     };
     workspace.observations = [observation];
-    const setFilters = vi.fn();
-    const model = makeModel(workspace, { setFilters });
+    const onOpenSiteHealth = vi.fn();
+    const onJumpHandled = vi.fn();
+    const model = makeModel(workspace);
     const scrollIntoView = vi.fn();
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
@@ -452,19 +454,16 @@ describe("SeoActions 3-subtab navigation", () => {
       });
     try {
       const { rerender } = renderWithIntl(
-        <SeoActions model={model} openPage={vi.fn()} />,
+        <SeoActions model={model} onOpenSiteHealth={onOpenSiteHealth} />,
       );
 
       await user.click(
         screen.getByRole("button", { name: /View in Site health/ }),
       );
-      expect(setFilters).toHaveBeenCalledWith(
-        expect.objectContaining({ tab: "actions", actions: "health" }),
-      );
-      // Before Site health mounts, nothing could scroll yet.
+      expect(onOpenSiteHealth).toHaveBeenCalledWith("crawl");
       expect(scrollIntoView).not.toHaveBeenCalled();
 
-      // Once URL state updates and Site health mounts, the callback ref scrolls #seo-site-crawl into view.
+      // Once SeoWorkspace switches to the top-level Site health tab with jumpTarget="crawl", the anchor ref scrolls into view.
       rerender(
         <NextIntlClientProvider
           locale="en"
@@ -473,15 +472,18 @@ describe("SeoActions 3-subtab navigation", () => {
           now={new Date("2026-11-10T12:00:00Z")}
           timeZone="UTC"
         >
-          <SeoActions
+          <SeoSiteHealthTab
             model={makeModel(workspace, {
-              filters: { ...model.filters, actions: "health" },
+              filters: { ...model.filters, tab: "health" },
             })}
             openPage={vi.fn()}
+            jumpTarget="crawl"
+            onJumpHandled={onJumpHandled}
           />
         </NextIntlClientProvider>,
       );
 
+      expect(onJumpHandled).toHaveBeenCalledTimes(1);
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(scrollIntoView).toHaveBeenCalledWith({
         behavior: "smooth",

@@ -14697,7 +14697,11 @@
         "traffic": "Zugriffe",
         "rankings": "Rankings",
         "keywords": "Keywords",
-        "competitors": "Wettbewerber"
+        "competitors": "Wettbewerber",
+        "health": "Website-Zustand"
+      },
+      "health": {
+        "intro": "Geschwindigkeit, Crawl-Abdeckung, verfolgte Seiten und Audit-Diagnosen. Fehlgeschlagene Prüfungen erscheinen auch unter Aktionen."
       },
       "overview": {
         "privateFinding": "Nur du kannst dieses Ergebnis sehen.",
@@ -15488,6 +15492,8 @@
           "title": "Was zu korrigieren und zu verbessern ist",
           "description": "Priorisierte Planschritte, offene Probleme, Content-Chancen und Crawl-Prüfungen in einer Liste.",
           "filterLabel": "Aktionen nach Kategorie filtern",
+          "categoryLabel": "Kategorie",
+          "pageLabel": "Seite",
           "categories": {
             "all": "Alle",
             "plan": "Prioritätsplan",

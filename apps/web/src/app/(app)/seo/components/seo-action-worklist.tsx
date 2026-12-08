@@ -1,9 +1,8 @@
 "use client";
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
-import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -11,15 +10,15 @@ import {
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { useSeoWorklistFocus } from "@/hooks/effects/use-seo-worklist-focus";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { SeoActionDialog } from "./seo-agent-steps";
-import { SeoDismissalReason } from "./seo-dismissal-reason";
 import {
-  SEO_LABEL_ITEM_CLASS,
-  SEO_LABEL_LINE_CLASS,
-  SeoLabelDot,
-} from "./seo-label-line";
+  DismissedEvidenceRow,
+  EvidenceRow,
+  SeoWorklistRow,
+  WORKLIST_RAIL,
+} from "./seo-action-worklist-rows";
+import { SeoActionDialog } from "./seo-agent-steps";
+import { SeoFindingRow, type SeoOverviewFinding } from "./seo-overview";
 import {
   SEO_ACTION_FILTER_LABEL,
   type SeoActionBucket,
@@ -28,60 +27,34 @@ import {
   seoActionBucket,
   seoActionWorklist,
 } from "./seo-overview-model";
-import { type SeoPlanPriority } from "./seo-plan-message-model";
-import { SeoPropertyPageFacts } from "./seo-property-page-discovery";
 import { seoActionPlanPriority } from "./seo-report-plan-model";
-import { seoReviewDismissals } from "./seo-review-dismissals";
-import {
-  SEO_ROW_ARROW_CLASS,
-  SEO_ROW_BUTTON_CLASS,
-  SEO_ROW_LIST_CLASS,
-  SEO_SEVERITY_MARK_CLASS,
-  SeoFoldSummary,
-  SeoPageLink,
-  SeoPriority,
-  SeoSeverity,
-  SeoShowMore,
-  SeoTooltip,
-  seoPageLabel,
-  seoPageName,
-  seoSiteUrl,
-} from "./seo-shared";
-import { StrategyActionCard } from "./seo-strategy";
+import { SEO_ROW_LIST_CLASS, SeoFoldSummary, SeoShowMore } from "./seo-shared";
 import type { SeoEvidenceAction } from "./seo-worklist-evidence";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
-type WorklistItem = ProjectSeoAction | SeoEvidenceAction;
+export interface SeoWorklistFindingItem {
+  kind: "finding";
+  key: string;
+  finding: SeoOverviewFinding;
+  badgeLabel?: string;
+  isEarlier?: boolean;
+}
+
+type WorklistItem =
+  | ProjectSeoAction
+  | SeoEvidenceAction
+  | SeoWorklistFindingItem;
+
 const VISIBLE_ACTIONS = 6;
-const ORDER = { high: 0, low: 2, suggestions: 3 };
-const TEST_IDEA_ORDER = 1;
-
-function effortTooltipKey(effort: ProjectSeoAction["effort"]) {
-  if (effort === "low") return "actionEffortLow" as const;
-  if (effort === "medium") return "actionEffortMedium" as const;
-  if (effort === "high") return "actionEffortHigh" as const;
-  return null;
-}
-
-function statusTooltipKey(status: ProjectSeoAction["status"]) {
-  if (status === "recommended") return "actionStatusRecommended" as const;
-  if (status === "task_created") return "actionStatusTaskCreated" as const;
-  if (status === "implemented") return "actionStatusImplemented" as const;
-  if (status === "verified") return "actionStatusVerified" as const;
-  return null;
-}
-
-/** The rail of a row has the color of the severity mark; a suggestion has the grey of a quiet line. */
-const RAIL: Record<SeoActionBucket, string> = {
-  high: SEO_SEVERITY_MARK_CLASS.major,
-  low: SEO_SEVERITY_MARK_CLASS.minor,
-  suggestions: "bg-border",
-};
+const ORDER = { high: 0, low: 3, suggestions: 5 };
+const STILL_OPEN_HIGH_ORDER = 1;
+const TEST_IDEA_ORDER = 2;
+const STILL_OPEN_LOW_ORDER = 4;
 
 /**
- * The actions of the Actions tab as one worklist: a filter over slim rows, and a press on a row opens the
- * action in the dialog of the Agent tab, where its reasons and its Task button are. Dismissed actions stand
- * apart in a fold that opens only when it has rows.
+ * The actions and rule findings of the Actions tab as one unified worklist: one sorted list with a single
+ * Show more control at the bottom. Clicking an action row opens its dialog; clicking a finding row expands
+ * its evidence inline. Dismissed actions stand apart in a collapsed fold at the bottom.
  */
 export function SeoActionWorklist({
   actions,
@@ -89,6 +62,7 @@ export function SeoActionWorklist({
   dismissed = [],
   dismissedEvidence = [],
   evidence = [],
+  findings = [],
   externalFilter,
   hideFilterBar = false,
   severity,
@@ -102,6 +76,8 @@ export function SeoActionWorklist({
   /** The recommendations this reader dismissed, from the same rows the list reads. */
   dismissedEvidence?: SeoEvidenceAction[];
   evidence?: SeoEvidenceAction[];
+  /** Unplanned and earlier ("Still open") findings merged into the same priority-ordered list. */
+  findings?: SeoWorklistFindingItem[];
   externalFilter?: SeoActionFilter | null;
   hideFilterBar?: boolean;
   isExperiment?: (action: ProjectSeoAction) => boolean;
@@ -123,19 +99,41 @@ export function SeoActionWorklist({
     string | null
   >(null);
   const list = useRef<HTMLUListElement>(null);
-  const bucket = (action: WorklistItem) =>
-    action.kind === "evidence"
-      ? action.bucket
-      : seoActionBucket(action, severity(action));
-  // An idea with evidence to test stands after the major fixes and before the minor cleanup.
-  const order = (action: WorklistItem) =>
-    action.kind !== "evidence" &&
-    action.status === "recommended" &&
-    isExperiment(action) &&
-    bucket(action) !== "high"
-      ? TEST_IDEA_ORDER
-      : ORDER[bucket(action)];
-  const ordered = [...actions, ...evidence].sort((a, b) => order(a) - order(b));
+  const bucket = (action: WorklistItem): SeoActionBucket => {
+    if (action.kind === "evidence") return action.bucket;
+    if (action.kind === "finding") {
+      return action.finding.severity === "critical" ||
+        action.finding.severity === "major"
+        ? "high"
+        : "low";
+    }
+    return seoActionBucket(action, severity(action));
+  };
+  // Current high-impact fixes lead, followed by high-impact Still open findings, test ideas,
+  // current low-impact fixes, minor Still open findings, and suggestions.
+  const order = (action: WorklistItem) => {
+    const itemBucket = bucket(action);
+    if (action.kind === "finding") {
+      if (action.isEarlier) {
+        return itemBucket === "high"
+          ? STILL_OPEN_HIGH_ORDER
+          : STILL_OPEN_LOW_ORDER;
+      }
+      return ORDER[itemBucket];
+    }
+    if (
+      action.kind !== "evidence" &&
+      action.status === "recommended" &&
+      isExperiment(action) &&
+      itemBucket !== "high"
+    ) {
+      return TEST_IDEA_ORDER;
+    }
+    return ORDER[itemBucket];
+  };
+  const ordered: WorklistItem[] = [...actions, ...evidence, ...findings].sort(
+    (a, b) => order(a) - order(b),
+  );
   const { counts, filters, rows: rowsFor } = seoActionWorklist(ordered, bucket);
   const [expanded, setExpanded] = useState(false);
   const [led, setLed] = useState<false | "strategy" | "list">(false);
@@ -267,7 +265,7 @@ export function SeoActionWorklist({
                 {key === "all" || key === "reviews" ? null : (
                   <span
                     aria-hidden
-                    className={cn("size-1.5 rounded-full", RAIL[key])}
+                    className={cn("size-1.5 rounded-full", WORKLIST_RAIL[key])}
                   />
                 )}
                 {t(SEO_ACTION_FILTER_LABEL[key])}
@@ -304,6 +302,14 @@ export function SeoActionWorklist({
                   (led === "strategy" && action === firstStrategy)
                 }
               />
+            ) : action.kind === "finding" ? (
+              <SeoFindingRow
+                key={action.key}
+                model={model}
+                finding={action.finding}
+                badgeLabel={action.badgeLabel}
+                rail={WORKLIST_RAIL[bucket(action)]}
+              />
             ) : (
               <SeoWorklistRow
                 key={seoActionKey(action)}
@@ -312,7 +318,7 @@ export function SeoActionWorklist({
                 recommendedTest={isExperiment(action)}
                 priority={seoActionPlanPriority(model.data, action)}
                 severity={severity(action)}
-                rail={RAIL[bucket(action)]}
+                rail={WORKLIST_RAIL[bucket(action)]}
                 model={model}
                 onOpen={() => {
                   const key = seoActionKey(action);
@@ -375,7 +381,7 @@ export function SeoActionWorklist({
                     )
                   }
                   severity={severity(action)}
-                  rail={RAIL.suggestions}
+                  rail={WORKLIST_RAIL.suggestions}
                   model={model}
                   onOpen={() => {
                     const key = seoActionKey(action);
@@ -425,324 +431,5 @@ export function SeoActionWorklist({
         }}
       />
     </div>
-  );
-}
-
-function SeoWorklistRow({
-  action,
-  dismissed = false,
-  highlighted = false,
-  aside,
-  severity,
-  priority = null,
-  recommendedTest = false,
-  rail,
-  model,
-  onOpen,
-}: {
-  action: ProjectSeoAction;
-  /** A dismissed row says so first; its state and effort no longer lead. */
-  dismissed?: boolean;
-  /** Highlighted when jumped to from an action popup in the Agent/Chat tab. */
-  highlighted?: boolean;
-  /** A control beside the row, outside its button: the row itself still opens the action. */
-  aside?: ReactNode;
-  severity: SeoIssueSeverity | null;
-  /** The worker's rating of the plan step the action belongs to; null where the plan rated none. */
-  priority?: SeoPlanPriority | null;
-  recommendedTest?: boolean;
-  rail: string;
-  model: SeoWorkspaceModel;
-  onOpen: () => void;
-}) {
-  const t = useSeoResultTranslations("App.Seo");
-  const tooltips = useTranslations("App.Seo.tooltips");
-  const effortKey = effortTooltipKey(action.effort);
-  const statusKey = statusTooltipKey(action.status);
-  const tip = (text: string, hint: string | undefined) => (
-    <SeoTooltip content={hint}>
-      <span>{text}</span>
-    </SeoTooltip>
-  );
-  const page =
-    seoPageLabel(model.data, action.pageUrl) ??
-    seoPageName(action.pageUrl, seoSiteUrl(model.data), t("pages.home"));
-  const titleId = useId();
-  const factsId = useId();
-  const labelsId = useId();
-  const reasonId = useId();
-  return (
-    <li className={aside ? "flex items-center" : undefined}>
-      <button
-        type="button"
-        data-action-key={seoActionKey(action)}
-        data-highlighted={highlighted ? "true" : undefined}
-        // The title names the row; the page and the finding, then the labels, describe it in the order on screen.
-        aria-labelledby={titleId}
-        aria-describedby={`${factsId} ${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
-        className={cn(
-          SEO_ROW_BUTTON_CLASS,
-          "items-stretch px-3 py-2.5",
-          highlighted && "bg-senary ring-ring ring-2 ring-inset",
-        )}
-        onClick={onOpen}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "w-1 shrink-0 rounded-full forced-colors:bg-[CanvasText]",
-            rail,
-          )}
-        />
-        <span className="min-w-0 flex-1 gap-3 self-center sm:flex sm:items-center">
-          <span className="block min-w-0 sm:flex-1">
-            <span
-              id={titleId}
-              className="block text-sm font-medium break-words"
-            >
-              {action.title}
-            </span>
-            {/* The page and what the check found, in two quiet lines at most: the dialog has all of it. */}
-            <span
-              id={factsId}
-              className="text-muted-foreground line-clamp-2 block text-xs break-words"
-            >
-              {page}
-            </span>
-            {/* A saved reason shows in the folded list too, so the owner need not open each row to read it. */}
-            {dismissed && action.dismissedReason ? (
-              <span
-                id={reasonId}
-                lang="en"
-                className="text-muted-foreground line-clamp-2 block text-xs break-words"
-              >
-                {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
-              </span>
-            ) : null}
-          </span>
-          {/* The severity, the plan's rating, the state and the effort describe the title in one quiet line: the
-              title and its page lead. A dot between two labels never ends or starts a line. */}
-          <span
-            id={labelsId}
-            lang="en"
-            className={cn(
-              SEO_LABEL_LINE_CLASS,
-              "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
-            )}
-          >
-            {[
-              // Dismissed is not verified: the words stand apart from the state a check confirms.
-              dismissed
-                ? tip(
-                    t("actions.dismissed.chip"),
-                    tooltips("actionStatusDismissed"),
-                  )
-                : null,
-              !dismissed && recommendedTest && action.status === "recommended"
-                ? t("actions.testRecommendation")
-                : null,
-              !dismissed &&
-              action.followUpReview &&
-              action.status !== "needs_review"
-                ? t("actions.reviewAgain")
-                : null,
-              // The severity of the issue the check found stays on the row where the plan rated its step: the two
-              // are named apart, so neither reads as the other.
-              severity ? (
-                <SeoSeverity severity={severity} labelled />
-              ) : (
-                tip(
-                  t(`actions.kind.${action.kind}`),
-                  action.kind === "fix"
-                    ? tooltips("actionKindFix")
-                    : action.kind === "opportunity"
-                      ? tooltips("actionKindOpportunity")
-                      : undefined,
-                )
-              ),
-              // The plan's own rating of the step this action belongs to, where it gave one.
-              priority ? <SeoPriority priority={priority} labelled /> : null,
-              // Once a Task exists its state counts more than the effort.
-              !dismissed &&
-                (action.status === "recommended" && action.effort !== "unknown"
-                  ? tip(
-                      `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`,
-                      effortKey ? tooltips(effortKey) : undefined,
-                    )
-                  : tip(
-                      t(`actions.${action.status}`),
-                      statusKey ? tooltips(statusKey) : undefined,
-                    )),
-            ]
-              .filter(Boolean)
-              .map((label, at) => (
-                <span key={at} className={SEO_LABEL_ITEM_CLASS}>
-                  {at > 0 ? <SeoLabelDot /> : null}
-                  {label}
-                </span>
-              ))}
-          </span>
-        </span>
-        <ChevronRight className={cn(SEO_ROW_ARROW_CLASS, "self-center")} />
-      </button>
-      {aside}
-    </li>
-  );
-}
-
-function EvidenceRow({
-  action,
-  model,
-  startOpen,
-}: {
-  action: SeoEvidenceAction;
-  model: SeoWorkspaceModel;
-  startOpen: boolean;
-}) {
-  const t = useSeoResultTranslations("App.Seo");
-  const place = action.place;
-  const { review } = action;
-  const { canEdit } = model.data.availableActions;
-  if (action.strategy)
-    return (
-      <li data-strategy-row>
-        <StrategyActionCard
-          title={action.title}
-          action={action.strategy}
-          review={action.review}
-          model={model}
-          startOpen={startOpen}
-          page={place?.page}
-          meta={
-            place &&
-            [
-              t(`strategy.links.ease.${place.ease}`),
-              place.reads && t("strategy.links.reach", place.reads),
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          }
-          note={place && t(`strategy.links.reason.${place.reason}`)}
-        />
-      </li>
-    );
-  return (
-    <li lang="en">
-      <details>
-        <SeoFoldSummary className="min-h-12 gap-3 px-3 py-3 text-sm">
-          <span
-            aria-hidden
-            className={cn(
-              "w-1 self-stretch shrink-0 rounded-full",
-              RAIL[action.bucket],
-            )}
-          />
-          <span className="min-w-0 flex-1 font-medium break-words">
-            {action.title}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t(SEO_ACTION_FILTER_LABEL[action.bucket])}
-          </span>
-        </SeoFoldSummary>
-        <div className="space-y-2 ps-7 pe-4 pb-4 text-sm">
-          {action.property && <SeoPropertyPageFacts {...action.property} />}
-          {action.url && !action.property && <SeoPageLink url={action.url} />}
-          {action.facts.map((fact, i) => (
-            <p key={i} className="max-w-prose break-words">
-              {fact}
-            </p>
-          ))}
-          {review && canEdit ? (
-            // A quiet word under the facts: the row's own controls are for the evidence it opens.
-            <Button
-              size="sm"
-              variant="link"
-              className="text-muted-foreground px-0"
-              loading={model.pending}
-              onClick={() => void model.setReviewDismissed(review, true)}
-            >
-              {t("actions.dismiss")}
-            </Button>
-          ) : null}
-        </div>
-      </details>
-    </li>
-  );
-}
-
-/** A dismissed recommendation: its words and its group, with the Restore that brings it back to the list. */
-function DismissedEvidenceRow({
-  action,
-  model,
-}: {
-  action: SeoEvidenceAction;
-  model: SeoWorkspaceModel;
-}) {
-  const t = useSeoResultTranslations("App.Seo");
-  const tooltips = useTranslations("App.Seo.tooltips");
-  const { review } = action;
-  const { canEdit } = model.data.availableActions;
-  return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
-      <span className="min-w-0 flex-1 gap-3 self-center sm:flex sm:items-center">
-        <span className="block min-w-0 sm:flex-1">
-          <span
-            lang="en"
-            className="text-muted-foreground block text-sm break-words"
-          >
-            {action.title}
-          </span>
-          {review && (
-            <SeoDismissalReason
-              reason={seoReviewDismissals(model.data).reason(review)}
-              canEdit={canEdit}
-              pending={model.pending}
-              onSave={(reason) =>
-                model.setReviewDismissed(
-                  review,
-                  true,
-                  t("actions.dismissed.reasonSaved"),
-                  reason,
-                )
-              }
-            />
-          )}
-        </span>
-        <span
-          lang="en"
-          className={cn(
-            SEO_LABEL_LINE_CLASS,
-            "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
-          )}
-        >
-          {[
-            <SeoTooltip
-              key="dismissed"
-              content={tooltips("actionStatusDismissed")}
-            >
-              <span>{t("actions.dismissed.chip")}</span>
-            </SeoTooltip>,
-            t(SEO_ACTION_FILTER_LABEL[action.bucket]),
-          ].map((label, at) => (
-            <span key={at} className={SEO_LABEL_ITEM_CLASS}>
-              {at > 0 ? <SeoLabelDot /> : null}
-              {label}
-            </span>
-          ))}
-        </span>
-      </span>
-      {canEdit && review && (
-        <Button
-          type="button"
-          size="sm"
-          variant="link"
-          className="text-muted-foreground shrink-0 pe-3"
-          loading={model.pending}
-          onClick={() => void model.setReviewDismissed(review, false)}
-        >
-          {t("actions.dismissed.restore")}
-        </Button>
-      )}
-    </li>
   );
 }

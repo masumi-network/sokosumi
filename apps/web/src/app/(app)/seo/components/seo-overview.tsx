@@ -45,6 +45,201 @@ const quietPrefix = (chunks: ReactNode) => (
 );
 
 /**
+ * One finding row with expandable evidence, suggested fix, and dismiss/restore controls.
+ * Shared by standalone finding lists and the unified Actions worklist (with optional left severity rail).
+ */
+export function SeoFindingRow({
+  model,
+  finding,
+  showPage = true,
+  badgeLabel,
+  rail,
+}: {
+  model: SeoWorkspaceModel;
+  finding: SeoOverviewFinding;
+  showPage?: boolean;
+  badgeLabel?: string;
+  rail?: string;
+}) {
+  const result = useSeoResultTranslations("App.Seo");
+  const { data } = model;
+  const reviewDismissals = seoReviewDismissals(data);
+  const sameDayAsTile = useSeoTileDay(data);
+  const { canEdit } = data.availableActions;
+  const checkedAt = seoCheckedAt(data, finding);
+  const isDismissed = finding.findingIds.every((id) =>
+    reviewDismissals.has({
+      kind: "finding",
+      observationId: finding.observationId,
+      targetId: id,
+    }),
+  );
+  const reason = seoFindingDismissalReason(reviewDismissals, finding);
+  const affectedUrl = finding.relatedPageUrl ?? finding.pageUrl;
+  return (
+    <li>
+      <details className="group text-sm">
+        <summary
+          className={cn(
+            "focus-visible:ring-ring flex cursor-pointer list-none items-stretch gap-3 rounded-sm py-2.5 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden",
+            rail ? "px-3" : "px-4",
+          )}
+        >
+          {rail ? (
+            <span
+              aria-hidden
+              className={cn(
+                "w-1 shrink-0 rounded-full forced-colors:bg-[CanvasText]",
+                rail,
+              )}
+            />
+          ) : null}
+          <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            {/* Plain wrap, as an action title: balanced lines ended the first line at half the row. */}
+            <h3 className="font-medium text-wrap break-words">
+              {/* The same words start every row: they are quiet, the name of the check is the bright part. */}
+              {result.rich("overview.failedCheck", {
+                name: checkName(finding.title),
+                prefix: quietPrefix,
+              })}
+            </h3>
+            {/* On a phone the impact label is the row's last line: beside the title it broke the title
+                into three lines. The open row has it under its page link there, so the lines keep the
+                order of the closed row: title, page, impact. */}
+            <span className="flex flex-wrap items-center gap-1.5 max-sm:col-start-1 max-sm:row-start-3 max-sm:group-open:hidden">
+              {badgeLabel ? (
+                <Badge variant="outline" className="text-xs font-normal">
+                  {badgeLabel}
+                </Badge>
+              ) : null}
+              <SeoSeverity severity={finding.severity} />
+            </span>
+            <ChevronDown
+              aria-hidden
+              className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
+            />
+            <span className="text-muted-foreground col-span-2 text-xs [overflow-wrap:anywhere] max-sm:truncate sm:col-span-3">
+              {/* Both devices is the usual case and says nothing; one device does. */}
+              {finding.devices.length === 1
+                ? result(`analysis.${finding.devices[0]}`)
+                : null}
+              {/* The open row has the link to the page. */}
+              <span className="group-open:hidden">
+                {finding.devices.length === 1 ? " · " : null}
+                {seoPageLabel(data, affectedUrl) ??
+                  seoPageName(
+                    affectedUrl,
+                    seoSiteUrl(data),
+                    result("pages.home"),
+                  )}
+              </span>
+            </span>
+          </span>
+        </summary>
+        <div
+          className={cn(
+            "text-muted-foreground space-y-3 pb-3",
+            rail ? "ps-7 pe-4" : "px-4",
+          )}
+        >
+          {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
+          <div className="flex flex-col items-start gap-0.5">
+            {showPage ? (
+              <SeoPageLink
+                url={finding.pageUrl}
+                site={seoSiteUrl(data)}
+                label={seoPageLabel(data, finding.pageUrl)}
+                quiet
+              />
+            ) : null}
+            <span className="flex flex-wrap items-center gap-1.5 sm:hidden">
+              {badgeLabel ? (
+                <Badge variant="outline" className="text-xs font-normal">
+                  {badgeLabel}
+                </Badge>
+              ) : null}
+              <SeoSeverity severity={finding.severity} />
+            </span>
+          </div>
+          {finding.relatedPageUrl ? (
+            <div className="space-y-1">
+              <p className="text-xs">{result("overview.relatedFindingPage")}</p>
+              <SeoPageLink url={finding.relatedPageUrl} />
+            </div>
+          ) : null}
+          {finding.visibility === "PRIVATE" ? (
+            <p className="text-xs">{result("overview.privateFinding")}</p>
+          ) : null}
+          <ul className="list-disc space-y-1 ps-4">
+            {finding.evidence.map((evidence, index) => (
+              <li key={`${index}:${evidence}`} className="break-words">
+                {evidence}
+              </li>
+            ))}
+          </ul>
+          {finding.suggestedFix ? (
+            <div className="space-y-1">
+              <p className="text-foreground font-medium">
+                {result("overview.suggestedFix")}
+              </p>
+              <p className="break-words">{finding.suggestedFix}</p>
+            </div>
+          ) : null}
+          {/* The tests tile at the top of the tab dates the last check: a finding of that day repeats no date
+              (the date of the tile opens the results of that check). An older finding has its date,
+              with a word, and the date is the link to its check. */}
+          {sameDayAsTile(checkedAt) ? null : (
+            <p className="text-xs">
+              <SeoSource observationId={finding.observationId} workspace={data}>
+                {result("overview.checkedOn")}{" "}
+                <SeoDate report value={checkedAt} day />
+              </SeoSource>
+            </p>
+          )}
+          {isDismissed ? (
+            <p className="text-xs">{result("actions.dismissed.chip")}</p>
+          ) : null}
+          {isDismissed ? (
+            <SeoDismissalReason
+              reason={reason}
+              canEdit={canEdit}
+              pending={model.pending}
+              onSave={(nextReason) =>
+                model.setReviewDismissed(
+                  findingReviewTargets(finding),
+                  true,
+                  result("actions.dismissed.reasonSaved"),
+                  nextReason,
+                )
+              }
+            />
+          ) : null}
+          {canEdit ? (
+            // A quiet word under the evidence: the open row's own content is what the check found.
+            <Button
+              size="sm"
+              variant="link"
+              className="text-muted-foreground px-0"
+              loading={model.pending}
+              onClick={() =>
+                void model.setReviewDismissed(
+                  findingReviewTargets(finding),
+                  !isDismissed,
+                )
+              }
+            >
+              {isDismissed
+                ? result("actions.dismissed.restore")
+                : result("actions.dismiss")}
+            </Button>
+          ) : null}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+/**
  * One row per issue, each opening its evidence: on the Overview tab, and in an action's dialog for the issues
  * the action fixes. A row dismisses its own findings only: the action that fixes them stays.
  */
@@ -64,31 +259,6 @@ export function SeoFindingList({
   /** Omit outer holder frame when embedded inside a shared unified queue card. */
   embedded?: boolean;
 }) {
-  const result = useSeoResultTranslations("App.Seo");
-  const { data } = model;
-  const reviewDismissals = seoReviewDismissals(data);
-  const sameDayAsTile = useSeoTileDay(data);
-  const { canEdit } = data.availableActions;
-  // The check's own time; its rows may carry later times per device.
-  const checkedAt = (finding: Parameters<typeof seoCheckedAt>[1]) =>
-    seoCheckedAt(data, finding);
-  // Every device of the row dismissed: the row says so, and offers its Restore.
-  const gone = (finding: SeoFinding) =>
-    finding.findingIds.every((id) =>
-      reviewDismissals.has({
-        kind: "finding",
-        observationId: finding.observationId,
-        targetId: id,
-      }),
-    );
-  const dismissalReason = (finding: SeoFinding) =>
-    seoFindingDismissalReason(reviewDismissals, finding);
-  function dismiss(finding: SeoFinding) {
-    return model.setReviewDismissed(
-      findingReviewTargets(finding),
-      !gone(finding),
-    );
-  }
   return (
     <ul
       className={cn(
@@ -96,150 +266,15 @@ export function SeoFindingList({
         "stagger divide-y [--stagger-step:40ms]",
       )}
     >
-      {findings.map((finding) => {
-        const affectedUrl = finding.relatedPageUrl ?? finding.pageUrl;
-        // A test name alone reads like a pass, so the row says it is an issue.
-        return (
-          <li key={seoIssueKey(finding)}>
-            <details className="group text-sm">
-              <summary className="focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start sm:grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 rounded-sm px-4 py-2.5 group-open:pb-1 focus-visible:ring-2 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-                {/* Plain wrap, as an action title: balanced lines ended the first line at half the row. */}
-                <h3 className="font-medium text-wrap break-words">
-                  {/* The same words start every row: they are quiet, the name of the check is the bright part. */}
-                  {result.rich("overview.failedCheck", {
-                    name: checkName(finding.title),
-                    prefix: quietPrefix,
-                  })}
-                </h3>
-                {/* On a phone the impact label is the row's last line: beside the title it broke the title
-                          into three lines. The open row has it under its page link there, so the lines keep the
-                          order of the closed row: title, page, impact. */}
-                <span className="flex flex-wrap items-center gap-1.5 max-sm:col-start-1 max-sm:row-start-3 max-sm:group-open:hidden">
-                  {badgeLabel ? (
-                    <Badge variant="outline" className="text-xs font-normal">
-                      {badgeLabel}
-                    </Badge>
-                  ) : null}
-                  <SeoSeverity severity={finding.severity} />
-                </span>
-                <ChevronDown
-                  aria-hidden
-                  className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
-                />
-                <span className="text-muted-foreground col-span-2 text-xs [overflow-wrap:anywhere] max-sm:truncate sm:col-span-3">
-                  {/* Both devices is the usual case and says nothing; one device does. */}
-                  {finding.devices.length === 1
-                    ? result(`analysis.${finding.devices[0]}`)
-                    : null}
-                  {/* The open row has the link to the page. */}
-                  <span className="group-open:hidden">
-                    {finding.devices.length === 1 ? " · " : null}
-                    {seoPageLabel(data, affectedUrl) ??
-                      seoPageName(
-                        affectedUrl,
-                        seoSiteUrl(data),
-                        result("pages.home"),
-                      )}
-                  </span>
-                </span>
-              </summary>
-              <div className="text-muted-foreground space-y-3 px-4 pb-3">
-                {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
-                <div className="flex flex-col items-start gap-0.5">
-                  {showPage ? (
-                    <SeoPageLink
-                      url={finding.pageUrl}
-                      site={seoSiteUrl(data)}
-                      label={seoPageLabel(data, finding.pageUrl)}
-                      quiet
-                    />
-                  ) : null}
-                  <span className="flex flex-wrap items-center gap-1.5 sm:hidden">
-                    {badgeLabel ? (
-                      <Badge variant="outline" className="text-xs font-normal">
-                        {badgeLabel}
-                      </Badge>
-                    ) : null}
-                    <SeoSeverity severity={finding.severity} />
-                  </span>
-                </div>
-                {finding.relatedPageUrl ? (
-                  <div className="space-y-1">
-                    <p className="text-xs">
-                      {result("overview.relatedFindingPage")}
-                    </p>
-                    <SeoPageLink url={finding.relatedPageUrl} />
-                  </div>
-                ) : null}
-                {finding.visibility === "PRIVATE" ? (
-                  <p className="text-xs">{result("overview.privateFinding")}</p>
-                ) : null}
-                <ul className="list-disc space-y-1 ps-4">
-                  {finding.evidence.map((evidence, index) => (
-                    <li key={`${index}:${evidence}`} className="break-words">
-                      {evidence}
-                    </li>
-                  ))}
-                </ul>
-                {finding.suggestedFix ? (
-                  <div className="space-y-1">
-                    <p className="text-foreground font-medium">
-                      {result("overview.suggestedFix")}
-                    </p>
-                    <p className="break-words">{finding.suggestedFix}</p>
-                  </div>
-                ) : null}
-                {/* The tests tile at the top of the tab dates the last check: a finding of that day repeats no date
-                          (the date of the tile opens the results of that check). An older finding has its date,
-                          with a word, and the date is the link to its check. */}
-                {sameDayAsTile(checkedAt(finding)) ? null : (
-                  <p className="text-xs">
-                    <SeoSource
-                      observationId={finding.observationId}
-                      workspace={data}
-                    >
-                      {result("overview.checkedOn")}{" "}
-                      <SeoDate report value={checkedAt(finding)} day />
-                    </SeoSource>
-                  </p>
-                )}
-                {gone(finding) ? (
-                  <p className="text-xs">{result("actions.dismissed.chip")}</p>
-                ) : null}
-                {gone(finding) ? (
-                  <SeoDismissalReason
-                    reason={dismissalReason(finding)}
-                    canEdit={canEdit}
-                    pending={model.pending}
-                    onSave={(reason) =>
-                      model.setReviewDismissed(
-                        findingReviewTargets(finding),
-                        true,
-                        result("actions.dismissed.reasonSaved"),
-                        reason,
-                      )
-                    }
-                  />
-                ) : null}
-                {canEdit ? (
-                  // A quiet word under the evidence: the open row's own content is what the check found.
-                  <Button
-                    size="sm"
-                    variant="link"
-                    className="text-muted-foreground px-0"
-                    loading={model.pending}
-                    onClick={() => void dismiss(finding)}
-                  >
-                    {gone(finding)
-                      ? result("actions.dismissed.restore")
-                      : result("actions.dismiss")}
-                  </Button>
-                ) : null}
-              </div>
-            </details>
-          </li>
-        );
-      })}
+      {findings.map((finding) => (
+        <SeoFindingRow
+          key={seoIssueKey(finding)}
+          model={model}
+          finding={finding}
+          showPage={showPage}
+          badgeLabel={badgeLabel}
+        />
+      ))}
     </ul>
   );
 }
@@ -257,7 +292,10 @@ function findingReviewTargets(finding: SeoFinding) {
   };
 }
 
-type SeoFinding = ReturnType<typeof seoOverviewModel>["issues"][number];
+export type SeoOverviewFinding = ReturnType<
+  typeof seoOverviewModel
+>["issues"][number];
+type SeoFinding = SeoOverviewFinding;
 
 /** Splits current unplanned findings, earlier-check findings, and dismissed rows for Site health and Actions. */
 export function seoHealthFindings(

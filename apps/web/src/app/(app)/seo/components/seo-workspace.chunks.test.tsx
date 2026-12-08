@@ -86,6 +86,10 @@ function mockChunks() {
     await chunks.load("actions");
     return { SeoActions: () => <p>Actions content</p> };
   });
+  vi.doMock("./seo-site-health-tab", async () => {
+    await chunks.load("health");
+    return { SeoSiteHealthTab: () => <p>Site health content</p> };
+  });
   // The other dialogs, as light stubs: the reader's first reach for a control loads them all.
   vi.doMock("./seo-brief-dialog", () => ({ SeoBriefDialog: () => null }));
   vi.doMock("./seo-edit-dialog", () => ({ SeoEditDialog: () => null }));

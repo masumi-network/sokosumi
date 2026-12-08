@@ -4,6 +4,7 @@ import type {
   ProjectSeoAction,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
+import { seoIssueKey } from "@sokosumi/utils";
 import { ArrowRight, Play, Plug, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
@@ -15,7 +16,10 @@ import {
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { SeoActionWorklist } from "./seo-action-worklist";
+import {
+  SeoActionWorklist,
+  type SeoWorklistFindingItem,
+} from "./seo-action-worklist";
 import { SeoActionsPageFilter } from "./seo-actions-page-filter";
 import {
   SEO_UNIFIED_QUEUE_CATEGORIES,
@@ -31,11 +35,7 @@ import { SeoCurrentDiscoveryActions } from "./seo-audit-discovery";
 import { SeoContentActionRows } from "./seo-content-action-rows";
 import { contentPlanningIdeas } from "./seo-content-planning-model";
 import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
-import {
-  SeoDismissedFindings,
-  SeoFindingList,
-  seoHealthFindings,
-} from "./seo-overview";
+import { SeoDismissedFindings, seoHealthFindings } from "./seo-overview";
 import { seoActionBucket, type seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanFirstWave } from "./seo-plan-first-wave";
 import {
@@ -341,11 +341,6 @@ export function SeoActionsUnified({
       : worklistActions.length > 0 || worklistEvidence.length > 0;
   const hasDismissedWorklist =
     dismissedActions.length > 0 || dismissedEvidence.length > 0;
-  const mountWorklist =
-    (showWorklist && hasVisibleWorklistRows) ||
-    (activeCategory === "all" && hasDismissedWorklist) ||
-    Boolean(model.shownAction);
-
   const visibleUnplanned =
     activeCategory === "all"
       ? filteredUnplanned
@@ -360,6 +355,25 @@ export function SeoActionsUnified({
       : activeCategory === "high"
         ? filteredHighEarlier
         : [];
+  const worklistFindings: SeoWorklistFindingItem[] = [
+    ...visibleUnplanned.map((finding) => ({
+      kind: "finding" as const,
+      key: `unplanned:${seoIssueKey(finding)}`,
+      finding,
+    })),
+    ...visibleEarlier.map((finding) => ({
+      kind: "finding" as const,
+      key: `earlier:${seoIssueKey(finding)}`,
+      finding,
+      badgeLabel: t("actions.queue.stillOpenBadge"),
+      isEarlier: true,
+    })),
+  ];
+  const mountWorklist =
+    (showWorklist && hasVisibleWorklistRows) ||
+    worklistFindings.length > 0 ||
+    (activeCategory === "all" && hasDismissedWorklist) ||
+    Boolean(model.shownAction);
   const visibleContentPlans =
     activeCategory === "all" || activeCategory === "content"
       ? filteredContentPlans
@@ -425,13 +439,6 @@ export function SeoActionsUnified({
         </div>
       ) : null}
 
-      <SeoActionsPageFilter
-        options={pageFilterOptions}
-        totalCount={totalQueueCount}
-        selectedPageUrl={effectivePageUrl}
-        onSelect={setSelectedPageUrl}
-      />
-
       {speed.hasIssues ? <SeoSiteSpeed workspace={model.data} /> : null}
 
       <SeoSection
@@ -440,42 +447,65 @@ export function SeoActionsUnified({
         actions={overview.actions.length ? csv : undefined}
         titleHidden={isTrulyEmpty}
       >
-        {visibleCategories.length > 1 ? (
-          <div
-            data-testid="seo-actions-category-filter"
-            className="flex min-w-0 px-2"
-          >
-            <fieldset
-              className={cn(
-                SEGMENTED_CONTROL_CLASS_NAME,
-                "scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
-              )}
-            >
-              <legend className="sr-only">
-                {t("actions.queue.filterLabel")}
-              </legend>
-              {visibleCategories.map((category) => {
-                const active = activeCategory === category;
-                return (
-                  <button
-                    key={category}
-                    type="button"
-                    aria-pressed={active}
-                    data-state={active ? "on" : "off"}
-                    className={cn(
-                      SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                      "flex-none max-sm:h-10",
-                    )}
-                    onClick={() => setSelectedCategory(category)}
-                  >
-                    <span>{t(`actions.queue.categories.${category}`)}</span>
-                    <span className="text-muted-foreground text-xs tabular-nums">
-                      {categoryCounts[category]}
-                    </span>
-                  </button>
-                );
-              })}
-            </fieldset>
+        {visibleCategories.length > 1 || pageFilterOptions.length > 0 ? (
+          <div className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-2")}>
+            {visibleCategories.length > 1 ? (
+              <div
+                data-testid="seo-actions-category-filter"
+                className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5"
+              >
+                <span className="text-muted-foreground shrink-0 text-xs font-medium sm:w-16">
+                  {t("actions.queue.categoryLabel")}
+                </span>
+                <fieldset
+                  className={cn(
+                    SEGMENTED_CONTROL_CLASS_NAME,
+                    "scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+                  )}
+                >
+                  <legend className="sr-only">
+                    {t("actions.queue.filterLabel")}
+                  </legend>
+                  {visibleCategories.map((category) => {
+                    const active = activeCategory === category;
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        aria-pressed={active}
+                        data-state={active ? "on" : "off"}
+                        className={cn(
+                          SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                          "flex-none max-sm:h-10",
+                        )}
+                        onClick={() => setSelectedCategory(category)}
+                      >
+                        <span>{t(`actions.queue.categories.${category}`)}</span>
+                        <span className="text-muted-foreground text-xs tabular-nums">
+                          {categoryCounts[category]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              </div>
+            ) : null}
+
+            {pageFilterOptions.length > 0 ? (
+              <div
+                className={cn(
+                  visibleCategories.length > 1 && "border-border border-t pt-2",
+                )}
+              >
+                <SeoActionsPageFilter
+                  options={pageFilterOptions}
+                  totalCount={totalQueueCount}
+                  selectedPageUrl={effectivePageUrl}
+                  onSelect={setSelectedPageUrl}
+                  label={t("actions.queue.pageLabel")}
+                />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -492,43 +522,6 @@ export function SeoActionsUnified({
           />
         ) : null}
 
-        {mountWorklist ? (
-          <SeoActionWorklist
-            actions={showWorklist ? worklistActions : []}
-            dialogActions={overview.actions}
-            dismissed={activeCategory === "all" ? dismissedActions : []}
-            dismissedEvidence={
-              activeCategory === "all" ? dismissedEvidence : []
-            }
-            evidence={showWorklist ? worklistEvidence : []}
-            externalFilter={worklistFilter}
-            hideFilterBar
-            isExperiment={overview.isExperiment}
-            severity={overview.actionSeverity}
-            model={model}
-          />
-        ) : null}
-
-        {visibleUnplanned.length > 0 || visibleEarlier.length > 0 ? (
-          <div className={cn(HOLDER_ITEM_CLASS, "divide-y")}>
-            {visibleUnplanned.length > 0 ? (
-              <SeoFindingList
-                model={model}
-                findings={visibleUnplanned}
-                embedded
-              />
-            ) : null}
-            {visibleEarlier.length > 0 ? (
-              <SeoFindingList
-                model={model}
-                findings={visibleEarlier}
-                badgeLabel={t("actions.queue.stillOpenBadge")}
-                embedded
-              />
-            ) : null}
-          </div>
-        ) : null}
-
         {visibleContentPlans.length > 0 || visibleSeasonalIdeas.length > 0 ? (
           <SeoContentActionRows
             model={model}
@@ -543,6 +536,24 @@ export function SeoActionsUnified({
             crawlItems={visibleCrawlItems}
             researchItems={visibleResearchItems}
             onOpenSiteHealth={onOpenSiteHealth}
+          />
+        ) : null}
+
+        {mountWorklist ? (
+          <SeoActionWorklist
+            actions={showWorklist ? worklistActions : []}
+            dialogActions={overview.actions}
+            dismissed={activeCategory === "all" ? dismissedActions : []}
+            dismissedEvidence={
+              activeCategory === "all" ? dismissedEvidence : []
+            }
+            evidence={showWorklist ? worklistEvidence : []}
+            findings={worklistFindings}
+            externalFilter={worklistFilter}
+            hideFilterBar
+            isExperiment={overview.isExperiment}
+            severity={overview.actionSeverity}
+            model={model}
           />
         ) : null}
 

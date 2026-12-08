@@ -10,10 +10,10 @@ import { seoSiteSpeedRows } from "./seo-speed-model";
 export const SEO_UNIFIED_QUEUE_CATEGORIES = [
   "all",
   "plan",
-  "high",
-  "earlier",
   "content",
+  "high",
   "site",
+  "earlier",
   "other",
 ] as const;
 

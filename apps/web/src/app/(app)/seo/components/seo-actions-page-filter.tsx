@@ -13,20 +13,31 @@ export interface SeoActionsPageFilterProps {
   totalCount: number;
   selectedPageUrl: string | null;
   onSelect: (pageUrl: string | null) => void;
+  /** Optional inline row label when embedded inside the unified queue filter bar. */
+  label?: string;
 }
 
-/** Compact horizontal per-page filter pills above the unified Fixes & actions queue. */
+/** Compact horizontal per-page filter pills inside the unified Fixes & actions filter toolbar. */
 export function SeoActionsPageFilter({
   options,
   totalCount,
   selectedPageUrl,
   onSelect,
+  label,
 }: SeoActionsPageFilterProps) {
   const t = useTranslations("App.Seo");
   if (!options.length) return null;
 
   return (
-    <div data-testid="seo-actions-page-filter" className="flex min-w-0">
+    <div
+      data-testid="seo-actions-page-filter"
+      className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5"
+    >
+      {label ? (
+        <span className="text-muted-foreground shrink-0 text-xs font-medium sm:w-16">
+          {label}
+        </span>
+      ) : null}
       <fieldset
         className={cn(
           SEGMENTED_CONTROL_CLASS_NAME,

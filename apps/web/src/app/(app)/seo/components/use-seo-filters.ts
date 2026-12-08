@@ -20,17 +20,18 @@ import { SEO_SEARCH_TYPES, SEO_TRAFFIC_CHANNELS } from "./seo-traffic-model";
 import { seoFilterDayValid } from "./seo-workspace-selection";
 
 // Old tab names in saved links open the tab that now holds their content.
-// Keep raw `"health"` distinct so legacy `?tab=health` lands directly on Actions -> Site health.
-const parseAsSeoTab = createParser<SeoTab | "health">({
-  parse: (value) => (value === "health" ? "health" : seoTab(value)),
-  serialize: (tab) => (tab === "health" ? "actions" : tab),
+const parseAsSeoTab = createParser<SeoTab>({
+  parse: seoTab,
+  serialize: (tab) => tab,
 });
 
-// Keep legacy `?actions=content` working by opening Fixes & actions pre-filtered to Content.
-const parseAsSeoActionSection = createParser<SeoActionSection | "content">({
+// Keep legacy `?actions=content` (pre-filtered Content queue) and `?actions=health` (top-level Site health tab) working.
+const parseAsSeoActionSection = createParser<
+  SeoActionSection | "content" | "health"
+>({
   parse: (value) =>
-    value === "content"
-      ? "content"
+    value === "content" || value === "health"
+      ? value
       : (SEO_ACTION_SECTIONS as readonly string[]).includes(value)
         ? (value as SeoActionSection)
         : null,
@@ -70,19 +71,24 @@ export function useSeoFilters(onLeaveActions: () => void) {
     },
     { history: "push" },
   );
-  // Support legacy `?tab=rankings&rankings=competitors|serp|ideas|keywords` and `?tab=health` links seamlessly.
-  const legacyHealthTab = urlFilters.tab === "health";
-  const baseTab: SeoTab =
-    urlFilters.tab === "health" ? "actions" : urlFilters.tab;
+  // Support legacy `?tab=rankings&rankings=competitors|serp|ideas|keywords` and `?tab=actions&actions=health` links seamlessly.
+  const legacyHealthAction =
+    urlFilters.tab === "actions" && urlFilters.actions === "health";
   const legacyCompetitorTab =
-    baseTab === "keywords" &&
+    urlFilters.tab === "keywords" &&
     (urlFilters.rankings === "competitors" || urlFilters.rankings === "serp");
-  const resolvedTab: SeoTab = legacyCompetitorTab ? "competitors" : baseTab;
+  const resolvedTab: SeoTab = legacyHealthAction
+    ? "health"
+    : legacyCompetitorTab
+      ? "competitors"
+      : urlFilters.tab;
   const legacyContentActions = urlFilters.actions === "content";
   const resolvedActions: SeoActionSection | null =
     urlFilters.actions === "content"
       ? "fixes"
-      : (urlFilters.actions ?? (legacyHealthTab ? "health" : null));
+      : urlFilters.actions === "health"
+        ? null
+        : urlFilters.actions;
   const resolvedKeywords =
     urlFilters.keywords ??
     (urlFilters.rankings === "ideas"
@@ -127,7 +133,11 @@ export function useSeoFilters(onLeaveActions: () => void) {
             ...(values.tab !== "traffic"
               ? { searchType: null, channel: null }
               : {}),
-            ...(values.tab !== "actions" ? { focus: null, actions: null } : {}),
+            ...(values.tab !== "actions"
+              ? { focus: null, actions: null }
+              : values.actions === undefined && urlFilters.actions === "health"
+                ? { actions: null }
+                : {}),
             ...(values.tab !== "keywords"
               ? { keywords: null, keywordStatus: null }
               : {}),

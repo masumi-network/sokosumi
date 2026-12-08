@@ -14697,7 +14697,11 @@
         "traffic": "Tráfico",
         "rankings": "Posiciones",
         "keywords": "Palabras clave",
-        "competitors": "Competidores"
+        "competitors": "Competidores",
+        "health": "Estado del sitio"
+      },
+      "health": {
+        "intro": "Velocidad, cobertura de rastreo, páginas seguidas y diagnósticos de auditoría. Las comprobaciones fallidas también aparecen en Acciones."
       },
       "overview": {
         "privateFinding": "Solo tú puedes ver este hallazgo.",
@@ -15488,6 +15492,8 @@
           "title": "Qué corregir y mejorar",
           "description": "Pasos prioritarios del plan, problemas abiertos, oportunidades de contenido y comprobaciones de rastreo en una sola lista.",
           "filterLabel": "Filtrar acciones por categoría",
+          "categoryLabel": "Categoría",
+          "pageLabel": "Página",
           "categories": {
             "all": "Todas",
             "plan": "Plan prioritario",

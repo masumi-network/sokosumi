@@ -14697,7 +14697,11 @@
         "traffic": "Traffic",
         "rankings": "Rankings",
         "keywords": "Keywords",
-        "competitors": "Competitors"
+        "competitors": "Competitors",
+        "health": "Site health"
+      },
+      "health": {
+        "intro": "Speed, crawl coverage, tracked pages, and audit diagnostics. Failing checks also appear in Actions."
       },
       "overview": {
         "privateFinding": "Only you can see this finding.",
@@ -15488,6 +15492,8 @@
           "title": "What to fix & improve",
           "description": "Priority plan steps, open issues, content opportunities, and crawl checks in one list.",
           "filterLabel": "Filter actions by category",
+          "categoryLabel": "Category",
+          "pageLabel": "Page",
           "categories": {
             "all": "All",
             "plan": "Priority plan",

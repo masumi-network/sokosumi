@@ -301,6 +301,28 @@ describe("SeoActionsUnified", () => {
     renderUnified(workspace);
 
     const pageFilter = screen.getByTestId("seo-actions-page-filter");
+    const queueSection = screen
+      .getByRole("heading", { name: "What to fix & improve" })
+      .closest("section")!;
+    // Page filter and category filter both live inside the What to fix & improve section.
+    expect(queueSection).toContainElement(pageFilter);
+    expect(queueSection).toContainElement(
+      screen.getByTestId("seo-actions-category-filter"),
+    );
+
+    // Content rows appear above the unified worklist, and Still open findings share the worklist <ul>.
+    const contentList = screen.getByTestId("seo-content-action-rows");
+    const worklist = screen.getByRole("list", { name: "Actions" });
+    expect(
+      contentList.compareDocumentPosition(worklist) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      within(worklist).getByText("Still open", {
+        selector: "summary [data-slot='badge']",
+      }),
+    ).toBeInTheDocument();
+
     const pageButtons = within(pageFilter).getAllByRole("button");
     // All pages + /pricing (2: content plan + seasonal) + Home page (2: action + earlier) + /features (1: action)
     expect(pageButtons.map((btn) => btn.textContent)).toEqual([

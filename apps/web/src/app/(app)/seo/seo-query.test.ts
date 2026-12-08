@@ -35,8 +35,8 @@ describe("SEO tab in the URL", () => {
     ["rankings", "keywords"],
     ["keywords", "keywords"],
     ["competitors", "competitors"],
-    ["pages", "actions"],
-    ["health", "actions"],
+    ["pages", "health"],
+    ["health", "health"],
     ["traffic", "traffic"],
     ["actions", "actions"],
   ])("opens %s links on the %s tab", (value, tab) => {

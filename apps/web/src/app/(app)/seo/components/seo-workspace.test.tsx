@@ -726,7 +726,7 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace, "?tab=actions");
     expect(screen.getAllByText(/^Suggestion \d$/)).toHaveLength(rows);
-    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
     const measurement = screen.getByText("Title length measured:");
     expect(measurement.closest("details")?.hasAttribute("open")).toBe(open);
   });
@@ -787,7 +787,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(empty, "?tab=actions&actions=health");
     const measurement = await screen.findByText("Title length measured:");
     expect(measurement.closest("details")).not.toHaveAttribute("open");
-    await user.click(screen.getByRole("button", { name: /^Fixes & actions/ }));
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(screen.getAllByText(/^Suggestion \d$/)).toHaveLength(4);
   });
 
@@ -923,20 +923,17 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=health");
-    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Site health" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(
-      screen.getByRole("button", { name: /^Site health/ }),
-    ).toHaveAttribute("aria-pressed", "true");
     // The fix row names the check: an issue row over it would say the same thing twice.
     expect(
       screen.queryByRole("heading", {
         name: "Issue: Markup matches the visible page",
       }),
     ).toBeNull();
-    await user.click(screen.getByRole("button", { name: /^Fixes & actions/ }));
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(
       screen.queryByRole("heading", {
         name: "Issue: Markup matches the visible page",
@@ -1801,7 +1798,7 @@ describe("SEO workspace integration", () => {
     const noteGroup = screen
       .getByRole("heading", { name: "Notes (2)" })
       .closest("details")!;
-    const tabPanel = screen.getByRole("tabpanel", { name: "Actions" });
+    const tabPanel = screen.getByRole("tabpanel", { name: "Site health" });
     expect(tabPanel).toContainElement(noteGroup);
 
     const detailsHeading = screen.getByRole("heading", {
@@ -2662,19 +2659,19 @@ describe("SEO workspace integration", () => {
     expect(
       stops.getByRole("button", { name: /Jan 3.*5 rule issues/ }),
     ).toBeVisible();
-    // Earlier-check findings render inline in Fixes & actions with a "Still open" badge and category filter.
+    // Earlier-check findings live in the unified Fixes & actions worklist with a "Still open" badge and category filter.
     expect(
       screen.queryByRole("heading", { name: /Still open from earlier checks/ }),
     ).toBeNull();
+    const categoryFilter = screen.getByTestId("seo-actions-category-filter");
+    await user.click(
+      within(categoryFilter).getByRole("button", { name: "Still open 2" }),
+    );
     expect(
       screen.getAllByText("Still open", {
         selector: "summary [data-slot='badge']",
       }),
     ).toHaveLength(2);
-    const categoryFilter = screen.getByTestId("seo-actions-category-filter");
-    await user.click(
-      within(categoryFilter).getByRole("button", { name: "Still open 2" }),
-    );
     const queue = screen
       .getByRole("heading", { name: "What to fix & improve" })
       .closest("section")!;
@@ -2682,7 +2679,7 @@ describe("SEO workspace integration", () => {
     expect(queue).toHaveTextContent("Previous finding 2");
     expect(queue).not.toHaveTextContent("Current finding");
     // Site health holds Check details inside Advanced & diagnostics.
-    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
     await user.click(
       within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
         "Advanced & diagnostics",
@@ -2695,7 +2692,7 @@ describe("SEO workspace integration", () => {
     await waitFor(() =>
       expect(screen.getByTestId("seo-summary-issues")).toHaveTextContent(/^2/),
     );
-    await user.click(screen.getByRole("button", { name: /^Fixes & actions/ }));
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(
       screen.queryAllByText("Still open", { selector: "[data-slot='badge']" }),
     ).toHaveLength(0);
@@ -3517,7 +3514,7 @@ describe("SEO workspace integration", () => {
     expect(within(blogRow).queryByRole("heading")).toBeNull();
   });
 
-  it("dates a Health issue row only when its finding is of another day than the tests tile", () => {
+  it("dates a Health issue row only when its finding is of another day than the tests tile", async () => {
     const workspace = seoTestWorkspace();
     const finding = {
       id: "price",
@@ -3573,7 +3570,7 @@ describe("SEO workspace integration", () => {
     expect(screen.getByTestId("seo-summary-tests")).toHaveTextContent(
       "Last check Jan 3, 2026",
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Fixes & actions/ }));
+    await userEvent.click(screen.getByRole("tab", { name: "Actions" }));
     // The finding of the tile's day repeats no date. The older one has its date, with a word that names it.
     const dated = screen.getAllByText("Checked");
     expect(dated).toHaveLength(1);
@@ -6315,8 +6312,7 @@ describe("SEO workspace integration", () => {
     ).toBeNull();
     // Report import is gone: adding a page is the first step without checks.
     expect(screen.queryByRole("button", { name: /import/i })).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "Actions" }));
-    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
     await user.click(screen.getAllByRole("button", { name: "Add a page" })[0]);
     const addPage = screen.getByRole("dialog", { name: "Add a page" });
     expect(addPage).toBeVisible();
@@ -7632,7 +7628,7 @@ describe("SEO workspace integration", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Page details live on Site health.
-    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
     expect(
       screen.getByRole("heading", {
         level: 3,
@@ -7640,7 +7636,7 @@ describe("SEO workspace integration", () => {
       }),
     ).toBeVisible();
     // Non-place strategy actions live on Fixes & actions.
-    await user.click(screen.getByRole("button", { name: /^Fixes & actions/ }));
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(
       await screen.findByRole("heading", {
         name: "What to fix & improve",
@@ -7745,14 +7741,15 @@ describe("SEO workspace integration", () => {
         ?.querySelector("h2")?.parentElement,
     ).toContainElement(screen.getByRole("button", { name: "Export: Actions" }));
     // Check details and Audit research live under Site health inside Advanced & diagnostics.
-    await user.click(within(tab).getByRole("button", { name: /^Site health/ }));
-    const advanced = within(tab).getByTestId("seo-advanced-diagnostics");
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
+    const healthTab = screen.getByRole("tabpanel", { name: "Site health" });
+    const advanced = within(healthTab).getByTestId("seo-advanced-diagnostics");
     expect(advanced).not.toHaveAttribute("open");
     expect(advanced).toContainElement(
-      within(tab).getByTestId("seo-summary-tiles"),
+      within(healthTab).getByTestId("seo-summary-tiles"),
     );
     await user.click(within(advanced).getByText("Advanced & diagnostics"));
-    const research = within(tab)
+    const research = within(healthTab)
       .getByRole("heading", { name: "Audit research" })
       .closest("section");
     const links = within(research!).getByText("Internal links and indexing", {
@@ -7985,14 +7982,14 @@ describe("SEO workspace integration", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(strategy.placesNotes);
-    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
     expect(
       screen.queryByRole("heading", { name: "Strategic planning" }),
     ).toBeNull();
     expect(screen.queryByTestId("seo-strategy-place-notes")).toBeNull();
   });
 
-  it("keeps the Actions tab without actions: the health of the site stands on it", async () => {
+  it("keeps the Actions tab and top-level Site health tab even without actions", async () => {
     const workspace = seoTestWorkspace();
     workspace.actions = [];
     vi.stubGlobal(
@@ -8004,7 +8001,7 @@ describe("SEO workspace integration", () => {
     expect(screen.getByRole("tab", { name: "Keywords" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Competitors" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Actions" })).toBeVisible();
-    expect(screen.queryByRole("tab", { name: "Health" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Site health" })).toBeVisible();
   });
 
   it("hides labels, notes and filters that cannot change anything without paid data", async () => {
@@ -9267,8 +9264,7 @@ describe("SEO workspace integration", () => {
       }),
     ).toBeVisible();
     // The tests tile splits the tests without a result the way the Timeline row of the check does.
-    await userEvent.click(screen.getByRole("tab", { name: "Actions" }));
-    await userEvent.click(screen.getByRole("button", { name: /^Site health/ }));
+    await userEvent.click(screen.getByRole("tab", { name: "Site health" }));
     await userEvent.click(
       within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
         "Advanced & diagnostics",
@@ -9450,7 +9446,7 @@ describe("SEO workspace integration", () => {
       }),
     ).toBeVisible();
     // The page-check summary numbers live under Site health → Advanced & diagnostics.
-    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    await user.click(screen.getByRole("tab", { name: "Site health" }));
     await userEvent.click(
       within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
         "Advanced & diagnostics",

@@ -12,6 +12,7 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useSeoResultFormatter } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 
@@ -117,7 +118,7 @@ export const SEO_COMPETITOR_SECTIONS = ["product", "serp"] as const;
 export type SeoCompetitorSection = (typeof SEO_COMPETITOR_SECTIONS)[number];
 
 /** Sub-sections of the Actions tab. */
-export const SEO_ACTION_SECTIONS = ["fixes", "promotion", "health"] as const;
+export const SEO_ACTION_SECTIONS = ["fixes", "promotion"] as const;
 export type SeoActionSection = (typeof SEO_ACTION_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
@@ -661,6 +662,41 @@ export function SeoNextStepRow({
       <span className="min-w-0 flex-1 font-medium">{children}</span>
       <ChevronRight className={SEO_ROW_ARROW_CLASS} />
     </button>
+  );
+}
+
+const SKELETON_DELAY_MS = 150;
+const SKELETON_ROWS = ["first", "second"] as const;
+
+/**
+ * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
+ * panel's own colour. The short fade keeps a fast load from flashing it.
+ */
+export function SeoTabSkeleton() {
+  const t = useTranslations("App.Seo");
+  return (
+    <div
+      role="status"
+      className={cn(HOLDER_CLASS, "content-in space-y-3")}
+      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
+    >
+      <span className="sr-only">{t("loading")}</span>
+      <Skeleton className="mx-2 mt-1 h-4 w-24" />
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
+        <Skeleton className="h-6 w-48 max-w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+      {SKELETON_ROWS.map((row) => (
+        <div
+          key={row}
+          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
+        >
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      ))}
+    </div>
   );
 }
 

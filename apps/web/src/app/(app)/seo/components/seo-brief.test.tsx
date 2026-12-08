@@ -13,6 +13,7 @@ import {
   SeoBriefDetails,
   SeoBriefSummary,
 } from "./seo-brief-summary";
+import { SeoSiteHealthTab } from "./seo-site-health-tab";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -304,12 +305,15 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
       filters: {
         ...model(fixture).filters,
         pageId: null,
-        actions: "health" as const,
+        tab: "health" as const,
       },
     };
   }
   const { rerender } = render(
-    <SeoActions model={withGoal("sales", [sales, help])} openPage={vi.fn()} />,
+    <SeoSiteHealthTab
+      model={withGoal("sales", [sales, help])}
+      openPage={vi.fn()}
+    />,
     { wrapper },
   );
   // Brief priorities live inside the collapsed Advanced & diagnostics fold on Site health.
@@ -321,7 +325,7 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
   ).toHaveAttribute("href", price.url);
   expect(recommendation().getByText(sales.nextStep)).toBeVisible();
   rerender(
-    <SeoActions
+    <SeoSiteHealthTab
       model={withGoal("support", [help, sales])}
       openPage={vi.fn()}
     />,

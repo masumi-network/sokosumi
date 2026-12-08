@@ -614,6 +614,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       dialog === "brief" ||
       dialog === "analysis" ||
       filters.tab === "actions" ||
+      filters.tab === "health" ||
       (filters.tab === "agent" &&
         (data.actions.length > 0 ||
           data.observations.some((row) => row.planCandidates?.length))),

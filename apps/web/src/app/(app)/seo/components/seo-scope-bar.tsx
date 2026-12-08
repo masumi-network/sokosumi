@@ -45,6 +45,8 @@ const DATED_TABS: Partial<
   // Statistics syncs alone give the filter nothing worth a control: a routine one is no timeline row, and failures fold into one.
   actions: (data) =>
     data.timeline.filter((event) => event.kind !== "metrics").length > 1,
+  health: (data) =>
+    data.timeline.filter((event) => event.kind !== "metrics").length > 1,
 };
 
 /**

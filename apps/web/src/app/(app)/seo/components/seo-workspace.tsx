@@ -3,6 +3,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
+  Activity,
   ArrowUpRight,
   Binoculars,
   Bot,
@@ -30,11 +31,6 @@ import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
 import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
 import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
   SEGMENTED_TABS_LIST_CLASS_NAME,
   Tabs,
@@ -45,6 +41,7 @@ import {
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
+import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoAgentHome } from "./seo-agent-home";
 import { SEO_ASK_BUTTON_CLEARANCE_CLASS, SeoAskButton } from "./seo-ask-button";
 import { seoAuditNameIsHome } from "./seo-audit-name";
@@ -67,7 +64,12 @@ import {
   seoCheckRunning,
   seoRunAction,
 } from "./seo-setup-model";
-import { SeoEmpty, SeoPageLink, SeoTooltip } from "./seo-shared";
+import {
+  SeoEmpty,
+  SeoPageLink,
+  SeoTabSkeleton,
+  SeoTooltip,
+} from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { seoChannelLabel } from "./seo-traffic-model";
 import {
@@ -85,6 +87,7 @@ import {
   SeoImproveDialog,
   SeoPageChangeDialog,
   SeoRankings,
+  SeoSiteHealthTab,
   SeoStatisticsDialog,
   SeoTraffic,
 } from "./seo-workspace-chunks";
@@ -92,57 +95,22 @@ import { SeoWorkspaceMenu } from "./seo-workspace-menu";
 import { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
-/** A load faster than this shows no skeleton at all. */
-const SKELETON_DELAY_MS = 150;
-const SKELETON_ROWS = ["first", "second"] as const;
-
 const SEO_TAB_ICONS: Record<SeoTab, LucideIcon> = {
   agent: Bot,
   actions: ListChecks,
   traffic: ChartLine,
   keywords: ListOrdered,
   competitors: Binoculars,
+  health: Activity,
 };
 
 /**
- * The picture of a tab. A phone has no room for it: four tabs fill the row. All tabs look the same: the brand
+ * The picture of a tab. A phone has no room for it: tabs fill the row. All tabs look the same: the brand
  * colour is for the floating button that opens the agent's chat.
  */
 function TabIcon({ tab }: { tab: SeoTab }) {
   const Icon = SEO_TAB_ICONS[tab];
   return <Icon className="size-4 max-sm:hidden" />;
-}
-
-/**
- * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
- * panel's own colour. The short fade keeps a fast load from flashing it.
- */
-function SeoTabSkeleton() {
-  const t = useTranslations("App.Seo");
-  return (
-    <div
-      role="status"
-      className={cn(HOLDER_CLASS, "content-in space-y-3")}
-      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
-    >
-      <span className="sr-only">{t("loading")}</span>
-      <Skeleton className="mx-2 mt-1 h-4 w-24" />
-      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
-        <Skeleton className="h-6 w-48 max-w-full" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-2/3" />
-      </div>
-      {SKELETON_ROWS.map((row) => (
-        <div
-          key={row}
-          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
-        >
-          <Skeleton className="size-8 shrink-0 rounded-full" />
-          <Skeleton className="h-4 w-2/3" />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export function SeoWorkspace({
@@ -195,6 +163,13 @@ export function SeoWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(
     Boolean(model.filters.from || model.filters.to) && !picked,
   );
+  const [healthJump, setHealthJump] = useState<SeoSiteHealthJumpTarget | null>(
+    null,
+  );
+  const openSiteHealth = (target: SeoSiteHealthJumpTarget) => {
+    setHealthJump(target);
+    void model.setFilters({ tab: "health" });
+  };
   // The tab bar scrolls sideways on a phone; keep the open tab in view.
   const tabBar = useRef<HTMLDivElement>(null);
   const activeTab = model.filters.tab;
@@ -242,13 +217,17 @@ export function SeoWorkspace({
     panel.scrollIntoView({ block: "start" });
   };
   const openPage = (pageId: string) => {
-    // The page in view already: its read stays, so nothing renders again to move the focus.
-    if (pageId === model.filters.pageId && actionsPanel.current) {
+    // The page in view already on Actions: its read stays, so nothing renders again to move the focus.
+    if (
+      activeTab === "actions" &&
+      pageId === model.filters.pageId &&
+      actionsPanel.current
+    ) {
       showActions(actionsPanel.current);
       return;
     }
     pickedPage.current = pageId;
-    void model.setFilters({ pageId, scopeId: null });
+    void model.setFilters({ tab: "actions", pageId, scopeId: null });
   };
   // A new function each render on purpose: React calls it again after each render, so the pick lands with its read.
   const holdActionsPanel = (panel: HTMLDivElement | null) => {
@@ -673,7 +652,7 @@ export function SeoWorkspace({
             <TabsContent value="competitors" className="stagger space-y-6">
               {tabChunk("competitors", <SeoCompetitorsTab model={model} />)}
             </TabsContent>
-            {/* Actions owns Fixes & actions, Promotion, and Site health. */}
+            {/* Actions owns Fixes & actions and Promotion. */}
             <TabsContent
               ref={holdActionsPanel}
               value="actions"
@@ -681,7 +660,19 @@ export function SeoWorkspace({
             >
               {tabChunk(
                 "actions",
-                <SeoActions model={model} openPage={openPage} />,
+                <SeoActions model={model} onOpenSiteHealth={openSiteHealth} />,
+              )}
+            </TabsContent>
+            {/* Site health & diagnostics holds Speed, Crawl, Pages, Page details, and Advanced diagnostics. */}
+            <TabsContent value="health" className="stagger space-y-6">
+              {tabChunk(
+                "health",
+                <SeoSiteHealthTab
+                  model={model}
+                  openPage={openPage}
+                  jumpTarget={healthJump}
+                  onJumpHandled={() => setHealthJump(null)}
+                />,
               )}
             </TabsContent>
           </div>
