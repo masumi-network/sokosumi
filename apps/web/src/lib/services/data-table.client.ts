@@ -15,6 +15,7 @@ import {
   postDriveTables,
   postDriveTablesByIdEnrich,
   postDriveTablesByIdQuery,
+  postDriveTablesByIdRowFromText,
   postDriveTablesByIdRows,
   postDriveTablesByIdUndo,
   postDriveTablesByIdViews,
@@ -107,5 +108,14 @@ export const dataTableService = {
     return (
       await postDriveTablesByIdEnrich({ ...options(), path: { id }, body })
     ).data.data;
+  },
+  async rowFromText(id: string, text: string) {
+    return (
+      await postDriveTablesByIdRowFromText({
+        ...options(),
+        path: { id },
+        body: { text },
+      })
+    ).data.data.values;
   },
 };

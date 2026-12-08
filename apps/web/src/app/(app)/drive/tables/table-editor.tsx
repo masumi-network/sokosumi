@@ -81,6 +81,7 @@ import { tableRows } from "./table-csv";
 import { TableFindReplace } from "./table-find-replace";
 import { columnWidth } from "./table-layout";
 import { createTableMutations, isTableRejection } from "./table-mutations";
+import { TableRowFromText } from "./table-row-from-text";
 import {
   parseTableInput,
   tableError,
@@ -209,6 +210,7 @@ function TableWorkspace({
   const [pending, setPending] = useState(false);
   const [column, setColumn] = useState<TableColumn | "new" | null>(null);
   const [findReplace, setFindReplace] = useState(false);
+  const [rowFromText, setRowFromText] = useState(false);
   const [appendCsv, setAppendCsv] = useState(false);
   const tableMenu = useRef<HTMLButtonElement>(null);
   // The notice's Restore table, which opened the dialog without a Radix
@@ -960,6 +962,11 @@ function TableWorkspace({
               </DropdownMenuItem>
             )}
             {!table.archivedAt && (
+              <DropdownMenuItem onClick={() => setRowFromText(true)}>
+                {t("rowFromText.title")}
+              </DropdownMenuItem>
+            )}
+            {!table.archivedAt && (
               <DropdownMenuItem onClick={() => setAppendCsv(true)}>
                 {t("appendCsv.title")}
               </DropdownMenuItem>
@@ -1373,6 +1380,19 @@ function TableWorkspace({
           onChanged={() => void refresh()}
           onClose={() => setAppendCsv(false)}
           onDone={(count) => toast.success(t("appendCsv.done", { count }))}
+        />
+      )}
+      {rowFromText && (
+        <TableRowFromText
+          table={table}
+          returnFocus={tableMenu}
+          onClose={() => setRowFromText(false)}
+          onDone={() => {
+            void refresh();
+            toast.success(t("rowFromText.done"), {
+              action: { label: t("history"), onClick: openHistory },
+            });
+          }}
         />
       )}
       {findReplace && (
