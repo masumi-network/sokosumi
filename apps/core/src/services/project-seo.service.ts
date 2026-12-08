@@ -684,20 +684,22 @@ export async function getProjectSeoWorkspace(
       };
     }),
   };
+  const productCompetitors = buildSeoProductCompetitors(
+    monitored.strategy,
+    trackedProductCompetitors ?? [],
+  );
   const ranked = withSeoRankings(
-    monitored,
+    {
+      ...monitored,
+      ...(productCompetitors.length || trackedProductCompetitors
+        ? { productCompetitors }
+        : {}),
+    },
     rankSources,
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
-  );
-  const productCompetitors = buildSeoProductCompetitors(
-    ranked.strategy,
-    trackedProductCompetitors ?? [],
   );
   return {
     ...ranked,
     ...(brandTerms ? { brandTerms } : {}),
-    ...(productCompetitors.length || trackedProductCompetitors
-      ? { productCompetitors }
-      : {}),
   };
 }

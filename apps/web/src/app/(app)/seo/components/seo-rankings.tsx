@@ -176,7 +176,34 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
       >
         {section === "competitors" && <SeoProductCompetitors model={model} />}
         {section === "competitors" && (
-          <SeoShareOfVoice shareOfVoice={model.data.shareOfVoice} />
+          <SeoShareOfVoice
+            shareOfVoice={model.data.shareOfVoice}
+            productHosts={
+              new Set(
+                (model.data.productCompetitors ?? []).flatMap((item) => {
+                  if (
+                    item.auditStatus === "not_product" ||
+                    (item.auditStatus !== "product" &&
+                      !item.trackedCompetitorId)
+                  ) {
+                    return [];
+                  }
+                  const host =
+                    item.host ??
+                    (item.websiteUrl
+                      ? (() => {
+                          try {
+                            return new URL(item.websiteUrl).hostname;
+                          } catch {
+                            return null;
+                          }
+                        })()
+                      : null);
+                  return host ? [host.toLowerCase().replace(/^www\./, "")] : [];
+                }),
+              )
+            }
+          />
         )}
         <SeoCompetitors model={model} hideInlineSearch />
       </div>

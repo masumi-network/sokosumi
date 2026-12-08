@@ -116,13 +116,31 @@ export function withSeoRankings(
   };
 }
 
-/** The site is the hosts of the selected pages; the rivals are the confirmed competitors. */
+/** The site is the hosts of the selected pages; the rivals are confirmed search competitors plus verified/tracked product competitors. */
 function shareOfVoice(
   workspace: ProjectSeoWorkspace,
   sources: Source[],
 ): ProjectSeoWorkspace["shareOfVoice"] {
   const pageIds = new Set(workspace.scope.pageIds);
-  const host = (url: string) => new URL(url).hostname;
+  const host = (url: string) => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return null;
+    }
+  };
+  const productRivalHosts = (workspace.productCompetitors ?? []).flatMap(
+    (row) => {
+      if (
+        row.auditStatus === "not_product" ||
+        (row.auditStatus !== "product" && !row.trackedCompetitorId)
+      ) {
+        return [];
+      }
+      const h = row.host ?? (row.websiteUrl ? host(row.websiteUrl) : null);
+      return h ? [h] : [];
+    },
+  );
   const weeks = seoShareOfVoice(
     sources.flatMap(({ data }) =>
       (data.serps ?? []).map((read) => ({
@@ -133,10 +151,19 @@ function shareOfVoice(
     ),
     workspace.pages
       .filter((page) => pageIds.has(page.id))
-      .map((page) => host(page.url)),
-    workspace.competitors
-      .filter((row) => row.role === "competitor" && row.confirmed)
-      .map((row) => host(row.url)),
+      .flatMap((page) => {
+        const h = host(page.url);
+        return h ? [h] : [];
+      }),
+    [
+      ...workspace.competitors
+        .filter((row) => row.role === "competitor" && row.confirmed)
+        .flatMap((row) => {
+          const h = host(row.url);
+          return h ? [h] : [];
+        }),
+      ...productRivalHosts,
+    ],
   );
   return weeks.length ? { ctrSource: SEO_CTR_SOURCE, weeks } : null;
 }

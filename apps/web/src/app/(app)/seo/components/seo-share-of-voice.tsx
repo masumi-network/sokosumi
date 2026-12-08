@@ -2,6 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
@@ -21,8 +22,10 @@ const MIN_BAR_PERCENT = 2;
  */
 export function SeoShareOfVoice({
   shareOfVoice,
+  productHosts,
 }: {
   shareOfVoice: ProjectSeoWorkspace["shareOfVoice"];
+  productHosts?: ReadonlySet<string>;
 }) {
   const t = useTranslations("App.Seo.shareOfVoice");
   const result = useSeoResultTranslations("App.Seo.shareOfVoice");
@@ -54,10 +57,21 @@ export function SeoShareOfVoice({
           >
             <span
               className={
-                row.kind === "site" ? "font-medium" : "text-muted-foreground"
+                row.kind === "site"
+                  ? "font-medium"
+                  : "text-muted-foreground inline-flex flex-wrap items-center gap-1.5"
               }
             >
               <bdi className="break-words">{name(row)}</bdi>
+              {row.kind === "competitor" &&
+              row.domain &&
+              productHosts?.has(
+                row.domain.toLowerCase().replace(/^www\./, ""),
+              ) ? (
+                <Badge variant="outline" className="text-xs font-normal">
+                  {result("productBadge")}
+                </Badge>
+              ) : null}
             </span>
             <span className="text-right tabular-nums">
               {percent(row.share)}

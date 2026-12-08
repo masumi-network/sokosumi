@@ -78,12 +78,19 @@ export function seoAgentBrief(workspace: ProjectSeoWorkspace, now: Date) {
   const competitors = workspace.competitors.filter(
     (row) => row.role === "competitor",
   );
-  // Without paid data the only step is adding known competitors; once one is saved, it is done.
+  const hasProductCompetitors = (workspace.productCompetitors ?? []).some(
+    (row) =>
+      row.auditStatus !== "not_product" &&
+      (row.auditStatus === "product" || Boolean(row.trackedCompetitorId)),
+  );
+  // Without paid data the only step is adding known competitors; once one is saved (or a product competitor is tracked/verified), it is done.
   // With checks off too, a saved competitor can show nothing, so the step would lead nowhere.
   if (
     paidSearch
       ? !competitors.some((row) => row.observationId)
-      : workspace.availableActions.canRequestAnalysis && !competitors.length
+      : workspace.availableActions.canRequestAnalysis &&
+        !competitors.length &&
+        !hasProductCompetitors
   )
     steps.push({ kind: "competitors", available: paidSearch });
   if (canSync && !needsSearch && !analytics.length)

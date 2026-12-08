@@ -100,6 +100,42 @@ export interface MatchedProductCompetitor {
   existingVersion: number | null;
   /** Lowest Google ranking position observed for this product competitor's site, if any. */
   bestRank: number | null;
+  /** Latest-week estimated organic click share from Share of Voice, when measured. */
+  searchClickShare: number | null;
+}
+
+export interface ProductComparisonRow {
+  key: string;
+  name: string;
+  host: string | null;
+  isSite: boolean;
+  estimatedMonthlyVisits: number;
+  trafficShare: number;
+}
+
+export interface ProductCompetitorComparison {
+  siteHost: string | null;
+  sitePriceModel:
+    | NonNullable<
+        NonNullable<ProjectSeoWorkspace["strategy"]>["business"]
+      >["site"]["model"]
+    | null;
+  siteVisits: number | null;
+  totalComparedVisits: number;
+  rows: ProductComparisonRow[];
+}
+
+function normalizeBareHost(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(
+      trimmed.includes("://") ? trimmed : `https://${trimmed}`,
+    );
+    return parsed.hostname.toLowerCase().replace(/^www\./, "") || null;
+  } catch {
+    return trimmed.toLowerCase().replace(/^www\./, "") || null;
+  }
 }
 
 function canonicalCompetitorUrl(url: string): string {
@@ -113,21 +149,121 @@ function canonicalCompetitorUrl(url: string): string {
 }
 
 /**
+ * Computes a side-by-side organic traffic share comparison across the audited site and its verified/tracked
+ * product competitors using stored `strategy.markets.hosts` estimates.
+ */
+export function buildProductCompetitorComparison(
+  workspace: Pick<
+    ProjectSeoWorkspace,
+    "pages" | "productCompetitors" | "strategy"
+  >,
+): ProductCompetitorComparison | null {
+  const products = (workspace.productCompetitors ?? []).filter(
+    (row) => row.auditStatus !== "not_product",
+  );
+  if (!products.length) return null;
+  const siteMarketHost =
+    workspace.strategy?.markets?.hosts.find((row) => row.role === "site") ??
+    null;
+  const siteHost =
+    (siteMarketHost?.host ? normalizeBareHost(siteMarketHost.host) : null) ??
+    (workspace.pages[0]?.url
+      ? normalizeBareHost(workspace.pages[0].url)
+      : null);
+  const siteVisits =
+    siteMarketHost &&
+    typeof siteMarketHost.etv === "number" &&
+    Number.isFinite(siteMarketHost.etv) &&
+    siteMarketHost.etv >= 0
+      ? siteMarketHost.etv
+      : null;
+  const measuredProducts = products.filter(
+    (row) =>
+      typeof row.estimatedMonthlyVisits === "number" &&
+      Number.isFinite(row.estimatedMonthlyVisits) &&
+      row.estimatedMonthlyVisits >= 0,
+  );
+  const totalComparedVisits =
+    (siteVisits ?? 0) +
+    measuredProducts.reduce(
+      (sum, row) => sum + (row.estimatedMonthlyVisits ?? 0),
+      0,
+    );
+  const comparedEntityCount =
+    (siteVisits !== null ? 1 : 0) + measuredProducts.length;
+  const rows: ProductComparisonRow[] = [];
+  // Require at least one measured product rival and two compared entities before computing share percentages.
+  if (
+    measuredProducts.length > 0 &&
+    comparedEntityCount >= 2 &&
+    totalComparedVisits > 0
+  ) {
+    if (siteVisits !== null) {
+      rows.push({
+        key: "site",
+        name: siteHost ?? "",
+        host: siteHost,
+        isSite: true,
+        estimatedMonthlyVisits: siteVisits,
+        trafficShare: siteVisits / totalComparedVisits,
+      });
+    }
+    const sortedProducts = [...measuredProducts].sort(
+      (a, b) =>
+        (b.estimatedMonthlyVisits ?? 0) - (a.estimatedMonthlyVisits ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
+    for (const item of sortedProducts) {
+      const visits = item.estimatedMonthlyVisits ?? 0;
+      const host = item.host
+        ? normalizeBareHost(item.host)
+        : item.websiteUrl
+          ? normalizeBareHost(item.websiteUrl)
+          : null;
+      rows.push({
+        key: item.id,
+        name: item.name,
+        host,
+        isSite: false,
+        estimatedMonthlyVisits: visits,
+        trafficShare: visits / totalComparedVisits,
+      });
+    }
+  }
+  const sitePriceModel = workspace.strategy?.business?.site.model ?? null;
+  if (!rows.length && (!sitePriceModel || sitePriceModel === "unknown")) {
+    return null;
+  }
+  return {
+    siteHost,
+    sitePriceModel,
+    siteVisits,
+    totalComparedVisits,
+    rows,
+  };
+}
+
+/**
  * Matches a project's tracked Product Competitors against the SEO workspace's search competitors by host
- * so each product rival shows whether it is already tracked in SEO and its best observed search rank.
+ * so each product rival shows whether it is already tracked in SEO, its best observed search rank,
+ * and its share of organic search clicks when measured.
  */
 export function matchProductCompetitors(
   productCompetitors: readonly SeoProductCompetitor[],
   seoCompetitors: readonly Competitor[],
+  shareOfVoice?: ProjectSeoWorkspace["shareOfVoice"],
 ): MatchedProductCompetitor[] {
   const byHost = Map.groupBy(
     seoCompetitors.filter((row) => row.role !== "page"),
-    (row) => seoHost(row.url),
+    (row) => normalizeBareHost(row.url) ?? seoHost(row.url),
   );
+  const latestWeek = shareOfVoice?.weeks.at(-1) ?? null;
   return productCompetitors.map((competitor) => {
-    const host =
-      competitor.host ??
-      (competitor.websiteUrl ? seoHost(competitor.websiteUrl) : null);
+    const host = competitor.host
+      ? normalizeBareHost(competitor.host)
+      : competitor.websiteUrl
+        ? normalizeBareHost(competitor.websiteUrl)
+        : null;
     const matches = host ? (byHost.get(host) ?? []) : [];
     const trackedInSeo = matches.some((row) => row.confirmed);
     const canonicalWebsite = competitor.websiteUrl
@@ -143,12 +279,19 @@ export function matchProductCompetitors(
     const ranks = matches.flatMap((row) =>
       row.rank === null ? [] : [row.rank],
     );
+    const shareEntry =
+      host && latestWeek
+        ? latestWeek.competitors.find(
+            (row) => normalizeBareHost(row.domain) === host,
+          )
+        : undefined;
     return {
       competitor,
       host,
       trackedInSeo,
       existingVersion: existingRow ? existingRow.version : null,
       bestRank: ranks.length ? Math.min(...ranks) : null,
+      searchClickShare: shareEntry ? shareEntry.share : null,
     };
   });
 }

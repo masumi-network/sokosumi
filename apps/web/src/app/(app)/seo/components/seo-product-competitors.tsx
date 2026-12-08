@@ -1,6 +1,12 @@
 "use client";
 
-import { ArrowUpRight, BookmarkPlus, Check, Plus } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookmarkPlus,
+  Check,
+  MessageSquare,
+  Plus,
+} from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -10,7 +16,10 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { addCompetitor } from "@/lib/actions/competitors/action";
 import { cn } from "@/lib/utils";
-import { matchProductCompetitors } from "./seo-competitors-model";
+import {
+  buildProductCompetitorComparison,
+  matchProductCompetitors,
+} from "./seo-competitors-model";
 import { SeoRankPill } from "./seo-rank-pill";
 import { SEO_ROW_LIST_CLASS, SeoPageLink, SeoSection } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -22,10 +31,12 @@ const PRICE_MODEL_KEY = {
   "one-time": "competitors.priceModelOneTime",
 } as const;
 
+const MIN_SHARE_BAR_PERCENT = 2;
+
 /**
  * Surfaces direct product competitors discovered by seo-bot and cross-linked with the linked
- * Project's Competitors list, showing verified pricing models, traffic/keyword scale, Google rank,
- * and one-click actions to track in SEO or save to the project's Competitors list.
+ * Project's Competitors list, showing verified pricing models, traffic/keyword scale, search market share,
+ * Google rank, and one-click actions to track in SEO, save to Competitors, or compare with the SEO agent.
  */
 export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
@@ -36,9 +47,21 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
   const competitorsHref = projectId
     ? `/competitors?projectId=${encodeURIComponent(projectId)}`
     : "/competitors";
-  const matched = matchProductCompetitors(raw, model.data.competitors);
+  const comparison = buildProductCompetitorComparison(model.data);
+  const matched = matchProductCompetitors(
+    raw,
+    model.data.competitors,
+    model.data.shareOfVoice,
+  );
   const canEdit = model.data.availableActions.canEdit;
   const priceConflict = model.data.strategy?.business?.conflict ?? null;
+  const canCompareWithAgent = Boolean(model.data.auditId) && matched.length > 0;
+  const percent = (value: number) =>
+    format.number(value, { style: "percent", maximumFractionDigits: 1 });
+  const sitePriceModelKey =
+    comparison?.sitePriceModel && comparison.sitePriceModel !== "unknown"
+      ? PRICE_MODEL_KEY[comparison.sitePriceModel]
+      : null;
 
   async function saveToProjectCompetitors(competitor: (typeof raw)[number]) {
     if (!projectId || savingId) return;
@@ -70,20 +93,116 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
       strong
       actions={
         matched.length > 0 ? (
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <Link href={competitorsHref}>
-              <span>{t("competitors.manageProduct")}</span>
-              <ArrowUpRight className="size-3.5" aria-hidden />
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-1">
+            {canCompareWithAgent ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() =>
+                  model.openChat(t("competitors.productComparePrompt"))
+                }
+              >
+                <MessageSquare className="size-3.5" aria-hidden />
+                <span>{t("competitors.productCompareAction")}</span>
+              </Button>
+            ) : null}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <Link href={competitorsHref}>
+                <span>{t("competitors.manageProduct")}</span>
+                <ArrowUpRight className="size-3.5" aria-hidden />
+              </Link>
+            </Button>
+          </div>
         ) : undefined
       }
     >
+      {comparison && comparison.rows.length > 0 ? (
+        <div
+          data-testid="seo-product-market-comparison"
+          className={cn(HOLDER_ITEM_CLASS, "space-y-3 px-4 py-3 text-sm")}
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-foreground text-xs font-medium">
+              {t("competitors.productMarketShareTitle")}
+            </span>
+            {sitePriceModelKey ? (
+              <span className="text-muted-foreground text-xs">
+                {t("competitors.productSitePricing", {
+                  model: t(sitePriceModelKey),
+                })}
+              </span>
+            ) : null}
+          </div>
+          <ul className="space-y-2">
+            {comparison.rows.map((row) => (
+              <li
+                key={row.key}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-xs"
+              >
+                <span
+                  className={
+                    row.isSite
+                      ? "text-foreground font-medium"
+                      : "text-muted-foreground"
+                  }
+                >
+                  <bdi className="break-words">
+                    {row.isSite ? t("competitors.productYourSite") : row.name}
+                  </bdi>
+                </span>
+                <span className="text-muted-foreground text-right tabular-nums">
+                  <span className="text-foreground font-medium">
+                    {percent(row.trafficShare)}
+                  </span>
+                  {" · "}
+                  {t("competitors.productVisitsPerMonth", {
+                    count: format.number(
+                      Math.round(row.estimatedMonthlyVisits),
+                    ),
+                  })}
+                </span>
+                <span
+                  aria-hidden
+                  className="bg-quaternary col-span-2 block h-1 rounded-full"
+                >
+                  <span
+                    className={
+                      row.isSite
+                        ? "bg-foreground block h-1 rounded-full"
+                        : "bg-chart-5 block h-1 rounded-full"
+                    }
+                    style={{
+                      width: `${row.trafficShare > 0 ? Math.max(MIN_SHARE_BAR_PERCENT, row.trafficShare * 100) : 0}%`,
+                    }}
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground text-xs">
+            {t("competitors.productMarketShareNote")}
+          </p>
+        </div>
+      ) : sitePriceModelKey ? (
+        <p
+          data-testid="seo-product-site-pricing"
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "text-muted-foreground px-4 py-2.5 text-xs",
+          )}
+        >
+          {t("competitors.productSitePricing", {
+            model: t(sitePriceModelKey),
+          })}
+        </p>
+      ) : null}
       {priceConflict ? (
         <p
           data-testid="seo-product-price-conflict"
@@ -101,7 +220,14 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
           className={SEO_ROW_LIST_CLASS}
         >
           {matched.map(
-            ({ competitor, host, trackedInSeo, existingVersion, bestRank }) => {
+            ({
+              competitor,
+              host,
+              trackedInSeo,
+              existingVersion,
+              bestRank,
+              searchClickShare,
+            }) => {
               const priceModelKey =
                 competitor.priceModel && competitor.priceModel !== "unknown"
                   ? PRICE_MODEL_KEY[competitor.priceModel]
@@ -124,6 +250,13 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                 metaParts.push(
                   t("competitors.productKeywordCount", {
                     count: format.number(competitor.keywordCount),
+                  }),
+                );
+              }
+              if (searchClickShare !== null && searchClickShare > 0) {
+                metaParts.push(
+                  t("competitors.productClickShare", {
+                    share: percent(searchClickShare),
                   }),
                 );
               }

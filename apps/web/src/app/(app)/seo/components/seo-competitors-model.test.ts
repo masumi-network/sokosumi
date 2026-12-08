@@ -1,6 +1,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 import {
+  buildProductCompetitorComparison,
   competitorKeywordOptions,
   competitorMatchesSearch,
   competitorPageOptions,
@@ -331,5 +332,143 @@ describe("Search competitor keyword, page, rank, links, and sort filters", () =>
     // Unified search matches ranked keywords as well as URLs.
     expect(competitorMatchesSearch(rows[1], "charge limit")).toBe(true);
     expect(competitorMatchesSearch(rows[0], "unmatched term")).toBe(false);
+  });
+});
+
+describe("buildProductCompetitorComparison", () => {
+  const product = (
+    id: string,
+    name: string,
+    overrides: Partial<
+      NonNullable<ProjectSeoWorkspace["productCompetitors"]>[number]
+    > = {},
+  ): NonNullable<ProjectSeoWorkspace["productCompetitors"]>[number] => ({
+    id,
+    name,
+    host: `${id}.example`,
+    websiteUrl: `https://${id}.example/`,
+    pricingUrl: null,
+    source: "audit",
+    priceModel: "freemium",
+    priceQuote: null,
+    estimatedMonthlyVisits: null,
+    keywordCount: null,
+    trackedCompetitorId: null,
+    auditStatus: "product",
+    ...overrides,
+  });
+
+  it("suppresses a single-entity 100% bar when 0 rivals have visits or only 1 entity has visits", () => {
+    const siteOnly = buildProductCompetitorComparison({
+      pages: [
+        { url: "https://www.Example.COM/" },
+      ] as ProjectSeoWorkspace["pages"],
+      productCompetitors: [
+        product("a", "Alpha", { estimatedMonthlyVisits: null }),
+        product("blog", "Blog", {
+          estimatedMonthlyVisits: 9000,
+          auditStatus: "not_product",
+        }),
+      ],
+      strategy: {
+        business: {
+          site: { model: "one-time", quote: "$14" },
+          competitors: [],
+          conflict: null,
+        },
+        markets: {
+          rows: [],
+          outside: null,
+          siteVisits: true,
+          hosts: [
+            {
+              host: "www.Example.COM",
+              role: "site",
+              etv: 1000,
+              fetchedAt: "2026-12-06",
+              unavailable: false,
+            },
+          ],
+        },
+      } as unknown as ProjectSeoWorkspace["strategy"],
+    });
+    expect(siteOnly?.siteHost).toBe("example.com");
+    expect(siteOnly?.sitePriceModel).toBe("one-time");
+    expect(siteOnly?.rows).toEqual([]);
+
+    const oneRivalOnly = buildProductCompetitorComparison({
+      pages: [{ url: "https://example.com/" }] as ProjectSeoWorkspace["pages"],
+      productCompetitors: [
+        product("a", "Alpha", { estimatedMonthlyVisits: 500 }),
+      ],
+      strategy: null,
+    });
+    expect(oneRivalOnly).toBeNull();
+  });
+
+  it("computes traffic share across site and measured rivals while excluding not_product and normalizing bare hosts", () => {
+    const result = buildProductCompetitorComparison({
+      pages: [{ url: "https://example.com/" }] as ProjectSeoWorkspace["pages"],
+      productCompetitors: [
+        product("a", "Alpha", {
+          host: "www.Alpha.EXAMPLE",
+          estimatedMonthlyVisits: 3000,
+        }),
+        product("blog", "Blog", {
+          estimatedMonthlyVisits: 5000,
+          auditStatus: "not_product",
+        }),
+      ],
+      strategy: {
+        business: {
+          site: { model: "one-time", quote: "$14" },
+          competitors: [],
+          conflict: null,
+        },
+        markets: {
+          rows: [],
+          outside: null,
+          siteVisits: true,
+          hosts: [
+            {
+              host: "www.Example.COM",
+              role: "site",
+              etv: 1000,
+              fetchedAt: "2026-12-06",
+              unavailable: false,
+            },
+          ],
+        },
+      } as unknown as ProjectSeoWorkspace["strategy"],
+    });
+    expect(result?.totalComparedVisits).toBe(4000);
+    expect(result?.rows).toEqual([
+      {
+        key: "site",
+        name: "example.com",
+        host: "example.com",
+        isSite: true,
+        estimatedMonthlyVisits: 1000,
+        trafficShare: 0.25,
+      },
+      {
+        key: "a",
+        name: "Alpha",
+        host: "alpha.example",
+        isSite: false,
+        estimatedMonthlyVisits: 3000,
+        trafficShare: 0.75,
+      },
+    ]);
+
+    const matched = matchProductCompetitors(
+      [product("a", "Alpha", { host: "www.Alpha.EXAMPLE" })],
+      [row("https://alpha.example/page", 2, { confirmed: true })],
+    );
+    expect(matched[0]).toMatchObject({
+      host: "alpha.example",
+      trackedInSeo: true,
+      bestRank: 2,
+    });
   });
 });

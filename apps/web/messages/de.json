@@ -15277,6 +15277,13 @@
         "productNotYetAudited": "Noch nicht geprüft",
         "productVisitsPerMonth": "{count} geschätzte Besuche/Monat",
         "productKeywordCount": "{count} Keywords",
+        "productClickShare": "{share} Klickanteil",
+        "productCompareAction": "Mit Agent vergleichen",
+        "productComparePrompt": "Vergleiche unseren Suchmarktanteil, organischen Traffic, Keywords und Preise mit unseren direkten Produkt-Wettbewerbern und empfiehl die wirksamsten nächsten Schritte.",
+        "productMarketShareTitle": "Geschätzter organischer Suchanteil unter Produkt-Wettbewerbern",
+        "productMarketShareNote": "Basierend auf geschätzten monatlichen organischen Besuchen Ihrer Website und bestätigter Produkt-Wettbewerber.",
+        "productSitePricing": "Ihr Preismodell: {model}",
+        "productYourSite": "Ihre Website",
         "productSavedToast": "{name} zu Wettbewerbern hinzugefügt.",
         "productSaveError": "Wettbewerber konnte nicht gespeichert werden.",
         "priceModelFree": "Kostenlos",
@@ -17286,7 +17293,8 @@
         "method": "Die Schätzung verwendet die übliche Klickrate je Google-Platzierung (Advanced Web Ranking, Juli 2026).",
         "weekly": "Wochenwerte",
         "week": "Woche vom",
-        "siteShare": "Anteil Ihrer Seiten"
+        "siteShare": "Anteil Ihrer Seiten",
+        "productBadge": "Produkt"
       },
       "markets": {
         "title": "Markets to investigate",

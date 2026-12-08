@@ -15277,6 +15277,13 @@
         "productNotYetAudited": "Not yet audited",
         "productVisitsPerMonth": "{count} est. visits/mo",
         "productKeywordCount": "{count} keywords",
+        "productClickShare": "{share} click share",
+        "productCompareAction": "Compare with agent",
+        "productComparePrompt": "Compare our search market share, organic traffic, keywords, and pricing against our direct product competitors and recommend the highest-leverage moves.",
+        "productMarketShareTitle": "Estimated organic search share among product rivals",
+        "productMarketShareNote": "Based on estimated monthly organic visits across your site and verified product competitors.",
+        "productSitePricing": "Your pricing: {model}",
+        "productYourSite": "Your site",
         "productSavedToast": "Saved {name} to competitors.",
         "productSaveError": "Could not save this competitor.",
         "priceModelFree": "Free",
@@ -17286,7 +17293,8 @@
         "method": "Estimates use the usual click rate at each Google position (Advanced Web Ranking, July 2026).",
         "weekly": "Weekly values",
         "week": "Week of",
-        "siteShare": "Your pages' share"
+        "siteShare": "Your pages' share",
+        "productBadge": "Product"
       },
       "markets": {
         "title": "Markets to investigate",

@@ -9,6 +9,7 @@ import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoCompetitors } from "./seo-competitors";
 import { SeoProductCompetitors } from "./seo-product-competitors";
+import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { seoTestStrategy, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
@@ -812,6 +813,7 @@ function ProductCompetitorsHarness({
 describe("SEO product competitors", () => {
   it("renders audit-detected and project-tracked product competitors with pricing, traffic, ranks, and actions", () => {
     const workspace = seoTestWorkspace();
+    workspace.auditId = "audit-123";
     workspace.projectId = "project-123";
     workspace.productCompetitors = [
       {
@@ -899,6 +901,115 @@ describe("SEO product competitors", () => {
     expect(
       within(list).getByRole("button", { name: "Track in SEO" }),
     ).toBeEnabled();
+    // Market share comparison strip compares product rivals' estimated organic traffic share.
+    const comparison = screen.getByTestId("seo-product-market-comparison");
+    expect(
+      within(comparison).getByText(
+        "Estimated organic search share among product rivals",
+      ),
+    ).toBeVisible();
+    expect(within(comparison).getByText("AlDente")).toBeVisible();
+    expect(within(comparison).getByText("CoconutBattery")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Compare with agent/ }),
+    ).toBeEnabled();
+  });
+
+  it("hides Compare with agent without an auditId and shows pricing-only note without empty market-share chart", () => {
+    const workspace = seoTestWorkspace();
+    workspace.auditId = null;
+    workspace.projectId = "project-123";
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: null,
+        source: "project",
+        priceModel: "freemium",
+        priceQuote: null,
+        estimatedMonthlyVisits: null,
+        keywordCount: null,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "unchecked",
+      },
+    ];
+    workspace.strategy = {
+      ...seoTestStrategy(),
+      business: {
+        site: { model: "one-time", quote: "$14" },
+        competitors: [],
+        conflict: null,
+      },
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <ProductCompetitorsHarness workspace={workspace} />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.queryByRole("button", { name: /Compare with agent/ }),
+    ).toBeNull();
+    expect(screen.queryByTestId("seo-product-market-comparison")).toBeNull();
+    expect(screen.getByTestId("seo-product-site-pricing")).toHaveTextContent(
+      "Your pricing: One-time",
+    );
+  });
+
+  it("badges verified product competitors in SeoShareOfVoice", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoShareOfVoice
+          shareOfVoice={{
+            ctrSource: "awr-2026-07",
+            weeks: [
+              {
+                weekStart: "2026-12-01",
+                reads: 5,
+                site: 0.2,
+                competitors: [
+                  { domain: "www.getjuicy.app", share: 0.35 },
+                  { domain: "generic-blog.example", share: 0.15 },
+                ],
+                others: 0.3,
+                unattributed: 0,
+              },
+            ],
+          }}
+          productHosts={new Set(["getjuicy.app"])}
+        />
+      </NextIntlClientProvider>,
+    );
+    const items = screen.getAllByRole("listitem");
+    const juicyItem = items.find((el) =>
+      el.textContent?.includes("www.getjuicy.app"),
+    );
+    const blogItem = items.find((el) =>
+      el.textContent?.includes("generic-blog.example"),
+    );
+    expect(juicyItem).toBeDefined();
+    expect(blogItem).toBeDefined();
+    expect(within(juicyItem!).getByText("Product")).toBeVisible();
+    expect(within(blogItem!).queryByText("Product")).toBeNull();
   });
 
   it("shows a compact empty nudge linking to Competitors when no product competitors are tracked", () => {
