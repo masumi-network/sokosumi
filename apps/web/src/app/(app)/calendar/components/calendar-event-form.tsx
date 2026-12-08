@@ -89,8 +89,8 @@ export interface EventFormProps {
     parse: QuickAddParse | null,
   ) => Promise<void>;
   onClose: () => void;
-  /** Opens the list panel; a pasted list of several lines lands there too. */
-  onList?: (text: string) => void;
+  /** Opens the list panel with what is typed so far; a pasted list of several lines lands there too. */
+  onList?: (text: string, values: EventFormValues) => void;
   className?: string;
 }
 
@@ -314,7 +314,7 @@ export function CalendarEventForm({
                 pasted.split(/\r?\n/).filter((line) => line.trim()).length > 1
               ) {
                 event.preventDefault();
-                onList(pasted);
+                onList(pasted, values);
               }
             }}
             placeholder={t("form.titlePlaceholder")}
@@ -676,7 +676,7 @@ export function CalendarEventForm({
             <button
               className="text-muted-foreground hover:text-foreground me-auto min-h-6 text-start"
               data-testid="calendar-event-list"
-              onClick={() => onList("")}
+              onClick={() => onList("", values)}
               type="button"
             >
               {t("list.open")}

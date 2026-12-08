@@ -2,10 +2,10 @@
 
 import { Check } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
 import { layerStyle } from "@/app/calendar/calendar-model";
 import {
   type ListEvent,
+  type ListState,
   MAX_LIST_LINES,
   parseEventList,
 } from "@/app/calendar/event-list";
@@ -14,16 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-type Outcome = "added" | "failed";
-
 export interface CalendarListFormProps {
-  /** The pasted text it opens with. */
-  initialText: string;
+  list: ListState;
   input: QuickAddInput;
-  /** Makes one own event; true when it was made. */
-  onAdd: (event: ListEvent) => Promise<boolean>;
-  /** Every readable line is in: close and show the first day. */
-  onDone: (firstDate: string) => void;
+  onTextChange: (text: string) => void;
+  /** Writes the lines not yet added, in order. */
+  onAdd: (todo: readonly { key: string; event: ListEvent }[]) => void;
   onBack: () => void;
   className?: string;
 }
@@ -44,18 +40,15 @@ function keysOf(lines: readonly string[]): string[] {
  * button again sends only the lines that failed or are new.
  */
 export function CalendarListForm({
-  initialText,
+  list: { text, outcomes, busy },
   input,
+  onTextChange,
   onAdd,
-  onDone,
   onBack,
   className,
 }: CalendarListFormProps) {
   const t = useTranslations("App.Calendar.list");
   const format = useFormatter();
-  const [text, setText] = useState(initialText);
-  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
-  const [busy, setBusy] = useState(false);
 
   const rows = parseEventList(text, input);
   const keys = keysOf(rows.map((row) => row.line));
@@ -65,14 +58,18 @@ export function CalendarListForm({
       : [],
   );
   const failed = todo.filter(({ key }) => outcomes[key] === "failed").length;
-  const unread = rows.filter((row) => !row.event).length;
+  const skipped = rows.filter((row) => !row.event).length;
   const longList = text.split(/\r?\n/).filter((line) => line.trim()).length;
 
+  // Another year is named, so "Jan 12" never hides which January.
   const day = (date: string) =>
     format.dateTime(new Date(`${date}T12:00:00Z`), {
       weekday: "short",
       day: "numeric",
       month: "short",
+      ...(date.slice(0, 4) === input.today.slice(0, 4)
+        ? {}
+        : { year: "numeric" }),
       timeZone: "UTC",
     });
   function when(event: ListEvent): string {
@@ -81,20 +78,6 @@ export function CalendarListForm({
     if (!event.time) return `${from} · ${t("allDay")}`;
     const clock = `${String(event.time.hour).padStart(2, "0")}:${String(event.time.minute).padStart(2, "0")}`;
     return `${from} · ${format.dateTime(new Date(`${event.date}T${clock}:00Z`), "time", { timeZone: "UTC" })}`;
-  }
-
-  async function addAll() {
-    if (busy || todo.length === 0) return;
-    setBusy(true);
-    const next = { ...outcomes };
-    for (const { key, event } of todo) {
-      next[key] = (await onAdd(event).catch(() => false)) ? "added" : "failed";
-      setOutcomes({ ...next });
-    }
-    setBusy(false);
-    const first = todo.find(({ key }) => next[key] === "added");
-    if (first && todo.every(({ key }) => next[key] === "added"))
-      onDone(first.event.date);
   }
 
   return (
@@ -108,7 +91,7 @@ export function CalendarListForm({
         className="grid gap-3 p-4 text-xs"
         onSubmit={(event) => {
           event.preventDefault();
-          void addAll();
+          if (!busy && todo.length > 0) onAdd(todo);
         }}
       >
         <div className="grid gap-1">
@@ -120,8 +103,10 @@ export function CalendarListForm({
           autoFocus
           className="min-h-24 text-sm"
           data-testid="calendar-list-text"
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => onTextChange(event.target.value)}
           placeholder={t("placeholder")}
+          // The lines are what the running writes are keyed by.
+          readOnly={busy}
           value={text}
         />
         {rows.length > 0 ? (
@@ -155,7 +140,7 @@ export function CalendarListForm({
                         ? outcome === "failed"
                           ? `${when(row.event)} · ${t("notAdded")}`
                           : when(row.event)
-                        : t("noDate")}
+                        : t(row.problem ?? "noDate")}
                     </span>
                   </span>
                   {outcome === "added" ? (
@@ -172,7 +157,7 @@ export function CalendarListForm({
         <p className="text-muted-foreground leading-4" role="status">
           {[
             failed > 0 ? t("failedSummary", { count: failed }) : null,
-            unread > 0 ? t("unreadSummary", { count: unread }) : null,
+            skipped > 0 ? t("unreadSummary", { count: skipped }) : null,
             longList > MAX_LIST_LINES
               ? t("tooMany", { max: MAX_LIST_LINES })
               : null,

@@ -58,6 +58,20 @@ describe("parseEventList", () => {
     });
   });
 
+  it("reads a day before the month even when a time follows", () => {
+    expect(
+      parseEventList("12 Jan 14:00 Board meeting", input)[0]?.event,
+    ).toMatchObject({
+      date: "2027-01-12",
+      time: { hour: 14, minute: 0 },
+      title: "Board meeting",
+    });
+    expect(parseEventList("4-8 Jan Ski week", input)[0]?.event).toMatchObject({
+      date: "2027-01-04",
+      to: "2027-01-08",
+    });
+  });
+
   it("reads a day written with a dot before the month", () => {
     expect(
       parseEventList("12. Jan Board meeting", input)[0]?.event,
@@ -71,6 +85,14 @@ describe("parseEventList", () => {
     expect(parseEventList("3 de marzo Cena", input)[0]?.event).toMatchObject({
       date: "2027-03-03",
       title: "Cena",
+    });
+    // The Spanish example in the hint reads as it says.
+    expect(
+      parseEventList("12 ene 14:00 Reunión del consejo", input)[0]?.event,
+    ).toMatchObject({
+      date: "2027-01-12",
+      time: { hour: 14, minute: 0 },
+      title: "Reunión del consejo",
     });
     // A month word away from a day stays as typed.
     expect(parseEventList("5 Jan Mai Tai night", input)[0]?.event?.title).toBe(
@@ -92,14 +114,36 @@ describe("parseEventList", () => {
 
   it("marks a line without a day it can read, and never guesses one", () => {
     expect(parseEventList("Board meeting", input)).toEqual([
-      { line: "Board meeting", event: null },
+      { line: "Board meeting", event: null, problem: "noDate" },
     ]);
+    // No 30 February written with a month name either.
+    expect(parseEventList("30 Feb Standup", input)[0]?.event).toBeNull();
+    // A stretch that ends before it starts.
+    expect(parseEventList("Jan 8-4 Ski week", input)[0]?.event).toBeNull();
     // Slashes could be day/month or month/day.
     expect(parseEventList("03/04/2027 Review", input)[0]?.event).toBeNull();
     // No 30 February.
     expect(parseEventList("30.2.2027 Review", input)[0]?.event).toBeNull();
     // A repeat is not one day.
     expect(parseEventList("every monday standup", input)[0]?.event).toBeNull();
+  });
+
+  it("keeps a year written after the day", () => {
+    for (const line of ["Jan 5 2028 Kickoff", "5 Jan 2028 Kickoff"])
+      expect(parseEventList(line, input)[0]?.event).toMatchObject({
+        date: "2028-01-05",
+        title: "Kickoff",
+      });
+    expect(
+      parseEventList("29 Feb 2028 Leap party", input)[0]?.event,
+    ).toMatchObject({ date: "2028-02-29" });
+    expect(parseEventList("29 Feb 2027 Nope", input)[0]?.event).toBeNull();
+  });
+
+  it("refuses a stretch of days with a time rather than drop the days", () => {
+    expect(parseEventList("Jan 4-8 14:00 Ski week", input)).toEqual([
+      { line: "Jan 4-8 14:00 Ski week", event: null, problem: "timedRange" },
+    ]);
   });
 
   it("reads weekdays, today and tomorrow like the title line", () => {

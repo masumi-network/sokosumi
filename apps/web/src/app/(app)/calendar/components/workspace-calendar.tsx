@@ -63,7 +63,12 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
-import type { ListEvent } from "@/app/calendar/event-list";
+import {
+  EMPTY_LIST,
+  type ListEvent,
+  type ListOutcome,
+  type ListState,
+} from "@/app/calendar/event-list";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
@@ -163,7 +168,7 @@ type Panel =
       editing: MeetingCalendarItem | null;
       initial: EventFormValues;
     }
-  | { type: "list"; text: string; back: EventFormValues };
+  | { type: "list"; back: EventFormValues };
 
 /** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
 const addressOf = (guest: string) => guest.match(/<([^>]+)>/)?.[1] ?? guest;
@@ -332,6 +337,7 @@ function WorkspaceCalendarView({
   const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
   const formDirty = useRef(false);
+  const [list, setList] = useState<ListState>(EMPTY_LIST);
   // What the popover hangs from: a block, a slot, a button; the middle of the screen without one.
   const anchor = useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
   const anchorTo = (source: Element | DOMRect | null | undefined) => {
@@ -1029,12 +1035,14 @@ function WorkspaceCalendarView({
       `${event.date}T${hour === null ? "00:00" : clock(hour)}`,
       timeZone,
     );
-    const endsAt = zonedDateTimeLocalToUtc(
+    // A timed line lasts an hour, past midnight if it starts late.
+    const endsAt =
       hour === null
-        ? `${addDays(event.to ?? event.date, 1)}T00:00`
-        : `${event.date}T${clock(Math.min(23.99, hour + 1))}`,
-      timeZone,
-    );
+        ? zonedDateTimeLocalToUtc(
+            `${addDays(event.to ?? event.date, 1)}T00:00`,
+            timeZone,
+          )
+        : startsAt && new Date(startsAt.getTime() + 60 * 60 * 1000);
     if (!startsAt || !endsAt) return false;
     const body = {
       connectionId: sokosumiCalendar.id,
@@ -1057,6 +1065,35 @@ function WorkspaceCalendarView({
     if (!eventId) return false;
     showCreated(sokosumiCalendar, eventId, { ...body, link: null });
     return true;
+  }
+
+  /**
+   * Writes a list's lines one by one, each outcome kept in `list`. The run
+   * lives here, not in the panel, so Back, Escape or a closed sheet neither
+   * stops it nor forgets which lines are in.
+   */
+  async function addList(todo: readonly { key: string; event: ListEvent }[]) {
+    setList((current) => ({ ...current, busy: true }));
+    const done: Record<string, ListOutcome> = {};
+    for (const { key, event } of todo) {
+      done[key] = (await addListEvent(event).catch(() => false))
+        ? "added"
+        : "failed";
+      setList((current) => ({
+        ...current,
+        outcomes: { ...current.outcomes, [key]: done[key]! },
+      }));
+    }
+    const first = todo.find(({ key }) => done[key] === "added");
+    if (!first || todo.some(({ key }) => done[key] !== "added")) {
+      setList((current) => ({ ...current, busy: false }));
+      return;
+    }
+    setList(EMPTY_LIST);
+    setPanel((current) => (current?.type === "list" ? null : current));
+    toast.success(t("list.done"));
+    go({ date: first.event.date });
+    router.refresh();
   }
 
   /** Saves the form: an event through the person's own calendar, or a sentence where it belongs. */
@@ -1289,9 +1326,15 @@ function WorkspaceCalendarView({
         entries={items}
         onList={
           sokosumiCalendar
-            ? (text) => {
+            ? (text, values) => {
                 setDraft(null);
-                setPanel({ type: "list", text, back: panel.initial });
+                formDirty.current = false;
+                // A paste replaces the list unless a run is still writing it.
+                if (text)
+                  setList((current) =>
+                    current.busy ? current : { ...current, text },
+                  );
+                setPanel({ type: "list", back: values });
               }
             : undefined
         }
@@ -1304,18 +1347,14 @@ function WorkspaceCalendarView({
     ) : panel?.type === "list" ? (
       <CalendarListForm
         className="bg-transparent"
-        initialText={panel.text}
         input={{ today: todayKey, people, viewerId: currentUserId }}
-        onAdd={addListEvent}
-        onBack={() =>
-          setPanel({ type: "form", editing: null, initial: panel.back })
-        }
-        onDone={(firstDate) => {
-          toast.success(t("list.done"));
-          setPanel(null);
-          go({ date: firstDate });
-          router.refresh();
+        list={list}
+        onAdd={(todo) => void addList(todo)}
+        onBack={() => {
+          formDirty.current = panel.back.title.trim().length > 0;
+          setPanel({ type: "form", editing: null, initial: panel.back });
         }}
+        onTextChange={(text) => setList((current) => ({ ...current, text }))}
       />
     ) : panel?.type === "fold" ? (
       <CalendarFoldPanel
@@ -1739,7 +1778,9 @@ function WorkspaceCalendarView({
               aria-hidden
               className="bg-muted-foreground mx-auto opacity-30 mt-2 block h-1 w-9 rounded-full"
             />
-            <SheetTitle className="sr-only">{t("detail.label")}</SheetTitle>
+            <SheetTitle className="sr-only">
+              {panel?.type === "list" ? t("list.title") : t("detail.label")}
+            </SheetTitle>
             {panelNode}
           </SheetContent>
         </Sheet>

@@ -885,6 +885,129 @@ describe("WorkspaceCalendar", () => {
     });
   });
 
+  describe("list with a Sokosumi calendar", () => {
+    const own = {
+      id: "00000000-0000-4000-8000-000000000000",
+      provider: "sokosumi" as const,
+      name: "Sokosumi calendar",
+      calendarVisibility: "BUSY" as const,
+      hiddenEventCount: 0,
+      status: "CONNECTED" as const,
+      connectedAt: null,
+    };
+    const created = (eventId: string) => ({
+      data: { data: { eventId, link: null } },
+    });
+    const openList = () => {
+      fireEvent.keyDown(document, { key: "c" });
+      fireEvent.click(screen.getByTestId("calendar-event-list"));
+    };
+    const typeList = (value: string) =>
+      fireEvent.change(screen.getByTestId("calendar-list-text"), {
+        target: { value },
+      });
+
+    it("keeps what was typed in New event across the list and Back", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      fireEvent.keyDown(document, { key: "c" });
+      fireEvent.change(screen.getByTestId("calendar-event-title"), {
+        target: { value: "Lunch" },
+      });
+      fireEvent.change(
+        screen.getByPlaceholderText("form.wherePlaceholderOwn"),
+        {
+          target: { value: "Cafe" },
+        },
+      );
+      fireEvent.click(screen.getByTestId("calendar-event-list"));
+      fireEvent.click(screen.getByRole("button", { name: "back" }));
+      expect(screen.getByTestId("calendar-event-title")).toHaveValue("Lunch");
+      expect(
+        screen.getByPlaceholderText("form.wherePlaceholderOwn"),
+      ).toHaveValue("Cafe");
+    });
+
+    it("ends a late line an hour later, past midnight", async () => {
+      postEventMock.mockResolvedValueOnce(created("e1"));
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      openList();
+      typeList("Dec 4 23:30 Night shift");
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalledTimes(1));
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        startsAt: new Date("2026-12-04T23:30:00Z"),
+        endsAt: new Date("2026-12-05T00:30:00Z"),
+        allDay: false,
+      });
+    });
+
+    it("shows the year it will save and never sends a timed stretch", async () => {
+      postEventMock.mockResolvedValueOnce(created("e1"));
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      openList();
+      typeList("Jan 4-8 14:00 Ski week\nJan 12 Board meeting");
+      const rows = within(
+        screen.getByTestId("calendar-list-rows"),
+      ).getAllByRole("listitem");
+      expect(rows[0]).toHaveTextContent("timedRange");
+      expect(rows[1]).toHaveTextContent("2027");
+      expect(screen.getByTestId("calendar-list-add")).toHaveTextContent(
+        'add {"count":1}',
+      );
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalledTimes(1));
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        title: "Board meeting",
+        startsAt: new Date("2027-01-12T00:00:00Z"),
+        allDay: true,
+      });
+    });
+
+    it("keeps a run going when the panel closes, and a reopened list cannot send it twice", async () => {
+      const pending: Array<(value: unknown) => void> = [];
+      postEventMock.mockImplementation(
+        () => new Promise((resolve) => pending.push(resolve)),
+      );
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      openList();
+      typeList("Dec 4 Alpha\nDec 5 Beta");
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() => expect(pending).toHaveLength(1));
+      // Escape closes the panel while the first write is still out.
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByTestId("calendar-list-form")).toBeNull();
+      // Pasting the same list again opens the running list, not a new one.
+      fireEvent.keyDown(document, { key: "c" });
+      fireEvent.paste(screen.getByTestId("calendar-event-title"), {
+        clipboardData: { getData: () => "Dec 4 Alpha\nDec 5 Beta" },
+      });
+      expect(screen.getByTestId("calendar-list-text")).toHaveAttribute(
+        "readonly",
+      );
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      pending.shift()!(created("e1"));
+      await waitFor(() => expect(pending).toHaveLength(1));
+      pending.shift()!(created("e2"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("calendar-list-form")).toBeNull(),
+      );
+      expect(postEventMock).toHaveBeenCalledTimes(2);
+      postEventMock.mockReset();
+    });
+  });
+
   it("offers the list only with a Sokosumi calendar", () => {
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.keyDown(document, { key: "c" });
