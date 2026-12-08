@@ -496,7 +496,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     );
 
     it.each(["absent", "created"])(
-      "closes a checkpoint opened on an absent ledger only while it stays absent (%s)",
+      "closes a checkpoint opened on an absent ledger that stays absent or is created empty (%s)",
       async (kind) => {
         await layout("ready", "mainnet");
         await open();
@@ -504,13 +504,67 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           await sql(
             `CREATE TABLE ${ledger("mainnet")} (LIKE ${ledger("public")} INCLUDING ALL)`,
           );
+        expect(await reconcile(["--close"])).toBe(0);
+        expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it.each(["empty", "added", "replaced", "row", "bound"])(
+      "closes an empty ledger created on an absent one only when it is the sole change (%s)",
+      async (kind) => {
+        await layout(
+          kind === "bound" ? "ready" : "pending",
+          kind === "bound" ? undefined : "mainnet",
+        );
+        if (kind === "bound") await sql(`DELETE FROM ${ledger("mainnet")}`);
+        await open();
+        if (kind === "bound")
+          await sql("CREATE TABLE mainnet.extra(id integer)");
+        else
+          await sql(
+            `CREATE TABLE ${ledger("mainnet")} (LIKE ${ledger("public")} INCLUDING ALL)`,
+          );
+        if (kind === "added")
+          await sql("CREATE TABLE mainnet.extra(id integer)");
+        if (kind === "replaced")
+          await sql(
+            "DROP TABLE mainnet.sentinel; CREATE TABLE mainnet.sentinel(value text)",
+          );
+        if (kind === "row") await attempt(first);
         const before = await takeSnapshot();
-        expect(await reconcile(["--close"])).toBe(kind === "absent" ? 0 : 2);
-        if (kind === "absent") expect(await checkpointRole()).toBeNull();
-        else {
-          expect(await checkpointRole()).toBe("mainnet");
+        const revision = (await placement()).revision;
+        const code = await reconcile(["--close"]);
+        if (kind !== "empty") {
+          expect(code).toBe(kind === "added" || kind === "replaced" ? 1 : 2);
           expect(await takeSnapshot()).toBe(before);
+          expect((await placement()).revision).toBe(revision);
+          expect(await checkpointRole()).toBe("mainnet");
+          return;
         }
+        expect(code).toBe(0);
+        const after = (await placement()).payload;
+        expect(after.checkpoint).toBeNull();
+        expect(after.splitLedgerOids?.mainnet).toBeTruthy();
+        expect(after.receipts.mainnet).toBe("pending");
+        expect(await reconcile(["--close"])).toBe(2);
+        expect(lines.at(-1)).toContain("refused placement pending");
+      },
+      deadline,
+    );
+
+    it(
+      "refuses to close a bound ledger that no longer matches the artifact while its rows are unchanged",
+      async () => {
+        await layout();
+        await migration("network", next, createTable);
+        await open();
+        await migration("network", first, createTable);
+        const before = await takeSnapshot();
+        expect(await reconcile(["--close"])).toBe(2);
+        expect(lines.at(-1)).toContain("L-MISMATCH");
+        expect(await takeSnapshot()).toBe(before);
+        expect(await checkpointRole()).toBe("mainnet");
       },
       deadline,
     );
@@ -692,22 +746,28 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       deadline,
     );
 
-    it(
-      "rolls back a first attempt that created only the ledger table",
-      async () => {
+    it.each(["ledger", "replaced"])(
+      "refuses to roll back over any membership drift before any child, leaving the ledger unchanged (%s)",
+      async (kind) => {
         await layout("ready", "mainnet");
         await open();
         await sql(
           `CREATE TABLE ${ledger("mainnet")} (LIKE ${ledger("public")} INCLUDING ALL)`,
         );
         await attempt(first);
-        expect(await reconcile(["--rolled-back", first])).toBe(0);
+        if (kind === "replaced")
+          await sql(
+            "DROP TABLE mainnet.sentinel; CREATE TABLE mainnet.sentinel(value text)",
+          );
+        const before = await takeSnapshot();
+        const resolve = vi.fn(runResolveChild);
+        expect(await reconcile(["--rolled-back", first], { resolve })).toBe(2);
+        expect(resolve).not.toHaveBeenCalled();
+        expect(await takeSnapshot()).toBe(before);
         expect(await rows(first)).toMatchObject([
-          { finished: false, rolledBack: true },
+          { finished: false, rolledBack: false },
         ]);
-        const after = await placement();
-        expect(after.payload.checkpoint).toBeNull();
-        expect(after.payload.splitLedgerOids?.mainnet).not.toBeNull();
+        expect(await checkpointRole()).toBe("mainnet");
       },
       deadline,
     );
@@ -807,6 +867,28 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         ).toBe(kind === "skipped" ? 2 : 1);
         expect(await checkpointRole()).toBe("mainnet");
         if (kind === "skipped") expect(await takeSnapshot()).toBe(before);
+      },
+      deadline,
+    );
+
+    it.each(["applied", "noop"])(
+      "keeps the checkpoint open unless the rolled-back resolution verifies (%s)",
+      async (kind) => {
+        await failedMainnet();
+        await migration("network", next, createTable);
+        const before = await takeSnapshot();
+        const resolve: typeof runResolveChild = async (options) =>
+          kind === "applied"
+            ? runResolveChild({ ...options, mode: "applied" })
+            : { code: 0, signal: null, output: "", retryable: false };
+        expect(await reconcile(["--rolled-back", next], { resolve })).toBe(1);
+        expect(await checkpointRole()).toBe("mainnet");
+        if (kind === "noop") expect(await takeSnapshot()).toBe(before);
+        else
+          expect(await rows(next)).toMatchObject([
+            { finished: false, rolledBack: true },
+            { finished: true, rolledBack: false },
+          ]);
       },
       deadline,
     );

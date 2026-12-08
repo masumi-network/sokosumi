@@ -47,7 +47,7 @@ function parse(args: readonly string[]): Action | null {
   return null;
 }
 
-// Ends the open step. A rolled-back resolution and a pending moved role may only have created the ledger table.
+// Ends the open step. A ledger-only close and a pending moved role may only have created the ledger table; any drift after a rolled-back resolution fails the reseal.
 async function end(
   db: Client,
   record: Format1,
@@ -141,7 +141,13 @@ async function reconcile(
           (record.splitLedgerOids?.[open.role]
             ? before.state === "L-PENDING" || before.state === "L-EMPTY"
             : before.state === "L-ABSENT");
-        if (!unchanged && before.state !== "L-CURRENT")
+        // A child that died after creating the ledger table on an absent ledger leaves it empty.
+        const ledgerCreated =
+          drifted &&
+          !record.splitLedgerOids?.[open.role] &&
+          before.state === "L-EMPTY" &&
+          before.digest === open.ledger;
+        if (!unchanged && !ledgerCreated && before.state !== "L-CURRENT")
           return [
             2,
             `refused ledger ${before.state}` +
@@ -151,7 +157,7 @@ async function reconcile(
                   ? " digest differs"
                   : ""),
           ] as Outcome;
-        return end(db, record, step, drifted, false);
+        return end(db, record, step, drifted, ledgerCreated);
       }
       if (before.state !== "L-UNFINISHED")
         return [2, `refused ledger ${before.state}`] as Outcome;
@@ -168,22 +174,11 @@ async function reconcile(
           action.name
       )
         return [2, "refused not the next migration"] as Outcome;
-      if (action.kind === "rolled-back" && drifted) {
-        const { added, removed } = await liveMembershipDiff(
-          db,
-          record,
-          open.role,
-        );
-        if (
-          record.splitLedgerOids?.[open.role] ||
-          removed.length ||
-          added.join() !== "_prisma_migrations"
-        )
-          return [
-            2,
-            "refused partial effects: schema membership differs",
-          ] as Outcome;
-      }
+      if (action.kind === "rolled-back" && drifted)
+        return [
+          2,
+          "refused partial effects: schema membership differs",
+        ] as Outcome;
       return { step, before, action };
     },
     (value) => Array.isArray(value) && value[0] === 0,
@@ -215,9 +210,10 @@ async function reconcile(
       const after = await observe(state.record, step.role);
       const settled =
         resolution.kind === "rolled-back"
-          ? after.state === "L-PENDING" ||
-            after.state === "L-EMPTY" ||
-            after.state === "L-CURRENT"
+          ? (after.state === "L-PENDING" ||
+              after.state === "L-EMPTY" ||
+              after.state === "L-CURRENT") &&
+            after.applied === before.applied
           : (after.state === "L-PENDING" || after.state === "L-CURRENT") &&
             after.applied === before.applied + 1;
       if (!settled) return [1, `failed ledger ${after.state}`];
