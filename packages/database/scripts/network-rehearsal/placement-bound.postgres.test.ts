@@ -1223,6 +1223,19 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       await refused(f, run);
     });
 
+    it("refuses a wipe whose caller holds a savepoint", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("SAVEPOINT caller_hold");
+      await refused(
+        f,
+        run,
+        [1, 1, 3, 1],
+        "The wipe requires a top-level transaction.",
+      );
+    });
+
     it.each([
       ["cleanup table", "shared.sync_metadata", "DEFERRED"],
       ["target", "preprod.loose", "IMMEDIATE"],

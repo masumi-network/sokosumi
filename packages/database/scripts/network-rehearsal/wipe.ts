@@ -117,6 +117,7 @@ export async function heapFilenodes(
 /**
  * Flush deferred writes, verify the final snapshot and end the writer's transaction.
  * Every write, including the record step on a table in written, precedes the witness.
+ * Must be called at top level; a caller's savepoint is refused.
  * The final snapshot verifies the identity and heap of each kept relation. It also
  * refuses holdable cursors and deferrable triggers on write-locked relations.
  * After the final statement the sealed transaction cannot write permanent rows or sequences
@@ -129,11 +130,13 @@ export async function wipeWitness(
   written: LockedRelation[],
 ): Promise<void> {
   let committing = false;
+  let verifying = false;
   try {
     await settled(db);
     await db.query("SET CONSTRAINTS ALL IMMEDIATE");
     await requireCatalogNames(db);
     await db.query("SET LOCAL transaction_read_only = on");
+    verifying = true;
     const {
       rows: [row],
     } = await db.query<{
@@ -148,7 +151,8 @@ export async function wipeWitness(
         WHERE ${MINE} AND l.granted AND l.locktype OPERATOR(pg_catalog.=) 'relation'
           AND l.mode OPERATOR(pg_catalog.<>) ALL('{AccessShareLock,RowShareLock}'::pg_catalog.text[]))
       SELECT ${path} AS path, ${relations} AS relations, ${transaction} AS transaction,
-      pg_catalog.current_setting('transaction_read_only') OPERATOR(pg_catalog.=) 'on' AS sealed,
+      pg_catalog.pg_export_snapshot() IS NOT NULL
+        AND pg_catalog.current_setting('transaction_read_only') OPERATOR(pg_catalog.=) 'on' AS sealed,
       EXISTS (SELECT FROM pg_catalog.pg_cursors cur WHERE cur.is_holdable) AS holdable,
       EXISTS (SELECT FROM write_locks l JOIN pg_catalog.pg_trigger t
         ON t.tgrelid OPERATOR(pg_catalog.=) l.relation WHERE t.tgdeferrable) AS deferrable,
@@ -159,6 +163,7 @@ export async function wipeWitness(
        LEFT JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
        WHERE c.oid IS NULL OR (n.nspname OPERATOR(pg_catalog.<>) 'pg_catalog' AND
            c.relkind OPERATOR(pg_catalog.=) ANY('{r,p,v,m,f}'::pg_catalog."char"[]))) AS locks`);
+    verifying = false;
     checkPath(row.path);
     if (row.transaction !== baseline.transaction)
       refuse("The wipe requires the baseline transaction.");
@@ -204,6 +209,13 @@ export async function wipeWitness(
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
+    if (
+      verifying &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "25001"
+    )
+      refuse("The wipe requires a top-level transaction.");
     if (!committing) throw safeError(error, "Could not verify the wipe.");
     if (
       error instanceof Error &&
