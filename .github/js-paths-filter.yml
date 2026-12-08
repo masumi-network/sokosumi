@@ -65,5 +65,6 @@ design-md:
 # and the Xcode project.
 # The candidate import inventory reads all tracked modules in apps, packages,
 # and scripts, including tools and documentation renderers.
+# The committed capture check reads docs and *shots folders.
 ci-config:
-  - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,vitest.config.ts,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj,apps/**,packages/**,scripts/**}"
+  - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,vitest.config.ts,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj,apps/**,packages/**,scripts/**,docs/**,**/docs/**,*shots/**,**/*shots/**}"
