@@ -38,6 +38,10 @@ export type ValueOptionName =
   | "input-json"
   | "input-file"
   | "max-credits"
+  | "resource"
+  | "method"
+  | "idempotency-key"
+  | "agent-id"
   | "vendor-id"
   | "workspace-id"
   | "organization-id"
@@ -324,6 +328,8 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     notes: [
       "agents input-schema AGENT_ID prints the input fields an agent takes, without starting a Job or spending credits.",
       "agents hire starts a paid Job: build its --input-json from agents input-schema, and confirm the credit cap first.",
+      "agents x402-hire AGENT_ID --resource URL --max-credits N pays an x402 agent (list shows x402) and prints its answer.",
+      "  --input-json is the paid call's body. Reuse the printed --idempotency-key on a retry: it never charges twice.",
       "Sharing a Job, refunds and agent ratings stay in the app.",
     ],
   },
@@ -474,6 +480,8 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  events (events pages with --limit N --cursor CURSOR, the cursor from the last page), and",
       '  report-usage --input-json \'{"userId":"USER_ID","idempotencyKey":"KEY","credits":2.5}\', which bills',
       "  that user for its work.",
+      "  runtime x402-hire TASK_ID --coworker-id ID --agent-id AGENT_ID --resource URL --max-credits N hires an x402",
+      "  agent on the Task with the Task owner's credits; flags as in agents x402-hire.",
       "  Use --json for tools. Run one executor per Task; inspect state before any retry.",
       "Optional Hermes runner:",
       "  runtime run requires --hermes-home EXISTING_PROFILE_DIR --runtime-directory ABSOLUTE_DIR.",
