@@ -1,23 +1,29 @@
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-
+import type { Window as HappyDomWindow } from "happy-dom";
 import { expect, it } from "vitest";
 
 it("does not request an iframe's src, and still gives it a document", async () => {
-  let requests = 0;
-  const server = createServer((_request, response) => {
-    requests += 1;
-    response.end();
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const remote = document.createElement("iframe");
-  remote.src = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-  const blank = document.createElement("iframe");
-  document.body.append(remote, blank);
+  const requested: string[] = [];
+  const { happyDOM } = window as unknown as HappyDomWindow;
+  const { settings } = happyDOM;
+  const { interceptor } = settings.fetch;
+  // Answers in place of the network, so a regression never leaves the process.
+  settings.fetch.interceptor = {
+    beforeAsyncRequest: async ({ request, window }) => {
+      requested.push(request.url);
+      return new window.Response("");
+    },
+  };
+  try {
+    const remote = document.createElement("iframe");
+    remote.src = "https://iframe.invalid/";
+    const blank = document.createElement("iframe");
+    document.body.append(remote, blank);
 
-  await window.happyDOM.waitUntilComplete();
-  server.close();
+    await happyDOM.waitUntilComplete();
 
-  expect(requests).toBe(0);
-  expect(blank.contentDocument?.body).toBeTruthy();
+    expect(requested).toEqual([]);
+    expect(blank.contentDocument?.body).toBeTruthy();
+  } finally {
+    settings.fetch.interceptor = interceptor;
+  }
 });
