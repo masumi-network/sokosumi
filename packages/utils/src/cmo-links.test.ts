@@ -3,6 +3,13 @@ import { withoutSokosumiLinks } from "./cmo-links.js";
 
 const web = "https://app.sokosumi.com";
 
+function threadCpuMs(run: () => void): number {
+  const started = process.threadCpuUsage();
+  run();
+  const elapsed = process.threadCpuUsage(started);
+  return (elapsed.user + elapsed.system) / 1_000;
+}
+
 describe("withoutSokosumiLinks", () => {
   it("reads a link Cuso wrote with spaces around its address", () => {
     expect(
@@ -163,22 +170,19 @@ describe("withoutSokosumiLinks", () => {
     ).toBe("Escaped \\] stays [a\\](/tasks/t1).");
   });
 
-  it("reads repeated escaped brackets in linear time (< 50ms)", () => {
-    const input = `[${"\\[Z".repeat(5_000)}`;
-    const started = performance.now();
-    const result = withoutSokosumiLinks(input, web);
-    expect(performance.now() - started).toBeLessThan(50);
-    expect(result).toBe(input);
-  });
-
+  // Thread CPU ignores OS preemption under load; sizes keep linear < 5 ms and quadratic > 3 s.
   it.each([
-    ["spaces", `${"\t".repeat(50_000)}x`],
-    ["open brackets", `[${"[[".repeat(25_000)}`],
-    ["empty links", `[[](${"[!](!".repeat(12_500)}`],
-    ["addresses", "https://a.".repeat(5_000)],
+    ["escaped brackets", `[${"\\[Z".repeat(50_000)}`],
+    ["spaces", `${"\t".repeat(100_000)}x`],
+    ["open brackets", `[${"[[".repeat(50_000)}`],
+    ["empty links", `[[](${"[!](!".repeat(50_000)}`],
+    ["addresses", "https://a.".repeat(20_000)],
   ])("reads a long run of %s in linear time", (_, text) => {
-    const started = performance.now();
-    withoutSokosumiLinks(text, web);
-    expect(performance.now() - started).toBeLessThan(200);
+    let result = "";
+    const cpuMs = threadCpuMs(() => {
+      result = withoutSokosumiLinks(text, web);
+    });
+    expect(cpuMs).toBeLessThan(500);
+    expect(result).toBe(text);
   });
 });
