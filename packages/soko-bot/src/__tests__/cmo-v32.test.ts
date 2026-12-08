@@ -70,7 +70,9 @@ describe("cmo-v32", () => {
     expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toContain(
       "You are not the business",
     );
-    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toMatch(/[—–✨]/);
+    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toMatch(
+      /[\u2014\u2013\u2728\u2726\u2727]/,
+    );
   });
 
   it("passes version integrity, stays cache-invariant, and preloads daily watch v32", () => {
@@ -95,6 +97,6 @@ describe("cmo-v32", () => {
       cmoV32,
     );
     expect(dailySkill.content).toContain("Today's Industry News & Shifts");
-    expect(dailySkill.content).not.toMatch(/[—–✨]/);
+    expect(dailySkill.content).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
   });
 });
