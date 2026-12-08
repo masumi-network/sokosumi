@@ -67,7 +67,10 @@ const LOCKED = [
   "DELETE /:sokoBotId/schedules/:scheduleId",
 ];
 
-/** Writes that stay open on Cuso: chat, decisions and integration completion. */
+/**
+ * Writes the path lock leaves open on Cuso: chat, decisions and integration
+ * completion. Cancel locks a CMO-started run in its own handler.
+ */
 const OPEN = [
   "POST /:sokoBotId/integrations/complete-auth",
   "POST /:sokoBotId/turns",

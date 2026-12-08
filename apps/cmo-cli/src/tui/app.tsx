@@ -175,7 +175,8 @@ export function CmoTuiApp({
 
       setInput("");
       const shown = redactInput(trimmed);
-      setHistory((prev) => [shown, ...prev.slice(0, 49)]);
+      if (shown === trimmed)
+        setHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
       setHistoryIdx(-1);
       pushEntry({ role: "user", text: shown });
       setBusy(true);
@@ -487,7 +488,7 @@ export function CmoTuiApp({
         <Text bold color={IRIS}>
           cmo&gt;{" "}
         </Text>
-        <Text>{input}</Text>
+        <Text>{redactInput(input)}</Text>
         {!busy ? <Text inverse> </Text> : null}
       </Box>
 

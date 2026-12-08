@@ -179,11 +179,15 @@ export interface CmoHarnessOptions {
   maxChatWaitRounds?: number;
 }
 
-const LOGIN_TOKEN = /^(\/login\s+--token\s+).+$/i;
+const LOGIN_ARGS = /^(\/login)(\s+)\S.*$/is;
 
-/** The line as the TUI shows and keeps it. A command that takes a secret adds its pattern here, so the value never reaches the transcript or input history. */
+/**
+ * The line as the TUI shows it, live and in the transcript. Every argument of
+ * a command that takes a secret is masked, whatever its form; such a line is
+ * never kept in input history.
+ */
 export function redactInput(line: string): string {
-  return line.replace(LOGIN_TOKEN, "$1[redacted]");
+  return line.replace(LOGIN_ARGS, "$1$2[redacted]");
 }
 
 export function formatHelpText(): string {
@@ -299,7 +303,14 @@ export class CmoHarness {
       },
     };
     await saveCmoConfig(this.config, this.configStore);
-    return this.syncProjects();
+    try {
+      return await this.syncProjects();
+    } catch (err) {
+      // A server may echo the credential back; the error is shown to the user.
+      if (err instanceof Error)
+        err.message = err.message.replaceAll(trimmed, "[redacted]");
+      throw err;
+    }
   }
 
   async loginWithBrowser(
@@ -651,7 +662,9 @@ export class CmoHarness {
       };
     }
     if (cmd === "/login") {
-      const tokenMatch = /^--token\s+(.+)$/.exec(rest);
+      const tokenMatch = /^--token(?:\s+|=)(.+)$/s.exec(rest);
+      if (rest && !tokenMatch?.[1])
+        throw new Error("Usage: /login [--token <token>]");
       const cusos = tokenMatch?.[1]
         ? await this.loginWithToken(tokenMatch[1])
         : await this.loginWithBrowser(callbacks);

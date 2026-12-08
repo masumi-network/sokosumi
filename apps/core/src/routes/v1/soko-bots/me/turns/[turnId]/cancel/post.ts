@@ -7,6 +7,7 @@ import prisma from "@/lib/db/prisma";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
+import { requireNotCuso } from "@/services/cmo-cuso.service";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import {
   requireReachableSokoBot,
@@ -27,6 +28,7 @@ const spec = {
       "Forbidden: on a shared Soko Bot, only the member who asked or an organization owner or admin",
     ),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("CMO project is read-only"),
   },
 };
 
@@ -50,19 +52,23 @@ async function handle(
   sokoBotId?: string,
 ) {
   const auth = requireUserAuthContext(c.var.authContext);
+  const workspaceId = c.var.workspaceContext?.workspaceId;
   try {
-    if (sokoBotId) {
-      const bot = await requireReachableSokoBot(
-        auth.userId,
-        requireWorkspaceContext(c.var.workspaceContext).workspaceId,
-        sokoBotId,
-      );
-      const turn = await prisma.sokoBotTurn.findFirst({
-        where: { id: turnId, sokoBotId: bot.id },
-        select: { id: true },
-      });
-      if (!turn) throw notFound("Soko Bot turn not found");
-    }
+    const bot = sokoBotId
+      ? await requireReachableSokoBot(
+          auth.userId,
+          requireWorkspaceContext(c.var.workspaceContext).workspaceId,
+          sokoBotId,
+        )
+      : null;
+    const turn = await prisma.sokoBotTurn.findFirst({
+      where: { id: turnId, ...(bot ? { sokoBotId: bot.id } : {}) },
+      select: { sokoBotId: true, requestedByUserId: true },
+    });
+    if (bot && !turn) throw notFound("Soko Bot turn not found");
+    // A member's chat stays cancellable; a run no member asked for is CMO's on Cuso (ADR 0066).
+    if (turn && turn.requestedByUserId === null && workspaceId)
+      await requireNotCuso(turn.sokoBotId, workspaceId);
     await sokoBotControlPlane.cancelTurn(auth.userId, turnId);
     return ok(c, { cancellationRequested: true as const });
   } catch (error) {

@@ -359,17 +359,19 @@ describe("CmoHarness & CLI runner", () => {
 });
 
 describe("redactInput", () => {
-  it("hides the token of /login --token before the TUI shows or keeps it", () => {
+  it("masks every argument form of /login", () => {
     expect(redactInput("/login --token secret-value")).toBe(
-      "/login --token [redacted]",
+      "/login [redacted]",
     );
-    expect(redactInput("/LOGIN   --token  a b")).toBe(
-      "/LOGIN   --token  [redacted]",
+    expect(redactInput("/login --token=secret-value")).toBe(
+      "/login [redacted]",
     );
+    expect(redactInput("/LOGIN   secret-value")).toBe("/LOGIN   [redacted]");
   });
 
   it("leaves other input as typed", () => {
     expect(redactInput("/login")).toBe("/login");
+    expect(redactInput("/login ")).toBe("/login ");
     expect(redactInput("what is my --token count?")).toBe(
       "what is my --token count?",
     );
