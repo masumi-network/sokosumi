@@ -1480,7 +1480,7 @@ export function createCmoMcpServer(
     {
       title: "Send a message to Cuso",
       description:
-        "Sends a message into Cuso's shared room with delegated MCP provenance and triggers Cuso asynchronously. Cuso treats MCP chat as delegated agent conversation (it can advise, brainstorm, and answer questions, while strategy/post approvals require human approval links). Pass the returned mentionId to cuso_wait(target='chat_reply') and then read cuso_chat_history.",
+        "Sends a message into Cuso's shared room and triggers Cuso asynchronously. External MCP clients and agent tokens carry delegated MCP provenance (strategy/post approvals require human approval links); verified first-party human CLI OAuth sessions carry direct owner authority. Pass the returned mentionId to cuso_wait(target='chat_reply') and then read cuso_chat_history.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         message: z.string().trim().min(1).max(8_000),
@@ -1509,6 +1509,10 @@ export function createCmoMcpServer(
           userId: caller.userId,
           content: args.message,
           clientMessageId: args.clientMessageId,
+          source:
+            caller.authKind === "oauth" && caller.isFirstPartyCli === true
+              ? "cmo_cli"
+              : "mcp",
         });
         return jsonToolResult({
           projectId: cuso.projectId,
