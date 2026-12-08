@@ -1,9 +1,9 @@
 // Generated from the 1024 px production originals by the avatar tracer (SOKD-271). Do not edit by hand.
 // Each animal: its SVG frame (viewBox pad pad S S inside 0 0 W W), the recipe colours, the body group's
 // elements (index 0 is the silhouette), the two eye groups, and face landmarks measured once in a browser.
-// The tracer also kept the originals' rounded corners as small shapes in the canvas corners; those were
-// cut out afterwards (SOKD-675), leaving "" where a whole element went so indices hold, and
-// `__tests__/avatar.test.ts` fails on any that come back. A re-trace must drop them too.
+// The tracer also kept the originals' rounded corners as small shapes in the canvas corners. After a
+// re-trace, run `pnpm --filter @sokosumi/soko-bot avatar:strip-corners` (SOKD-675): it cuts them out and
+// leaves "" where a whole element goes, so indices hold. `__tests__/avatar.test.ts` fails until it has run.
 import type { AvatarAnimal, AvatarBase } from "./types.js";
 
 export const AVATAR_BASES: Record<AvatarAnimal, AvatarBase> = {

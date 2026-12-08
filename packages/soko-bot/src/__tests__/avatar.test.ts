@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-
+import { withoutCornerPieces } from "../avatar/corners.js";
 import {
   AVATAR_ANIMALS,
   AVATAR_BASES,
@@ -127,31 +127,26 @@ describe("buildAvatarSvg", () => {
   });
 
   it("draws nothing in the canvas corners", () => {
-    // The originals had rounded corners, and the tracer kept them as small shapes. A square
-    // tile shows them as specks in its corners once the animal is scaled or moved.
-    const inCorner = (piece: string, w: number) => {
-      const n = (piece.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-      const xs = n.filter((_, i) => i % 2 === 0);
-      const ys = n.filter((_, i) => i % 2 === 1);
-      const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-      const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
-      const edge = 40;
-      return (
-        x1 - x0 < w / 4 &&
-        y1 - y0 < w / 4 &&
-        (x0 < edge || x1 > w - edge) &&
-        (y0 < edge || y1 > w - edge)
-      );
-    };
+    // A re-trace brings the corner pieces back; `avatar:strip-corners` takes them out.
     const stray = Object.entries(AVATAR_BASES).flatMap(([animal, base]) =>
-      base.shapes.flatMap((shape, i) =>
-        (/ d="([^"]+)"/.exec(shape)?.[1] ?? "")
-          .split(/(?=M)/)
-          .filter((piece) => piece && inCorner(piece, base.W))
-          .map(() => `${animal} shape ${i}`),
-      ),
+      base.shapes
+        .map((shape, i) =>
+          withoutCornerPieces(shape, base.W) === shape
+            ? null
+            : `${animal} shape ${i}`,
+        )
+        .filter((hit) => hit !== null),
     );
     expect(stray).toEqual([]);
+  });
+
+  it("cuts only the corner pieces out of a shape", () => {
+    const body = "M500 500C600 400 900 400 1000 600L700 1200Z";
+    const corner = "M3 2C40 2 230 -27 228 180L2 228Z";
+    const shape = (d: string) => `<path fill="#ffffff" d="${d}"/>`;
+    expect(withoutCornerPieces(shape(corner + body), 1392)).toBe(shape(body));
+    expect(withoutCornerPieces(shape(corner), 1392)).toBe("");
+    expect(withoutCornerPieces(shape(body), 1392)).toBe(shape(body));
   });
 
   it("paints the chosen colours and mirrors to the other corner", () => {
