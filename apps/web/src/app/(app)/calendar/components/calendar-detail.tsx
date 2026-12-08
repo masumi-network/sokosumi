@@ -370,8 +370,9 @@ export function CalendarDetail({
             ) : (
               <Link
                 href={href}
-                onClick={() => {
-                  // A task opened here offers Back to this view, period and filters.
+                onNavigate={() => {
+                  // A task opened here offers Back to this view, period and
+                  // filters; a new-tab click keeps this tab's Back as it was.
                   if (href.startsWith("/tasks/")) storeTasksReturnPath(href);
                 }}
               >

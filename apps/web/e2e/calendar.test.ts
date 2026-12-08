@@ -103,6 +103,26 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await entry.first().waitFor();
       await shot("2-event");
 
+      // The sentence was parsed: the title alone, tomorrow 10–11 AM.
+      await entry.first().click();
+      const tomorrow = new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+        timeZone: "America/Los_Angeles",
+      }).format(Date.now() + 24 * 60 * 60 * 1000);
+      const details = page.getByRole("complementary", {
+        name: "Entry details",
+      });
+      await details
+        .getByRole("heading", { name: EVENT, exact: true })
+        .waitFor();
+      await details
+        .getByText(`${tomorrow} · 10:00 AM – 11:00 AM`, { exact: true })
+        .waitFor();
+      await shot("3-details");
+      await page.keyboard.press("Escape");
+
       if (size === "phone") {
         // The phone opens on the Agenda: its time fits one line.
         const time = page

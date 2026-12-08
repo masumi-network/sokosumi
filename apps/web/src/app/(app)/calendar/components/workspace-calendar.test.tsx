@@ -43,6 +43,41 @@ vi.mock("next-intl", async () => {
       ),
   };
 });
+// Next's Link calls onNavigate only for a same-tab click under an app router;
+// this stand-in keeps that contract without one.
+vi.mock("next/link", () => ({
+  default: ({
+    children,
+    href,
+    onClick,
+    onNavigate,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    replace: _replace,
+    ...rest
+  }: React.ComponentProps<"a"> & {
+    href: string;
+    onNavigate?: (event: { preventDefault: () => void }) => void;
+    prefetch?: unknown;
+    scroll?: unknown;
+    replace?: unknown;
+  }) => (
+    <a
+      {...rest}
+      href={href}
+      onClick={(event) => {
+        onClick?.(event);
+        // The test never leaves the page; a browser would open a new tab.
+        event.preventDefault();
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return;
+        onNavigate?.({ preventDefault: () => undefined });
+      }}
+    >
+      {children}
+    </a>
+  ),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
@@ -766,7 +801,11 @@ describe("WorkspaceCalendar", () => {
     });
     fireEvent.click(screen.getAllByTestId("calendar-agenda-row")[0]!);
     const open = screen.getByRole("link", { name: "detail.openTask" });
-    open.addEventListener("click", (event) => event.preventDefault());
+    // A new-tab click leaves this tab's Back alone.
+    fireEvent.click(open, { metaKey: true });
+    expect(
+      window.sessionStorage.getItem("sokosumi.tasks.returnPath"),
+    ).toBeNull();
     fireEvent.click(open);
     expect(window.sessionStorage.getItem("sokosumi.tasks.returnPath")).toBe(
       "/calendar?view=agenda&timezone=UTC",

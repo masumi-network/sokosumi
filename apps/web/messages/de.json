@@ -12780,7 +12780,7 @@
         "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day"
+        "allDay": "ganztägig"
       },
       "month": {
         "moreAria": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}}"

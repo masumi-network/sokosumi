@@ -12780,7 +12780,7 @@
         "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day"
+        "allDay": "todo el día"
       },
       "month": {
         "moreAria": "{count, plural, one {# entrada más} other {# entradas más}}"
