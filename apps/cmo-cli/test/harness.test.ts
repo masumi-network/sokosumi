@@ -356,6 +356,129 @@ describe("CmoHarness & CLI runner", () => {
       { websiteUrl: "https://acme.example", businessName: "Acme" },
     ]);
   });
+
+  it("supports /connect, /approve, and /subscribe slash commands and CLI subcommands with browser URL opening and --no-open", async () => {
+    const openedUrls: string[] = [];
+    const toolCalls: Array<{ name: string; args: Record<string, unknown> }> =
+      [];
+
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        id: number;
+        params?: { name?: string; arguments?: Record<string, unknown> };
+      };
+      const name = body.params?.name ?? "";
+      const args = body.params?.arguments ?? {};
+      toolCalls.push({ name, args });
+
+      if (name === "cuso_list") {
+        return mcpOk(body.id, {
+          cusos: [
+            {
+              projectId: PROJECT_ID,
+              businessName: "Acme AI",
+              websiteUrl: "https://acme.example",
+            },
+          ],
+        });
+      }
+      if (name === "cuso_connect_channel") {
+        return mcpOk(body.id, {
+          projectId: PROJECT_ID,
+          provider: args.provider,
+          connectUrl: `https://api.sokosumi.com/oauth/${String(args.provider)}`,
+        });
+      }
+      if (name === "cuso_get_status" && args.section === "strategy") {
+        return mcpOk(body.id, {
+          strategy: {
+            id: "019a0000-0000-7000-8000-000000000099",
+            approvedAt: null,
+          },
+        });
+      }
+      if (name === "cuso_strategy_approve") {
+        return mcpOk(body.id, {
+          status: "approved",
+          strategyId: args.strategyId,
+          nextAction: "Strategy approved. Production starts automatically.",
+        });
+      }
+      if (name === "cuso_get_checkout_link") {
+        return mcpOk(body.id, {
+          projectId: PROJECT_ID,
+          checkoutUrl: "https://checkout.polar.sh/cmo-growth-year",
+          planTier: args.planTier ?? null,
+          billingInterval: args.billingInterval,
+        });
+      }
+      throw new Error(`Unexpected MCP tool: ${name}`);
+    });
+
+    const harness = await CmoHarness.create({
+      token: "oauth-first-party-cli",
+      cwd: workDir,
+      configStore: { configPath },
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    // 1. /connect twitter -> normalized to provider="x" and opens connectUrl
+    const connectRes = await harness.executeInput("/connect twitter", {
+      openUrl: (url) => openedUrls.push(url),
+    });
+    expect(connectRes.toolName).toBe("cuso_connect_channel");
+    expect(openedUrls).toContain("https://api.sokosumi.com/oauth/x");
+    expect(connectRes.text).toContain("https://api.sokosumi.com/oauth/x");
+
+    // 2. /approve -> discovers draft strategyId and calls confirmDirect: true
+    const approveRes = await harness.executeInput("/approve", {
+      openUrl: (url) => openedUrls.push(url),
+    });
+    expect(approveRes.toolName).toBe("cuso_strategy_approve");
+    expect(approveRes.text).toContain("Strategy approved.");
+    expect(
+      toolCalls.find((c) => c.name === "cuso_strategy_approve")?.args,
+    ).toEqual({
+      projectId: PROJECT_ID,
+      strategyId: "019a0000-0000-7000-8000-000000000099",
+      confirmDirect: true,
+    });
+
+    // 3. /subscribe growth yearly -> calls cuso_get_checkout_link and opens Polar URL
+    const subRes = await harness.executeInput("/subscribe growth yearly", {
+      openUrl: (url) => openedUrls.push(url),
+    });
+    expect(subRes.toolName).toBe("cuso_get_checkout_link");
+    expect(openedUrls).toContain("https://checkout.polar.sh/cmo-growth-year");
+    expect(
+      toolCalls.find((c) => c.name === "cuso_get_checkout_link")?.args,
+    ).toEqual({
+      projectId: PROJECT_ID,
+      planTier: "growth",
+      billingInterval: "year",
+    });
+
+    // 4. `cmo subscribe --no-open` prints checkoutUrl without opening browser
+    const out: string[] = [];
+    const openedWithNoOpen: string[] = [];
+    const exitCode = await runCmoCli({
+      argv: ["subscribe", "starter", "--no-open", "--token", "oauth-cli"],
+      io: {
+        stdout: (line) => out.push(line),
+        stderr: () => undefined,
+        isTTY: false,
+      },
+      cwd: workDir,
+      configStore: { configPath },
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      openUrl: (url) => openedWithNoOpen.push(url),
+    });
+    expect(exitCode).toBe(0);
+    expect(openedWithNoOpen).toEqual([]);
+    expect(out.join("\n")).toContain(
+      "https://checkout.polar.sh/cmo-growth-year",
+    );
+  });
 });
 
 describe("redactInput", () => {

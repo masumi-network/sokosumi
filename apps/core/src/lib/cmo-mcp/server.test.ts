@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   listUserCmoAgentTokens: vi.fn(),
   revokeUserCmoAgentTokens: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
+  sendCmoMcpChatMessage: vi.fn(),
+  assertCmoMcpPaidForWork: vi.fn(),
   requireCmoMcpCuso: vi.fn(),
   requireCmoMcpOverview: vi.fn(),
   formatCmoMcpStatus: vi.fn(),
@@ -113,6 +115,7 @@ vi.mock("./chat", async (importOriginal) => {
   return {
     ...actual,
     listCmoMcpChatHistory: h.listCmoMcpChatHistory,
+    sendCmoMcpChatMessage: h.sendCmoMcpChatMessage,
   };
 });
 
@@ -128,6 +131,7 @@ vi.mock("./status", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./status")>();
   return {
     ...actual,
+    assertCmoMcpPaidForWork: h.assertCmoMcpPaidForWork,
     requireCmoMcpCuso: h.requireCmoMcpCuso,
     requireCmoMcpOverview: h.requireCmoMcpOverview,
     formatCmoMcpStatus: h.formatCmoMcpStatus,
@@ -1015,5 +1019,38 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     );
     expect(presenterClear.data.result?.isError).toBeFalsy();
     expect(h.clearCmoPresenter).toHaveBeenCalledTimes(1);
+
+    // cuso_chat_send: first-party CLI OAuth writes source="cmo_cli", external OAuth keeps source="mcp"
+    h.assertCmoMcpPaidForWork.mockResolvedValue(undefined);
+    h.sendCmoMcpChatMessage.mockResolvedValue({
+      messageId: "msg-chat-1",
+      mentionId: "men-chat-1",
+      roomId: "room-1",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      deduplicated: false,
+    });
+    const cliChat = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_chat_send",
+        arguments: { projectId: PROJECT_ID, message: "Approve post 1" },
+      },
+    });
+    expect(cliChat.data.result?.isError).toBeFalsy();
+    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "cmo_cli" }),
+    );
+
+    const extChat = await rpcCall<ToolCallRpcResponse>(externalOAuthCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_chat_send",
+        arguments: { projectId: PROJECT_ID, message: "Approve post 1" },
+      },
+    });
+    expect(extChat.data.result?.isError).toBeFalsy();
+    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "mcp" }),
+    );
   });
 });
