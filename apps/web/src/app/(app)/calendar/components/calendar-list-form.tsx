@@ -5,18 +5,18 @@ import { useFormatter, useTranslations } from "next-intl";
 import { layerStyle } from "@/app/calendar/calendar-model";
 import {
   type ListEvent,
+  type ListInput,
   type ListState,
   MAX_LIST_LINES,
   parseEventList,
 } from "@/app/calendar/event-list";
-import type { QuickAddInput } from "@/app/calendar/quick-add-parser";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 export interface CalendarListFormProps {
   list: ListState;
-  input: QuickAddInput;
+  input: ListInput;
   onTextChange: (text: string) => void;
   /** Writes the lines not yet added, in order. */
   onAdd: (todo: readonly { key: string; event: ListEvent }[]) => void;
@@ -74,7 +74,7 @@ export function CalendarListForm({
     });
   function when(event: ListEvent): string {
     const from = day(event.date);
-    if (event.to) return `${from} – ${day(event.to)}`;
+    if (event.to) return `${from} – ${day(event.to)} · ${t("allDay")}`;
     if (!event.time) return `${from} · ${t("allDay")}`;
     const clock = `${String(event.time.hour).padStart(2, "0")}:${String(event.time.minute).padStart(2, "0")}`;
     return `${from} · ${format.dateTime(new Date(`${event.date}T${clock}:00Z`), "time", { timeZone: "UTC" })}`;
@@ -115,7 +115,11 @@ export function CalendarListForm({
               const outcome = outcomes[keys[index]!];
               return (
                 <li
-                  className="border-border flex items-start gap-2 rounded-lg border px-2.5 py-2"
+                  className={cn(
+                    "flex items-start gap-2 rounded-lg px-2.5 py-2",
+                    // A skipped line is not an event: a muted fill, no card.
+                    row.event ? "border-border border" : "bg-muted",
+                  )}
                   data-outcome={outcome ?? (row.event ? "ready" : "unread")}
                   key={keys[index]}
                 >

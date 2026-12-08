@@ -21,7 +21,14 @@ import {
   useTranslations,
 } from "next-intl";
 import { useQueryStates } from "nuqs";
-import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -197,7 +204,12 @@ export function WorkspaceCalendar({
   calendarKey,
   ...props
 }: WorkspaceCalendarProps) {
-  return <WorkspaceCalendarView key={calendarKey} {...props} />;
+  // A pasted list and its run outlive the keyed view: a new date or view
+  // remounts it, and a write still out must not be forgotten or sent twice.
+  const listState = useState<ListState>(EMPTY_LIST);
+  return (
+    <WorkspaceCalendarView key={calendarKey} listState={listState} {...props} />
+  );
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -240,7 +252,10 @@ function WorkspaceCalendarView({
   preset: embed,
   prefs = NO_PREFS,
   defaultView,
-}: WorkspaceCalendarProps) {
+  listState: [list, setList],
+}: WorkspaceCalendarProps & {
+  listState: [ListState, Dispatch<SetStateAction<ListState>>];
+}) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const router = useRouter();
@@ -337,7 +352,6 @@ function WorkspaceCalendarView({
   const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
   const formDirty = useRef(false);
-  const [list, setList] = useState<ListState>(EMPTY_LIST);
   // What the popover hangs from: a block, a slot, a button; the middle of the screen without one.
   const anchor = useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
   const anchorTo = (source: Element | DOMRect | null | undefined) => {
@@ -1347,7 +1361,7 @@ function WorkspaceCalendarView({
     ) : panel?.type === "list" ? (
       <CalendarListForm
         className="bg-transparent"
-        input={{ today: todayKey, people, viewerId: currentUserId }}
+        input={{ today: todayKey, people, viewerId: currentUserId, timeZone }}
         list={list}
         onAdd={(todo) => void addList(todo)}
         onBack={() => {

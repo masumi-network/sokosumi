@@ -12972,6 +12972,7 @@
         "allDay": "Ganztägig",
         "noDate": "Kein lesbares Datum. Füge eins hinzu, z. B. 12. Jan.",
         "timedRange": "Mehrere Tage können keine Uhrzeit haben. Entferne die Uhrzeit oder den letzten Tag.",
+        "noSuchTime": "Diese Uhrzeit fällt bei der Zeitumstellung weg. Wähle eine andere.",
         "notAdded": "Nicht hinzugefügt",
         "added": "Hinzugefügt",
         "failedSummary": "{count, plural, one {# Termin wurde nicht hinzugefügt.} other {# Termine wurden nicht hinzugefügt.}} Versuche es erneut.",

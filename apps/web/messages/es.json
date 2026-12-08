@@ -12972,6 +12972,7 @@
         "allDay": "Todo el día",
         "noDate": "No hay una fecha que podamos leer. Añade una, como 12 ene.",
         "timedRange": "Varios días no pueden tener hora. Quita la hora o el último día.",
+        "noSuchTime": "Esa hora no existe por el cambio de hora. Elige otra.",
         "notAdded": "No añadido",
         "added": "Añadido",
         "failedSummary": "{count, plural, one {# evento no se añadió.} other {# eventos no se añadieron.}} Inténtalo de nuevo.",

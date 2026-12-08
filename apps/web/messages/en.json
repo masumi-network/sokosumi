@@ -12972,6 +12972,7 @@
         "allDay": "All day",
         "noDate": "No date we can read. Add one, like 12 Jan.",
         "timedRange": "Several days can't have a time. Remove the time or the last day.",
+        "noSuchTime": "That time is skipped when the clocks change. Pick another time.",
         "notAdded": "Not added",
         "added": "Added",
         "failedSummary": "{count, plural, one {# event was not added.} other {# events were not added.}} Try again.",

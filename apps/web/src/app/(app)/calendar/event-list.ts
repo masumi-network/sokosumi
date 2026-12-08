@@ -1,3 +1,7 @@
+import {
+  utcToDateTimeLocalInTimezone,
+  zonedDateTimeLocalToUtc,
+} from "@/lib/schedules/zoned-datetime";
 import { parseQuickAdd, type QuickAddInput } from "./quick-add-parser";
 
 /** One pasted line read as an own event; all day when it names no time. */
@@ -10,8 +14,11 @@ export interface ListEvent {
   title: string;
 }
 
-/** Why a line became no event: no real day, or a stretch of days with a time. */
-export type ListProblem = "noDate" | "timedRange";
+/** Why a line became no event: no real day, a stretch of days with a time, or a time the clocks skip. */
+export type ListProblem = "noDate" | "timedRange" | "noSuchTime";
+
+/** The quick-add input, plus the zone times are saved in. */
+export type ListInput = QuickAddInput & { timeZone?: string };
 
 /** A line and what it became, or why it became nothing. */
 export interface ListRow {
@@ -39,8 +46,6 @@ const pad = (n: number) => String(n).padStart(2, "0");
 // out on purpose: 03/04 is March or April depending on who wrote it.
 const ISO = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/;
 const DOTTED = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/;
-// A year written after a day and month: "Jan 5 2028", "5 Jan 2028".
-const YEAR = /\b(20\d{2})\b/;
 
 // Month names the shipped locales write differently from English.
 const MONTH_NAMES: Record<string, string> = {
@@ -77,10 +82,24 @@ const MONTH_NAME = new RegExp(
   "giu",
 );
 
-// "12 Jan" turned to "Jan 12" so a time after it ("12 Jan 14:00") is never
-// read as the day. A stretch's end ("4-8 Jan") is left to the quick-add.
-const DAY_FIRST =
-  /(?<![\d–-]\s?)\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
+const MONTH =
+  "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+// Day-first dates turned month-first ("4-8 Jan" to "Jan 4-8", "12 Jan" to
+// "Jan 12"), so a time after them ("12 Jan 14:00") is never read as the day.
+const DAY_FIRST_RANGE = new RegExp(
+  `\\b(\\d{1,2})\\s*[–-]\\s*(\\d{1,2})\\s+${MONTH}\\b`,
+  "i",
+);
+const DAY_FIRST = new RegExp(
+  `(?<![\\d–-]\\s?)\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH}\\b`,
+  "i",
+);
+// A year only counts right after the month and day: "Jan 5 2028", never
+// "tomorrow 2025 budget review".
+const DATED_YEAR = new RegExp(
+  `\\b${MONTH}\\.?\\s+(\\d{1,2}(?:\\s*[–-]\\s*\\d{1,2})?),?\\s+(20\\d{2})\\b`,
+  "i",
+);
 
 function realDay(year: number, month: number, day: number): string | null {
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -97,7 +116,18 @@ const isRealDay = (key: string) =>
     Number(key.slice(8, 10)),
   ) === key;
 
-function readLine(line: string, input: QuickAddInput): ListEvent | ListProblem {
+/** Whether a wall-clock time exists in `timeZone` on that day (not in a DST gap). */
+function timeExists(
+  date: string,
+  { hour, minute }: { hour: number; minute: number },
+  timeZone: string,
+): boolean {
+  const local = `${date}T${pad(hour)}:${pad(minute)}`;
+  const utc = zonedDateTimeLocalToUtc(local, timeZone);
+  return utc !== null && utcToDateTimeLocalInTimezone(utc, timeZone) === local;
+}
+
+function readLine(line: string, input: ListInput): ListEvent | ListProblem {
   let text = line;
   let written: string | null = null;
   const iso = text.match(ISO);
@@ -113,8 +143,6 @@ function readLine(line: string, input: QuickAddInput): ListEvent | ListProblem {
   } else if (/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(text)) {
     return "noDate";
   }
-  const year = written ? null : (text.match(YEAR)?.[1] ?? null);
-  if (year) text = text.replace(YEAR, " ");
   // "12. Jan" is how German writes "12 Jan"; "dic" is Spanish for "dec".
   text = text
     .replace(/\b(\d{1,2})\.\s+(?=\p{L})/giu, "$1 ")
@@ -123,22 +151,33 @@ function readLine(line: string, input: QuickAddInput): ListEvent | ListProblem {
       MONTH_NAME,
       (word) => MONTH_NAMES[word.toLowerCase().replace(".", "")] ?? word,
     )
+    .replace(DAY_FIRST_RANGE, "$3 $1-$2")
     .replace(DAY_FIRST, "$2 $1");
+  const dated = written ? null : text.match(DATED_YEAR);
+  const year = dated?.[3] ?? null;
+  if (dated) text = text.replace(DATED_YEAR, `${dated[1]} ${dated[2]}`);
   const parse = parseQuickAdd(text, input);
   if (!parse || parse.repeat) return "noDate";
   if (!written && !parse.dateGiven) return "noDate";
-  const inYear = (key: string) => (year ? `${year}${key.slice(4)}` : key);
+  const inYear = (key: string): string =>
+    year ? `${year}${key.slice(4)}` : key;
   const date = written ?? inYear(parse.date);
   const to = written || !parse.to ? null : inYear(parse.to);
   if (!isRealDay(date) || (to && (!isRealDay(to) || to < date)))
     return "noDate";
   // One event cannot be both a stretch of days and a time on one of them.
   if (to && parse.time) return "timedRange";
+  if (
+    parse.time &&
+    input.timeZone &&
+    !timeExists(date, parse.time, input.timeZone)
+  )
+    return "noSuchTime";
   return { date, to, time: parse.time, title: parse.title.trim() || line };
 }
 
 /** Each non-blank line of a pasted list as one event, up to `MAX_LIST_LINES`. */
-export function parseEventList(text: string, input: QuickAddInput): ListRow[] {
+export function parseEventList(text: string, input: ListInput): ListRow[] {
   return text
     .split(/\r?\n/)
     .map((raw) =>

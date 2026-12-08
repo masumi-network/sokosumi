@@ -141,9 +141,29 @@ describe("parseEventList", () => {
   });
 
   it("refuses a stretch of days with a time rather than drop the days", () => {
-    expect(parseEventList("Jan 4-8 14:00 Ski week", input)).toEqual([
-      { line: "Jan 4-8 14:00 Ski week", event: null, problem: "timedRange" },
+    for (const line of ["Jan 4-8 14:00 Ski week", "4-8 Jan 14:00 Ski week"])
+      expect(parseEventList(line, input)).toEqual([
+        { line, event: null, problem: "timedRange" },
+      ]);
+  });
+
+  it("leaves a year in the title alone when it is not part of the date", () => {
+    expect(
+      parseEventList("tomorrow 2025 budget review", input)[0]?.event,
+    ).toMatchObject({ date: "2026-12-09", title: "2025 budget review" });
+    expect(
+      parseEventList("Jan 5 Review 2025 budget", input)[0]?.event,
+    ).toMatchObject({ date: "2027-01-05", title: "Review 2025 budget" });
+  });
+
+  it("refuses a time the clocks skip in the calendar's zone", () => {
+    const zoned = { ...input, timeZone: "America/Los_Angeles" };
+    expect(parseEventList("2027-03-14 02:30 Launch", zoned)).toEqual([
+      { line: "2027-03-14 02:30 Launch", event: null, problem: "noSuchTime" },
     ]);
+    expect(
+      parseEventList("2027-03-14 03:30 Launch", zoned)[0]?.event,
+    ).toMatchObject({ date: "2027-03-14", time: { hour: 3, minute: 30 } });
   });
 
   it("reads weekdays, today and tomorrow like the title line", () => {

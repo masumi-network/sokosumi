@@ -247,7 +247,14 @@ function renderCalendar(
   props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
 ) {
   urlUpdates.length = 0;
-  return render(
+  return render(calendarTree(search, props));
+}
+
+function calendarTree(
+  search = "",
+  props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
+) {
+  return (
     <NuqsTestingAdapter
       onUrlUpdate={({ searchParams }) => urlUpdates.push(searchParams)}
       searchParams={search}
@@ -280,7 +287,7 @@ function renderCalendar(
         workspaceId="ws"
         {...props}
       />
-    </NuqsTestingAdapter>,
+    </NuqsTestingAdapter>
   );
 }
 
@@ -1005,6 +1012,71 @@ describe("WorkspaceCalendar", () => {
       );
       expect(postEventMock).toHaveBeenCalledTimes(2);
       postEventMock.mockReset();
+    });
+
+    it("keeps a run across a date change that remounts the Calendar", async () => {
+      const pending: Array<(value: unknown) => void> = [];
+      postEventMock.mockImplementation(
+        () => new Promise((resolve) => pending.push(resolve)),
+      );
+      const props = { connections: [own], items: [], calendarKey: "week-1" };
+      const view = renderCalendar("?view=week&timezone=UTC", props);
+      openList();
+      typeList("Dec 4 Alpha\nDec 5 Beta");
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      await waitFor(() => expect(pending).toHaveLength(1));
+      fireEvent.keyDown(document, { key: "Escape" });
+      // A new date or view gives the Calendar a new key while a write is out.
+      view.rerender(
+        calendarTree("?view=week&timezone=UTC", {
+          ...props,
+          calendarKey: "week-2",
+        }),
+      );
+      openList();
+      expect(screen.getByTestId("calendar-list-text")).toHaveValue(
+        "Dec 4 Alpha\nDec 5 Beta",
+      );
+      expect(screen.getByTestId("calendar-list-text")).toHaveAttribute(
+        "readonly",
+      );
+      fireEvent.click(screen.getByTestId("calendar-list-add"));
+      pending.shift()!(created("e1"));
+      await waitFor(() => expect(pending).toHaveLength(1));
+      pending.shift()!(created("e2"));
+      await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+      expect(postEventMock).toHaveBeenCalledTimes(2);
+      postEventMock.mockReset();
+    });
+
+    it("refuses a time the clocks skip in the Calendar's zone", () => {
+      renderCalendar("?view=week&timezone=America/Los_Angeles", {
+        connections: [own],
+        items: [],
+        renderedTimezone: "America/Los_Angeles",
+      });
+      openList();
+      typeList("2027-03-14 02:30 Launch\n2027-03-14 03:30 Launch");
+      const rows = within(
+        screen.getByTestId("calendar-list-rows"),
+      ).getAllByRole("listitem");
+      expect(rows[0]).toHaveTextContent("noSuchTime");
+      expect(rows[1]).toHaveTextContent("3:30");
+      expect(screen.getByTestId("calendar-list-add")).toHaveTextContent(
+        'add {"count":1}',
+      );
+    });
+
+    it("marks every all-day row All day, stretches too", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      openList();
+      typeList("Dec 21-23 Team offsite");
+      expect(
+        within(screen.getByTestId("calendar-list-rows")).getByRole("listitem"),
+      ).toHaveTextContent("allDay");
     });
   });
 
