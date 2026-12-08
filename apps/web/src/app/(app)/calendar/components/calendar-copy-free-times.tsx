@@ -17,6 +17,7 @@ import {
 import { copyTextWithToast } from "@/hooks/use-clipboard";
 import { coreClient } from "@/lib/clients/core.browser.client";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
+import { cn } from "@/lib/utils";
 import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 
 const LENGTHS = [30, 60] as const;
@@ -56,9 +57,11 @@ async function readOwnWeeks(timeZone: string) {
 
 /** Copies your own free time on the first five weekdays that have some, as text to paste anywhere. */
 export function CalendarCopyFreeTimes({
+  className,
   timeZone,
   viewerId,
 }: {
+  className?: string;
   timeZone: string;
   viewerId: string;
 }) {
@@ -132,7 +135,10 @@ export function CalendarCopyFreeTimes({
       <PopoverTrigger asChild>
         <Button
           aria-label={t("title")}
-          className="max-md:size-11"
+          className={cn(
+            "data-[state=open]:bg-accent max-md:size-11",
+            className,
+          )}
           data-testid="calendar-copy-free-times"
           size="icon"
           variant="ghost"
@@ -161,7 +167,7 @@ export function CalendarCopyFreeTimes({
         <div className="flex gap-2 pt-3">
           {LENGTHS.map((minutes) => (
             <Button
-              className="flex-1"
+              className="flex-1 max-md:h-11"
               key={minutes}
               loading={!read}
               onClick={() => void copy(minutes)}

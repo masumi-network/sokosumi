@@ -12730,7 +12730,7 @@
       },
       "freeTimes": {
         "title": "Copy free times",
-        "hint": "Your first five weekdays with free time in the next two weeks, {from}–{to}. Only calendars Sokosumi can see count.",
+        "hint": "First five weekdays with free time in the next two weeks, {from}–{to}. Uses calendars Sokosumi can see.",
         "length": "{minutes, plural, =60 {1 hour} other {# min}}",
         "zone": "Times in {zone}",
         "copied": "Free times copied",

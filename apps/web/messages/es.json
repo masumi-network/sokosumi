@@ -12730,7 +12730,7 @@
       },
       "freeTimes": {
         "title": "Copiar horas libres",
-        "hint": "Tus primeros cinco días laborables con tiempo libre en las próximas dos semanas, de {from} a {to}. Solo cuentan los calendarios que Sokosumi puede ver.",
+        "hint": "Primeros cinco días laborables con tiempo libre en las próximas dos semanas, de {from} a {to}. Usa los calendarios que Sokosumi puede ver.",
         "length": "{minutes, plural, =60 {1 hora} other {# min}}",
         "zone": "Horas en {zone}",
         "copied": "Horas libres copiadas",

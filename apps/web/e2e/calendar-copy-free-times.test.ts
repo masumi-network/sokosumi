@@ -76,7 +76,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page.goto(`${BASE_URL}/calendar?view=agenda&timezone=${ZONE}`);
       await page.getByRole("button", { name: "Copy free times" }).click();
       await page
-        .getByText("Only calendars Sokosumi can see count.", { exact: false })
+        .getByText("Uses calendars Sokosumi can see.", { exact: false })
         .waitFor();
       await page.getByRole("button", { name: "1 hour" }).click();
       await page.getByText("Free times copied").waitFor();
