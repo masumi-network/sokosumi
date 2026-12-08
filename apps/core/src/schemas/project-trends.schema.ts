@@ -242,3 +242,23 @@ export const projectTrendRefreshResponseSchema = z
     skippedInactive: z.number().int(),
   })
   .openapi("ProjectTrendRefreshResponse");
+
+export const projectTrendDiscoverRequestSchema = z
+  .object({
+    onlyIfNeverSeeded: z
+      .boolean()
+      .optional()
+      .describe(
+        "When true, only discovers accounts if this project has never had any watched account (active or removed).",
+      ),
+  })
+  .openapi("ProjectTrendDiscoverRequest");
+
+export const projectTrendDiscoverResponseSchema = z
+  .object({
+    added: z.number().int(),
+    sources: z.array(projectTrendSourceSchema),
+    maxSources: z.number().int(),
+    remainingSlots: z.number().int(),
+  })
+  .openapi("ProjectTrendDiscoverResponse");

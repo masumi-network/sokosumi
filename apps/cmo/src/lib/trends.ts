@@ -2,6 +2,7 @@ import type {
   ProjectTrendAccount,
   ProjectTrendBreakout,
   ProjectTrendBreakoutsResponse,
+  ProjectTrendDiscoverResponse,
   ProjectTrendPattern,
   ProjectTrendPostDetail,
   ProjectTrendRefreshResponse,
@@ -145,6 +146,15 @@ export interface TrendPostDetailResult {
   error: string | null;
 }
 
+export interface TrendDiscoverOptions {
+  onlyIfNeverSeeded?: boolean;
+}
+
+export interface TrendDiscoverResult {
+  result: ProjectTrendDiscoverResponse | null;
+  error: string | null;
+}
+
 export interface TrendRefreshResult {
   summary: ProjectTrendRefreshResponse | null;
   error: string | null;
@@ -152,6 +162,9 @@ export interface TrendRefreshResult {
 
 export interface TrendActions {
   loadWatchlist: () => Promise<TrendWatchlistResult>;
+  discoverSources: (
+    options?: TrendDiscoverOptions,
+  ) => Promise<TrendDiscoverResult>;
   addSource: (input: ProjectTrendSourceCreate) => Promise<TrendAddSourceResult>;
   removeSource: (sourceId: string) => Promise<TrendRemoveSourceResult>;
   loadBreakouts: (
@@ -448,6 +461,7 @@ export function buildUseTrendInStrategyPrompt(
 
 export type TrendApiAction =
   | "watchlist"
+  | "discover"
   | "breakouts"
   | "add"
   | "remove"
@@ -456,6 +470,7 @@ export type TrendApiAction =
 
 const ACTION_FALLBACKS: Record<TrendApiAction, string> = {
   watchlist: "Could not load your watched accounts. Try again.",
+  discover: "Could not find accounts for your market right now. Try again.",
   breakouts: "Could not load what's working right now. Try again.",
   add: "Could not add that account right now. Try again.",
   remove: "Could not remove that account right now. Try again.",

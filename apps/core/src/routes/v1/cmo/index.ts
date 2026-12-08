@@ -81,6 +81,7 @@ import mountListCmoTrendBreakoutsForProject from "./projects/[projectId]/trends/
 import mountGetCmoTrendPostForProject from "./projects/[projectId]/trends/posts/[postId]/get.js";
 import mountRefreshCmoTrendsForProject from "./projects/[projectId]/trends/refresh/post.js";
 import mountRemoveCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/[sourceId]/delete.js";
+import mountDiscoverCmoTrendWatchlistForProject from "./projects/[projectId]/trends/watchlist/discover/post.js";
 import mountGetCmoTrendWatchlistForProject from "./projects/[projectId]/trends/watchlist/get.js";
 import mountAddCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/post.js";
 import mountRevertCmoUpdateForProject from "./projects/[projectId]/updates/[id]/revert/post.js";
@@ -130,6 +131,7 @@ mountUpdateCmoCompetitorForProject(app);
 mountRemoveCmoCompetitorForProject(app);
 mountAddCmoCompetitorMoveToStrategyForProject(app);
 mountGetCmoTrendWatchlistForProject(app);
+mountDiscoverCmoTrendWatchlistForProject(app);
 mountAddCmoTrendSourceForProject(app);
 mountRemoveCmoTrendSourceForProject(app);
 mountListCmoTrendBreakoutsForProject(app);
