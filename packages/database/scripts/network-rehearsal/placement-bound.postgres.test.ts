@@ -22,6 +22,7 @@ import {
 } from "./catalog.js";
 import { sequenceChecksum } from "./checks.js";
 import { admitDestination } from "./destination.js";
+import { listCatalogs } from "./empty-catalog.js";
 import { checkPendingMove, move } from "./move.js";
 import {
   boundCounts,
@@ -3053,6 +3054,17 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         cleanTemplate,
         digest("another-endpoint"),
       );
+      const otherHostSameDigest = {
+        endpointDigest: cleanTargetDest.endpointDigest,
+        pgConfig: {
+          ...cleanTargetDest.pgConfig,
+          database: cleanTemplate,
+          host:
+            cleanTargetDest.pgConfig.host === "127.0.0.1"
+              ? "localhost"
+              : "127.0.0.1",
+        },
+      };
 
       for (const [label, targetDest, templateDest] of [
         [
@@ -3067,6 +3079,11 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         ],
         ["template is the target", cleanTargetDest, cleanTargetDest],
         ["template on another endpoint", cleanTargetDest, otherEndpointDest],
+        [
+          "template host differs with matching digest",
+          cleanTargetDest,
+          otherHostSameDigest,
+        ],
       ] as const) {
         const result = await withPlacement(targetDest, async ({ db }) => {
           await expect(
@@ -3206,6 +3223,363 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         check: "binding ledgerOid",
       });
       await db.query("ROLLBACK");
+
+      const sealed = await withPlacement(
+        targetDest,
+        async ({ db: session }) => {
+          const runId = randomUUID();
+          const step = {
+            destination: targetDest,
+            runId,
+            role: "shared" as Role,
+          };
+          await begin(session);
+          expect(
+            await checkpoint(session, "0", {
+              ...step,
+              artifact: digest("empty-artifact"),
+              ledger: digest("empty-ledger"),
+            }),
+          ).toBe("advanced");
+          expect(await sealReceipt(session, "1", step)).toBe("advanced");
+          expect(await stepEnd(session, "2", step)).toBe("advanced");
+          await session.query("COMMIT");
+          return true;
+        },
+      );
+      expect(sealed).toEqual({ outcome: "done", value: true });
+
+      const sealedDb = await connect(targetDb);
+      await begin(sealedDb);
+      await lockSchemas(sealedDb);
+      expect(await readPlacement(sealedDb, targetDest)).toMatchObject({
+        state: "pending",
+        record: {
+          revision: "3",
+          origin: "empty",
+          receipts: { shared: "applied on empty" },
+        },
+      });
+      for (const expr of [
+        `jsonb_set(payload, '{delta}', '${deltaJson}'::jsonb)`,
+        `jsonb_set(payload, '{bindings,ledgerOid}', '"16384"')`,
+        `jsonb_set(payload, '{origin}', '"move"')`,
+      ]) {
+        await sealedDb.query("SAVEPOINT fmt_sealed");
+        await sealedDb.query(`UPDATE ${table} SET payload = ${expr}`);
+        expect(await readPlacement(sealedDb, targetDest), expr).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await sealedDb.query("ROLLBACK TO fmt_sealed");
+      }
+      await sealedDb.query("ROLLBACK");
+    });
+
+    it("derives the shared catalogs referencing pg_database from pg_get_catalog_foreign_keys", async () => {
+      const targetDb = await emptyDatabase("r2");
+      const db = await connect(targetDb);
+      const discovered = await listCatalogs(db);
+      expect(discovered.shared).toEqual(
+        expect.arrayContaining([
+          { name: "pg_db_role_setting", column: "setdatabase" },
+          { name: "pg_shdepend", column: "dbid" },
+          { name: "pg_subscription", column: "subdbid" },
+        ]),
+      );
+    });
+
+    it("refuses an unreadable catalog by name for a non-superuser owner without pg_read_all_data and commits with it", async () => {
+      const owner = `empty_owner_${randomBytes(5).toString("hex")}`;
+      const ownerPass = randomBytes(16).toString("hex");
+      const targetDb = `empty_own_t_${randomBytes(5).toString("hex")}`;
+      const templateDb = `empty_own_r_${randomBytes(5).toString("hex")}`;
+      await admin.query(
+        `CREATE ROLE ${quote(owner)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${ownerPass}'`,
+      );
+      try {
+        await admin.query(
+          `CREATE DATABASE ${quote(targetDb)} OWNER ${quote(owner)} TEMPLATE template0`,
+        );
+        databases.add(targetDb);
+        bootstrapDbs.add(targetDb);
+        await admin.query(
+          `CREATE DATABASE ${quote(templateDb)} OWNER ${quote(owner)} TEMPLATE template0`,
+        );
+        databases.add(templateDb);
+        bootstrapDbs.add(templateDb);
+
+        const ownerEndpoint = (database: string) => ({
+          endpointDigest: destination.endpointDigest,
+          pgConfig: {
+            ...destination.pgConfig,
+            user: owner,
+            password: ownerPass,
+            database,
+          },
+        });
+        const targetDest = ownerEndpoint(targetDb);
+        const templateDest = ownerEndpoint(templateDb);
+
+        const refused = await withPlacement(targetDest, async ({ db }) => {
+          const { rows } = await db.query<{ rolsuper: boolean }>(
+            "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user",
+          );
+          expect(rows).toEqual([{ rolsuper: false }]);
+          const err = await bootstrapEmpty(
+            db,
+            targetDest,
+            templateDest,
+            randomUUID(),
+          ).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(RehearsalError);
+          expect((err as Error).message).toMatch(/cannot read pg_user_mapping/);
+          expect((err as Error).message).not.toMatch(/not a clean twin/);
+          return true;
+        });
+        expect(refused).toEqual({ outcome: "done", value: true });
+        await assertUnchangedEmpty(targetDb);
+
+        await admin.query(`GRANT pg_read_all_data TO ${quote(owner)}`);
+        const runId = randomUUID();
+        const booted = await withPlacement(targetDest, ({ db }) =>
+          bootstrapEmpty(db, targetDest, templateDest, runId),
+        );
+        expect(booted.outcome).toBe("done");
+        if (booted.outcome !== "done") throw new Error("Expected done.");
+
+        const observer = await connect(targetDb);
+        await begin(observer);
+        await lockSchemas(observer);
+        expect(await readPlacement(observer, targetDest)).toEqual({
+          state: "pending",
+          record: booted.value,
+        });
+        await observer.query("ROLLBACK");
+      } finally {
+        for (const db of sessions) await close(db);
+        for (const dbName of [targetDb, templateDb])
+          if (bootstrapDbs.has(dbName)) await dropNow(dbName);
+        await admin.query(`DROP ROLE IF EXISTS ${quote(owner)}`);
+      }
+    });
+
+    it("refuses matching non-empty state present in both the reference and the target", async () => {
+      const cases: [
+        string,
+        (dbName: string) => string,
+        (observer: Client, dbName: string) => Promise<void>,
+      ][] = [
+        [
+          "low-OID large object",
+          () => "SELECT pg_catalog.lo_create(1000)",
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  "SELECT FROM pg_catalog.pg_largeobject_metadata WHERE oid = 1000",
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "ALTER DATABASE SET",
+          (dbName) => `ALTER DATABASE ${quote(dbName)} SET work_mem = '8MB'`,
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  `SELECT FROM pg_catalog.pg_db_role_setting r
+                   JOIN pg_catalog.pg_database d ON d.oid = r.setdatabase
+                   WHERE d.datname = pg_catalog.current_database() AND r.setrole = 0`,
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "COMMENT ON DATABASE",
+          (dbName) =>
+            `COMMENT ON DATABASE ${quote(dbName)} IS 'bootstrap-check'`,
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  `SELECT FROM pg_catalog.pg_shdescription s
+                   JOIN pg_catalog.pg_database d ON d.oid = s.objoid
+                   WHERE s.classoid = 'pg_catalog.pg_database'::pg_catalog.regclass
+                     AND d.datname = pg_catalog.current_database()`,
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "role setting in database",
+          (dbName) =>
+            `ALTER ROLE ${quote(reader)} IN DATABASE ${quote(dbName)} SET work_mem = '8MB'`,
+          async (observer) => {
+            expect(
+              (
+                await observer.query(
+                  `SELECT FROM pg_catalog.pg_db_role_setting r
+                   JOIN pg_catalog.pg_database d ON d.oid = r.setdatabase
+                   JOIN pg_catalog.pg_roles u ON u.oid = r.setrole
+                   WHERE d.datname = pg_catalog.current_database() AND u.rolname = $1`,
+                  [reader],
+                )
+              ).rowCount,
+            ).toBe(1);
+          },
+        ],
+        [
+          "grant on schema public",
+          () => "GRANT CREATE ON SCHEMA public TO PUBLIC",
+          async (observer) => {
+            const { rows } = await observer.query<{ acl: string }>(
+              "SELECT nspacl::pg_catalog.text AS acl FROM pg_catalog.pg_namespace WHERE nspname = 'public'",
+            );
+            expect(rows[0].acl).toContain("=UC/");
+          },
+        ],
+        [
+          "changed owner of schema public",
+          () => `ALTER SCHEMA public OWNER TO ${quote(reader)}`,
+          async (observer) => {
+            const { rows } = await observer.query<{ owner: string }>(
+              `SELECT r.rolname AS owner FROM pg_catalog.pg_namespace n
+               JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner
+               WHERE n.nspname = 'public'`,
+            );
+            expect(rows).toEqual([{ owner: reader }]);
+          },
+        ],
+      ];
+
+      for (const [label, ddl, assertState] of cases) {
+        const targetDb = await emptyDatabase("r4t");
+        const templateDb = await emptyDatabase("r4r");
+        try {
+          for (const dbName of [targetDb, templateDb]) {
+            const setup = await connect(dbName);
+            try {
+              await setup.query(ddl(dbName));
+            } finally {
+              await close(setup);
+            }
+          }
+          const targetDest = endpoint(targetDb);
+          const templateDest = endpoint(templateDb);
+          const result = await withPlacement(targetDest, async ({ db }) => {
+            await expect(
+              bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+              label,
+            ).rejects.toThrow(/Template is not a clean twin/);
+            return true;
+          });
+          expect(result, label).toEqual({ outcome: "done", value: true });
+          await assertUnchangedEmpty(targetDb);
+          const observer = await connect(targetDb);
+          try {
+            await assertState(observer, targetDb);
+          } finally {
+            await close(observer);
+          }
+        } finally {
+          await dropNow(targetDb);
+          await dropNow(templateDb);
+        }
+      }
+
+      const subRole = `empty_sub_${randomBytes(5).toString("hex")}`;
+      const subPass = randomBytes(16).toString("hex");
+      const subTarget = `empty_r4st_${randomBytes(5).toString("hex")}`;
+      const subTemplate = `empty_r4sr_${randomBytes(5).toString("hex")}`;
+      const subNameTarget = `sub_t_${randomBytes(4).toString("hex")}`;
+      const subNameTemplate = `sub_r_${randomBytes(4).toString("hex")}`;
+      await admin.query(
+        `CREATE ROLE ${quote(subRole)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${subPass}' IN ROLE pg_create_subscription`,
+      );
+      try {
+        for (const dbName of [subTarget, subTemplate]) {
+          await admin.query(
+            `CREATE DATABASE ${quote(dbName)} OWNER ${quote(subRole)} TEMPLATE template0`,
+          );
+          databases.add(dbName);
+          bootstrapDbs.add(dbName);
+        }
+        for (const [dbName, subName] of [
+          [subTarget, subNameTarget],
+          [subTemplate, subNameTemplate],
+        ] as const) {
+          const setup = new Client({
+            ...destination.pgConfig,
+            user: subRole,
+            password: subPass,
+            database: dbName,
+          });
+          await setup.connect();
+          try {
+            expect(
+              (
+                await setup.query<{ rolsuper: boolean }>(
+                  "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user",
+                )
+              ).rows,
+            ).toEqual([{ rolsuper: false }]);
+            await setup.query(
+              `CREATE SUBSCRIPTION ${quote(subName)}
+               CONNECTION 'host=127.0.0.1 port=1 dbname=none user=none password=none'
+               PUBLICATION p WITH (connect = false, create_slot = false, enabled = false, slot_name = NONE)`,
+            );
+          } finally {
+            await setup.end();
+          }
+        }
+        const targetDest = endpoint(subTarget);
+        const templateDest = endpoint(subTemplate);
+        const result = await withPlacement(targetDest, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+            "disabled subscription",
+          ).rejects.toThrow(/Template is not a clean twin: pg_subscription/);
+          return true;
+        });
+        expect(result).toEqual({ outcome: "done", value: true });
+        await assertUnchangedEmpty(subTarget);
+        const observer = await connect(subTarget);
+        try {
+          expect(
+            (
+              await observer.query(
+                `SELECT FROM pg_catalog.pg_subscription s
+                 JOIN pg_catalog.pg_database d ON d.oid = s.subdbid
+                 WHERE d.datname = pg_catalog.current_database()`,
+              )
+            ).rowCount,
+          ).toBe(1);
+        } finally {
+          await close(observer);
+        }
+      } finally {
+        for (const [dbName, subName] of [
+          [subTarget, subNameTarget],
+          [subTemplate, subNameTemplate],
+        ] as const) {
+          if (!bootstrapDbs.has(dbName)) continue;
+          const cleanup = await connect(dbName);
+          try {
+            await cleanup.query(
+              `DROP SUBSCRIPTION IF EXISTS ${quote(subName)}`,
+            );
+          } finally {
+            await close(cleanup);
+          }
+          await dropNow(dbName);
+        }
+        await admin.query(`DROP ROLE IF EXISTS ${quote(subRole)}`);
+      }
     });
   });
 });

@@ -9,9 +9,10 @@ import {
 import type { Destination } from "./destination.js";
 import {
   compareEmptyCatalog,
-  listLocalCatalogs,
+  listCatalogs,
   readCatalogSnapshot,
   readTemplateCatalog,
+  serverEndpoint,
 } from "./empty-catalog.js";
 import { type CursorRename, networkCursorKeys } from "./keys.js";
 import {
@@ -548,13 +549,15 @@ export async function bootstrapEmpty(
     throw new RehearsalError("Empty bootstrap requires an idle session.");
   if (!string(runId))
     throw new RehearsalError("Empty bootstrap requires a runId.");
-  if (target.endpointDigest !== template.endpointDigest)
+  const targetEndpoint = serverEndpoint(db);
+  if (
+    target.endpointDigest !== template.endpointDigest ||
+    targetEndpoint !== target.endpointDigest ||
+    targetEndpoint !== serverEndpoint(template.pgConfig)
+  )
     throw new RehearsalError("Template is not a clean twin: endpoint differs.");
   const reference = await readTemplateCatalog(template);
-  const endpoints = {
-    target: target.endpointDigest,
-    template: template.endpointDigest,
-  };
+  const endpoints = { target: targetEndpoint, template: reference.endpoint };
   let record: Format1;
   await db.query("BEGIN");
   try {
@@ -562,11 +565,11 @@ export async function bootstrapEmpty(
     // requirePlacementSession verified search_path is pg_catalog before reusing placement.ts/record.ts SQL fragments.
     await settled(db);
     await lockSchemas(db, undefined, ["public"]);
-    const catalogs = await listLocalCatalogs(db);
+    const catalogs = await listCatalogs(db);
     const before = await readCatalogSnapshot(db, catalogs, {
       includeXid: true,
     });
-    compareEmptyCatalog(before, reference, endpoints);
+    compareEmptyCatalog(before, reference.snapshot, endpoints);
     if (!before.xid)
       throw new RehearsalError("Empty bootstrap requires a transaction id.");
     const token: EmptyToken = { state: "empty-bootstrap" };
@@ -581,7 +584,7 @@ export async function bootstrapEmpty(
     const after = await readCatalogSnapshot(db, catalogs, {
       roots: { schemas: roles, recordOid: record.bindings.anchorOid },
     });
-    compareEmptyCatalog(after, reference, endpoints);
+    compareEmptyCatalog(after, reference.snapshot, endpoints);
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
     if (error instanceof RehearsalError) throw error;

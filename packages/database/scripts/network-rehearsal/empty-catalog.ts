@@ -1,25 +1,22 @@
 import type { Client } from "pg";
-import { quote, RehearsalError, sqlState } from "./catalog.js";
+import { digest, quote, RehearsalError, sqlState } from "./catalog.js";
 import type { Destination } from "./destination.js";
 import { connection, disconnect } from "./runner.js";
 
 // 16384 is PostgreSQL's FirstNormalObjectId; every object created by initdb has a lower OID.
 const FIRST_NORMAL_OBJECT_ID = 16384;
-const SHARED_CATALOGS = [
-  "pg_shdepend",
-  "pg_db_role_setting",
-  "pg_shdescription",
-  "pg_shseclabel",
-] as const;
+// initdb sets schema public's access list to pg_database_owner=UC and PUBLIC=U.
+const INITDB_PUBLIC_ACL =
+  "{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}";
 const eq = "OPERATOR(pg_catalog.=)";
-
-type SharedCatalog = (typeof SHARED_CATALOGS)[number];
 
 export interface CatalogSnapshot {
   catalogs: Record<string, { builtin: number; user: number }>;
   publicOwner: string | null;
   publicAcl: string | null;
-  shared: Record<SharedCatalog, number>;
+  databaseOwnerOid: string;
+  shared: Record<string, number>;
+  preparedXacts: number;
   serverVersionNum: string;
   databaseName: string;
   searchPath: string;
@@ -27,23 +24,48 @@ export interface CatalogSnapshot {
   xid: string | null;
 }
 
-export interface BootstrapRoots {
-  schemas: readonly string[];
-  recordOid: string;
+export interface DiscoveredCatalogs {
+  local: string[];
+  shared: { name: string; column: string }[];
 }
 
-const CATALOG_LIST_SQL = `SELECT c.relname::pg_catalog.text AS name
+const CATALOG_LIST_SQL = `SELECT * FROM (
+SELECT 'local'::pg_catalog.text AS kind, c.relname::pg_catalog.text AS name, NULL::pg_catalog.text AS col,
+  true AS supported, pg_catalog.has_table_privilege(c.oid, 'SELECT'::pg_catalog.text) AS readable
 FROM pg_catalog.pg_class c
-WHERE c.relnamespace ${eq} 'pg_catalog'::pg_catalog.regnamespace
-  AND c.relkind ${eq} 'r'::pg_catalog."char" AND NOT c.relisshared
+WHERE c.relnamespace ${eq} 'pg_catalog'::pg_catalog.regnamespace AND c.relkind ${eq} 'r'::pg_catalog."char" AND NOT c.relisshared
   AND EXISTS (SELECT FROM pg_catalog.pg_attribute a WHERE a.attrelid ${eq} c.oid
     AND a.attname ${eq} 'oid'::pg_catalog.name AND a.atttypid ${eq} 'pg_catalog.oid'::pg_catalog.regtype AND NOT a.attisdropped)
-ORDER BY c.relname::pg_catalog.text COLLATE pg_catalog."C"`;
+UNION ALL
+SELECT 'shared'::pg_catalog.text AS kind, c.relname::pg_catalog.text AS name, fk.fkcols[1]::pg_catalog.text AS col,
+  (c.relnamespace ${eq} 'pg_catalog'::pg_catalog.regnamespace AND c.relisshared AND NOT fk.is_array
+    AND pg_catalog.array_length(fk.fkcols, 1) ${eq} 1) AS supported,
+  pg_catalog.has_table_privilege(c.oid, 'SELECT'::pg_catalog.text) AS readable
+FROM pg_catalog.pg_get_catalog_foreign_keys() fk JOIN pg_catalog.pg_class c ON c.oid ${eq} fk.fktable
+WHERE fk.pktable ${eq} 'pg_catalog.pg_database'::pg_catalog.regclass
+UNION ALL
+SELECT 'fixed'::pg_catalog.text AS kind, c.relname::pg_catalog.text AS name, NULL::pg_catalog.text AS col,
+  true AS supported, pg_catalog.has_table_privilege(c.oid, 'SELECT'::pg_catalog.text) AS readable
+FROM pg_catalog.pg_class c
+WHERE c.relnamespace ${eq} 'pg_catalog'::pg_catalog.regnamespace
+  AND c.relname ${eq} ANY(ARRAY['pg_shdescription','pg_shseclabel','pg_prepared_xacts']::pg_catalog.name[])
+) s ORDER BY s.kind COLLATE pg_catalog."C", s.name COLLATE pg_catalog."C"`;
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+const sortedUnion = (...lists: string[][]) => [...new Set(lists.flat())].sort();
+
+export function serverEndpoint(conn: { host: string; port: number }): string {
+  const { host, port } = conn;
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535)
+    throw new RehearsalError("Template is not a clean twin: endpoint differs.");
+  const lower = host.toLowerCase();
+  const key =
+    lower.includes(":") && !lower.startsWith("[") ? `[${lower}]` : lower;
+  return digest(JSON.stringify([key, String(port)]));
+}
 
 function buildCatalogSnapshotSQL(
-  catalogs: readonly string[],
+  catalogs: DiscoveredCatalogs,
   options: { withRoots: boolean; includeXid: boolean },
 ) {
   const rootsSql = options.withRoots
@@ -51,7 +73,7 @@ function buildCatalogSnapshotSQL(
        FROM pg_catalog.pg_namespace n WHERE n.nspname ${eq} ANY($1::pg_catalog.name[])
        UNION ALL SELECT 'pg_catalog.pg_class'::pg_catalog.regclass::pg_catalog.oid, $2::pg_catalog.oid`
     : "SELECT NULL::pg_catalog.oid, NULL::pg_catalog.oid WHERE false";
-  const unions = catalogs
+  const unions = catalogs.local
     .map(
       (name) =>
         `SELECT ${literal(name)}::pg_catalog.text AS catalog,
@@ -61,6 +83,21 @@ function buildCatalogSnapshotSQL(
       FROM pg_catalog.${quote(name)} t`,
     )
     .join(" UNION ALL ");
+  const sharedFields = [
+    ...catalogs.shared.map(({ name, column }) => {
+      const key =
+        catalogs.shared.filter((e) => e.name === name).length > 1
+          ? `${name}.${column}`
+          : name;
+      const own =
+        name === "pg_shdepend"
+          ? ` AND NOT EXISTS (SELECT FROM ours o WHERE o.classid ${eq} t.classid AND o.objid ${eq} t.objid)`
+          : "";
+      return `${literal(key)}, (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.${quote(name)} t, db WHERE t.${quote(column)} ${eq} db.oid${own})`;
+    }),
+    `'pg_shdescription', (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.pg_shdescription d, db WHERE d.classoid ${eq} 'pg_catalog.pg_database'::pg_catalog.regclass AND d.objoid ${eq} db.oid)`,
+    `'pg_shseclabel', (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.pg_shseclabel l, db WHERE l.classoid ${eq} 'pg_catalog.pg_database'::pg_catalog.regclass AND l.objoid ${eq} db.oid)`,
+  ].join(",\n    ");
   return `WITH RECURSIVE
   db AS MATERIALIZED (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname ${eq} pg_catalog.current_database()),
   roots(classid, objid) AS (${rootsSql}),
@@ -74,15 +111,11 @@ function buildCatalogSnapshotSQL(
 SELECT
   (SELECT pg_catalog.jsonb_object_agg(c.catalog, pg_catalog.jsonb_build_object('builtin', c.builtin, 'user', c."user")) FROM catalogs c) AS catalogs,
   (SELECT pub.owner FROM pub) AS "publicOwner", (SELECT pub.acl FROM pub) AS "publicAcl",
+  'pg_database_owner'::pg_catalog.regrole::pg_catalog.oid::pg_catalog.text AS "databaseOwnerOid",
   pg_catalog.jsonb_build_object(
-    'pg_shdepend', (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.pg_shdepend s, db
-      WHERE s.dbid ${eq} db.oid AND NOT EXISTS (SELECT FROM ours o WHERE o.classid ${eq} s.classid AND o.objid ${eq} s.objid)),
-    'pg_db_role_setting', (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.pg_db_role_setting r, db WHERE r.setdatabase ${eq} db.oid),
-    'pg_shdescription', (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.pg_shdescription d, db
-      WHERE d.classoid ${eq} 'pg_catalog.pg_database'::pg_catalog.regclass AND d.objoid ${eq} db.oid),
-    'pg_shseclabel', (SELECT pg_catalog.count(*)::pg_catalog.int8 FROM pg_catalog.pg_shseclabel l, db
-      WHERE l.classoid ${eq} 'pg_catalog.pg_database'::pg_catalog.regclass AND l.objoid ${eq} db.oid)
+    ${sharedFields}
   ) AS shared,
+  (SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_prepared_xacts p WHERE p.database ${eq} pg_catalog.current_database()) AS "preparedXacts",
   pg_catalog.current_setting('server_version_num') AS "serverVersionNum",
   pg_catalog.current_database()::pg_catalog.text AS "databaseName",
   pg_catalog.current_setting('search_path') AS "searchPath",
@@ -93,16 +126,39 @@ SELECT
   ${options.includeXid ? "pg_catalog.pg_current_xact_id()::pg_catalog.text" : "NULL::pg_catalog.text"} AS xid`;
 }
 
-export async function listLocalCatalogs(db: Client): Promise<string[]> {
-  const { rows } = await db.query<{ name: string }>(CATALOG_LIST_SQL);
-  if (!rows.length) throw new RehearsalError("No local system catalogs found.");
-  return rows.map(({ name }) => name);
+export async function listCatalogs(db: Client): Promise<DiscoveredCatalogs> {
+  const { rows } = await db.query<{
+    kind: "local" | "shared" | "fixed";
+    name: string;
+    col: string | null;
+    supported: boolean;
+    readable: boolean;
+  }>(CATALOG_LIST_SQL);
+  const local: string[] = [];
+  const shared: { name: string; column: string }[] = [];
+  let fixedCount = 0;
+  for (const r of rows) {
+    if (!r.readable)
+      throw new RehearsalError(`Catalog check cannot read ${r.name}.`);
+    if (r.kind === "local") local.push(r.name);
+    else if (r.kind === "shared") {
+      if (!r.supported || !r.col)
+        throw new RehearsalError(`Unsupported shared catalog: ${r.name}.`);
+      shared.push({ name: r.name, column: r.col });
+    } else fixedCount++;
+  }
+  if (!local.length || !shared.length || fixedCount !== 3)
+    throw new RehearsalError("System catalogs incomplete.");
+  return { local, shared };
 }
 
 export async function readCatalogSnapshot(
   db: Client,
-  catalogs: readonly string[],
-  options: { roots?: BootstrapRoots; includeXid?: boolean } = {},
+  catalogs: DiscoveredCatalogs,
+  options: {
+    roots?: { schemas: readonly string[]; recordOid: string };
+    includeXid?: boolean;
+  } = {},
 ): Promise<CatalogSnapshot> {
   const sql = buildCatalogSnapshotSQL(catalogs, {
     withRoots: Boolean(options.roots),
@@ -116,15 +172,19 @@ export async function readCatalogSnapshot(
 
 export async function readTemplateCatalog(
   template: Pick<Destination, "pgConfig">,
-): Promise<CatalogSnapshot> {
+): Promise<{ snapshot: CatalogSnapshot; endpoint: string }> {
   const db = connection(template.pgConfig, true);
+  const endpoint = serverEndpoint(db);
   try {
     await db.connect();
     await db.query("SET search_path = pg_catalog");
     await db.query("BEGIN READ ONLY");
     try {
       await db.query("SET LOCAL row_security = off");
-      return await readCatalogSnapshot(db, await listLocalCatalogs(db));
+      return {
+        snapshot: await readCatalogSnapshot(db, await listCatalogs(db)),
+        endpoint,
+      };
     } finally {
       await db.query("ROLLBACK").catch(() => {});
     }
@@ -138,53 +198,61 @@ export async function readTemplateCatalog(
   }
 }
 
+export function clean(snapshot: CatalogSnapshot): string | undefined {
+  const names = Object.keys(snapshot.catalogs).sort();
+  if (!names.length) return "pg_class";
+  for (const name of names) if (snapshot.catalogs[name].user !== 0) return name;
+  const lo = snapshot.catalogs.pg_largeobject_metadata;
+  if (!lo || lo.builtin !== 0 || lo.user !== 0)
+    return "pg_largeobject_metadata";
+  if (
+    snapshot.publicOwner === null ||
+    snapshot.publicOwner !== snapshot.databaseOwnerOid ||
+    snapshot.publicAcl !== INITDB_PUBLIC_ACL
+  )
+    return "pg_namespace";
+  for (const name of sortedUnion(Object.keys(snapshot.shared), [
+    "pg_shdescription",
+    "pg_shseclabel",
+  ]))
+    if (snapshot.shared[name] !== 0) return name;
+  if (snapshot.preparedXacts !== 0) return "pg_prepared_xacts";
+  return undefined;
+}
+
 export function compareEmptyCatalog(
   target: CatalogSnapshot,
   template: CatalogSnapshot,
   endpoints: { target: string; template: string },
 ) {
-  if (endpoints.target !== endpoints.template)
-    throw new RehearsalError("Template is not a clean twin: endpoint differs.");
-  if (template.searchPath !== "pg_catalog")
-    throw new RehearsalError(
-      "Template is not a clean twin: search path differs.",
-    );
-  if (template.publicOwner === null)
-    throw new RehearsalError("Template is not a clean twin: pg_namespace.");
-  for (const name of Object.keys(template.catalogs).sort())
-    if (template.catalogs[name].user !== 0)
-      throw new RehearsalError(`Template is not a clean twin: ${name}.`);
-  if (template.databaseName === target.databaseName)
-    throw new RehearsalError("Template is not a clean twin: same database.");
+  const twin = (reason: string): never => {
+    throw new RehearsalError(`Template is not a clean twin: ${reason}.`);
+  };
+  const notEmpty = (name: string): never => {
+    throw new RehearsalError(`Database is not empty: ${name}.`);
+  };
+  if (endpoints.target !== endpoints.template) twin("endpoint differs");
+  if (template.searchPath !== "pg_catalog") twin("search path differs");
+  const templateIssue = clean(template);
+  if (templateIssue) twin(templateIssue);
+  if (template.databaseName === target.databaseName) twin("same database");
   if (template.serverVersionNum !== target.serverVersionNum)
-    throw new RehearsalError(
-      "Template is not a clean twin: server version differs.",
-    );
+    twin("server version differs");
   if (!target.lockHeld || target.searchPath !== "pg_catalog")
     throw new RehearsalError("Placement lock and catalog path required.");
-
-  const names = [
-    ...new Set([
-      ...Object.keys(target.catalogs),
-      ...Object.keys(template.catalogs),
-    ]),
-  ].sort();
-  for (const name of names) {
-    const current = target.catalogs[name];
-    const reference = template.catalogs[name];
-    if (!current || !reference || current.user !== 0)
-      throw new RehearsalError(`Database is not empty: ${name}.`);
+  const targetIssue = clean(target);
+  if (targetIssue) notEmpty(targetIssue);
+  for (const name of sortedUnion(
+    Object.keys(target.catalogs),
+    Object.keys(template.catalogs),
+  )) {
+    const a = target.catalogs[name];
+    const b = template.catalogs[name];
+    if (!a || !b || a.builtin !== b.builtin) notEmpty(name);
   }
-  for (const name of names)
-    if (target.catalogs[name].builtin !== template.catalogs[name].builtin)
-      throw new RehearsalError(`Database is not empty: ${name}.`);
-  if (
-    target.publicOwner === null ||
-    target.publicOwner !== template.publicOwner ||
-    target.publicAcl !== template.publicAcl
-  )
-    throw new RehearsalError("Database is not empty: pg_namespace.");
-  for (const name of SHARED_CATALOGS)
-    if (target.shared[name] !== template.shared[name])
-      throw new RehearsalError(`Database is not empty: ${name}.`);
+  for (const name of sortedUnion(
+    Object.keys(target.shared),
+    Object.keys(template.shared),
+  ))
+    if (!(name in target.shared) || !(name in template.shared)) notEmpty(name);
 }
