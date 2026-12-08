@@ -1,7 +1,11 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { cmoShapedVideoTarget, cmoVideoShape } from "@sokosumi/utils";
+import {
+  cmoShapedVideoTarget,
+  cmoVideoShape,
+  stripCmoInternalIds,
+} from "@sokosumi/utils";
 import {
   ChevronLeft,
   ChevronRight,
@@ -287,7 +291,7 @@ export function EntrySheet({
                 {entry.hook ? (
                   <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
                 ) : null}
-                {entry.brief ? <p>{entry.brief}</p> : null}
+                {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
                 <p className="note">
                   {AGENT_NAME} makes it with the rest of the month once you
                   subscribe.
@@ -357,7 +361,7 @@ function ParkedPanel({
       {entry.hook ? (
         <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
       ) : null}
-      {entry.brief ? <p>{entry.brief}</p> : null}
+      {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
       <div className="sheet-parked">
         <p className="sheet-parked-title">Not generated yet</p>
         <p className="note">

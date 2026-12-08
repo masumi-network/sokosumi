@@ -2609,4 +2609,29 @@ describe("connected-only production and parked placeholders", () => {
     expect(read.status.total).toBe(1);
     expect(read.status.parkedForChannel).toEqual(["ig-1", "ig-2"]);
   });
+
+  it("includes editorial angle, live trend format, and structured research ids in cmoPieceLine", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "m-x-20261209-1",
+        channel: "x",
+        format: "post",
+        title: "Why off-chain artwork disappears after launch",
+        brief:
+          "Show how fragile off-chain hosts break NFT artwork after minting.",
+        angle: "trend_adapted",
+        trendFormat: "Side-by-side latency receipt (hook: Before vs after)",
+        sourceIds: ["i112", "i42"],
+      }),
+      false,
+    );
+    expect(line).toContain("angle: trend_adapted");
+    expect(line).toContain(
+      "trend format: Side-by-side latency receipt (hook: Before vs after)",
+    );
+    expect(line).toContain("research: i112, i42");
+    expect(line).toContain(
+      "brief: Show how fragile off-chain hosts break NFT artwork after minting.",
+    );
+  });
 });

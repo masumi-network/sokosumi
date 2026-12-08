@@ -525,6 +525,8 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     `${piece.channel}/${piece.format}`,
     piece.approach ?? "no approach",
     piece.stage ? `stage: ${piece.stage}` : "",
+    piece.angle ? `angle: ${piece.angle}` : "",
+    piece.trendFormat ? `trend format: ${piece.trendFormat}` : "",
     piece.pillar ?? "",
     piece.campaignId ? `campaign ${piece.campaignId}` : "",
     `"${piece.title}"`,
@@ -532,6 +534,7 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     piece.brief
       ? `brief: ${piece.brief}`
       : "(no brief: write it from its title, approach and pillar)",
+    piece.sourceIds?.length ? `research: ${piece.sourceIds.join(", ")}` : "",
     piece.why ? `why: ${piece.why}` : "",
     piece.story ? `story: ${piece.story}` : "",
     piece.claim ? `claim: ${piece.claim}` : "",

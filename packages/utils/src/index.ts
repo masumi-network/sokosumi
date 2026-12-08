@@ -196,6 +196,8 @@ export {
   CMO_PLAIN_WORDS,
   cmoJargonIn,
   cmoPlainWordsLine,
+  extractCmoResearchIds,
+  stripCmoInternalIds,
 } from "./cmo-plain-words.js";
 export {
   CMO_NETWORK_VOLUME,

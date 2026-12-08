@@ -397,6 +397,23 @@ export const CMO_CONTENT_APPROACHES = [
   "promotional",
 ] as const;
 
+/**
+ * Timeless editorial framing angles assigned per slot so a 30-day calendar
+ * varies tension, hooks, and perspective instead of repeating polite checklists,
+ * plus `trend_adapted` when a slot dynamically binds to a live Trend Radar format.
+ */
+export const CMO_POST_ANGLES = [
+  "contrarian",
+  "teardown",
+  "myth_buster",
+  "receipt",
+  "founder_pov",
+  "relatable_hook",
+  "walkthrough",
+  "trend_adapted",
+] as const;
+export type CmoPostAngle = (typeof CMO_POST_ANGLES)[number];
+
 /** Why people do not buy yet, which decides the mix. */
 export const CMO_BUYING_BARRIERS = [
   "awareness",
@@ -614,6 +631,12 @@ export const cmoCalendarEntrySchema = z.object({
   campaignId: z.string().trim().min(1).max(64).optional(),
   /** The content approach this piece takes, one of the plan's mix. */
   approach: z.enum(CMO_CONTENT_APPROACHES).optional(),
+  /** Editorial angle assigned by Core to vary hooks and tension across the month. */
+  angle: z.enum(CMO_POST_ANGLES).optional(),
+  /** Live Trend Radar format mechanic bound to this slot when `angle` is `trend_adapted`. */
+  trendFormat: z.string().trim().min(1).max(160).optional(),
+  /** Internal industry research provenance ids (e.g. "i112"), kept out of founder-facing briefs. */
+  sourceIds: z.array(z.string().trim().min(1).max(24)).max(6).optional(),
   /** The topic (pillar) it covers. */
   pillar: shortText.optional(),
   /** The funnel step it serves (cmo-v20): every network carries every step. */
