@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { notFound } from "@/helpers/error";
+import { conflict, notFound } from "@/helpers/error";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mount from "./row-from-text";
 
@@ -15,7 +15,12 @@ vi.mock("@/middleware/auth", async (importOriginal) => ({
 }));
 vi.mock("@/helpers/data-table-row-from-text", () => ({
   draftTableRowFromText,
+  MAX_ROW_TEXT_CHARS: 8000,
 }));
+const { consumeRollingRedisRateLimit } = vi.hoisted(() => ({
+  consumeRollingRedisRateLimit: vi.fn(),
+}));
+vi.mock("@/lib/redis-rate-limit", () => ({ consumeRollingRedisRateLimit }));
 vi.mock("./context", () => ({
   tableActor: async () => ({ actorKind: "user" }),
 }));
@@ -46,7 +51,10 @@ function post(target: OpenAPIHonoWithAuth, text = "Ada, 12 seats") {
 }
 
 beforeEach(() => {
+  draftTableRowFromText.mockReset();
   draftTableRowFromText.mockResolvedValue({ [columnId]: "Ada" });
+  consumeRollingRedisRateLimit.mockReset();
+  consumeRollingRedisRateLimit.mockResolvedValue(0);
 });
 
 it("returns the draft row for a person", async () => {
@@ -78,4 +86,29 @@ it("keeps a missing table a 404 and turns a model failure into a 503", async () 
   expect((await post(app("session"))).status).toBe(404);
   draftTableRowFromText.mockRejectedValueOnce(new Error("timeout"));
   expect((await post(app("session"))).status).toBe(503);
+});
+
+it("paces each person per minute and per hour before any model call", async () => {
+  expect((await post(app("session"))).status).toBe(200);
+  expect(
+    consumeRollingRedisRateLimit.mock.calls.map((call) => call[0]),
+  ).toEqual([
+    "tables:row-from-text:minute:user-1",
+    "tables:row-from-text:hour:user-1",
+  ]);
+
+  consumeRollingRedisRateLimit.mockReset();
+  consumeRollingRedisRateLimit.mockResolvedValueOnce(12_500);
+  draftTableRowFromText.mockClear();
+  const limited = await post(app("session"));
+
+  expect(limited.status).toBe(429);
+  expect(draftTableRowFromText).not.toHaveBeenCalled();
+});
+
+it("passes an archived table's 409 through", async () => {
+  draftTableRowFromText.mockRejectedValueOnce(
+    conflict("Restore this table before editing"),
+  );
+  expect((await post(app("session"))).status).toBe(409);
 });

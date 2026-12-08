@@ -342,7 +342,7 @@ function rowData({
     evidence: jsonInput(evidence),
   };
 }
-function assertEditable(table: { archivedAt: Date | null }) {
+export function assertEditable(table: { archivedAt: Date | null }) {
   if (table.archivedAt) throw conflict("Restore this table before editing");
 }
 function isLastUpdated(

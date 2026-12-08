@@ -1386,6 +1386,7 @@ function TableWorkspace({
         <TableRowFromText
           table={table}
           returnFocus={tableMenu}
+          onChanged={() => void refresh()}
           onClose={() => setRowFromText(false)}
           onDone={() => {
             void refresh();
