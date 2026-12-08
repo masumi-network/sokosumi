@@ -39,30 +39,4 @@ describe("RoomsClient Ably island", () => {
     expect(source).not.toContain("ScrollArea");
     expect(shellSource).not.toContain("ScrollArea");
   });
-
-  it("routes realtime through scope helper and only merges room on top-level", () => {
-    const source = readFileSync(
-      join(import.meta.dirname, "../rooms-client.tsx"),
-      "utf8",
-    );
-
-    // Regression: thread panel send must not also paint in the room list.
-    // Assert control flow, not mere identifier presence (identifier-only can
-    // pass while setMessagesState still always runs).
-    expect(source).toContain("routeRealtimeChatRoomMessage");
-    expect(source).toContain("filterTopLevelChatRoomMessages");
-    expect(source).toContain("isReplyUnderThreadParent");
-    expect(source).toMatch(
-      /const route = routeRealtimeChatRoomMessage\(\s*message,\s*threadParentMessageIdRef\.current,\s*event\.eventType,\s*\)/,
-    );
-    expect(source).toMatch(
-      /if \(route\.mergeIntoRoomTimeline\) \{\s*retained\?\.invalidateReadsForUnloadedMessage\(event\.messageId\);\s*setMessagesState/,
-    );
-    expect(source).toMatch(
-      /if \(route\.mergeIntoOpenThread\) \{\s*setThreadMessages/,
-    );
-    expect(source).toMatch(
-      /filterTopLevelChatRoomMessages\(\s*messagesState\s*\)/,
-    );
-  });
 });

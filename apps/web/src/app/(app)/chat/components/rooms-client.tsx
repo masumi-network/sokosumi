@@ -88,6 +88,7 @@ import {
   applyThreadUnreadReplyCounts,
   mergeMessagesWithStreamOverlay,
   mergeRoomMessages,
+  updateLoadedRoomMessage,
 } from "@/app/chat/utils/merge-room-messages";
 import {
   authorCanReadSource,
@@ -316,27 +317,24 @@ function RoomMessageRealtimeBridge({
   onSelectedRoomHealthChange: (healthy: boolean) => void;
 }) {
   const router = useRouter();
-  const selectedRoomIdRef = useRef(selectedRoomId);
-  selectedRoomIdRef.current = selectedRoomId;
 
-  const handleMembershipRevoked = useCallback(
-    (event: { roomId: string }) => {
-      applyChatMembershipRevokedUi({
-        roomId: event.roomId,
-        activeRoomId: selectedRoomIdRef.current,
-        replace: (href) => {
-          router.replace(href);
-        },
-        refresh: () => {
-          router.refresh();
-        },
-        notifyRemoved: (roomId) => {
-          notifyOrganizationChatRoomsChanged({ removedRoomId: roomId });
-        },
-      });
-    },
-    [router],
-  );
+  // The hooks below keep their callbacks in refs written on every render, so
+  // a plain closure already reads this render's props.
+  function handleMembershipRevoked(event: { roomId: string }) {
+    applyChatMembershipRevokedUi({
+      roomId: event.roomId,
+      activeRoomId: selectedRoomId,
+      replace: (href) => {
+        router.replace(href);
+      },
+      refresh: () => {
+        router.refresh();
+      },
+      notifyRemoved: (roomId) => {
+        notifyOrganizationChatRoomsChanged({ removedRoomId: roomId });
+      },
+    });
+  }
 
   useChatRoomRealtime({
     roomIds: selectedRoomId ? [selectedRoomId] : [],
@@ -1216,27 +1214,54 @@ function RoomView({
     onStreamSettled: refreshRoomMessagesAfterStream,
   });
 
-  const isCoworkerStreamingRef = useRef(isCoworkerStreaming);
-  isCoworkerStreamingRef.current = isCoworkerStreaming;
-  const skipRealtimeWhileStreamingRef = useRef(isCoworkerStreamRoom);
-  skipRealtimeWhileStreamingRef.current = isCoworkerStreamRoom;
+  // The transcript holds still while a coworker streams; the settled stream
+  // reads the room once instead.
+  const transcriptPausedForStream = isCoworkerStreamRoom && isCoworkerStreaming;
   const refreshLatestRef = useRef<() => void>(() => {});
   /** Open room channel attached on a connected client (SOK-986 cadence input). */
   const [selectedRoomHealthy, setSelectedRoomHealthy] = useState(false);
-  const handleContinuityLost = useCallback(() => {
+  function handleContinuityLost() {
     retained?.dirty();
     refreshLatestRef.current();
     // A reattach that missed events missed thread replies too, and the count
     // has no other way back to the truth.
     bumpThreadUnread();
-  }, [bumpThreadUnread, retained]);
+  }
 
   function handlePinnedMessageRealtime(event: ChatRoomPinnedMessageEventData) {
-    if (selectedRoomIdRef.current !== event.roomId) {
+    if (selectedRoomId !== event.roomId) {
       return;
     }
     retained?.invalidateReadsForUnloadedMessage(event.messageId);
     applyPinnedMutation(event.messageId, event.action === "pin");
+  }
+
+  /** A tombstone or field patch: changes a loaded row, never invents one. */
+  function updateLoadedRowFromRealtime(
+    row: { id: string; parentMessageId: string | null },
+    eventType: ChatRoomMessageEventData["eventType"],
+    update: (message: ChatRoomMessage) => ChatRoomMessage,
+  ) {
+    const route = routeRealtimeChatRoomMessage(
+      row,
+      threadParentMessageIdRef.current,
+      eventType,
+    );
+    if (route.mergeIntoRoomTimeline) {
+      retained?.invalidateReadsForUnloadedMessage(row.id);
+      setMessagesState((current) => {
+        const next = updateLoadedRoomMessage(current, row.id, update);
+        return next === current
+          ? current
+          : filterTopLevelChatRoomMessages(next);
+      });
+    }
+    dispatchThread({
+      type: "updateRow",
+      messageId: row.id,
+      update,
+      inReplies: route.mergeIntoOpenThread,
+    });
   }
 
   function handleChatRoomRealtimeMessage(event: ChatRoomMessageEventData) {
@@ -1244,22 +1269,16 @@ function RoomView({
     // moves the unread thread count whatever else this handler does with
     // the event. The guard below keeps the transcript from churning while a
     // coworker streams, and a count is not the transcript.
-    if (isThreadUnreadEvent(event, selectedRoomIdRef.current)) {
+    if (isThreadUnreadEvent(event, selectedRoomId)) {
       bumpThreadUnread();
     }
 
-    if (
-      skipRealtimeWhileStreamingRef.current &&
-      isCoworkerStreamingRef.current
-    ) {
+    if (transcriptPausedForStream) {
       return;
     }
 
     if (isChatRoomMessageIdEnvelope(event)) {
-      const action = chatRoomMessageIdEnvelopeAction(
-        event,
-        selectedRoomIdRef.current,
-      );
+      const action = chatRoomMessageIdEnvelopeAction(event, selectedRoomId);
       if (action.kind === "ignore") {
         return;
       }
@@ -1268,53 +1287,11 @@ function RoomView({
         return;
       }
       const deletedAt = new Date();
-
-      const route = routeRealtimeChatRoomMessage(
-        {
-          id: action.messageId,
-          parentMessageId: action.parentMessageId,
-        },
-        threadParentMessageIdRef.current,
+      updateLoadedRowFromRealtime(
+        { id: action.messageId, parentMessageId: action.parentMessageId },
         "delete",
+        (existing) => tombstoneChatRoomMessage(existing, deletedAt),
       );
-
-      if (route.mergeIntoRoomTimeline) {
-        retained?.invalidateReadsForUnloadedMessage(action.messageId);
-        setMessagesState((current) => {
-          const existing = current.find(
-            (message) => message.id === action.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          return filterTopLevelChatRoomMessages(
-            mergeRoomMessages(current, [
-              tombstoneChatRoomMessage(existing, deletedAt),
-            ]),
-          );
-        });
-      }
-
-      setThreadParentMessage((current) => {
-        if (current?.id !== action.messageId) {
-          return current;
-        }
-        return tombstoneChatRoomMessage(current, deletedAt);
-      });
-
-      if (route.mergeIntoOpenThread) {
-        setThreadMessages((current) => {
-          const existing = current.find(
-            (message) => message.id === action.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          return mergeRoomMessages(current, [
-            tombstoneChatRoomMessage(existing, deletedAt),
-          ]);
-        });
-      }
       return;
     }
 
@@ -1322,60 +1299,19 @@ function RoomView({
     // Missing local id → no-op (do not invent a row). Patches are not new
     // messages, so skip unread-threads attention (full create path still does).
     if (isChatRoomMessagePatchEvent(event)) {
-      if (event.roomId !== selectedRoomIdRef.current) {
+      if (event.roomId !== selectedRoomId) {
         return;
       }
-
-      const route = routeRealtimeChatRoomMessage(
-        {
-          id: event.messageId,
-          parentMessageId: event.parentMessageId,
-        },
-        threadParentMessageIdRef.current,
+      updateLoadedRowFromRealtime(
+        { id: event.messageId, parentMessageId: event.parentMessageId },
         event.eventType,
+        (existing) => applyChatRoomMessagePatch(existing, event),
       );
-
-      if (route.mergeIntoRoomTimeline) {
-        retained?.invalidateReadsForUnloadedMessage(event.messageId);
-        setMessagesState((current) => {
-          const existing = current.find(
-            (message) => message.id === event.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          const merged = applyChatRoomMessagePatch(existing, event);
-          return filterTopLevelChatRoomMessages(
-            mergeRoomMessages(current, [merged]),
-          );
-        });
-      }
-
-      setThreadParentMessage((current) => {
-        if (current?.id !== event.messageId) {
-          return current;
-        }
-        return applyChatRoomMessagePatch(current, event);
-      });
-
-      if (route.mergeIntoOpenThread) {
-        setThreadMessages((current) => {
-          const existing = current.find(
-            (message) => message.id === event.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          return mergeRoomMessages(current, [
-            applyChatRoomMessagePatch(existing, event),
-          ]);
-        });
-      }
       return;
     }
 
     const message = hydrateChatRoomMessageFromRealtime(event.message);
-    if (message.roomId !== selectedRoomIdRef.current) {
+    if (message.roomId !== selectedRoomId) {
       return;
     }
 
@@ -1554,7 +1490,12 @@ function RoomView({
     activeStreamParentMessageId,
     threadParentMessage,
     topLevelRoomMessages,
-    loadThreadMessages,
+    // A reopened stream thread keeps the way back it had.
+    loadThreadMessages: (parentMessage) =>
+      loadThreadMessages(
+        parentMessage,
+        threadOpenedFromList ? "list" : "message",
+      ),
   });
 
   // Pending draft stays in sessionStorage until stream settles successfully
@@ -1802,59 +1743,54 @@ function RoomView({
       onThreadLooked: handleThreadLooked,
     });
 
-  const refreshFocusedRoomMessages = useCallback(
-    async (isCurrent: () => boolean, signal?: AbortSignal) => {
-      const roomId = selectedRoomIdRef.current;
-      if (!roomId) {
-        return;
-      }
-      if (
-        skipRealtimeWhileStreamingRef.current &&
-        isCoworkerStreamingRef.current
-      ) {
-        return;
-      }
-      const threadParentId = threadParentMessageIdRef.current;
-      const threadGeneration = threadLoadGenerationRef.current;
-      // Background GET reads outside the action queue (SOK-986). Each read is
-      // bounded and null on failure, so a late or failed read never replaces
-      // newer messages and a failed room read never hides thread data.
-      const [result, threadResult] = await Promise.all([
-        retained
-          ? retained.refresh(isCurrent, noteUnreadDivider).then(() => null)
-          : fetchRoomMessages(roomId, null, { signal }),
-        threadParentId
-          ? fetchRoomMessages(roomId, threadParentId, { signal })
-          : Promise.resolve(null),
-      ]);
-      if (!isCurrent() || selectedRoomIdRef.current !== roomId) {
-        return;
-      }
-      if (result) {
-        noteUnreadDivider(result);
-        setTranscript((current) => mergeRoomHeadPage(current, result));
-        setThreadParentMessage((current) =>
-          current
-            ? (result.messages.find((message) => message.id === current.id) ??
-              current)
-            : current,
-        );
-      }
-      if (
-        threadResult &&
-        threadParentId != null &&
-        threadParentMessageIdRef.current === threadParentId &&
-        threadLoadGenerationRef.current === threadGeneration &&
-        !historicalThreadRef.current
-      ) {
-        dispatchThread({
-          type: "refreshReplies",
-          messages: threadResult.messages,
-        });
-      }
-    },
-    [noteUnreadDivider, retained, setThreadParentMessage, setTranscript],
-  );
+  // The scheduler reads this through a ref, so it needs no stable identity.
+  async function refreshFocusedRoomMessages(
+    isCurrent: () => boolean,
+    signal?: AbortSignal,
+  ) {
+    const roomId = selectedRoomIdRef.current;
+    if (!roomId || transcriptPausedForStream) {
+      return;
+    }
+    const threadParentId = threadParentMessageIdRef.current;
+    const threadGeneration = threadLoadGenerationRef.current;
+    // Background GET reads outside the action queue (SOK-986). Each read is
+    // bounded and null on failure, so a late or failed read never replaces
+    // newer messages and a failed room read never hides thread data.
+    const [result, threadResult] = await Promise.all([
+      retained
+        ? retained.refresh(isCurrent, noteUnreadDivider).then(() => null)
+        : fetchRoomMessages(roomId, null, { signal }),
+      threadParentId
+        ? fetchRoomMessages(roomId, threadParentId, { signal })
+        : Promise.resolve(null),
+    ]);
+    if (!isCurrent() || selectedRoomIdRef.current !== roomId) {
+      return;
+    }
+    if (result) {
+      noteUnreadDivider(result);
+      setTranscript((current) => mergeRoomHeadPage(current, result));
+      setThreadParentMessage((current) =>
+        current
+          ? (result.messages.find((message) => message.id === current.id) ??
+            current)
+          : current,
+      );
+    }
+    if (
+      threadResult &&
+      threadParentId != null &&
+      threadParentMessageIdRef.current === threadParentId &&
+      threadLoadGenerationRef.current === threadGeneration &&
+      !historicalThreadRef.current
+    ) {
+      dispatchThread({
+        type: "refreshReplies",
+        messages: threadResult.messages,
+      });
+    }
+  }
   refreshLatestRef.current = useChatRefreshScheduler({
     key: selectedRoom?.id ?? null,
     refresh: refreshFocusedRoomMessages,
@@ -2236,7 +2172,7 @@ function RoomView({
 
   async function loadThreadMessages(
     parentMessage: ChatRoomMessage,
-    source?: "message" | "list",
+    source: "message" | "list",
   ): Promise<boolean> {
     if (!selectedRoom) {
       return false;
