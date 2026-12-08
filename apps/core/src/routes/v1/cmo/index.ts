@@ -73,6 +73,7 @@ import mountStartCmoOverForProject from "./projects/[projectId]/start-over/post.
 import mountSetCmoAdBudgetForProject from "./projects/[projectId]/strategy/ads/post.js";
 import mountApplyCmoPlanAnswersForProject from "./projects/[projectId]/strategy/answers/apply/post.js";
 import mountRequestCmoStrategyForProject from "./projects/[projectId]/strategy/post.js";
+import mountCreateCmoStrategyShareForProject from "./projects/[projectId]/strategy/share/post.js";
 import mountCheckCmoTestCopyForProject from "./projects/[projectId]/test-copy/get.js";
 import mountTearDownCmoTestCopyForProject from "./projects/[projectId]/test-copy/teardown/post.js";
 import mountSetCmoTimeZoneForProject from "./projects/[projectId]/time-zone/put.js";
@@ -175,6 +176,7 @@ mountRegenerateCmoCalendarEntryVisualForProject(app);
 mountSetCmoAdBudgetForProject(app);
 mountApplyCmoPlanAnswersForProject(app);
 mountRequestCmoStrategyForProject(app);
+mountCreateCmoStrategyShareForProject(app);
 mountStartCmoTopUpForProject(app);
 mountRevertCmoUpdateForProject(app);
 mountApproveCmoDraftForProject(app);
