@@ -1,11 +1,5 @@
-import { render as renderUi, screen, waitFor } from "@testing-library/react";
-import {
-  Activity,
-  cloneElement,
-  isValidElement,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { Activity, cloneElement, isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -78,15 +72,10 @@ import { DirectRoomAvatarStack } from "@/components/chat/direct-room-avatar-stac
 import { LastActive } from "@/components/soko-bot/soko-bot-status-line";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
-import { TestQueryProvider } from "@/test/query-provider";
 import PersonalAssistantNav, {
   type SidebarSokoBotLive,
 } from "./personal-assistant-nav.client";
 import { AGENTS_ROUTE, sidebarSection } from "./sidebar-sections";
-
-// The component reads through React Query, as under `(app)/layout.tsx`.
-const render = (ui: ReactElement) =>
-  renderUi(ui, { wrapper: TestQueryProvider });
 
 const bot: SidebarSokoBotLive = {
   id: "bot-1",
@@ -493,8 +482,7 @@ describe("PersonalAssistantNav live status", () => {
       attributes: true,
     });
     try {
-      // Bubbles to window, as in browsers; React Query listens there.
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      document.dispatchEvent(new Event("visibilitychange"));
       await waitFor(() => expect(row).toHaveAccessibleName(/ready/));
     } finally {
       observer.disconnect();

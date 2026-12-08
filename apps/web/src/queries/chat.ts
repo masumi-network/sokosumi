@@ -71,8 +71,6 @@ export const chatQueryKeys = {
   roomDecisions: (roomId: string) => chatKey({}, "room-decisions", roomId),
   stickers: (userId: string) => chatKey({ userId }, "stickers"),
   skills: (query: string) => chatKey({}, "skills", query),
-  discoverableChannels: (visitId: number, query: string) =>
-    chatKey({}, "discoverable-channels", visitId, query),
   results: (
     scope: ChatQueryScopeInput,
     source: unknown,

@@ -60,4 +60,28 @@ describe("useDriveOrganizationName", () => {
     );
     expect(result.current).toBeNull();
   });
+
+  it("reads organization A again when switching A -> B -> A", async () => {
+    getUsersByIdOrganizationsMock.mockResolvedValue({
+      data: {
+        data: [
+          { id: "org-a", name: "Acme" },
+          { id: "org-b", name: "Beta" },
+        ],
+      },
+    });
+    const { result, rerender } = renderHook(
+      ({ orgId }) => useDriveOrganizationName(orgId, "user-1"),
+      { initialProps: { orgId: "org-a" }, wrapper: TestQueryProvider },
+    );
+    await waitFor(() => expect(result.current).toBe("Acme"));
+
+    rerender({ orgId: "org-b" });
+    await waitFor(() => expect(result.current).toBe("Beta"));
+    rerender({ orgId: "org-a" });
+    await waitFor(() =>
+      expect(getUsersByIdOrganizationsMock).toHaveBeenCalledTimes(3),
+    );
+    expect(result.current).toBe("Acme");
+  });
 });

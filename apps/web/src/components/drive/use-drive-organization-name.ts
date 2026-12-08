@@ -27,10 +27,11 @@ export function useDriveOrganizationName(
       return orgs.find((org) => org.id === activeOrganizationId)?.name ?? null;
     },
     enabled: Boolean(activeOrganizationId && userId),
-    // One read per mount, Activity reveal, and key, as the effect did; the
-    // last answer for this key shows meanwhile. No focus or reconnect reads.
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnMount: "always",
+    // Reads on every mount, Activity reveal, and key change (A -> B -> A
+    // reads A again), as the effect did. Never on focus (wrapper default) or
+    // reconnect.
+    staleTime: 0,
+    refetchOnReconnect: false,
   });
   return organizationName.data ?? null;
 }

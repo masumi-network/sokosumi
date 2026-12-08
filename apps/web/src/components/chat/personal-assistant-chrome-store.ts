@@ -1,5 +1,5 @@
 import { createContext, useSyncExternalStore } from "react";
-import type { LiveSokoBotFields } from "@/components/soko-bot/use-live-soko-bot-poll";
+import type { LiveSokoBotFields } from "@/hooks/effects/use-live-soko-bot-poll";
 
 /**
  * Session flag: Personal Assistant chrome was shown for this account (beta).

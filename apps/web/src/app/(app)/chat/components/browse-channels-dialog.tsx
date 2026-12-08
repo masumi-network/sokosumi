@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useBrowseChannelsSearch } from "./use-browse-channels-search";
+import { useBrowseChannelsSearch } from "@/hooks/effects/use-browse-channels-search";
 
 export function BrowseChannelsDialog({
   triggerClassName,

@@ -1,23 +1,13 @@
-import {
-  act,
-  render as renderUi,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TestQueryProvider } from "@/test/query-provider";
+
 import {
   CreateTaskModal,
   CreateTaskModalProvider,
   useCreateTaskModal,
 } from "./create-task-modal";
 import { getStoredTasksReturnPath } from "./task-navigation";
-
-// The component reads through React Query, as under `(app)/layout.tsx`.
-const render = (ui: ReactElement) =>
-  renderUi(ui, { wrapper: TestQueryProvider });
 
 const {
   taskFormPropsSpy,

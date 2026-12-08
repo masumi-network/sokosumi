@@ -166,4 +166,21 @@ describe("useDriveTasksFilterCoworkers", () => {
     expect(getCoworkersMock).toHaveBeenCalledTimes(2);
     expect(seen.current).toEqual([COWORKER]);
   });
+
+  it("reads workspace A again when switching A -> B -> A", async () => {
+    getCoworkersMock.mockResolvedValue({ data: { data: [COWORKER] } });
+    const { result, rerender } = renderHook(
+      ({ orgId }) => useDriveTasksFilterCoworkers(orgId),
+      {
+        initialProps: { orgId: "org-a" as string | null },
+        wrapper: TestQueryProvider,
+      },
+    );
+    await waitFor(() => expect(result.current).toEqual([COWORKER]));
+
+    rerender({ orgId: "org-b" });
+    await waitFor(() => expect(getCoworkersMock).toHaveBeenCalledTimes(2));
+    rerender({ orgId: "org-a" });
+    await waitFor(() => expect(getCoworkersMock).toHaveBeenCalledTimes(3));
+  });
 });

@@ -2,7 +2,7 @@
 
 import { useLayoutEffect } from "react";
 import { publishLiveSokoBot } from "@/components/chat/personal-assistant-chrome-store";
-import type { LiveSokoBotFields } from "@/components/soko-bot/use-live-soko-bot-poll";
+import type { LiveSokoBotFields } from "@/hooks/effects/use-live-soko-bot-poll";
 
 /**
  * Publishes your Soko Bot's live status before paint (`useLayoutEffect`) so
