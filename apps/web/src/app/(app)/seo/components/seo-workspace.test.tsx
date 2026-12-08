@@ -80,6 +80,9 @@ vi.mock("@/lib/actions/seo/set-audit-archived", () => ({
 vi.mock("@/lib/actions/seo/save-brief", () => ({
   saveSeoBriefAction: saveGoal,
 }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 // The audit's report Task: no file, so a plan's PDF link says so instead of reading Core.
 vi.mock("@/lib/clients/core.browser.client", () => ({
   coreClient: {

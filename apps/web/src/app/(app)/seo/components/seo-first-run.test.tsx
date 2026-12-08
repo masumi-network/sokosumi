@@ -45,6 +45,9 @@ const { setupViewer } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/actions/seo/action", () => ({ mutateSeo: vi.fn() }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: {

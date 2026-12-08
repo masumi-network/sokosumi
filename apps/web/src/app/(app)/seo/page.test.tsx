@@ -62,6 +62,21 @@ vi.mock("@/lib/services/coworker.service", () => ({
 vi.mock("@/lib/actions/seo/create-audit", () => ({
   createSeoAuditAction: m.createAudit,
 }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo/action", () => ({
+  mutateSeo: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo/set-audit-archived", () => ({
+  setSeoAuditArchivedAction: vi.fn(),
+}));
+vi.mock("@/lib/actions/seo/save-brief", () => ({
+  saveSeoBriefAction: vi.fn(),
+}));
+vi.mock("@/app/chat/actions", () => ({
+  ensureSokoBotDirectRoomAction: vi.fn(),
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: { session: { activeOrganizationId: "org" }, user: { id: "owner" } },

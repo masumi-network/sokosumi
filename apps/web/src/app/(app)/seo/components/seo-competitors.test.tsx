@@ -23,6 +23,9 @@ vi.mock("@/lib/auth/auth.client", () => ({
     data: { session: { activeOrganizationId: "org" }, user: { id: "owner" } },
   }),
 }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 
 const clients: QueryClient[] = [];
 afterEach(() => {
