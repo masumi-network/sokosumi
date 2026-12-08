@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendRoomMessageAction } from "@/app/chat/actions";
 import {
   createPendingRoomMessage,
+  OUTBOUND_PENDING_SPINNER_DELAY_MS,
+  OUTBOUND_SENT_TICK_MS,
   outboundLocalMessageId,
   readClientTurnId,
   readOutboundDeliveryStatus,
 } from "@/app/chat/utils/outbound-room-message";
+import { isOutboundSentTickActive } from "@/app/chat/utils/outbound-sent-tick";
 import { useRoomClassicOutbound } from "./use-room-classic-outbound";
 
 vi.mock("@/app/chat/actions", () => ({
@@ -81,6 +84,7 @@ function setup() {
       selectedRoomId: roomId,
       isStillSelectedRoom: (id) => selectedRoomIdRef.current === id,
       threadParentMessageIdRef,
+      threadMessages,
       setMessages,
       setThreadMessages,
       updateParentThreadPreview,
@@ -186,6 +190,7 @@ describe("useRoomClassicOutbound", () => {
   });
 
   it("runs the channel and thread queues independently", async () => {
+    vi.useFakeTimers();
     const channelSent = deferSend();
     const threadSent = deferSend();
     const { harness, updateParentThreadPreview } = setup();
@@ -196,11 +201,16 @@ describe("useRoomClassicOutbound", () => {
     });
     // One request in flight per composer; the second channel send waits.
     expect(sentClientIds()).toEqual(["channel-1", "thread-1"]);
+    await act(async () =>
+      vi.advanceTimersByTime(OUTBOUND_PENDING_SPINNER_DELAY_MS),
+    );
 
     await act(async () =>
       threadSent.resolve({ ok: true, value: serverRow("r-1", PARENT_ID) }),
     );
     expect(harness.threadMessages.map((row) => row.id)).toEqual(["r-1"]);
+    expect(harness.outbound.outboundSentTickIds.has("r-1")).toBe(true);
+    expect(isOutboundSentTickActive("r-1")).toBe(true);
     expect(updateParentThreadPreview).toHaveBeenCalledWith(
       PARENT_ID,
       expect.objectContaining({ id: "r-1" }),
@@ -215,6 +225,9 @@ describe("useRoomClassicOutbound", () => {
       channelSent.resolve({ ok: true, value: serverRow("m-1") }),
     );
     expect(sentClientIds()).toEqual(["channel-1", "thread-1", "channel-2"]);
+
+    await act(async () => vi.advanceTimersByTime(OUTBOUND_SENT_TICK_MS));
+    expect(harness.outbound.outboundSentTickIds.has("r-1")).toBe(false);
   });
 
   it("fails a send after the timeout and retries it with the same client id", async () => {
