@@ -3,10 +3,7 @@ import {
   SHORT_VIDEO_FORMAT_GUIDE,
 } from "@sokosumi/utils";
 import { CMO_PRODUCTION_TURN_PREFIX } from "../cmo.js";
-import {
-  cmoV23RevisedWritingSkills,
-  reviseCmoLinkedinSkill,
-} from "../writing-skills/cmo-revised.js";
+import { cmoV23RevisedWritingSkills } from "../writing-skills/cmo-revised.js";
 import { LINKEDIN_HOOK_RULE } from "../writing-skills/social.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import { CMO_PLAIN_WORDS_STRATEGY_SKILL } from "./cmo-v15-skills.js";
@@ -151,13 +148,6 @@ What would you stop making if you looked at your numbers?
     },
   ],
 };
-
-/**
- * Live (`cmo-v23+`) LinkedIn skill derived from `CMO_SPECIFIC_LINKEDIN_SKILL`,
- * keeping the frozen `cmo-v20..cmo-v22` constant unchanged.
- */
-export const CMO_V23_LINKEDIN_SKILL: Omit<WritingSkill, "audience"> =
-  reviseCmoLinkedinSkill(CMO_SPECIFIC_LINKEDIN_SKILL);
 
 /** Whether a Cuso version's month writer gives each piece its point (cmo-v20). */
 export function cmoMarksPoints(skills: readonly string[]): boolean {

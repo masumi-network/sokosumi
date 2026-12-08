@@ -27,7 +27,7 @@ const baseTiktok = baseSkill(SOCIAL_WRITING_SKILLS, "tiktok");
  * Derives the live (`cmo-v23+`) LinkedIn skill from `CMO_SPECIFIC_LINKEDIN_SKILL`
  * without mutating the frozen `cmo-v20..cmo-v22` constant.
  */
-export function reviseCmoLinkedinSkill(
+function reviseCmoLinkedinSkill(
   baseLinkedin: Omit<WritingSkill, "audience">,
 ): Omit<WritingSkill, "audience"> {
   return {
