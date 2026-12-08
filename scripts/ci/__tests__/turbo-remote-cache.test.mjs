@@ -72,6 +72,22 @@ async function readRepoFile(...segments) {
   return readFile(path.join(repoRoot, ...segments), "utf8");
 }
 
+/**
+ * The workspaces a workflow runs `test:ci` for. A whole-line comment, YAML or
+ * shell, runs nothing, so it is dropped before matching.
+ */
+function testCiFilters(workflow) {
+  const live = workflow
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  return new Set(
+    [...live.matchAll(/turbo run test:ci ([^\n]+)/g)].flatMap(([, flags]) =>
+      [...flags.matchAll(/--filter=([^\s]+)/g)].map(([, name]) => name),
+    ),
+  );
+}
+
 function jobBlock(yaml, jobId) {
   const match = yaml.match(
     new RegExp(`(?:^|\\n)  ${jobId}:\\n([\\s\\S]*?)(?=\\n  [a-zA-Z]|$)`),
@@ -146,13 +162,20 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
   });
 
+  it("counts no test:ci filter from a commented-out step", () => {
+    const ci = [
+      "      # - name: Run Tests",
+      "      #   run: pnpm exec turbo run test:ci --filter=web",
+      "      - run: |",
+      "          # pnpm exec turbo run test:ci --filter=cmo",
+      "          pnpm exec turbo run test:ci --filter=@sokosumi/core # all of Core",
+    ].join("\n");
+    assert.deepEqual([...testCiFilters(ci)], ["@sokosumi/core"]);
+  });
+
   it("runs every app's test:ci in some CI job", async () => {
     const ci = await readRepoFile(".github", "workflows", "ci.yml");
-    const filtered = new Set(
-      [...ci.matchAll(/turbo run test:ci ([^\n]+)/g)].flatMap(([, flags]) =>
-        [...flags.matchAll(/--filter=([^\s]+)/g)].map(([, name]) => name),
-      ),
-    );
+    const filtered = testCiFilters(ci);
     const untested = [];
     for (const dir of await readdir(path.join(repoRoot, "apps"))) {
       const manifest = await readFile(

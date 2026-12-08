@@ -184,11 +184,25 @@ export async function requireNotCuso(
     where: { id: sokoBotId, workspaceId, ...CUSO_BOT_WHERE },
     select: { id: true },
   });
-  if (bot) {
-    throw conflict("Cuso is managed by CMO. Change him in CMO.", {
-      kind: CORE_API_ERROR_KINDS.CMO_PROJECT_READ_ONLY,
-    });
-  }
+  if (bot) throw cusoReadOnly();
+}
+
+/**
+ * Refuses an admin's delete or new look for a live Cuso (ADR 0066). Operator
+ * actions stay open, and an archived Cuso is no longer CMO's.
+ */
+export async function requireNotLiveCuso(sokoBotId: string): Promise<void> {
+  const bot = await prisma.sokoBot.findFirst({
+    where: { id: sokoBotId, ...LIVE_CUSO_WHERE },
+    select: { id: true },
+  });
+  if (bot) throw cusoReadOnly();
+}
+
+function cusoReadOnly() {
+  return conflict("Cuso is managed by CMO. Change him in CMO.", {
+    kind: CORE_API_ERROR_KINDS.CMO_PROJECT_READ_ONLY,
+  });
 }
 
 /** What a Cuso read selects, for `cusoView`. */

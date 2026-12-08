@@ -27,7 +27,10 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 vi.mock("@/lib/db/prisma", () => ({
-  default: { sokoBot: { findUnique: findUniqueMock } },
+  // `findFirst` is the live-Cuso check: no bot here is Cuso.
+  default: {
+    sokoBot: { findUnique: findUniqueMock, findFirst: async () => null },
+  },
 }));
 vi.mock("@/services/soko-bot-avatar-code.service", () => ({
   setSokoBotAvatarCode: setCodeMock,
