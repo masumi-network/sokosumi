@@ -14,7 +14,6 @@ import {
   archiveMySokoBot as coreArchiveMySokoBot,
   archiveSokoBot as coreArchiveSokoBot,
   browseSokoBotSkills as coreBrowseSokoBotSkills,
-  cancelMySokoBotTurn as coreCancelMySokoBotTurn,
   completeMySokoBotIntegrationAuth as coreCompleteMySokoBotIntegrationAuth,
   completeSokoBotIntegrationAuth as coreCompleteSokoBotIntegrationAuth,
   connectMySokoBotIntegration as coreConnectMySokoBotIntegration,
@@ -668,14 +667,6 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     );
   }
 
-  async function cancelMySokoBotTurn(turnId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreCancelMySokoBotTurn({ client, path: { turnId } }),
-      "Failed to cancel Soko Bot turn",
-    );
-  }
-
   async function resetMySokoBotMemory(sokoBotId?: string) {
     return executeCoreOperation(
       getClient,
@@ -835,7 +826,6 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     listMySokoBotTurns,
     getMySokoBotTurn,
     startMySokoBotTurn,
-    cancelMySokoBotTurn,
     resetMySokoBotMemory,
     createMySokoBotSchedule,
     updateMySokoBotSchedule,

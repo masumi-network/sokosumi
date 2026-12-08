@@ -20,43 +20,27 @@ python3 -m http.server 8000 --directory public
 Site files live in `public/`; `api/`, `legal/` and `scripts/` sit beside it and
 are not served.
 
-- `index.html`: the page. Sections: nav, hero, marquee, "A month with Cuso"
-  (five steps with example strategy, posts, ad, schedule and weekly check),
-  pricing, FAQ, final CTA, footer with legal links, privacy choices and disclosures.
-- `styles.css`: all styles. Colors, fonts and sizes are tokens in `:root`.
-- `script.js`: sends the GA `cta_click` event, animates Cuso in the hero
-  and reveals sections on scroll. Cuso walks in from the back of the page,
-  turns to wave, waves now and then and wobbles when pressed; his legs are
-  drawn live so his feet stay planted.
-  All motion is off under `prefers-reduced-motion`, where the hero shows
-  `assets/cuso/friendly.svg` instead.
-- `assets/cuso/`: Cuso from the brand guide's `Cuso 2D Mascot` folder. The
-  step poses and `friendly.svg` are its `-ground-shadow` SVGs, and the
-  `*-white-outline.svg` files its `-ground-shadow-white-outline` SVGs for dark,
-  all copied unchanged. `poses.svg` is the hero's animated Cuso, made from its
-  `-default` SVGs by `python3 scripts/cuso-poses.py "<brand guide>/Cuso 2D Mascot"`;
-  re-run it when the poses change, then check the hero in a browser.
-- `assets/`: also the logos (`assets/logo/`), icons and fonts.
+- `index.html`: the page.
+- `home.css`: styles every page loads. Colors, fonts and sizes are tokens in
+  `:root`; dark mode overrides them under `[data-theme="dark"]`.
+- `home.js`: the page's behavior, including the Cuso animations and the footer
+  theme toggle.
+- `assets/cuso/`: Cuso's poses, share cards and animations (`anim/`).
+- `assets/`: also the logos (`assets/logo/`) and icons.
+  `fonts/inter-variable.woff2` is not loaded by the site; keep it as the source
+  for the MCP UI font subset (`packages/mcp-ui/src/shell/fonts/README.md`).
   The logos and `icon.svg` are copied unchanged from the
   [Masumi Family Brand Guide](https://github.com/masumi-network/Masumi-Family-Brand-Guide)
   (`logos/cmo-xyz/`); use each only on its approved background.
 
 ## Look
 
-Neo-brutalist: white and black with one accent (`#FF51FF`),
-3px black lines, hard 4px shadows on things you can click, and pill tags.
-The line, shadow and radius scale is shared with the app (see `PROJECT.md`,
-decision 10) and lives as tokens in `:root`. Headings are PP Mori
-600, body text is Inter. Both fonts are served from `assets/fonts/`.
+White and black with one accent (`#FF51FF`) and thin 1px lines. Headings are
+Dela Gothic One, body text is Inter, both loaded from Google Fonts by
+`home.css`.
 
 The footer toggle cycles System, Light and Dark; Light and Dark are saved in
-`localStorage`, System follows the visitor's setting live. Dark uses the app's
-dark tokens: `--ink` and `--paper` swap, lines and hard shadows follow `--edge`
-(light in dark), Iris rests at `#D141D1` and brightens on hover, and the black
-bands go true black. Text on Iris stays black; the cards on the Iris bands
-stay dark. Cuso and the final logo have a dark file from the brand guide
-(`-white-outline` poses, `mascot-top-white`), paired with the light one by the
-`on-light` / `on-dark` classes; the animated hero Cuso gets the same white edge in CSS.
+`localStorage`, System follows the visitor's setting live.
 
 ## Waitlist
 

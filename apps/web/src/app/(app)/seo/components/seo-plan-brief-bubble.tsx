@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Favicon } from "@/components/ui/favicon";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -127,7 +127,6 @@ export function SeoPlanBriefBubble({
   message,
   previousReport,
   titleRef,
-  status,
   compact = false,
   showDemand = true,
   onAskQuestion,
@@ -140,8 +139,6 @@ export function SeoPlanBriefBubble({
   previousReport?: ReturnType<typeof useSelectedSeoPlan>["report"];
   /** Focus goes to the strategy headline when a prior control leaves the page. */
   titleRef?: RefObject<HTMLHeadingElement | null>;
-  /** Statistics refresh status (or check status when the Checks timeline is hidden). */
-  status?: ReactNode;
   /** Compact framing for narrower containers like the floating chat sheet. */
   compact?: boolean;
   /** Suppresses the demand bar sample when the hero Search performance card already renders it. */
@@ -603,12 +600,6 @@ export function SeoPlanBriefBubble({
                       : ui("tabs.actions")}
                     <ArrowRight aria-hidden className="size-3.5" />
                   </Button>
-                </div>
-              ) : null}
-
-              {status ? (
-                <div className="border-border border-t pt-5 empty:hidden">
-                  {status}
                 </div>
               ) : null}
             </div>

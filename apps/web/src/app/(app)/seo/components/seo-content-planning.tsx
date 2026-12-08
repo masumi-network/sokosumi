@@ -23,18 +23,14 @@ type ContentPlan = ReturnType<typeof contentPlanningIdeas>[number];
 export function SeoContentPlanning({
   groups,
   model,
-  gapsOnly = false,
 }: {
   groups: SeoKeywordGroup[];
   model: SeoWorkspaceModel;
-  gapsOnly?: boolean;
 }) {
   const ui = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const wizard = useOptionalNewTaskWizard();
-  const plans = contentPlanningIdeas(groups).filter(
-    (plan) => !gapsOnly || plan.gap,
-  );
+  const plans = contentPlanningIdeas(groups);
   if (!plans.length) return null;
 
   const [lead, ...rest] = plans;
