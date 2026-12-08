@@ -245,6 +245,15 @@ export function useRoomReadAttention(options: RoomReadAttentionOptions) {
     };
   }, [readCurrentRoom]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.room?.id): Recheck when another room is displayed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.committedRoomId): Recheck when the displayed room's route commits.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.messages): Recheck when room messages arrive or change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.openThreadParentId): Recheck when the thread opens, switches, or closes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.threadMessages): Recheck when thread replies arrive or change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.messagesPending): Recheck when room history finishes loading.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.messageLoadFailed): Recheck when a room history retry succeeds.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.isThreadLoading): Recheck when thread history finishes loading.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(options.transcriptAtEnd): Recheck when the reader reaches the live edge.
   useEffect(() => {
     void readCurrentRoom();
   }, [
