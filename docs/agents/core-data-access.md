@@ -27,6 +27,8 @@ A read of the whole table before an `INSERT` inside `serializableTransaction()` 
 
 Interactive transactions hold a pool connection for the whole callback. Web pages that fire several Core GETs in parallel (e.g. chat room: room + messages + org members + coworkers) multiply that hold time → Prisma **P2028** (`Unable to start a transaction in the given time` / `maxWait`). Prior incidents: SOKOSUMI-Q9 (room GET), SOKOSUMI-Q7 (org members GET), SOKOSUMI-CORE-2J (workspace middleware).
 
+When a burst writes under one advisory lock, check `pg_locks` for waiters and distinguish `P2028` at transaction start from expiry after checkout. A PostgreSQL replay of the fal label-admission burst (SOKOSUMI-CORE-5N, 5P, 5S) showed the advisory wait occupying all ten pool connections and blocking later checkouts. Bound concurrent lock attempts per runtime, use `pg_try_advisory_xact_lock`, and back off after releasing the connection. Keep the quota check and write under the same lock, in statements issued after acquisition at `READ COMMITTED` so they see the previous holder's commit.
+
 Keep interactive transactions when the path needs a shared snapshot across writes, multi-step mutations, or true read-your-writes isolation. Access check + display read on a GET almost never do.
 
 **Never `Promise.all` Prisma queries inside an interactive transaction** — Prisma does not support concurrent queries on the same interactive tx client (see #2559). Use sequential awaits inside the tx, or drop the interactive tx and parallelize on the default client / use batch `$transaction([...])`.

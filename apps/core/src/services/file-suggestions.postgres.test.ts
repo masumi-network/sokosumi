@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
+import * as Sentry from "@sentry/node";
 import {
   FileIndexJobPipeline,
   FileLabelKind,
@@ -8,7 +10,16 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
@@ -1434,6 +1445,46 @@ describe.skipIf(!enabled)("the shared admission ceiling", () => {
     expect(waitedMs).toBeGreaterThan(ADMISSION_VALID_MS);
     expect(isAdmissionDispatchable(grant)).toBe(true);
   }, 30_000);
+
+  it("defers a burst of label admissions behind a busy global lock without expiring transactions", async () => {
+    const { ADMISSION_LOCK_KEY } = await import("@/lib/files/jev-admission");
+    const { PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE } = await import(
+      "@/lib/files/jev-scheduler"
+    );
+    const capture = vi.spyOn(Sentry, "captureException");
+    const blocker = new Client({ connectionString: process.env.DATABASE_URL });
+    const inputTokens = PER_WORKSPACE_INPUT_TOKENS_PER_MINUTE / 2;
+    const burst = () =>
+      Promise.all(Array.from({ length: 12 }, () => admit(inputTokens)));
+
+    await blocker.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+        ADMISSION_LOCK_KEY,
+      ]);
+
+      const [deferred] = await Promise.all([
+        burst(),
+        delay(5_500).then(() => blocker.query("COMMIT")),
+      ]);
+
+      expect(deferred).toEqual(Array(12).fill(null));
+      expect(capture).not.toHaveBeenCalled();
+
+      const grants = (await burst()).filter((grant) => grant !== null);
+      expect(grants).toHaveLength(2);
+      expect(new Set(grants.map((grant) => grant.id)).size).toBe(2);
+      expect(
+        await prisma.fileAuthorizationAdmission.count({
+          where: { workspaceId: ceilingWorkspaceId },
+        }),
+      ).toBe(2);
+    } finally {
+      await blocker.end();
+      capture.mockRestore();
+    }
+  }, 15_000);
 
   it("admits a whole search wave at once, not one of it", async () => {
     // `rerankFileCandidates` fires `PER_QUERY_MAX_CONCURRENT` admissions in

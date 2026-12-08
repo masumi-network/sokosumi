@@ -1,6 +1,8 @@
+import { setTimeout as delay } from "node:timers/promises";
 import * as Sentry from "@sentry/node";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import pLimit from "p-limit";
 import { v7 as uuidv7 } from "uuid";
 
 import prisma from "@/lib/db/prisma";
@@ -159,6 +161,10 @@ const SHARED_WINDOW_MS = 60_000;
  */
 export const ADMISSION_LOCK_KEY = 8_143_072_901_553_001n;
 
+const admissionQueue = pLimit(1);
+const LOCK_BUSY = Symbol("admission lock busy");
+const ADMISSION_LOCK_WAIT_MS = 3_000;
+
 /** How long an admission row is kept after its window has passed. */
 const ADMISSION_RETENTION_DAYS = 30;
 
@@ -223,15 +229,18 @@ export async function admitJevRequest(input: {
    * without throwing work away. `READ COMMITTED` is then correct: each
    * statement takes a fresh snapshot, and the count runs after the lock is
    * held, so it sees every admission committed before it.
+   * During a burst, wait outside the transaction so a lock queue cannot
+   * occupy the shared pool or consume the interactive transaction timeout.
    */
-  try {
-    return await prisma.$transaction<AdmissionGrant | null>(
+  function tryAdmission() {
+    return prisma.$transaction<AdmissionGrant | null | typeof LOCK_BUSY>(
       async (tx) => {
         // Held until this transaction ends, so the count and the insert that
         // depends on it cannot interleave with another admission's.
-        await tx.$executeRaw(
-          PrismaRaw.sql`SELECT pg_advisory_xact_lock(${ADMISSION_LOCK_KEY})`,
-        );
+        const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
+          SELECT pg_try_advisory_xact_lock(${ADMISSION_LOCK_KEY}) AS locked
+        `;
+        if (!lock?.locked) return LOCK_BUSY;
 
         /**
          * The clock starts here, and the position of this line is the whole
@@ -433,6 +442,23 @@ export async function admitJevRequest(input: {
       },
       { isolationLevel: "ReadCommitted" },
     );
+  }
+
+  const deadline = performance.now() + ADMISSION_LOCK_WAIT_MS;
+  try {
+    return await admissionQueue(async () => {
+      let backoffMs = 10;
+      while (performance.now() < deadline) {
+        const result = await tryAdmission();
+        if (result !== LOCK_BUSY) return result;
+
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) return null;
+        await delay(Math.min(backoffMs * (1 + Math.random()), remainingMs));
+        backoffMs = Math.min(backoffMs * 2, 100);
+      }
+      return null;
+    });
   } catch (error) {
     // Refusing is still the safe answer — the caller falls back to the
     // deterministic order — but it is not the *same* answer as being over
