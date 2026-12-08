@@ -55,7 +55,9 @@ import {
   CMO_MONTH_CALENDAR_MODEL,
   CMO_MONTH_CALENDAR_RETRY_MS,
   CMO_MONTH_CALENDAR_STALE_MS,
+  CMO_MONTH_CALENDAR_SUPPORTING_MODEL,
   cmoIndustrySeedPool,
+  cmoMonthCalendarChunkModel,
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
   cmoMonthCalendarProblems,
@@ -781,5 +783,72 @@ describe("the brief", () => {
         `writtenSchema.posts[].${key} must not be optional (OpenAI strict JSON Schema requires every key in required[])`,
       ).toBe(false);
     }
+  });
+
+  it("routes primary channel chunks to gpt-6.2-sol and supporting/syndicated chunks to gpt-6-luna", async () => {
+    const multiPlan = plan({
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "Daily",
+          why: "Primary",
+          role: "primary",
+        },
+        {
+          channel: "youtube",
+          cadence: "Daily",
+          why: "Supporting",
+          role: "supporting",
+        },
+        {
+          channel: "facebook",
+          cadence: "Daily",
+          why: "Syndicated",
+          role: "syndicated",
+        },
+      ],
+    });
+    expect(
+      cmoMonthCalendarChunkModel(multiPlan, [{ channel: "linkedin" }]),
+    ).toBe(CMO_MONTH_CALENDAR_MODEL);
+    expect(
+      cmoMonthCalendarChunkModel(multiPlan, [{ channel: "YouTube" }]),
+    ).toBe(CMO_MONTH_CALENDAR_SUPPORTING_MODEL);
+    expect(
+      cmoMonthCalendarChunkModel(multiPlan, [{ channel: "facebook" }]),
+    ).toBe(CMO_MONTH_CALENDAR_SUPPORTING_MODEL);
+
+    answerEvery();
+    await writeCmoMonthCalendar({
+      ...context(),
+      plan: multiPlan,
+    });
+    const modelsUsed = new Set(
+      generateText.mock.calls.map(([call]) =>
+        typeof call.model === "string"
+          ? call.model
+          : JSON.stringify(call.model),
+      ),
+    );
+    expect([...modelsUsed].some((m) => m.includes("gpt-6.2-sol"))).toBe(true);
+    expect([...modelsUsed].some((m) => m.includes("gpt-6-luna"))).toBe(true);
+  });
+
+  it("skips optional repair and spread rounds when wall-clock deadline is reached so written entries persist", async () => {
+    answerEvery();
+    findRepeats.mockResolvedValue({
+      repeats: [null, 0],
+      costUsd: 0,
+    });
+    const spreadPoints = vi.fn();
+    const result = await writeCmoMonthCalendar({
+      ...context(),
+      deadlineMs: -1,
+      spreadPoints,
+    });
+    expect(result.entries).toHaveLength(5 * 4 - 1);
+    expect(result.missing).toBe(0);
+    expect(findRepeats).not.toHaveBeenCalled();
+    expect(spreadPoints).not.toHaveBeenCalled();
   });
 });
