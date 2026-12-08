@@ -12730,12 +12730,13 @@
       },
       "freeTimes": {
         "title": "Copy free times",
-        "hint": "Your free time on weekdays, 08:00–18:00, in the days shown. Only calendars Sokosumi can see count.",
+        "hint": "Your free time on the next five weekdays, 08:00–18:00. Only calendars Sokosumi can see count.",
         "length": "{minutes, plural, =60 {1 hour} other {# min}}",
         "zone": "Times in {zone}",
         "copied": "Free times copied",
         "copyFailed": "Couldn't copy your free times",
-        "none": "No free time in the days shown. Try the next week."
+        "none": "No free time on the next five weekdays.",
+        "readFailed": "Couldn't read your calendar. Try again."
       },
       "rail": {
         "manageCalendars": "Manage calendars",

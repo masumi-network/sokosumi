@@ -1451,10 +1451,8 @@ function WorkspaceCalendarView({
               <Search aria-hidden className="size-4" />
             </Button>
           )}
-          {!embed && freeTimeRange && currentUserId ? (
+          {!embed && !state.viewAs && currentUserId ? (
             <CalendarCopyFreeTimes
-              entries={items}
-              range={freeTimeRange}
               timeZone={timeZone}
               today={todayKey}
               viewerId={currentUserId}

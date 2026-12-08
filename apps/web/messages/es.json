@@ -12730,12 +12730,13 @@
       },
       "freeTimes": {
         "title": "Copiar horas libres",
-        "hint": "Tu tiempo libre entre semana, de 08:00 a 18:00, en los días mostrados. Solo cuentan los calendarios que Sokosumi puede ver.",
+        "hint": "Tu tiempo libre en los próximos cinco días laborables, de 08:00 a 18:00. Solo cuentan los calendarios que Sokosumi puede ver.",
         "length": "{minutes, plural, =60 {1 hora} other {# min}}",
         "zone": "Horas en {zone}",
         "copied": "Horas libres copiadas",
         "copyFailed": "No se pudieron copiar tus horas libres",
-        "none": "No hay tiempo libre en los días mostrados. Prueba la semana siguiente."
+        "none": "No hay tiempo libre en los próximos cinco días laborables.",
+        "readFailed": "No se pudo leer tu calendario. Inténtalo de nuevo."
       },
       "rail": {
         "manageCalendars": "Gestionar calendarios",
