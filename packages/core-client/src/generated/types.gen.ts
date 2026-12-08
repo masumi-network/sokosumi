@@ -401,6 +401,13 @@ export type AdminAgentMetadataOverrideExample = {
     url: string;
 };
 
+export type PatchAdminAgentBody = {
+    /**
+     * Whether the catalog may list the agent. Sync sets it to false again when the agent's endpoint or discovery URL changes.
+     */
+    isShown: boolean;
+};
+
 export type PatchAdminAgentMetadataOverrideBody = {
     name?: string | null;
     description?: string | null;
@@ -22149,6 +22156,99 @@ export type GetAdminAgentResponses = {
 };
 
 export type GetAdminAgentResponse = GetAdminAgentResponses[keyof GetAdminAgentResponses];
+
+export type PatchAdminAgentData = {
+    body?: PatchAdminAgentBody;
+    path: {
+        /**
+         * Agent ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/admin/agents/{id}';
+};
+
+export type PatchAdminAgentErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchAdminAgentError = PatchAdminAgentErrors[keyof PatchAdminAgentErrors];
+
+export type PatchAdminAgentResponses = {
+    /**
+     * Updated agent detail with the new catalog visibility
+     */
+    200: {
+        data: AdminAgentDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchAdminAgentResponse = PatchAdminAgentResponses[keyof PatchAdminAgentResponses];
 
 export type DeleteAdminAgentMetadataOverrideData = {
     body?: never;

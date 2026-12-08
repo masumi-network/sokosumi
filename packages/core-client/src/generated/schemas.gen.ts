@@ -2096,6 +2096,20 @@ export const AdminAgentMetadataOverrideExampleSchema = {
     ]
 } as const;
 
+export const PatchAdminAgentBodySchema = {
+    type: 'object',
+    properties: {
+        isShown: {
+            type: 'boolean',
+            description: 'Whether the catalog may list the agent. Sync sets it to false again when the agent\'s endpoint or discovery URL changes.',
+            example: true
+        }
+    },
+    required: [
+        'isShown'
+    ]
+} as const;
+
 export const PatchAdminAgentMetadataOverrideBodySchema = {
     type: 'object',
     properties: {
