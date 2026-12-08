@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { seoFoldCount } from "./seo-list-model";
 
 type Competitor = ProjectSeoWorkspace["competitors"][number];
 
@@ -298,6 +299,10 @@ export function matchProductCompetitors(
 
 const UNRANKED = Number.POSITIVE_INFINITY;
 
+export const SEO_COMPETITOR_SCOPE_FILTERS = ["all", "confirmed"] as const;
+export type SeoCompetitorScopeFilter =
+  (typeof SEO_COMPETITOR_SCOPE_FILTERS)[number];
+
 export const SEO_COMPETITOR_RANK_FILTERS = [
   "all",
   "top3",
@@ -480,6 +485,157 @@ export function competitorPageOptions(
       (left, right) =>
         right.count - left.count || left.pageUrl.localeCompare(right.pageUrl),
     );
+}
+
+export function competitorKeywordKey(keyword: string): string {
+  return keyword.normalize("NFKC").toLowerCase();
+}
+
+export function resolveEffectiveCompetitorFacets(
+  facets: SeoCompetitorFacetFilters,
+  keywordOptions: ReadonlyArray<{ keyword: string }>,
+  pageOptions: ReadonlyArray<{ pageUrl: string }>,
+): SeoCompetitorFacetFilters {
+  const keywordKey =
+    facets.keyword === "all" ? null : competitorKeywordKey(facets.keyword);
+  return {
+    ...facets,
+    keyword:
+      keywordKey !== null &&
+      keywordOptions.some(
+        (option) => competitorKeywordKey(option.keyword) === keywordKey,
+      )
+        ? facets.keyword
+        : "all",
+    pageUrl:
+      facets.pageUrl !== "all" &&
+      pageOptions.some((option) => option.pageUrl === facets.pageUrl)
+        ? facets.pageUrl
+        : "all",
+  };
+}
+
+export function orderCompetitorKeywords(
+  keywords: readonly SeoCompetitorKeyword[],
+  activeKeyword: string,
+): SeoCompetitorKeyword[] {
+  if (activeKeyword === "all") return [...keywords];
+  const activeKey = competitorKeywordKey(activeKeyword);
+  return [
+    ...keywords.filter(
+      (entry) => competitorKeywordKey(entry.keyword) === activeKey,
+    ),
+    ...keywords.filter(
+      (entry) => competitorKeywordKey(entry.keyword) !== activeKey,
+    ),
+  ];
+}
+
+export function isChosenCompetitor(row: Competitor): boolean {
+  return row.confirmed || row.source === "saved";
+}
+
+export function competitorColumnsShown(rows: readonly Competitor[]) {
+  return {
+    rank: rows.some((row) => row.rank !== null),
+    backlinks: rows.some((row) => row.backlinks !== null),
+    domains: rows.some((row) => row.referringDomains !== null),
+  };
+}
+
+export function ownPageLead(own: readonly Competitor[]): Competitor | null {
+  return own.reduce<Competitor | null>((best, row) => {
+    if (!best) return row;
+    return (row.referringDomains ?? -1) > (best.referringDomains ?? -1)
+      ? row
+      : best;
+  }, null);
+}
+
+export function competitorDateRange(competitors: readonly Competitor[]): {
+  newest: Competitor | undefined;
+  oldestAt: Competitor["observedAt"];
+} {
+  const time = (value: string | Date | null) =>
+    value ? new Date(value).getTime() : 0;
+  const dated = competitors
+    .filter((row) => row.role !== "page" && row.observationId && row.observedAt)
+    .toSorted((a, b) => time(b.observedAt) - time(a.observedAt));
+  return {
+    newest: dated.at(0),
+    oldestAt: dated.at(-1)?.observedAt ?? null,
+  };
+}
+
+export function deriveCompetitorView(input: {
+  filteredCompetitors: readonly Competitor[];
+  allCompetitors: readonly Competitor[];
+  search: string;
+  expanded: boolean;
+  siteFilter: SeoCompetitorScopeFilter;
+  facets: SeoCompetitorFacetFilters;
+}) {
+  const own = input.filteredCompetitors.filter((row) => row.role === "page");
+  const all = input.filteredCompetitors.filter((row) => row.role !== "page");
+  const { sites, platforms } = competitorSites(all);
+  const confirmedSites = sites.filter((site) => isChosenCompetitor(site.lead));
+  const filterable =
+    confirmedSites.length > 0 && confirmedSites.length < sites.length;
+  const activeFilter: SeoCompetitorScopeFilter = filterable
+    ? input.siteFilter
+    : "all";
+  const scopeSites = activeFilter === "confirmed" ? confirmedSites : sites;
+  const keywordOptions = competitorKeywordOptions(scopeSites);
+  const pageOptions = competitorPageOptions(scopeSites);
+  const effectiveFacets = resolveEffectiveCompetitorFacets(
+    input.facets,
+    keywordOptions,
+    pageOptions,
+  );
+  const listedSites = filterAndSortCompetitorSites(scopeSites, effectiveFacets);
+  const facetsActive =
+    hasActiveCompetitorFacets(effectiveFacets) || activeFilter !== "all";
+  const hasLinkedSites = scopeSites.some(
+    (site) => (site.lead.referringDomains ?? 0) > 0,
+  );
+  const visible = seoFoldCount(listedSites.length);
+  const rows =
+    input.expanded || input.search || facetsActive
+      ? listedSites
+      : listedSites.slice(0, visible);
+  const { newest, oldestAt: oldest } = competitorDateRange(
+    input.allCompetitors,
+  );
+  const shown = competitorColumnsShown(all);
+  const mixed =
+    activeFilter === "all" &&
+    all.some(isChosenCompetitor) &&
+    !all.every(isChosenCompetitor);
+  const hasExportSites =
+    competitorSites(input.allCompetitors.filter((row) => row.role !== "page"))
+      .sites.length > 0;
+  return {
+    own,
+    sites,
+    platforms,
+    confirmedSites,
+    filterable,
+    activeFilter,
+    keywordOptions,
+    pageOptions,
+    effectiveFacets,
+    listedSites,
+    facetsActive,
+    hasLinkedSites,
+    visible,
+    rows,
+    newest,
+    oldest,
+    shown,
+    mixed,
+    hasExportSites,
+    ownLead: ownPageLead(own),
+  };
 }
 
 export function hasActiveCompetitorFacets(

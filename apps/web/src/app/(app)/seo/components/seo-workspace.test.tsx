@@ -3873,7 +3873,7 @@ describe("SEO workspace integration", () => {
     );
     vi.stubGlobal("fetch", fetch);
     renderWorkspace(workspace, "tab=rankings");
-    await user.click(screen.getByRole("button", { name: "Competitors" }));
+    await user.click(screen.getByRole("button", { name: "SERP sites" }));
     await user.click(
       screen.getByRole("button", {
         name: "Actions for https://rival.example/",
@@ -7726,7 +7726,7 @@ describe("SEO workspace integration", () => {
       .click(screen.getByRole("tab", { name: "Rankings" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Competitors" }));
+      .click(screen.getByRole("button", { name: "SERP sites" }));
     await userEvent.setup().click(
       screen.getByRole("button", {
         name: "Next step: 7 actions from the keyword strategy",
@@ -7928,7 +7928,7 @@ describe("SEO workspace integration", () => {
     expect(screen.queryByText(/Track one to see/)).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Traffic" })).toBeNull();
     // A competitor without numbers says why, instead of a bare URL.
-    await userEvent.click(screen.getByRole("button", { name: "Competitors" }));
+    await userEvent.click(screen.getByRole("button", { name: "SERP sites" }));
     expect(
       screen.getByText(
         "Rank and backlink numbers need paid search data, which is off in this workspace.",
@@ -9346,6 +9346,14 @@ describe("SEO workspace integration", () => {
     expect(competitors).toHaveAttribute("aria-pressed", "false");
     await user.click(competitors);
     expect(competitors).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("heading", { name: "Product competitors" }),
+    ).toBeVisible();
+    expect(part(/^Search competitors/)).toHaveClass("hidden");
+    expect(part(/keywords? ranking$/)).toHaveClass("hidden");
+    const serp = screen.getByRole("button", { name: "SERP sites" });
+    await user.click(serp);
+    expect(serp).toHaveAttribute("aria-pressed", "true");
     expect(part(/^Search competitors/)).not.toHaveClass("hidden");
     expect(part(/keywords? ranking$/)).toHaveClass("hidden");
     await user.click(screen.getByRole("button", { name: "Ideas" }));

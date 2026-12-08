@@ -19,11 +19,19 @@ import {
   SeoSection,
   seoMarketName,
 } from "./seo-shared";
+import { SeoTooltip } from "./seo-tooltip";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+const SEASONAL_TIMING_TOOLTIP_KEY = {
+  now: "seasonalPrepare",
+  upcoming: "seasonalUpcoming",
+  passed: "seasonalPassed",
+} as const;
 
 export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
   const tActions = useTranslations("App.Seo.actions");
   const display = useTranslations("App.Seo.keywords.seasonal");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const t = useSeoResultTranslations("App.Seo.keywords.seasonal");
   const locale = useLocale();
   const now = useSeasonalClock(!!model.data.seasonalIdeas?.length);
@@ -127,14 +135,21 @@ export function SeoSeasonalIdeas({ model }: { model: SeoWorkspaceModel }) {
                       <bdi lang={idea.language}>{idea.keyword}</bdi>
                     </h3>
                     {timingStatus ? (
-                      <Badge
-                        variant={
-                          timingStatus === "now" ? "secondary" : "outline"
-                        }
-                        className="text-xs"
+                      <SeoTooltip
+                        content={tooltips(
+                          SEASONAL_TIMING_TOOLTIP_KEY[timingStatus],
+                        )}
                       >
-                        {display(`badge.${timingStatus}`)}
-                      </Badge>
+                        <Badge
+                          data-slot="badge"
+                          variant={
+                            timingStatus === "now" ? "secondary" : "outline"
+                          }
+                          className="cursor-default text-xs"
+                        >
+                          {display(`badge.${timingStatus}`)}
+                        </Badge>
+                      </SeoTooltip>
                     ) : null}
                   </div>
                   {/* Market and audit date sit under the search they qualify. */}

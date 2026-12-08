@@ -11,7 +11,7 @@ import {
   type SeoShareRow,
   seoShareOfVoiceCard,
 } from "./seo-share-of-voice-model";
-import { SeoFoldSummary, SeoSection } from "./seo-shared";
+import { SeoFoldSummary, SeoSection, SeoTooltip } from "./seo-shared";
 
 /** Smallest bar a share above zero draws, so it stays visible. */
 const MIN_BAR_PERCENT = 2;
@@ -28,6 +28,7 @@ export function SeoShareOfVoice({
   productHosts?: ReadonlySet<string>;
 }) {
   const t = useTranslations("App.Seo.shareOfVoice");
+  const tRoot = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo.shareOfVoice");
   const format = useSeoResultFormatter();
   const card = seoShareOfVoiceCard(shareOfVoice);
@@ -68,22 +69,30 @@ export function SeoShareOfVoice({
               productHosts?.has(
                 row.domain.toLowerCase().replace(/^www\./, ""),
               ) ? (
-                <Badge variant="outline" className="text-xs font-normal">
-                  {result("productBadge")}
-                </Badge>
+                <SeoTooltip content={tRoot("tooltips.shareProductBadge")}>
+                  <Badge
+                    data-slot="badge"
+                    variant="outline"
+                    className="text-xs font-normal"
+                  >
+                    {result("productBadge")}
+                  </Badge>
+                </SeoTooltip>
               ) : null}
             </span>
             <span className="text-right tabular-nums">
               {percent(row.share)}
               {row.change !== null && card.previousWeek ? (
-                <span className="text-muted-foreground ms-2 text-xs">
-                  {result("change", {
-                    points: format.number(row.change * 100, {
-                      maximumFractionDigits: 1,
-                      signDisplay: "exceptZero",
-                    }),
-                  })}
-                </span>
+                <SeoTooltip content={tRoot("tooltips.shareChangePoints")}>
+                  <span className="text-muted-foreground ms-2 cursor-default text-xs">
+                    {result("change", {
+                      points: format.number(row.change * 100, {
+                        maximumFractionDigits: 1,
+                        signDisplay: "exceptZero",
+                      }),
+                    })}
+                  </span>
+                </SeoTooltip>
               ) : null}
             </span>
             <span

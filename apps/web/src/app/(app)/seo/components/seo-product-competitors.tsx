@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,12 @@ import {
   matchProductCompetitors,
 } from "./seo-competitors-model";
 import { SeoRankPill } from "./seo-rank-pill";
-import { SEO_ROW_LIST_CLASS, SeoPageLink, SeoSection } from "./seo-shared";
+import {
+  SEO_ROW_LIST_CLASS,
+  SeoPageLink,
+  SeoSection,
+  SeoTooltip,
+} from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const PRICE_MODEL_KEY = {
@@ -232,33 +237,42 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                 competitor.priceModel && competitor.priceModel !== "unknown"
                   ? PRICE_MODEL_KEY[competitor.priceModel]
                   : null;
-              const metaParts: string[] = [];
+              const metaItems: Array<{
+                key: string;
+                label: string;
+                tooltip?: string;
+              }> = [];
               if (
                 competitor.estimatedMonthlyVisits !== null &&
                 competitor.estimatedMonthlyVisits !== undefined
               ) {
-                metaParts.push(
-                  t("competitors.productVisitsPerMonth", {
+                metaItems.push({
+                  key: "visits",
+                  label: t("competitors.productVisitsPerMonth", {
                     count: format.number(competitor.estimatedMonthlyVisits),
                   }),
-                );
+                  tooltip: t("tooltips.productVisits"),
+                });
               }
               if (
                 competitor.keywordCount !== null &&
                 competitor.keywordCount !== undefined
               ) {
-                metaParts.push(
-                  t("competitors.productKeywordCount", {
+                metaItems.push({
+                  key: "keywords",
+                  label: t("competitors.productKeywordCount", {
                     count: format.number(competitor.keywordCount),
                   }),
-                );
+                });
               }
               if (searchClickShare !== null && searchClickShare > 0) {
-                metaParts.push(
-                  t("competitors.productClickShare", {
+                metaItems.push({
+                  key: "share",
+                  label: t("competitors.productClickShare", {
                     share: percent(searchClickShare),
                   }),
-                );
+                  tooltip: t("tooltips.productClickShare"),
+                });
               }
               const canSaveToProject =
                 Boolean(projectId) &&
@@ -274,7 +288,7 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                 showWebsiteSublink ||
                 !competitor.websiteUrl ||
                 Boolean(competitor.pricingUrl) ||
-                metaParts.length > 0;
+                metaItems.length > 0;
               return (
                 <li
                   key={competitor.id}
@@ -295,38 +309,67 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                         </span>
                       )}
                       {bestRank !== null ? (
-                        <SeoRankPill position={bestRank} />
+                        <SeoRankPill
+                          position={bestRank}
+                          prefix="#"
+                          tooltip={t("tooltips.rankProduct", {
+                            position: format.number(bestRank),
+                          })}
+                        />
                       ) : null}
                       {priceModelKey ? (
-                        <Badge
-                          variant="outline"
-                          className="text-xs font-normal"
+                        <SeoTooltip
+                          content={
+                            competitor.priceQuote
+                              ? t("tooltips.priceModelWithQuote", {
+                                  model: t(priceModelKey),
+                                  quote: competitor.priceQuote,
+                                })
+                              : t("tooltips.priceModel", {
+                                  model: t(priceModelKey),
+                                })
+                          }
                         >
-                          {t(priceModelKey)}
-                        </Badge>
+                          <Badge
+                            data-slot="badge"
+                            variant="outline"
+                            className="text-xs font-normal"
+                          >
+                            {t(priceModelKey)}
+                          </Badge>
+                        </SeoTooltip>
                       ) : null}
                       {competitor.trackedCompetitorId ? (
-                        <Badge
-                          variant="secondary"
-                          className="text-xs font-normal"
-                        >
-                          {t("competitors.productInCompetitors")}
-                        </Badge>
+                        <SeoTooltip content={t("tooltips.inCompetitors")}>
+                          <Badge
+                            data-slot="badge"
+                            variant="secondary"
+                            className="text-xs font-normal"
+                          >
+                            {t("competitors.productInCompetitors")}
+                          </Badge>
+                        </SeoTooltip>
                       ) : null}
                       {competitor.auditStatus === "not_product" ? (
-                        <Badge
-                          variant="outline"
-                          className="text-muted-foreground text-xs font-normal"
-                        >
-                          {t("competitors.productNotDirectRival")}
-                        </Badge>
+                        <SeoTooltip content={t("tooltips.notDirectRival")}>
+                          <Badge
+                            data-slot="badge"
+                            variant="outline"
+                            className="text-muted-foreground text-xs font-normal"
+                          >
+                            {t("competitors.productNotDirectRival")}
+                          </Badge>
+                        </SeoTooltip>
                       ) : competitor.auditStatus === "unchecked" ? (
-                        <Badge
-                          variant="outline"
-                          className="text-muted-foreground text-xs font-normal"
-                        >
-                          {t("competitors.productNotYetAudited")}
-                        </Badge>
+                        <SeoTooltip content={t("tooltips.notYetAudited")}>
+                          <Badge
+                            data-slot="badge"
+                            variant="outline"
+                            className="text-muted-foreground text-xs font-normal"
+                          >
+                            {t("competitors.productNotYetAudited")}
+                          </Badge>
+                        </SeoTooltip>
                       ) : null}
                     </div>
                     {showMetaRow ? (
@@ -347,9 +390,28 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                             quiet
                           />
                         ) : null}
-                        {metaParts.length > 0 ? (
-                          <span className="tabular-nums">
-                            {metaParts.join(" · ")}
+                        {metaItems.length > 0 ? (
+                          <span className="inline-flex flex-wrap items-center gap-x-1.5 tabular-nums">
+                            {metaItems.map((item, index) => (
+                              <Fragment key={item.key}>
+                                {index > 0 ? (
+                                  <span aria-hidden className="select-none">
+                                    ·
+                                  </span>
+                                ) : null}
+                                <SeoTooltip content={item.tooltip}>
+                                  <span
+                                    className={
+                                      item.tooltip
+                                        ? "cursor-default"
+                                        : undefined
+                                    }
+                                  >
+                                    {item.label}
+                                  </span>
+                                </SeoTooltip>
+                              </Fragment>
+                            ))}
                           </span>
                         ) : null}
                       </div>
@@ -376,13 +438,16 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                       </Button>
                     ) : null}
                     {trackedInSeo ? (
-                      <Badge
-                        variant="secondary"
-                        className="gap-1 text-xs font-normal"
-                      >
-                        <Check className="size-3" aria-hidden />
-                        {t("competitors.productTrackedInSeo")}
-                      </Badge>
+                      <SeoTooltip content={t("tooltips.trackedInSeo")}>
+                        <Badge
+                          data-slot="badge"
+                          variant="secondary"
+                          className="gap-1 text-xs font-normal"
+                        >
+                          <Check className="size-3" aria-hidden />
+                          {t("competitors.productTrackedInSeo")}
+                        </Badge>
+                      </SeoTooltip>
                     ) : competitor.websiteUrl &&
                       canEdit &&
                       competitor.auditStatus !== "not_product" ? (

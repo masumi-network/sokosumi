@@ -22,6 +22,7 @@ import { SeoRankPill } from "./seo-rank-pill";
 import type { SeoKeywordTrend } from "./seo-search-model";
 import { SeoSerpFeatures } from "./seo-serp-features";
 import type { SeoSerpMarker } from "./seo-serp-features-model";
+import { SeoTooltip } from "./seo-tooltip";
 import { SeoTrendChart } from "./seo-trend-chart";
 
 type HistoryView =
@@ -146,6 +147,14 @@ export function SeoKeywordHistory({
               {singlePoints.map((item) => {
                 const point = item.points[0];
                 const Icon = item.device === "mobile" ? Smartphone : Monitor;
+                const deviceLabel = item.device
+                  ? resultAll(`analysis.${item.device}`)
+                  : null;
+                const rankTooltip =
+                  deviceLabel && point.value !== null
+                    ? `${deviceLabel}: #${format.number(point.value)}`
+                    : undefined;
+                const checked = point.outside?.top;
                 return (
                   <span
                     key={item.device ?? "all"}
@@ -158,18 +167,29 @@ export function SeoKeywordHistory({
                           className="text-muted-foreground size-3.5 shrink-0"
                         />
                         <span className="text-muted-foreground">
-                          {resultAll(`analysis.${item.device}`)}:
+                          {deviceLabel}:
                         </span>
                       </>
                     ) : null}
                     {point.value !== null ? (
-                      <SeoRankPill position={point.value} />
+                      <SeoRankPill
+                        position={point.value}
+                        tooltip={rankTooltip}
+                      />
                     ) : (
-                      <span className="text-muted-foreground tabular-nums">
-                        {point.outside?.top
-                          ? t("notInTop", { depth: point.outside.top })
-                          : t("notFound")}
-                      </span>
+                      <SeoTooltip
+                        content={
+                          checked
+                            ? uiAll("tooltips.rankNotInTop", { checked })
+                            : undefined
+                        }
+                      >
+                        <span className="text-muted-foreground cursor-default tabular-nums">
+                          {checked
+                            ? t("notInTop", { depth: checked })
+                            : t("notFound")}
+                        </span>
+                      </SeoTooltip>
                     )}
                   </span>
                 );

@@ -415,7 +415,17 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
                 ) : null}
               </div>
               {seoCoverageIsNews(active) ? (
-                <SeoState>{t(`coverageStatus.${active.coverage}`)}</SeoState>
+                <SeoState
+                  tooltip={
+                    active.coverage === "partial"
+                      ? t("tooltips.coveragePartial")
+                      : active.coverage === "unavailable"
+                        ? t("tooltips.coverageUnavailable")
+                        : undefined
+                  }
+                >
+                  {t(`coverageStatus.${active.coverage}`)}
+                </SeoState>
               ) : null}
               {active.points.some((point) => point.value !== null) ? (
                 <SeoTrendChart

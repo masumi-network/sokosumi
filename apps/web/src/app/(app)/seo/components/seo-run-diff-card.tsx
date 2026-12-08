@@ -2,6 +2,7 @@
 
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
 import { GitCompareArrows } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
@@ -16,7 +17,7 @@ import {
   seoRunDiffPriority,
   seoRunDiffView,
 } from "./seo-run-diff-model";
-import { SeoFoldSummary } from "./seo-shared";
+import { SeoFoldSummary, SeoTooltip } from "./seo-shared";
 
 const CARD_CLASS = "border-border mt-1 space-y-3 border-t pt-3 text-sm";
 
@@ -28,6 +29,7 @@ const CARD_CLASS = "border-border mt-1 space-y-3 border-t pt-3 text-sm";
  */
 export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   const t = useSeoResultTranslations("App.Seo");
+  const ui = useTranslations("App.Seo");
   // Test results, not the actions of the headline: the headline counts the list under the card.
   const title = useSeoRunDiffTitle(diff, "runDiff.cardTitle");
   const view = seoRunDiffView(diff);
@@ -49,12 +51,14 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
           </span>
         </span>
         {foldBadge ? (
-          <span
-            lang="en"
-            className="bg-background border-border text-muted-foreground text-2xs ms-auto shrink-0 rounded-full border px-2 py-0.5 font-normal"
-          >
-            {foldBadge}
-          </span>
+          <SeoTooltip content={ui("tooltips.runNotComparable")}>
+            <span
+              lang="en"
+              className="bg-background border-border text-muted-foreground text-2xs ms-auto shrink-0 rounded-full border px-2 py-0.5 font-normal"
+            >
+              {foldBadge}
+            </span>
+          </SeoTooltip>
         ) : null}
       </SeoFoldSummary>
       <div className="border-border mt-2.5 border-t pt-2.5">

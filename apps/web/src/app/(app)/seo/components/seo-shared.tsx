@@ -3,22 +3,17 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { useSeoResultFormatter } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import type { SeoPlanPriority } from "./seo-plan-message-model";
 
 export { SeoDate, SeoPeriod } from "./seo-date";
 
@@ -109,6 +104,7 @@ export const SEO_RANKINGS_SECTIONS = [
   "keywords",
   "ideas",
   "competitors",
+  "serp",
 ] as const;
 export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
 
@@ -656,95 +652,10 @@ export function SeoNextStepRow({
   );
 }
 
-/** Orange marks what hurts search most (critical and high), grey marks low; the text beside the mark carries the name. */
-export const SEO_SEVERITY_MARK_CLASS: Record<
-  "critical" | "major" | "minor",
-  string
-> = {
-  critical: "bg-chart-2",
-  major: "bg-chart-2",
-  minor: "bg-chart-5",
-};
-
-/**
- * How much an issue affects search: a dot and a quiet line of text. The title
- * and the action of a row stay its loudest marks. The hint says what the level means.
- * Labelled, the line says that the level is the severity of the issue the check found: beside the plan's own
- * rating of a step, a bare level read as that rating. The severity is a result of the check, so it is English
- * in every workspace.
- */
-export function SeoSeverity({
-  severity,
-  labelled = false,
-}: {
-  severity: "critical" | "major" | "minor";
-  labelled?: boolean;
-}) {
-  const t = useSeoResultTranslations("App.Seo");
-  return (
-    <span
-      lang="en"
-      title={t(`severityHint.${severity}`)}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap",
-        severity === "critical"
-          ? "text-foreground font-medium"
-          : "text-muted-foreground",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "size-1.5 rounded-full",
-          SEO_SEVERITY_MARK_CLASS[severity],
-        )}
-      />
-      {labelled
-        ? `${t("issueSeverity.label")}: ${t(`issueSeverity.${severity}`)}`
-        : t(`severity.${severity}`)}
-    </span>
-  );
-}
-
-/** A quiet state label; the numbers and the next action stay the loudest marks. */
-export function SeoState({ children }: { children: ReactNode }) {
-  return (
-    <Badge
-      variant="outline"
-      className="text-muted-foreground whitespace-normal font-normal"
-    >
-      {children}
-    </Badge>
-  );
-}
-
-/**
- * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
- * rated its steps shows one; an unrated step shows no rating, and never reads as low.
- * Labelled, the line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
- * level read as that severity. The rating is a label of the app, so it is in the reader's language.
- */
-export function SeoPriority({
-  priority,
-  labelled = false,
-}: {
-  priority: SeoPlanPriority;
-  labelled?: boolean;
-}) {
-  const t = useTranslations("App.Seo");
-  const locale = useLocale();
-  return (
-    <span
-      lang={locale}
-      title={t(`planMessage.priorityHint.${priority}`)}
-      className={cn(
-        "shrink-0 whitespace-nowrap",
-        priority === "high" ? "font-medium" : "text-muted-foreground",
-      )}
-    >
-      {labelled
-        ? `${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`
-        : t(`planMessage.priority.${priority}`)}
-    </span>
-  );
-}
+export {
+  SEO_SEVERITY_MARK_CLASS,
+  SeoPriority,
+  SeoSeverity,
+  SeoState,
+  SeoTooltip,
+} from "./seo-tooltip";

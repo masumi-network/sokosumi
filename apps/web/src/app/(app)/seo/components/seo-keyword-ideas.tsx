@@ -67,6 +67,7 @@ import {
   seoMarketName,
 } from "./seo-shared";
 import { SeoSortHead } from "./seo-sort-head";
+import { SeoTooltip } from "./seo-tooltip";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -285,9 +286,15 @@ export function SeoKeywordIdeas({
           {/* The label of an empty shortlist, so it reads at a glance; the sentence gives the reason. */}
           {difficult ? (
             <>
-              <Badge variant="outline" className="align-text-bottom">
-                {result("keywords.shortlist.badge")}
-              </Badge>{" "}
+              <SeoTooltip content={t("tooltips.difficultTopic")}>
+                <Badge
+                  data-slot="badge"
+                  variant="outline"
+                  className="cursor-default align-text-bottom"
+                >
+                  {result("keywords.shortlist.badge")}
+                </Badge>
+              </SeoTooltip>{" "}
             </>
           ) : null}
           {seoShortlistSentence(result, priorityCount, cause, unmeasured)}
@@ -576,9 +583,17 @@ function SeoIdeaRow({
             className="text-right tabular-nums"
             data-label={t("keywords.shortlist.gain")}
           >
-            {assessment.extra !== null
-              ? result("keywords.shortlist.clicks", { count: assessment.extra })
-              : result("none")}
+            {assessment.extra !== null ? (
+              <SeoTooltip content={t("tooltips.estimatedGain")}>
+                <span className="cursor-default">
+                  {result("keywords.shortlist.clicks", {
+                    count: assessment.extra,
+                  })}
+                </span>
+              </SeoTooltip>
+            ) : (
+              result("none")
+            )}
           </TableCell>
         ) : null}
         <TableCell>

@@ -42,6 +42,7 @@ import {
   SeoPriority,
   SeoSeverity,
   SeoShowMore,
+  SeoTooltip,
   seoPageLabel,
   seoPageName,
   seoSiteUrl,
@@ -54,6 +55,21 @@ type WorklistItem = ProjectSeoAction | SeoEvidenceAction;
 const VISIBLE_ACTIONS = 6;
 const ORDER = { high: 0, low: 2, suggestions: 3 };
 const TEST_IDEA_ORDER = 1;
+
+function effortTooltipKey(effort: ProjectSeoAction["effort"]) {
+  if (effort === "low") return "actionEffortLow" as const;
+  if (effort === "medium") return "actionEffortMedium" as const;
+  if (effort === "high") return "actionEffortHigh" as const;
+  return null;
+}
+
+function statusTooltipKey(status: ProjectSeoAction["status"]) {
+  if (status === "recommended") return "actionStatusRecommended" as const;
+  if (status === "task_created") return "actionStatusTaskCreated" as const;
+  if (status === "implemented") return "actionStatusImplemented" as const;
+  if (status === "verified") return "actionStatusVerified" as const;
+  return null;
+}
 
 /** The rail of a row has the color of the severity mark; a suggestion has the grey of a quiet line. */
 const RAIL: Record<SeoActionBucket, string> = {
@@ -436,6 +452,14 @@ function SeoWorklistRow({
   onOpen: () => void;
 }) {
   const t = useSeoResultTranslations("App.Seo");
+  const tooltips = useTranslations("App.Seo.tooltips");
+  const effortKey = effortTooltipKey(action.effort);
+  const statusKey = statusTooltipKey(action.status);
+  const tip = (text: string, hint: string | undefined) => (
+    <SeoTooltip content={hint}>
+      <span>{text}</span>
+    </SeoTooltip>
+  );
   const page =
     seoPageLabel(model.data, action.pageUrl) ??
     seoPageName(action.pageUrl, seoSiteUrl(model.data), t("pages.home"));
@@ -504,7 +528,12 @@ function SeoWorklistRow({
           >
             {[
               // Dismissed is not verified: the words stand apart from the state a check confirms.
-              dismissed ? t("actions.dismissed.chip") : null,
+              dismissed
+                ? tip(
+                    t("actions.dismissed.chip"),
+                    tooltips("actionStatusDismissed"),
+                  )
+                : null,
               !dismissed && recommendedTest && action.status === "recommended"
                 ? t("actions.testRecommendation")
                 : null,
@@ -518,15 +547,28 @@ function SeoWorklistRow({
               severity ? (
                 <SeoSeverity severity={severity} labelled />
               ) : (
-                t(`actions.kind.${action.kind}`)
+                tip(
+                  t(`actions.kind.${action.kind}`),
+                  action.kind === "fix"
+                    ? tooltips("actionKindFix")
+                    : action.kind === "opportunity"
+                      ? tooltips("actionKindOpportunity")
+                      : undefined,
+                )
               ),
               // The plan's own rating of the step this action belongs to, where it gave one.
               priority ? <SeoPriority priority={priority} labelled /> : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"
-                  ? `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`
-                  : t(`actions.${action.status}`)),
+                  ? tip(
+                      `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`,
+                      effortKey ? tooltips(effortKey) : undefined,
+                    )
+                  : tip(
+                      t(`actions.${action.status}`),
+                      statusKey ? tooltips(statusKey) : undefined,
+                    )),
             ]
               .filter(Boolean)
               .map((label, at) => (
@@ -633,6 +675,7 @@ function DismissedEvidenceRow({
   model: SeoWorkspaceModel;
 }) {
   const t = useSeoResultTranslations("App.Seo");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const { review } = action;
   const { canEdit } = model.data.availableActions;
   return (
@@ -669,7 +712,12 @@ function DismissedEvidenceRow({
           )}
         >
           {[
-            t("actions.dismissed.chip"),
+            <SeoTooltip
+              key="dismissed"
+              content={tooltips("actionStatusDismissed")}
+            >
+              <span>{t("actions.dismissed.chip")}</span>
+            </SeoTooltip>,
             t(SEO_ACTION_FILTER_LABEL[action.bucket]),
           ].map((label, at) => (
             <span key={at} className={SEO_LABEL_ITEM_CLASS}>

@@ -174,7 +174,9 @@ export function SeoPages({ model }: { model: SeoWorkspaceModel }) {
                         {/* With one primary page the names tell the pages apart. With more, the badge marks a page
                         that was added beside one of them, and the line under it names which. */}
                         {page.relationship !== "primary" && primaryPages > 1 ? (
-                          <SeoState>{t("related")}</SeoState>
+                          <SeoState tooltip={t("tooltips.pageRelated")}>
+                            {t("related")}
+                          </SeoState>
                         ) : null}
                       </div>
                       {name ? <SeoPageLink url={page.url} quiet /> : null}

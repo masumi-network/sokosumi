@@ -46,6 +46,9 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const competitorTotal = competitorSites(
     model.data.competitors.filter((row) => row.role !== "page"),
   ).sites.length;
+  const productCompetitorCount = (model.data.productCompetitors ?? []).filter(
+    (item) => item.auditStatus !== "not_product",
+  ).length;
 
   const linked = model.filters.rankings;
   const setSection = (id: SeoRankingsSection) =>
@@ -76,6 +79,11 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
     {
       id: "competitors",
       label: t("competitors.title"),
+      count: productCompetitorCount,
+    },
+    {
+      id: "serp",
+      label: t("competitors.serpTab"),
       count: competitorTotal,
     },
   ];
@@ -105,11 +113,13 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   );
 
   const filterRows =
-    section === "competitors"
+    section === "serp"
       ? competitorTotal
       : section === "ideas"
         ? ideasTotal
-        : groups.checked.length;
+        : section === "keywords"
+          ? groups.checked.length
+          : 0;
 
   return (
     <div className="stagger min-w-0 space-y-6 pb-20">
@@ -162,7 +172,8 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
 
       <SeoKeywords
         model={model}
-        section={section}
+        // Keep keyword search results out of SERP sites as well as Competitors.
+        section={section === "serp" ? "competitors" : section}
         ideaFilter={activeIdeaFilter}
         onIdeaFilterChange={(next) => void setIdeaFilterParam(next)}
         onArticleIdeas={() => {
@@ -171,11 +182,9 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
         }}
       />
 
-      <div
-        className={cn("space-y-6", seoSectionClass(section === "competitors"))}
-      >
-        {section === "competitors" && <SeoProductCompetitors model={model} />}
-        {section === "competitors" && (
+      {section === "competitors" && (
+        <div className="space-y-6">
+          <SeoProductCompetitors model={model} />
           <SeoShareOfVoice
             shareOfVoice={model.data.shareOfVoice}
             productHosts={
@@ -204,7 +213,9 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
               )
             }
           />
-        )}
+        </div>
+      )}
+      <div className={cn("space-y-6", seoSectionClass(section === "serp"))}>
         <SeoCompetitors model={model} hideInlineSearch />
       </div>
       {section === "competitors" && (

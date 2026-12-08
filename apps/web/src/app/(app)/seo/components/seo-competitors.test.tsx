@@ -9,6 +9,7 @@ import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoCompetitors } from "./seo-competitors";
 import { SeoProductCompetitors } from "./seo-product-competitors";
+import { SeoRankings } from "./seo-rankings";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { seoTestStrategy, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
@@ -890,7 +891,7 @@ describe("SEO product competitors", () => {
     expect(within(list).getByText("AlDente")).toBeVisible();
     expect(within(list).getByText("Freemium")).toBeVisible();
     expect(within(list).getByText("In competitors")).toBeVisible();
-    expect(within(list).getByText("4")).toBeVisible();
+    expect(within(list).getByText("#4")).toBeVisible();
     expect(within(list).getByText("Tracked in SEO")).toBeVisible();
     expect(within(list).getByRole("link", { name: "Pricing" })).toHaveAttribute(
       "href",
@@ -1109,5 +1110,226 @@ describe("SEO product competitors", () => {
     expect(screen.getByText("Showing 2 of 2")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.queryByText("Showing 2 of 2")).toBeNull();
+  });
+
+  it("moves Tracking status into the Filters popover, sorts via desktop column headers, and shows tooltips on SERP rows", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.competitors = [
+      {
+        id: "comp-confirmed",
+        url: "https://confirmed.example/guide",
+        role: "competitor",
+        confirmed: true,
+        source: "saved",
+        rank: 5,
+        backlinks: null,
+        referringDomains: 2,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 1,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery monitor", position: 5 }],
+        scopePageUrls: ["https://site.example/"],
+      },
+      {
+        id: "comp-found",
+        url: "https://found.example/a",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 2,
+        backlinks: null,
+        referringDomains: 40,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery monitor", position: 2 }],
+        scopePageUrls: ["https://site.example/"],
+      },
+      {
+        id: "comp-found-2",
+        url: "https://found.example/b",
+        role: "competitor",
+        confirmed: false,
+        source: "search",
+        rank: 9,
+        backlinks: null,
+        referringDomains: 10,
+        observedAt: new Date("2026-12-06T12:00:00Z"),
+        observationId: "check",
+        version: 0,
+        canConfirm: true,
+        exclusionReason: null,
+        keywords: [{ keyword: "battery monitor", position: 9 }],
+        scopePageUrls: ["https://site.example/"],
+      },
+    ];
+    renderWorkspace(workspace);
+    // No nested segmented fieldset for All sites / Confirmed inside Search competitors.
+    expect(
+      screen.queryByRole("group", { name: "Filter competitor sites" }),
+    ).toBeNull();
+    // Desktop table headers sort by Best position (default) and Linking sites.
+    const domainsHeader = screen.getByRole("columnheader", {
+      name: "Linking sites",
+    });
+    const rankHeader = screen.getByRole("columnheader", {
+      name: "Best position",
+    });
+    expect(rankHeader).toHaveAttribute("aria-sort", "ascending");
+    await user.click(
+      within(domainsHeader).getByRole("button", { name: "Linking sites" }),
+    );
+    expect(domainsHeader).toHaveAttribute("aria-sort", "descending");
+    const sortedRows = screen.getAllByRole("row").slice(1);
+    expect(
+      within(sortedRows[0]).getByRole("link", { name: "found.example" }),
+    ).toBeVisible();
+    // Hover tooltip on inline keyword button explains the rank and click behavior.
+    const kwButton = within(sortedRows[0]).getByRole("button", {
+      name: /battery monitor #2/i,
+    });
+    await user.hover(kwButton);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: /Ranks #2 for "battery monitor"/,
+      }),
+    ).toBeInTheDocument();
+    // Filters popover contains Tracking status and updates active badge count.
+    const filtersButton = screen.getByRole("button", { name: /^Filters/ });
+    await user.click(filtersButton);
+    const scopeTrigger = await screen.findByRole("combobox", {
+      name: "Tracking status",
+    });
+    await user.click(scopeTrigger);
+    await user.click(
+      await screen.findByRole("option", { name: /^Confirmed \(1\)$/ }),
+    );
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(1);
+    expect(screen.getByText("Showing 1 of 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Filters\s*1/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(2);
+  });
+
+  it("shows hover tooltips on product competitor badges, rank pill, and share of voice", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: null,
+        source: "both",
+        priceModel: "freemium",
+        priceQuote: "Free & Pro",
+        estimatedMonthlyVisits: 10710,
+        keywordCount: 68,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "product",
+      },
+    ];
+    workspace.competitors = [
+      {
+        id: "seo-1",
+        url: "https://apphousekitchen.com/aldente/",
+        role: "competitor",
+        confirmed: true,
+        source: "saved",
+        rank: 3,
+        backlinks: null,
+        referringDomains: 12,
+        observedAt: null,
+        observationId: null,
+        version: 1,
+        canConfirm: true,
+        exclusionReason: null,
+      },
+    ];
+    workspace.shareOfVoice = {
+      ctrSource: "awr-2026-07",
+      weeks: [
+        {
+          weekStart: "2026-11-24",
+          reads: 5,
+          site: 0.2,
+          competitors: [{ domain: "apphousekitchen.com", share: 0.3 }],
+          others: 0.5,
+          unattributed: 0,
+        },
+        {
+          weekStart: "2026-12-01",
+          reads: 5,
+          site: 0.2,
+          competitors: [{ domain: "apphousekitchen.com", share: 0.35 }],
+          others: 0.45,
+          unattributed: 0,
+        },
+      ],
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    function RankingsHarness() {
+      return <SeoRankings model={useSeoWorkspace(workspace)} />;
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <RankingsHarness />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    // Competitors tab shows Product competitors + Share of voice, while SERP sites holds Search competitors.
+    await user.click(screen.getByRole("button", { name: /^Competitors/ }));
+    const list = screen.getByTestId("seo-product-competitors-list");
+    expect(
+      screen
+        .getByRole("heading", { name: "Search competitors" })
+        .closest("section")?.parentElement,
+    ).toHaveClass("hidden");
+    await user.hover(within(list).getByText("#3"));
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Best Google organic rank #3 across your tracked keywords.",
+      }),
+    ).toBeInTheDocument();
+    await user.hover(within(list).getByText("Freemium"));
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Detected pricing model: Freemium (Free & Pro).",
+      }),
+    ).toBeInTheDocument();
+    await user.hover(screen.getByText("Product"));
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "Verified direct product competitor.",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^SERP sites/ }));
+    expect(
+      screen
+        .getByRole("heading", { name: "Search competitors" })
+        .closest("section")?.parentElement,
+    ).not.toHaveClass("hidden");
+    expect(screen.queryByTestId("seo-product-competitors-list")).toBeNull();
   });
 });

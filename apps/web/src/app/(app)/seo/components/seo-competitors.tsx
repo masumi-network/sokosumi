@@ -2,15 +2,11 @@
 
 import { ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  SEGMENTED_CONTROL_CLASS_NAME,
-  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-} from "@/components/ui/segmented-control-classes";
 import {
   Table,
   TableBody,
@@ -21,14 +17,15 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import {
-  competitorKeywordOptions,
-  competitorPageOptions,
-  competitorSites,
+  competitorKeywordKey,
   DEFAULT_SEO_COMPETITOR_FACETS,
-  filterAndSortCompetitorSites,
-  hasActiveCompetitorFacets,
+  deriveCompetitorView,
+  isChosenCompetitor,
+  orderCompetitorKeywords,
   type SeoCompetitorFacetFilters,
+  type SeoCompetitorScopeFilter,
   type SeoCompetitorSite,
+  type SeoCompetitorSort,
   seoSiteOrigin,
 } from "./seo-competitors-model";
 import { seoDaySpan } from "./seo-day-span";
@@ -51,14 +48,12 @@ import {
   SeoShowMore,
   SeoSource,
   SeoState,
-  seoFoldCount,
+  SeoTooltip,
   seoPagePath,
   seoSiteUrl,
 } from "./seo-shared";
+import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
-
-const COMPETITOR_FILTERS = ["all", "confirmed"] as const;
-type CompetitorFilter = (typeof COMPETITOR_FILTERS)[number];
 
 export function SeoCompetitors({
   model,
@@ -69,71 +64,68 @@ export function SeoCompetitors({
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
-  // The reader's own pages are not competitors: they sit in a compact summary above the table.
-  const own = model.filteredCompetitors.filter((row) => row.role === "page");
-  const all = model.filteredCompetitors.filter((row) => row.role !== "page");
-  // One row per site, the sites the reader chose first; video sites, forums and help pages are apart.
-  const { sites, platforms } = competitorSites(all);
   const [expanded, setExpanded] = useState(false);
   const [expandedHosts, setExpandedHosts] = useState<Record<string, boolean>>(
     {},
   );
-  const [siteFilter, setSiteFilter] = useState<CompetitorFilter>("all");
+  const [siteFilter, setSiteFilter] = useState<SeoCompetitorScopeFilter>("all");
   const [facets, setFacets] = useState<SeoCompetitorFacetFilters>(
     DEFAULT_SEO_COMPETITOR_FACETS,
   );
   const toggleHostPages = (host: string) =>
     setExpandedHosts((current) => ({ ...current, [host]: !current[host] }));
-  // A page the reader added and then stopped tracking came from no check.
-  const chosen = (row: SeoCompetitorSite["lead"]) =>
-    row.confirmed || row.source === "saved";
-  const confirmedSites = sites.filter((site) => chosen(site.lead));
-  const filterable =
-    confirmedSites.length > 0 && confirmedSites.length < sites.length;
-  const activeFilter: CompetitorFilter = filterable ? siteFilter : "all";
-  const scopeSites = activeFilter === "confirmed" ? confirmedSites : sites;
-  const keywordOptions = competitorKeywordOptions(scopeSites);
-  const pageOptions = competitorPageOptions(scopeSites);
-  const effectiveFacets: SeoCompetitorFacetFilters = {
-    ...facets,
-    keyword:
-      facets.keyword !== "all" &&
-      keywordOptions.some(
-        (option) =>
-          option.keyword.normalize("NFKC").toLowerCase() ===
-          facets.keyword.normalize("NFKC").toLowerCase(),
-      )
-        ? facets.keyword
-        : "all",
-    pageUrl:
-      facets.pageUrl !== "all" &&
-      pageOptions.some((option) => option.pageUrl === facets.pageUrl)
-        ? facets.pageUrl
-        : "all",
-  };
-  const listedSites = filterAndSortCompetitorSites(scopeSites, effectiveFacets);
-  const facetsActive = hasActiveCompetitorFacets(effectiveFacets);
-  const hasLinkedSites = scopeSites.some(
-    (site) => (site.lead.referringDomains ?? 0) > 0,
-  );
+  // The reader's own pages sit above the table; one row per rival site, chosen first, platforms apart.
   // A search or facet filter already narrows the list; it shows every match.
-  const visible = seoFoldCount(listedSites.length);
-  const rows =
-    expanded || model.competitorSearch || facetsActive
-      ? listedSites
-      : listedSites.slice(0, visible);
+  // A column no row has measured only repeats "Not available"; name it once instead.
+  // The badge tells a found page from a chosen one; in a list of found pages only, the line above says it once.
+  const {
+    own,
+    sites,
+    platforms,
+    confirmedSites,
+    filterable,
+    activeFilter,
+    keywordOptions,
+    pageOptions,
+    effectiveFacets,
+    listedSites,
+    facetsActive,
+    hasLinkedSites,
+    visible,
+    rows,
+    newest,
+    oldest,
+    shown,
+    mixed,
+    hasExportSites,
+    ownLead,
+  } = deriveCompetitorView({
+    filteredCompetitors: model.filteredCompetitors,
+    allCompetitors: model.data.competitors,
+    search: model.competitorSearch,
+    expanded,
+    siteFilter,
+    facets,
+  });
   const number = (value: number | null) =>
     value === null ? t("none") : format.number(value);
-  const time = (value: string | Date | null) =>
-    value ? new Date(value).getTime() : 0;
-  const dated = model.data.competitors
-    .filter((row) => row.role !== "page" && row.observationId && row.observedAt)
-    .sort((a, b) => time(b.observedAt) - time(a.observedAt));
-  const newest = dated.at(0);
   const day = (value: string | Date | null) =>
     value ? format.dateTime(new Date(value), { dateStyle: "medium" }) : "";
-  const oldest = dated.at(-1)?.observedAt ?? null;
   const firstDay = day(oldest);
+  const setSortBy = (sortBy: SeoCompetitorSort) => {
+    setFacets((current) => ({ ...current, sortBy }));
+    setExpanded(false);
+  };
+  const toggleKeyword = (keyword: string, selected: boolean) =>
+    setFacets((current) => ({
+      ...current,
+      keyword: selected ? "all" : keyword,
+    }));
+  const dot = (
+    <span aria-hidden className="select-none">
+      ·
+    </span>
+  );
   const namedDays = model.data.observations.find(
     (item) => item.id === newest?.observationId,
   )?.sourceTaskId
@@ -144,21 +136,12 @@ export function SeoCompetitors({
         newest?.observedAt,
       )
     : 0;
-  // A column no row has measured only repeats "Not available"; name it once instead.
-  const shown = {
-    rank: all.some((row) => row.rank !== null),
-    backlinks: all.some((row) => row.backlinks !== null),
-    domains: all.some((row) => row.referringDomains !== null),
-  };
   // The check reads no backlink count for a competitor, so the line under the table does not name that column.
   const hidden = [
     shown.rank ? null : t("competitors.rank"),
     shown.domains ? null : t("competitors.domainsShort"),
   ].filter((label): label is string => label !== null);
   const paidOff = model.data.availableActions.canUsePaidSearchData !== true;
-  // The badge tells a found page from a chosen one; in a list of found pages only, the line above says it once.
-  const mixed =
-    activeFilter === "all" && all.some(chosen) && !all.every(chosen);
   // The numbers of one page, for the lines under a site and in the platform list.
   const facts = (row: SeoCompetitorSite["lead"]) =>
     [
@@ -174,12 +157,21 @@ export function SeoCompetitors({
   // The actions of the keyword strategy come from these results (a list to get on, a forum to post in).
   const strategyActions = seoStrategyRows(model.data.strategy);
   const siteUrl = seoSiteUrl(model.data);
-  const ownLead = own.reduce<SeoCompetitorSite["lead"] | null>((best, row) => {
-    if (!best) return row;
-    return (row.referringDomains ?? -1) > (best.referringDomains ?? -1)
-      ? row
-      : best;
-  }, null);
+  const renderOwnMetrics = (row: SeoCompetitorSite["lead"]) => (
+    <>
+      {row.backlinks !== null || row.referringDomains !== null ? (
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {/* One link number, in the words of the competitor rows: the sites that link. The link count shows only without it. */}
+          {row.referringDomains === null
+            ? `${t("competitors.backlinks")}: ${number(row.backlinks)}`
+            : t("competitors.domainsOf", { count: row.referringDomains })}
+        </span>
+      ) : null}
+      {row.observationId && row.observationId !== newest?.observationId ? (
+        <SeoSource workspace={model.data} observationId={row.observationId} />
+      ) : null}
+    </>
+  );
 
   return (
     <SeoSection
@@ -192,9 +184,7 @@ export function SeoCompetitors({
         // Every site the search matches, not only the rows in view; the platforms are not rivals, so they stay out.
         <div className="flex items-center gap-1">
           {/* The unfiltered list: a search that matches nothing keeps the menu, so a failed copy can finish. */}
-          {competitorSites(
-            model.data.competitors.filter((row) => row.role !== "page"),
-          ).sites.length ? (
+          {hasExportSites ? (
             <SeoExportMenu
               name="competitors"
               titleKey="competitors.title"
@@ -263,22 +253,7 @@ export function SeoCompetitors({
               className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
             >
               <SeoPageLink url={row.url} />
-              {row.backlinks !== null || row.referringDomains !== null ? (
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  {row.referringDomains === null
-                    ? `${t("competitors.backlinks")}: ${number(row.backlinks)}`
-                    : t("competitors.domainsOf", {
-                        count: row.referringDomains,
-                      })}
-                </span>
-              ) : null}
-              {row.observationId &&
-              row.observationId !== newest?.observationId ? (
-                <SeoSource
-                  workspace={model.data}
-                  observationId={row.observationId}
-                />
-              ) : null}
+              {renderOwnMetrics(row)}
             </dd>
           ))}
         </dl>
@@ -311,64 +286,12 @@ export function SeoCompetitors({
                   <SeoPageLink url={row.url} site={siteUrl} />
                 </dt>
                 <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {row.backlinks !== null || row.referringDomains !== null ? (
-                    <span className="text-muted-foreground text-xs tabular-nums">
-                      {/* One link number, in the words of the competitor rows: the sites that link. The link count shows only without it. */}
-                      {row.referringDomains === null
-                        ? `${t("competitors.backlinks")}: ${number(row.backlinks)}`
-                        : t("competitors.domainsOf", {
-                            count: row.referringDomains,
-                          })}
-                    </span>
-                  ) : null}
-                  {row.observationId &&
-                  row.observationId !== newest?.observationId ? (
-                    <SeoSource
-                      workspace={model.data}
-                      observationId={row.observationId}
-                    />
-                  ) : null}
+                  {renderOwnMetrics(row)}
                 </dd>
               </div>
             ))}
           </dl>
         </details>
-      ) : null}
-      {filterable ? (
-        <div className="flex px-2">
-          <fieldset
-            className={cn(
-              SEGMENTED_CONTROL_CLASS_NAME,
-              "min-w-0 overflow-x-auto",
-            )}
-          >
-            <legend className="sr-only">{t("competitors.filter.label")}</legend>
-            {COMPETITOR_FILTERS.map((key) => {
-              const count =
-                key === "confirmed" ? confirmedSites.length : sites.length;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={activeFilter === key}
-                  data-state={activeFilter === key ? "on" : "off"}
-                  className={cn(
-                    SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                    "flex-none max-sm:h-10",
-                  )}
-                  onClick={() => {
-                    if (key === activeFilter) return;
-                    setSiteFilter(key);
-                    setExpanded(false);
-                  }}
-                >
-                  {t(`competitors.filter.${key}`)}
-                  <span className="tabular-nums">{count}</span>
-                </button>
-              );
-            })}
-          </fieldset>
-        </div>
       ) : null}
       <SeoSearchCompetitorsFilters
         filters={effectiveFacets}
@@ -376,12 +299,20 @@ export function SeoCompetitors({
           setFacets(next);
           setExpanded(false);
         }}
+        siteFilter={activeFilter}
+        onSiteFilterChange={(next) => {
+          setSiteFilter(next);
+          setExpanded(false);
+        }}
+        filterable={filterable}
+        allCount={sites.length}
+        confirmedCount={confirmedSites.length}
         keywordOptions={keywordOptions}
         pageOptions={pageOptions}
         siteUrl={siteUrl}
         hasRankData={shown.rank}
         hasLinkedSites={hasLinkedSites}
-        totalCount={scopeSites.length}
+        totalCount={sites.length}
         filteredCount={listedSites.length}
       />
       {/* A list of sites alone had no next step. The row opens the strategy actions, as the Agent row does. */}
@@ -405,9 +336,13 @@ export function SeoCompetitors({
               <TableRow>
                 <TableHead>{t("competitors.site")}</TableHead>
                 {shown.rank ? (
-                  <TableHead className="text-right">
-                    {t("competitors.rank")}
-                  </TableHead>
+                  <SeoSortHead
+                    label={t("competitors.rank")}
+                    active={effectiveFacets.sortBy === "rank"}
+                    ascending
+                    className="text-right"
+                    onSort={() => setSortBy("rank")}
+                  />
                 ) : null}
                 {shown.backlinks ? (
                   <TableHead className="text-right">
@@ -415,9 +350,13 @@ export function SeoCompetitors({
                   </TableHead>
                 ) : null}
                 {shown.domains ? (
-                  <TableHead className="text-right">
-                    {t("competitors.domainsShort")}
-                  </TableHead>
+                  <SeoSortHead
+                    label={t("competitors.domainsShort")}
+                    active={effectiveFacets.sortBy === "domains"}
+                    ascending={false}
+                    className="text-right"
+                    onSort={() => setSortBy("domains")}
+                  />
                 ) : null}
                 <TableHead className="w-10">
                   <span className="sr-only">{t("manage")}</span>
@@ -434,29 +373,19 @@ export function SeoCompetitors({
                   (row.canConfirm || row.confirmed);
                 const isRootPage = seoPagePath(row.url, row.url) === "/";
                 const pagesOpen = Boolean(expandedHosts[host]);
-                const activeKeywordKey =
-                  effectiveFacets.keyword === "all"
-                    ? null
-                    : effectiveFacets.keyword.normalize("NFKC").toLowerCase();
-                const orderedKeywords = activeKeywordKey
-                  ? [
-                      ...keywords.filter(
-                        (entry) =>
-                          entry.keyword.normalize("NFKC").toLowerCase() ===
-                          activeKeywordKey,
-                      ),
-                      ...keywords.filter(
-                        (entry) =>
-                          entry.keyword.normalize("NFKC").toLowerCase() !==
-                          activeKeywordKey,
-                      ),
-                    ]
-                  : keywords;
+                const orderedKeywords = orderCompetitorKeywords(
+                  keywords,
+                  effectiveFacets.keyword,
+                );
                 const shownKeywords = orderedKeywords.slice(0, 3);
                 const extraKeywordCount = Math.max(
                   0,
                   orderedKeywords.length - shownKeywords.length,
                 );
+                const activeKwKey =
+                  effectiveFacets.keyword === "all"
+                    ? null
+                    : competitorKeywordKey(effectiveFacets.keyword);
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="min-w-56 whitespace-normal">
@@ -467,88 +396,107 @@ export function SeoCompetitors({
                             label={host}
                           />
                         </span>
-                        {pages.length > 1 ? (
-                          <button
-                            type="button"
-                            aria-expanded={pagesOpen}
-                            onClick={() => toggleHostPages(host)}
-                            className="border-border text-muted-foreground hover:border-control-border hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums transition-colors outline-none focus-visible:ring-2"
-                          >
-                            <span>
-                              {t("competitors.pageCount", {
-                                count: pages.length,
-                              })}
-                            </span>
-                            <ChevronDown
-                              aria-hidden
-                              className={cn(
-                                "size-3 transition-transform duration-150 ease-out motion-reduce:transition-none",
-                                pagesOpen && "rotate-180",
-                              )}
-                            />
-                          </button>
+                        {mixed && !isChosenCompetitor(row) ? (
+                          <SeoState tooltip={t("tooltips.serpSuggested")}>
+                            {t("competitors.suggested")}
+                          </SeoState>
                         ) : null}
                       </div>
-                      {!isRootPage ? (
-                        <div className="mt-0.5">
-                          {/* The site is the line above: the exact ranking page shows as its clickable path. */}
-                          <SeoPageLink
-                            url={row.url}
-                            site={row.url}
-                            clamp
-                            quiet
-                          />
-                        </div>
-                      ) : null}
-                      {shownKeywords.length > 0 ? (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                          {shownKeywords.map((entry) => {
+                      {!isRootPage ||
+                      shownKeywords.length > 0 ||
+                      pages.length > 1 ? (
+                        <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                          {!isRootPage ? (
+                            /* The site is the line above: the exact ranking page shows as its clickable path. */
+                            <SeoPageLink
+                              url={row.url}
+                              site={row.url}
+                              clamp
+                              quiet
+                            />
+                          ) : null}
+                          {shownKeywords.map((entry, index) => {
                             const selected =
-                              effectiveFacets.keyword
-                                .normalize("NFKC")
-                                .toLowerCase() ===
-                              entry.keyword.normalize("NFKC").toLowerCase();
+                              activeKwKey ===
+                              competitorKeywordKey(entry.keyword);
+                            const kwTooltip =
+                              entry.position !== null
+                                ? t("tooltips.serpKeywordFilter", {
+                                    position: format.number(entry.position),
+                                    keyword: entry.keyword,
+                                  })
+                                : t("tooltips.serpKeywordFilterUnranked", {
+                                    keyword: entry.keyword,
+                                  });
                             return (
-                              <button
-                                key={entry.keyword}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() =>
-                                  setFacets((current) => ({
-                                    ...current,
-                                    keyword: selected ? "all" : entry.keyword,
-                                  }))
-                                }
-                                className={cn(
-                                  "border-border focus-visible:ring-ring inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full border px-2 py-0.5 text-xs transition-colors outline-none focus-visible:ring-2",
-                                  selected
-                                    ? "border-transparent bg-secondary text-secondary-foreground font-medium"
-                                    : "text-muted-foreground hover:border-control-border hover:text-foreground",
-                                )}
-                              >
-                                <span className="truncate">
-                                  {entry.keyword}
-                                </span>
-                                {entry.position !== null ? (
-                                  <span className="shrink-0 tabular-nums opacity-75">
-                                    #{entry.position}
-                                  </span>
-                                ) : null}
-                              </button>
+                              <Fragment key={entry.keyword}>
+                                {!isRootPage || index > 0 ? dot : null}
+                                <SeoTooltip content={kwTooltip}>
+                                  <button
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() =>
+                                      toggleKeyword(entry.keyword, selected)
+                                    }
+                                    className={cn(
+                                      "focus-visible:ring-ring hover:text-foreground inline-flex max-w-full cursor-pointer items-center gap-1 rounded-sm underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-2",
+                                      selected
+                                        ? "text-foreground font-medium underline"
+                                        : "text-muted-foreground",
+                                    )}
+                                  >
+                                    <span className="truncate">
+                                      {entry.keyword}
+                                    </span>
+                                    {entry.position !== null ? (
+                                      <span className="shrink-0 tabular-nums">
+                                        #{entry.position}
+                                      </span>
+                                    ) : null}
+                                  </button>
+                                </SeoTooltip>
+                              </Fragment>
                             );
                           })}
                           {extraKeywordCount > 0 ? (
-                            <span className="text-muted-foreground text-xs tabular-nums">
+                            <span className="tabular-nums">
                               {t("competitors.filter.moreKeywords", {
                                 count: extraKeywordCount,
                               })}
                             </span>
                           ) : null}
-                        </div>
-                      ) : null}
-                      {mixed && !chosen(row) ? (
-                        <div className="mt-1">
-                          <SeoState>{t("competitors.suggested")}</SeoState>
+                          {pages.length > 1 ? (
+                            <>
+                              {!isRootPage || shownKeywords.length > 0
+                                ? dot
+                                : null}
+                              <SeoTooltip
+                                content={t("tooltips.serpPagesToggle", {
+                                  count: pages.length,
+                                })}
+                              >
+                                <button
+                                  type="button"
+                                  aria-expanded={pagesOpen}
+                                  onClick={() => toggleHostPages(host)}
+                                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-0.5 rounded-sm tabular-nums transition-colors outline-none focus-visible:ring-2"
+                                >
+                                  <span>
+                                    {t("competitors.pageCount", {
+                                      count: pages.length,
+                                    })}
+                                  </span>
+                                  <ChevronDown
+                                    aria-hidden
+                                    className={cn(
+                                      "size-3 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                                      pagesOpen && "rotate-180",
+                                    )}
+                                  />
+                                </button>
+                              </SeoTooltip>
+                            </>
+                          ) : null}
                         </div>
                       ) : null}
                       {row.exclusionReason ? (
@@ -636,9 +584,7 @@ export function SeoCompetitors({
                           {toggle ? (
                             <DropdownMenuItem
                               disabled={model.pending}
-                              onSelect={() => {
-                                void model.toggleCompetitor(row);
-                              }}
+                              onSelect={() => void model.toggleCompetitor(row)}
                             >
                               {t(
                                 row.confirmed

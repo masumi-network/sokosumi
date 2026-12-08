@@ -31,7 +31,7 @@ import type {
   SeoPlanPriority,
   SeoPlanStepDiffStatus,
 } from "./seo-plan-message-model";
-import { seoPageName } from "./seo-shared";
+import { SeoTooltip, seoPageName } from "./seo-shared";
 import { seoKeywordDemand } from "./seo-summary-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -45,26 +45,17 @@ const LEVER_ICON: Record<SeoPlanLeverSummary["lever"], LucideIcon> = {
   measurement: BarChart3,
 };
 
+const QUIET_PRIORITY_CLASS =
+  "bg-background border-border text-muted-foreground border";
+
 const PRIORITY_STYLE: Record<
   SeoPlanPriority,
   { icon: LucideIcon; className: string }
 > = {
-  high: {
-    icon: ArrowUp,
-    className: "bg-chart-2-quinary text-foreground",
-  },
-  medium: {
-    icon: Minus,
-    className: "bg-background border-border text-muted-foreground border",
-  },
-  low: {
-    icon: ArrowDown,
-    className: "bg-background border-border text-muted-foreground border",
-  },
-  uncertain: {
-    icon: HelpCircle,
-    className: "bg-background border-border text-muted-foreground border",
-  },
+  high: { icon: ArrowUp, className: "bg-chart-2-quinary text-foreground" },
+  medium: { icon: Minus, className: QUIET_PRIORITY_CLASS },
+  low: { icon: ArrowDown, className: QUIET_PRIORITY_CLASS },
+  uncertain: { icon: HelpCircle, className: QUIET_PRIORITY_CLASS },
 };
 
 /**
@@ -401,6 +392,23 @@ export function SeoPlanPosture({
             "flex w-full flex-col gap-2 px-4 py-4 text-left text-sm",
             !compact && "sm:px-5",
           );
+          const statusTooltip = ui(
+            allDismissed
+              ? "tooltips.postureDismissed"
+              : active
+                ? "tooltips.postureFocus"
+                : "tooltips.postureHold",
+          );
+          const moreBadge =
+            moreInCategory > 0 ? (
+              <SeoTooltip content={ui("tooltips.postureMore")}>
+                <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium whitespace-nowrap tabular-nums">
+                  {ui("planMessage.posture.moreCount", {
+                    count: moreInCategory,
+                  })}
+                </span>
+              </SeoTooltip>
+            ) : null;
           const rowContent = (
             <>
               <span className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -415,23 +423,25 @@ export function SeoPlanPosture({
                   <span className="text-foreground truncate">{leverName}</span>
                 </span>
                 {!active || showFocusNowPill ? (
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
-                      active
-                        ? "bg-quinary dark:bg-quaternary border-border text-foreground"
-                        : "bg-background border-border text-muted-foreground",
-                    )}
-                  >
-                    {active || allDismissed ? null : (
-                      <Pause aria-hidden className="size-2.5 shrink-0" />
-                    )}
-                    {allDismissed
-                      ? ui("actions.dismissed.chip")
-                      : active
-                        ? ui("planMessage.posture.pushNow")
-                        : ui("planMessage.posture.hold")}
-                  </span>
+                  <SeoTooltip content={statusTooltip}>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
+                        active
+                          ? "bg-quinary dark:bg-quaternary border-border text-foreground"
+                          : "bg-background border-border text-muted-foreground",
+                      )}
+                    >
+                      {active || allDismissed ? null : (
+                        <Pause aria-hidden className="size-2.5 shrink-0" />
+                      )}
+                      {allDismissed
+                        ? ui("actions.dismissed.chip")
+                        : active
+                          ? ui("planMessage.posture.pushNow")
+                          : ui("planMessage.posture.hold")}
+                    </span>
+                  </SeoTooltip>
                 ) : null}
                 <span className="ms-auto flex shrink-0 items-center gap-2">
                   {active ? (
@@ -443,21 +453,11 @@ export function SeoPlanPosture({
                             })
                           : ui("tabs.actions")}
                       </span>
-                      {moreInCategory > 0 ? (
-                        <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium">
-                          {ui("planMessage.posture.moreCount", {
-                            count: moreInCategory,
-                          })}
-                        </span>
-                      ) : null}
+                      {moreBadge}
                     </span>
-                  ) : moreInCategory > 0 ? (
-                    <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium whitespace-nowrap tabular-nums">
-                      {ui("planMessage.posture.moreCount", {
-                        count: moreInCategory,
-                      })}
-                    </span>
-                  ) : null}
+                  ) : (
+                    moreBadge
+                  )}
                   {hasPanel ? (
                     <ChevronDown
                       aria-hidden
@@ -547,39 +547,53 @@ export function SeoPlanPosture({
                               </span>
                               <span className="flex shrink-0 items-center gap-2">
                                 {diffStatus ? (
-                                  <span
-                                    data-testid={`seo-plan-step-diff-${diffStatus}`}
-                                    className={cn(
-                                      "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                  <SeoTooltip
+                                    content={ui(
                                       diffStatus === "new"
-                                        ? "bg-quinary text-foreground dark:bg-quaternary"
-                                        : "bg-background border-border text-muted-foreground border",
+                                        ? "tooltips.stepNew"
+                                        : "tooltips.stepCarriedOver",
                                     )}
                                   >
-                                    {ui(
-                                      diffStatus === "new"
-                                        ? "planMessage.posture.stepStatusNew"
-                                        : "planMessage.posture.stepStatusCarried",
-                                    )}
-                                  </span>
+                                    <span
+                                      data-testid={`seo-plan-step-diff-${diffStatus}`}
+                                      className={cn(
+                                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                        diffStatus === "new"
+                                          ? "bg-quinary text-foreground dark:bg-quaternary"
+                                          : "bg-background border-border text-muted-foreground border",
+                                      )}
+                                    >
+                                      {ui(
+                                        diffStatus === "new"
+                                          ? "planMessage.posture.stepStatusNew"
+                                          : "planMessage.posture.stepStatusCarried",
+                                      )}
+                                    </span>
+                                  </SeoTooltip>
                                 ) : null}
                                 {step.priority &&
                                 priorityMeta &&
                                 PriorityIcon ? (
-                                  <span
-                                    className={cn(
-                                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-                                      priorityMeta.className,
+                                  <SeoTooltip
+                                    content={ui(
+                                      `planMessage.priorityHint.${step.priority}`,
                                     )}
                                   >
-                                    <PriorityIcon
-                                      aria-hidden
-                                      className="size-3 shrink-0"
-                                    />
-                                    {ui(
-                                      `planMessage.priority.${step.priority}`,
-                                    )}
-                                  </span>
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+                                        priorityMeta.className,
+                                      )}
+                                    >
+                                      <PriorityIcon
+                                        aria-hidden
+                                        className="size-3 shrink-0"
+                                      />
+                                      {ui(
+                                        `planMessage.priority.${step.priority}`,
+                                      )}
+                                    </span>
+                                  </SeoTooltip>
                                 ) : null}
                                 {canInspect ? (
                                   <ChevronRight

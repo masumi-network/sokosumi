@@ -1,8 +1,15 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -10,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import {
   DEFAULT_SEO_COMPETITOR_FACETS,
   hasActiveCompetitorFacets,
@@ -19,6 +27,7 @@ import {
   type SeoCompetitorFacetFilters,
   type SeoCompetitorLinkFilter,
   type SeoCompetitorRankFilter,
+  type SeoCompetitorScopeFilter,
   type SeoCompetitorSort,
 } from "./seo-competitors-model";
 import { seoPagePath } from "./seo-shared";
@@ -26,6 +35,11 @@ import { seoPagePath } from "./seo-shared";
 interface SeoSearchCompetitorsFiltersProps {
   filters: SeoCompetitorFacetFilters;
   onChange: (next: SeoCompetitorFacetFilters) => void;
+  siteFilter: SeoCompetitorScopeFilter;
+  onSiteFilterChange: (next: SeoCompetitorScopeFilter) => void;
+  filterable: boolean;
+  allCount: number;
+  confirmedCount: number;
   keywordOptions: ReadonlyArray<{ keyword: string; count: number }>;
   pageOptions: ReadonlyArray<{ pageUrl: string; count: number }>;
   siteUrl: string | null;
@@ -36,13 +50,18 @@ interface SeoSearchCompetitorsFiltersProps {
 }
 
 /**
- * Compact filter & sort bar for Search competitors (by ranked keyword, audited site page,
- * Google position bucket, linking sites, and sort order). Only renders controls that add signal
- * for the current dataset.
+ * Compact filter bar for SERP sites: inline keyword selector, a single Filters popover for
+ * secondary facets (tracking status, audited page, position bucket, linking sites), and a
+ * mobile-only sort control (desktop sorts directly via clickable table headers).
  */
 export function SeoSearchCompetitorsFilters({
   filters,
   onChange,
+  siteFilter,
+  onSiteFilterChange,
+  filterable,
+  allCount,
+  confirmedCount,
   keywordOptions,
   pageOptions,
   siteUrl,
@@ -54,13 +73,20 @@ export function SeoSearchCompetitorsFilters({
   const t = useTranslations("App.Seo");
   const showKeywords = keywordOptions.length > 0;
   const showPages = pageOptions.length > 1;
+  const hasPopoverFilters =
+    filterable || showPages || hasRankData || hasLinkedSites;
   const showSort = totalCount > 1;
-  const hasAnyControl =
-    showKeywords || showPages || hasRankData || hasLinkedSites || showSort;
+  const hasAnyControl = showKeywords || hasPopoverFilters || showSort;
 
   if (!hasAnyControl) return null;
 
-  const active = hasActiveCompetitorFacets(filters);
+  const scopeActive = filterable && siteFilter !== "all";
+  const popoverFilterCount =
+    Number(scopeActive) +
+    Number(showPages && filters.pageUrl !== "all") +
+    Number(hasRankData && filters.rankBucket !== "all") +
+    Number(hasLinkedSites && filters.linkFilter !== "all");
+  const active = hasActiveCompetitorFacets(filters) || scopeActive;
   const pageLabel = (pageUrl: string) =>
     (siteUrl ? seoPagePath(pageUrl, siteUrl) : null) ??
     seoPagePath(pageUrl, pageUrl) ??
@@ -69,7 +95,10 @@ export function SeoSearchCompetitorsFilters({
   return (
     <div
       data-testid="seo-search-competitors-filters"
-      className="flex flex-wrap items-center gap-2 px-2"
+      className={cn(
+        "flex flex-wrap items-center gap-2 px-2",
+        !showKeywords && !hasPopoverFilters && !active && "sm:hidden",
+      )}
     >
       {showKeywords ? (
         <Select
@@ -96,104 +125,186 @@ export function SeoSearchCompetitorsFilters({
         </Select>
       ) : null}
 
-      {showPages ? (
-        <Select
-          value={filters.pageUrl}
-          onValueChange={(value) => onChange({ ...filters, pageUrl: value })}
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label={t("competitors.filter.pageLabel")}
-            className="max-w-56 min-w-36"
-          >
-            <SelectValue placeholder={t("competitors.filter.allPages")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">
-              {t("competitors.filter.allPages")}
-            </SelectItem>
-            {pageOptions.map((option) => (
-              <SelectItem key={option.pageUrl} value={option.pageUrl}>
-                {pageLabel(option.pageUrl)} ({option.count})
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
+      {hasPopoverFilters ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              <span>{t("competitors.filter.filtersButton")}</span>
+              {popoverFilterCount > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 rounded-full px-1 text-xs font-medium tabular-nums"
+                >
+                  {popoverFilterCount}
+                </Badge>
+              ) : null}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-72 space-y-3 p-3">
+            {filterable ? (
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs font-normal">
+                  {t("competitors.filter.scopeLabel")}
+                </Label>
+                <Select
+                  value={siteFilter}
+                  onValueChange={(value) =>
+                    onSiteFilterChange(value as SeoCompetitorScopeFilter)
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t("competitors.filter.scopeLabel")}
+                    className="w-full"
+                  >
+                    <SelectValue placeholder={t("competitors.filter.all")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      {t("competitors.filter.all")} ({allCount})
+                    </SelectItem>
+                    <SelectItem value="confirmed">
+                      {t("competitors.filter.confirmed")} ({confirmedCount})
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
 
-      {hasRankData ? (
-        <Select
-          value={filters.rankBucket}
-          onValueChange={(value) =>
-            onChange({
-              ...filters,
-              rankBucket: value as SeoCompetitorRankFilter,
-            })
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label={t("competitors.filter.rankLabel")}
-          >
-            <SelectValue placeholder={t("competitors.filter.rank_all")} />
-          </SelectTrigger>
-          <SelectContent>
-            {SEO_COMPETITOR_RANK_FILTERS.map((bucket) => (
-              <SelectItem key={bucket} value={bucket}>
-                {t(`competitors.filter.rank_${bucket}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
+            {showPages ? (
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs font-normal">
+                  {t("competitors.filter.pageLabel")}
+                </Label>
+                <Select
+                  value={filters.pageUrl}
+                  onValueChange={(value) =>
+                    onChange({ ...filters, pageUrl: value })
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t("competitors.filter.pageLabel")}
+                    className="w-full"
+                  >
+                    <SelectValue
+                      placeholder={t("competitors.filter.allPages")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      {t("competitors.filter.allPages")}
+                    </SelectItem>
+                    {pageOptions.map((option) => (
+                      <SelectItem key={option.pageUrl} value={option.pageUrl}>
+                        {pageLabel(option.pageUrl)} ({option.count})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
 
-      {hasLinkedSites ? (
-        <Select
-          value={filters.linkFilter}
-          onValueChange={(value) =>
-            onChange({
-              ...filters,
-              linkFilter: value as SeoCompetitorLinkFilter,
-            })
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label={t("competitors.filter.linksLabel")}
-          >
-            <SelectValue placeholder={t("competitors.filter.links_all")} />
-          </SelectTrigger>
-          <SelectContent>
-            {SEO_COMPETITOR_LINK_FILTERS.map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {t(`competitors.filter.links_${mode}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            {hasRankData ? (
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs font-normal">
+                  {t("competitors.filter.rankLabel")}
+                </Label>
+                <Select
+                  value={filters.rankBucket}
+                  onValueChange={(value) =>
+                    onChange({
+                      ...filters,
+                      rankBucket: value as SeoCompetitorRankFilter,
+                    })
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t("competitors.filter.rankLabel")}
+                    className="w-full"
+                  >
+                    <SelectValue
+                      placeholder={t("competitors.filter.rank_all")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEO_COMPETITOR_RANK_FILTERS.map((bucket) => (
+                      <SelectItem key={bucket} value={bucket}>
+                        {t(`competitors.filter.rank_${bucket}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
+            {hasLinkedSites ? (
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs font-normal">
+                  {t("competitors.filter.linksLabel")}
+                </Label>
+                <Select
+                  value={filters.linkFilter}
+                  onValueChange={(value) =>
+                    onChange({
+                      ...filters,
+                      linkFilter: value as SeoCompetitorLinkFilter,
+                    })
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t("competitors.filter.linksLabel")}
+                    className="w-full"
+                  >
+                    <SelectValue
+                      placeholder={t("competitors.filter.links_all")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEO_COMPETITOR_LINK_FILTERS.map((mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {t(`competitors.filter.links_${mode}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </PopoverContent>
+        </Popover>
       ) : null}
 
       {showSort ? (
-        <Select
-          value={filters.sortBy}
-          onValueChange={(value) =>
-            onChange({ ...filters, sortBy: value as SeoCompetitorSort })
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label={t("competitors.filter.sortLabel")}
+        <div className="sm:hidden">
+          <Select
+            value={filters.sortBy}
+            onValueChange={(value) =>
+              onChange({ ...filters, sortBy: value as SeoCompetitorSort })
+            }
           >
-            <SelectValue placeholder={t("competitors.filter.sort_rank")} />
-          </SelectTrigger>
-          <SelectContent>
-            {SEO_COMPETITOR_SORTS.map((sort) => (
-              <SelectItem key={sort} value={sort}>
-                {t(`competitors.filter.sort_${sort}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="sm"
+              aria-label={t("competitors.filter.sortLabel")}
+            >
+              <SelectValue placeholder={t("competitors.filter.sort_rank")} />
+            </SelectTrigger>
+            <SelectContent>
+              {SEO_COMPETITOR_SORTS.map((sort) => (
+                <SelectItem key={sort} value={sort}>
+                  {t(`competitors.filter.sort_${sort}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       ) : null}
 
       {active ? (
@@ -208,12 +319,13 @@ export function SeoSearchCompetitorsFilters({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() =>
+            onClick={() => {
               onChange({
                 ...DEFAULT_SEO_COMPETITOR_FACETS,
                 sortBy: filters.sortBy,
-              })
-            }
+              });
+              if (siteFilter !== "all") onSiteFilterChange("all");
+            }}
           >
             <RotateCcw className="size-3.5" aria-hidden />
             {t("competitors.filter.clear")}

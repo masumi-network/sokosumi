@@ -66,7 +66,7 @@ import {
   seoCheckRunning,
   seoRunAction,
 } from "./seo-setup-model";
-import { SeoEmpty, SeoPageLink } from "./seo-shared";
+import { SeoEmpty, SeoPageLink, SeoTooltip } from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { seoChannelLabel } from "./seo-traffic-model";
 import {
@@ -545,13 +545,19 @@ export function SeoWorkspace({
                 <TabIcon tab={tab} />
                 {t(`tabs.${tab}`)}
                 {tab === "actions" && !unavailable && actionsBadgeCount > 0 ? (
-                  <span
-                    aria-hidden="true"
-                    data-testid="seo-actions-tab-count"
-                    className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+                  <SeoTooltip
+                    content={t("tooltips.actionsTabBadge", {
+                      count: actionsBadgeCount,
+                    })}
                   >
-                    {actionsBadgeCount}
-                  </span>
+                    <span
+                      aria-hidden="true"
+                      data-testid="seo-actions-tab-count"
+                      className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+                    >
+                      {actionsBadgeCount}
+                    </span>
+                  </SeoTooltip>
                 ) : null}
               </TabsTrigger>
             ))}
