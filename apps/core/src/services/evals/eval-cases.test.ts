@@ -51,7 +51,6 @@ const NOT_YET_COVERED = new Set([
   "update_project",
   "update_task",
   "bulk_update_contacts",
-  "cancel_social_post",
   "delete_file",
   "draft_email",
   "evaluate_with_jev",
