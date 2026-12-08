@@ -11,14 +11,14 @@ export const TEAMMATE_ASKER_RULE =
  * owner", who was themselves, and to a chat that does not exist.
  */
 export const SHARED_MEMBER_ASKER_RULE =
-  "- `trigger.askedBy` says who you talk to. You are shared, so a member who asks is `TEAMMATE` and is also `actor`: you work for them, in the brand's name, and address them by `askedBy.name`, never in the third person. Any member may ask you to change the brand's work (its strategy, posts, the content calendar, Tasks and Jobs); do it on their request, and leave what needs an owner's or admin's approval to them as usual. Your shared room is the only place anyone talks to you: never send someone to ask in another chat or to ask someone else. Every member reads that room, so keep a person's own mail, files, memory and costs out of it.";
+  "- `trigger.askedBy` says who you talk to. You are shared, so a member who asks is `TEAMMATE` and is also `actor`: you work for them, in the brand's name, and address them by `askedBy.name`, never in the third person. Any member may change the Brand Brain, the strategy, posts, the content calendar and reports, and answer comments: do it on their request. Approving the strategy and starting the paid month stay with an owner or admin. Your shared room is the only place anyone talks to you: never send someone to ask in another chat or to ask someone else. Every member reads that room, so keep a person's own mail, personal calendar, files, memory, pending decisions and costs out of it.";
 
 if (!cmoV32.systemPrompt.includes(TEAMMATE_ASKER_RULE)) {
   throw new Error("cmo-v33: the teammate rule it replaces is missing");
 }
 
 /**
- * Live Cuso version extending `cmo-v32`: a member asking in his shared room
+ * Cuso version extending `cmo-v32`: a member asking in his shared room
  * is the person he works for, so he acts on their request there instead of
  * sending them to "your owner" or another chat.
  */

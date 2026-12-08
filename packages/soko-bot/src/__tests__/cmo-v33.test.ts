@@ -8,6 +8,7 @@ import {
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
   composeSystemPrompt,
+  composeTurnPreamble,
   getSokoBotVersion,
 } from "../versions/index.js";
 
@@ -44,13 +45,10 @@ describe("cmo-v33", () => {
   });
 
   it("tells Cuso the member who asks is the one he works for, in his only room", () => {
-    const prompt = composeSystemPrompt(cmoV33, shared);
+    const turn = { clientTurnId: null, occasions: ["chat", "MANAGE_WORK"] };
+    const prompt = `${composeSystemPrompt(cmoV33, shared, turn as never)}\n${composeTurnPreamble(cmoV33, shared, turn as never)}`;
     expect(prompt).toContain(SHARED_MEMBER_ASKER_RULE);
-    expect(prompt).not.toContain("should ask your owner");
-    expect(SHARED_MEMBER_ASKER_RULE).toContain(
-      "only place anyone talks to you",
-    );
-    expect(SHARED_MEMBER_ASKER_RULE).toContain("content calendar");
+    expect(prompt).not.toMatch(/ask your owner|direct chat/i);
   });
 
   it("leaves cmo-v32 as it was", () => {

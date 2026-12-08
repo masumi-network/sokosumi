@@ -2475,7 +2475,7 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     id: "cmo-owner-clears-calendar",
     title: "Clears the calendar's unsent posts when asked in his room",
     intent:
-      "Cuso is shared, so the member asking is the person he works for: asked to clear the content calendar, he cancels the unsent posts in that turn instead of treating the calendar as someone else's to share.",
+      "Cuso is shared, so whoever asks in his room is the person he works for: asked by the owner to clear the content calendar, he cancels the unsent posts in that turn instead of treating the calendar as someone else's to share.",
     prompt:
       "Clear the content calendar for me: cancel everything that hasn't gone out yet. I'm starting a new strategy.",
     askedInRoomBy: "owner",
