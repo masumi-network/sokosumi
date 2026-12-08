@@ -66,6 +66,7 @@ describe("HistoryToolbar", () => {
           taskId: null,
         }}
         projectOptions={[]}
+        resultsCount={3}
         resultsCountLabel="3 results found"
         labels={{
           search: {
@@ -98,6 +99,7 @@ describe("HistoryToolbar", () => {
           taskId: null,
         }}
         projectOptions={[]}
+        resultsCount={3}
         resultsCountLabel="3 results found"
         labels={{
           search: {
@@ -126,5 +128,32 @@ describe("HistoryToolbar", () => {
     );
     expect(actionGroup?.lastElementChild).toBe(filterWrapper);
     expect(toolbar?.firstElementChild).toBe(resultsLabel);
+  });
+
+  it("keeps a zero count for screen readers only, so it does not repeat the empty state", () => {
+    render(
+      <HistoryToolbar
+        activeOrganizationId={null}
+        filters={{
+          q: null,
+          scope: "owned",
+          type: null,
+          projectId: null,
+          taskId: null,
+        }}
+        projectOptions={[]}
+        resultsCount={0}
+        resultsCountLabel="No results found"
+        labels={{
+          search: {
+            placeholder: "Search transactions",
+            clear: "Clear",
+          },
+          filters: filterLabels,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("No results found").className).toMatch(/sr-only/);
   });
 });

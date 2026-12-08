@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Fragment, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -17,8 +18,10 @@ import {
 } from "@/app/history/utils/group-soko-bot-turns";
 import type { HistoryFilters } from "@/app/history/utils/history-filters";
 import { EmptyState } from "@/components/common/empty-state";
+import { usePendingPathname } from "@/components/navigation-progress.client";
 import { Button } from "@/components/ui/button";
 import type { TransactionHistoryItem } from "@/lib/services/history.service";
+import { cn } from "@/lib/utils";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 
 export interface HistoryListLabels {
@@ -59,6 +62,9 @@ export function HistoryList({
     () => groupSokoBotTurns(items, (date) => new Date(date).toDateString()),
     [items],
   );
+  // A search or filter change reloads this page. Until the new rows arrive the
+  // old ones would otherwise look like the answer, so dim them and say busy.
+  const isRefreshing = usePendingPathname() === usePathname();
   const hasHistory = items.length > 0;
   const showEmptyState = !hasHistory && !isPending;
 
@@ -77,7 +83,14 @@ export function HistoryList({
   }
 
   return (
-    <div key={filterResetKey} className="flex flex-col gap-5">
+    <div
+      key={filterResetKey}
+      aria-busy={isRefreshing || undefined}
+      className={cn(
+        "flex flex-col gap-5 transition-opacity",
+        isRefreshing && "opacity-60",
+      )}
+    >
       {hasHistory ? (
         <div className="bg-card-background overflow-hidden rounded-xl p-2">
           <ul className="flex flex-col gap-2">

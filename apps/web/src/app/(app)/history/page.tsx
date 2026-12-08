@@ -105,6 +105,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           activeOrganizationId={activeOrganizationId}
           filters={filters}
           projectOptions={projectOptions}
+          resultsCount={historyTotal}
           resultsCountLabel={resultsCountLabel}
           labels={{
             search: {
