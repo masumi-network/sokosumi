@@ -1454,7 +1454,6 @@ function WorkspaceCalendarView({
           {!embed && !state.viewAs && currentUserId ? (
             <CalendarCopyFreeTimes
               timeZone={timeZone}
-              today={todayKey}
               viewerId={currentUserId}
             />
           ) : null}

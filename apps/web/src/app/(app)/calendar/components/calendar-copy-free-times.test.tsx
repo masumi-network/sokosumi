@@ -43,7 +43,7 @@ function renderCopy(
       messages={messages}
       timeZone="UTC"
     >
-      <CalendarCopyFreeTimes timeZone="UTC" today="2026-12-07" viewerId="me" />
+      <CalendarCopyFreeTimes timeZone="UTC" viewerId="me" />
     </NextIntlClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Copy free times" }));
@@ -107,6 +107,9 @@ describe("CalendarCopyFreeTimes", () => {
       ],
       "h12",
     );
+    expect(
+      screen.getByText(/in the next two weeks, 8:00 AM–6:00 PM\./),
+    ).toBeInTheDocument();
     const hour = screen.getByRole("button", { name: "1 hour" });
     await waitFor(() => expect(hour).not.toHaveAttribute("aria-busy"));
     fireEvent.click(hour);
@@ -130,19 +133,20 @@ describe("CalendarCopyFreeTimes", () => {
     fireEvent.click(thirty);
     expect(writeText).not.toHaveBeenCalled();
     expect(toast.info).toHaveBeenCalledWith(
-      "No free time on the next five weekdays.",
+      "No free time in the next two weeks.",
     );
   });
 
   it("closes with an error when the calendar cannot be read", async () => {
     getWorkspaceCalendar.mockRejectedValue(new Error("offline"));
     render(
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <CalendarCopyFreeTimes
-          timeZone="UTC"
-          today="2026-12-07"
-          viewerId="me"
-        />
+      <NextIntlClientProvider
+        formats={createFormats("h23")}
+        locale="en"
+        messages={messages}
+        timeZone="UTC"
+      >
+        <CalendarCopyFreeTimes timeZone="UTC" viewerId="me" />
       </NextIntlClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Copy free times" }));
@@ -153,6 +157,31 @@ describe("CalendarCopyFreeTimes", () => {
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("copies from the live clock when the Calendar stayed open past midnight", async () => {
+    // Opened Monday 23:50; copied Tuesday 09:15.
+    vi.setSystemTime(new Date("2026-12-07T23:50:00.000Z"));
+    renderCopy([]);
+    expect(getWorkspaceCalendar).toHaveBeenCalledWith(
+      expect.objectContaining({ from: new Date("2026-12-07T00:00:00.000Z") }),
+    );
+    const hour = screen.getByRole("button", { name: "1 hour" });
+    await waitFor(() => expect(hour).not.toHaveAttribute("aria-busy"));
+    vi.setSystemTime(new Date("2026-12-08T09:15:00.000Z"));
+    fireEvent.click(hour);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        [
+          "Tue, Dec 8: 09:30–18:00",
+          "Wed, Dec 9: 08:00–18:00",
+          "Thu, Dec 10: 08:00–18:00",
+          "Fri, Dec 11: 08:00–18:00",
+          "Mon, Dec 14: 08:00–18:00",
+          "Times in UTC",
+        ].join("\n"),
+      ),
     );
   });
 });

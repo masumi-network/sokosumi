@@ -5,7 +5,7 @@ import { CalendarClock } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { addDays, hourOf } from "@/app/calendar/calendar-model";
+import { addDays, dayKeyOf, hourOf } from "@/app/calendar/calendar-model";
 import { BASE_TYPES, calendarTypesQuery } from "@/app/calendar/calendar-types";
 import { freeRanges } from "@/app/calendar/find-a-time";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,8 @@ const LENGTHS = [30, 60] as const;
 const READ_DAYS = 14;
 
 /** Your meetings and days away for the next two weeks, fresh from Core. */
-async function readOwnWeeks(today: string, timeZone: string) {
+async function readOwnWeeks(timeZone: string) {
+  const today = dayKeyOf(new Date(), timeZone);
   const toDay = addDays(today, READ_DAYS);
   const from = zonedDateTimeLocalToUtc(`${today}T00:00`, timeZone);
   const to = zonedDateTimeLocalToUtc(`${toDay}T00:00`, timeZone);
@@ -53,13 +54,11 @@ async function readOwnWeeks(today: string, timeZone: string) {
   return { entries, range: { fromDay: today, toDay } };
 }
 
-/** Copies your own free time on the next five weekdays, as text to paste anywhere. */
+/** Copies your own free time on the first five weekdays that have some, as text to paste anywhere. */
 export function CalendarCopyFreeTimes({
-  today,
   timeZone,
   viewerId,
 }: {
-  today: string;
   timeZone: string;
   viewerId: string;
 }) {
@@ -78,7 +77,7 @@ export function CalendarCopyFreeTimes({
     setRead(null);
     const id = ++opening.current;
     if (!next) return;
-    readOwnWeeks(today, timeZone).then(
+    readOwnWeeks(timeZone).then(
       (result) => {
         if (opening.current === id) setRead(result);
       },
@@ -92,12 +91,14 @@ export function CalendarCopyFreeTimes({
 
   async function copy(minutes: number) {
     if (!read) return;
+    // One clock for the day and the hour: a Calendar left open overnight copies from now.
+    const now = new Date();
     const ranges = freeRanges({
       entries: read.entries,
       personIds: [viewerId],
       range: read.range,
-      today,
-      nowHour: hourOf(new Date(), timeZone),
+      today: dayKeyOf(now, timeZone),
+      nowHour: hourOf(now, timeZone),
       minutes,
       timeZone,
     });
@@ -147,7 +148,16 @@ export function CalendarCopyFreeTimes({
         <h3 className="text-sm font-medium" id={titleId}>
           {t("title")}
         </h3>
-        <p className="text-muted-foreground pt-1 text-xs">{t("hint")}</p>
+        <p className="text-muted-foreground pt-1 text-xs">
+          {t("hint", {
+            from: format.dateTime(new Date("2000-01-01T08:00:00Z"), "time", {
+              timeZone: "UTC",
+            }),
+            to: format.dateTime(new Date("2000-01-01T18:00:00Z"), "time", {
+              timeZone: "UTC",
+            }),
+          })}
+        </p>
         <div className="flex gap-2 pt-3">
           {LENGTHS.map((minutes) => (
             <Button
