@@ -1,9 +1,16 @@
 import { render, waitFor } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const analyticsMount = vi.fn();
 const speedInsightsProps = vi.fn();
 
-vi.mock("@vercel/analytics/next", () => ({ Analytics: () => null }));
+vi.mock("@vercel/analytics/next", () => ({
+  Analytics: () => {
+    analyticsMount();
+    return null;
+  },
+}));
 vi.mock("@vercel/speed-insights/next", () => ({
   SpeedInsights: (props: unknown) => {
     speedInsightsProps(props);
@@ -37,7 +44,20 @@ function stubVisibilityEntries(names: string[]) {
 describe("ClientAnalytics", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    analyticsMount.mockReset();
     speedInsightsProps.mockReset();
+  });
+
+  it("renders nothing during SSR and mounts Analytics and SpeedInsights on the client", async () => {
+    expect(renderToString(<ClientAnalytics />)).toBe("");
+    expect(analyticsMount).not.toHaveBeenCalled();
+    expect(speedInsightsProps).not.toHaveBeenCalled();
+
+    render(<ClientAnalytics />);
+    await waitFor(() => {
+      expect(analyticsMount).toHaveBeenCalledTimes(1);
+      expect(speedInsightsProps).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("drops vitals from a page load that started in a background tab", async () => {

@@ -52,7 +52,8 @@ Use an effect only when React must keep an external system in sync, such as a br
 - Run work triggered by a user action in its event handler.
 - Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109), and breaks screen-reader announcements on a persistent live region (`role="status"`).
 - Load data with React Query, a Server Component, or a loader.
-- Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription.
+- Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription. During React 19 `hydrateRoot`, `useSyncExternalStore` hydrates with `getServerSnapshot` and applies the client snapshot after passive effects / post-paint, so keep `useLayoutEffect` when a browser preference must restore before first paint or before a sibling passive fetch (`useFormatToolbarOpenPreference`, `useNotificationViewPreference`).
+- Do **not** replace route-scoped `<body>` or `:root` markers with `:has()` (`useAgentFullbleedBody`, `useSokoBotCreatingBody`, `useSeoAskButtonToastOffset`), or mount-only entry transitions with CSS `@starting-style` under `<Activity>` (`useTaskActivityRowEnter`): under Next.js `cacheComponents` / React `<Activity mode="hidden">`, hidden routes stay in the DOM with `display: none !important`, so `:has()` still matches after soft navigation away and `@starting-style` replays on every Activity reveal.
 
 If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment.
 

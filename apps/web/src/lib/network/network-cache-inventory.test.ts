@@ -709,6 +709,7 @@ src/app/(app)/newsletter/use-domain-connect.ts#useDomainConnect|query|useQuery|1
 src/app/(app)/personal-assistant/components/chat/message-row.tsx#collapseDelegations|map|Map|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain/queryFn|fetch|fetch|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain|query|useQuery|1
+src/app/(app)/personal-assistant/components/chat/use-soko-bot-state.ts#useSokoBotState/<callback>|fetch|fetch|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#ToolConnectors|map|Map|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#ToolConnectors|query-wrapper|useCatalog|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#useCatalog|query|useQuery|1
@@ -731,6 +732,9 @@ src/app/(app)/projects/components/image-studio/studio-gallery.tsx#StudioGallery|
 src/app/(app)/projects/components/image-studio/studio-image.tsx#StudioImage/classify|fetch|fetch|1
 src/app/(app)/projects/components/image-studio/studio-model-scoreboard.tsx#ModelScores|query|useQuery|1
 src/app/(app)/projects/components/image-studio/studio-wall-layout.ts#orderColumnCards|map|Map|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#readIntent|storage|getItem|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|removeItem|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|setItem|1
 src/app/(app)/projects/components/image-studio/use-studio-state.ts#useStudioState/<callback>|fetch|fetch|1
 src/app/(app)/projects/components/image-studio/use-studio-state.ts#useStudioState/<callback>|fetch|fetch|2
 src/app/(app)/projects/components/project-detail-pin-button.tsx#ProjectDetailPinButton|query-wrapper|usePinnedProjects|1
@@ -1100,14 +1104,10 @@ src/hooks/effects/use-room-questions.ts#useRoomQuestions/<callback>|fetch|fetch|
 src/hooks/effects/use-room-route-bootstrap.ts#useRoomRouteBootstrap/<callback>|query-client|setQueryData|1
 src/hooks/effects/use-scheduled-timeout.ts#useScheduledTimeoutMap|map|Map|1
 src/hooks/effects/use-soko-bot-activity-probe.ts#useSokoBotActivityProbe/<callback>/probe|fetch|fetch|1
-src/hooks/effects/use-soko-bot-state-sync.ts#useSokoBotStateSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-spreadsheet-file.ts#useSpreadsheetFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/<callback>|storage|getItem|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/handleDraftChange|storage|setItem|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/restoreFailedMessage|storage|setItem|1
-src/hooks/effects/use-studio-chat-intent.ts#readIntent|storage|getItem|1
-src/hooks/effects/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|removeItem|1
-src/hooks/effects/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|setItem|1
 src/hooks/effects/use-talking-video-history-cancel.ts#useTalkingVideoHistoryCancel/<callback>|query-client|cancelQueries|1
 src/hooks/effects/use-task-follow-after-setup.ts#rememberFollowAfterSetup|storage|setItem|1
 src/hooks/effects/use-task-follow-after-setup.ts#takeFollowAfterSetup|storage|getItem|1

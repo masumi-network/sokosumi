@@ -47,11 +47,11 @@ security verification.
   profile. Remove scripts, foreign HTML, links, images, external references,
   reuse elements and animation elements. The CSS resource guard supplements
   DOMPurify, which does not sanitize CSS.
-- Display the result only as an SVG Blob in an `img`. Browser SVG image mode is
-  an additional boundary: SVG cannot execute scripts, navigate links, or fetch
-  external resources. Source is rendered as React text. No CDN, external font,
-  renderer API, or diagram upload is used. Revoke Blob URLs on replacement and
-  unmount. Ignore obsolete async completions; cancelled queued work never renders.
+- Display the result only as an SVG `data:image/svg+xml` URI in an `img`.
+  Browser SVG image mode is an additional boundary: SVG cannot execute scripts,
+  navigate links, or fetch external resources. Source is rendered as React text.
+  No CDN, external font, renderer API, or diagram upload is used. Ignore
+  obsolete async completions; cancelled queued work never renders.
 
 Current official references, consulted 2026-09-25:
 [Mermaid security](https://mermaid.js.org/community/security.html),
