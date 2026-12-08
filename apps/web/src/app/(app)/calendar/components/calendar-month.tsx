@@ -76,7 +76,7 @@ export function CalendarMonth({
       <div className="grid min-h-full grid-cols-7 grid-rows-[auto] auto-rows-fr">
         {weekdays.map((day) => (
           <div
-            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-2 pt-2 pb-1 text-xs font-medium"
+            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b ps-2 pe-3 pt-2 pb-1 text-end text-xs font-medium md:pe-3.5"
             key={day}
           >
             {format.dateTime(new Date(`${day}T12:00:00Z`), {
