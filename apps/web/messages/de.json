@@ -14887,7 +14887,7 @@
         "googleUpdatesAsOf": "Google-Updates bekannt bis {day}",
         "legendSingleDay": "Einzelner Tag",
         "legendNoData": "Keine Daten (Lücke)",
-        "markerKind": "{kind, select, change {Seitenänderung} audit {Audit} task {Aufgabe erledigt} verified {Korrektur bestätigt} other {Ereignis}}",
+        "markerKind": "{kind, select, change {Seitenänderung} audit {Audit} task {Aufgabe erledigt} fixed {Probleme behoben} verified {Korrektur bestätigt} other {Ereignis}}",
         "markerCount": "Anzahl nah beieinanderliegender Ereignistage",
         "markerEvent": "{kind}: {label}",
         "day": "Tag",
@@ -14895,7 +14895,16 @@
         "markerLater": "{day} (noch keine Suchdaten): {events}",
         "markerPending": "{events} · {days} (Google-Search-Daten stehen noch aus)",
         "markerPendingTitle": "Warum stehen Google-Search-Daten noch aus?",
-        "markerPendingHelp": "Die letzten Audits wurden regulär abgeschlossen. Die Google Search Console meldet Daten mit 2–3 Tagen Verzögerung – Klicks und Impressionen für diese Tage erscheinen automatisch, sobald Google sie veröffentlicht."
+        "markerPendingHelp": "Die letzten Audits wurden regulär abgeschlossen. Die Google Search Console meldet Daten mit 2–3 Tagen Verzögerung – Klicks und Impressionen für diese Tage erscheinen automatisch, sobald Google sie veröffentlicht.",
+        "markerDetails": {
+          "markerButton": "Details für {day} ansehen",
+          "markerGroupButton": "Details für {count} Ereignisse ({from} – {to}) ansehen",
+          "fixedHeading": "{count, plural, one {1 Problem behoben} other {# Probleme behoben}}",
+          "addedHeading": "{count, plural, one {1 neues Problem} other {# neue Probleme}}",
+          "issuesDelta": "{from} → {to} offen",
+          "moreItems": "+{count} weitere",
+          "auditCheck": "Seitenprüfung"
+        }
       },
       "keywords": {
         "title": "Keywords",
@@ -15326,7 +15335,7 @@
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Abo",
         "priceModelOneTime": "Einmalig",
-        "serpTab": "SERP-Seiten",
+        "serpTab": "Ranking-Seiten",
         "productTab": "Produkt"
       },
       "actions": {
@@ -15468,7 +15477,29 @@
           "showAll": "Alle Aktionen anzeigen"
         },
         "contentMovesTitle": "Content- & Saisonschritte",
-        "contentMovesDescription": "Redaktionelle Chancen und bevorstehende saisonale Spitzen aus deiner Keyword-Recherche."
+        "contentMovesDescription": "Redaktionelle Chancen und bevorstehende saisonale Spitzen aus deiner Keyword-Recherche.",
+        "sections": {
+          "label": "Bereiche für Maßnahmen",
+          "fixes": "Korrekturen & Plan",
+          "content": "Inhalte",
+          "promotion": "Promotion",
+          "health": "Seitenstatus"
+        },
+        "promotion": {
+          "title": "Orte für Promotion",
+          "description": "Communities, Foren, Verzeichnisse und Produktlisten, in denen deine Website erscheinen und Links gewinnen kann.",
+          "filterLabel": "Promotion-Orte filtern",
+          "all": "Alle",
+          "communities": "Communities & Foren",
+          "listings": "Verzeichnisse & Listen",
+          "skippedTitle": "Übersprungene Orte ({count})",
+          "skippedHelp": "Websites aus den Suchergebnissen, die Werbung untersagen oder keine Einträge annehmen.",
+          "emptyTitle": "Noch keine Promotion-Orte",
+          "emptyBody": "Starte ein vollständiges Audit, um relevante Communities, Foren und Verzeichnisse zu finden.",
+          "draftReady": "Entwurf bereit",
+          "viewAction": "Details ansehen",
+          "seenInReads": "In {seen} von {total} Suchanfragen sichtbar"
+        }
       },
       "pages": {
         "title": "Seiten",
@@ -16541,7 +16572,9 @@
         "fixState": {
           "failing": "In der Prüfung vom {day} weiterhin fehlgeschlagen",
           "notTested": "Seit dem {day} nicht erneut geprüft"
-        }
+        },
+        "openTraffic": "Traffic-Trends öffnen",
+        "searchOverview": "Suchübersicht"
       },
       "scopeFilters": "Filter",
       "unmeasuredColumns": "Für diese Zeilen noch nicht gemessen: {columns}.",
@@ -16989,7 +17022,9 @@
         "brandUnavailable": "Die Suchanfragen für diesen Zeitraum konnten nicht gelesen werden. Deshalb gibt es keine Markenaufteilung.",
         "brandLoading": "Die Markenaufteilung wird gelesen…",
         "brandEmpty": "Füge deine Markenbegriffe hinzu, um zu sehen, wie viel Traffic über Suchen nach deinem Namen kommt.",
-        "pagesHelp": "Finde Seiten mit vielen Impressionen und wenigen Klicks."
+        "pagesHelp": "Finde Seiten mit vielen Impressionen und wenigen Klicks.",
+        "savedBanner": "Gespeicherter Stand — Live-Abruf von Google ist derzeit nicht verfügbar.",
+        "retryLive": "Live erneut versuchen"
       },
       "traffic": {
         "periodInsight": {

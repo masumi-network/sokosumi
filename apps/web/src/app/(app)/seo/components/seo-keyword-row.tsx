@@ -41,7 +41,7 @@ import {
   seoIsOnlyPrimary,
   seoMarketName,
 } from "./seo-shared";
-import { seoQueryPeriod } from "./seo-statistics-model";
+import { seoChartMarkers, seoQueryPeriod } from "./seo-statistics-model";
 import { SeoKeywordDemand } from "./seo-strategy";
 import type { SeoStrategyGroup } from "./seo-strategy-model";
 import { SeoTooltip } from "./seo-tooltip";
@@ -419,6 +419,7 @@ export function SeoKeywordRow({
                   series={history}
                   snapshots={snapshots}
                   marks={marks}
+                  markers={seoChartMarkers(model.data, "UTC")}
                 />
               ) : null}
             </div>

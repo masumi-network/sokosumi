@@ -363,6 +363,11 @@ describe("native SEO audit entry", () => {
     await user.click(
       screen.getByRole("tab", { name: german.App.Seo.tabs.actions }),
     );
+    await user.click(
+      screen.getByRole("button", {
+        name: german.App.Seo.actions.sections.content,
+      }),
+    );
     expect(
       screen.getByRole("heading", { name: "Pièces détachées" }),
     ).toBeVisible();

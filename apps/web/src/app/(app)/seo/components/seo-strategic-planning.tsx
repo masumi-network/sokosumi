@@ -10,7 +10,14 @@ import {
 } from "./seo-strategy-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
+export function SeoStrategicPlanning({
+  model,
+  hidePlaceNotes = false,
+}: {
+  model: SeoWorkspaceModel;
+  /** Suppresses the placesNotes fold when Promotion owns it on Actions. */
+  hidePlaceNotes?: boolean;
+}) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const locale = useLocale();
@@ -105,7 +112,7 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
             </div>
           )
         )}
-        {!!strategy?.placesNotes?.length && (
+        {!hidePlaceNotes && !!strategy?.placesNotes?.length && (
           <details>
             <SeoFoldSummary className="min-h-9 text-sm">
               {t("strategy.places.title")}

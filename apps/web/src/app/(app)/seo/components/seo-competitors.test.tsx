@@ -1300,7 +1300,7 @@ describe("SEO product competitors", () => {
         </NextIntlClientProvider>
       </QueryClientProvider>,
     );
-    // Competitors tab opens on Product (Product competitors + Share of voice), while SERP sites holds Search competitors.
+    // Competitors tab opens on Product (Product competitors + Share of voice), while Ranking sites holds Search competitors.
     const list = screen.getByTestId("seo-product-competitors-list");
     expect(
       screen
@@ -1332,7 +1332,7 @@ describe("SEO product competitors", () => {
         name: "Verified direct product competitor.",
       }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^SERP sites/ }));
+    await user.click(screen.getByRole("button", { name: /^Ranking sites/ }));
     expect(
       screen
         .getByRole("heading", { name: "Search competitors" })

@@ -670,7 +670,8 @@ describe("SEO workspace integration", () => {
   it.each([
     [3, true],
     [4, false],
-  ])("with %i action rows, opens the page details: %s", (rows, open) => {
+  ])("with %i action rows, opens the page details: %s", async (rows, open) => {
+    const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.observations.push({
       id: "962a86bb-5702-4d64-a6c4-15be5bf8ed80",
@@ -723,11 +724,13 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace, "?tab=actions");
     expect(screen.getAllByText(/^Suggestion \d$/)).toHaveLength(rows);
+    await user.click(screen.getByRole("button", { name: /^Site health/ }));
     const measurement = screen.getByText("Title length measured:");
     expect(measurement.closest("details")?.hasAttribute("open")).toBe(open);
   });
 
   it("lets the first check decide whether the page details open", async () => {
+    const user = userEvent.setup();
     const empty = seoTestWorkspace();
     const checked = seoTestWorkspace();
     checked.observations.push({
@@ -779,10 +782,11 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(checked)),
     );
-    renderWorkspace(empty, "?tab=actions");
+    renderWorkspace(empty, "?tab=actions&actions=health");
     const measurement = await screen.findByText("Title length measured:");
-    expect(screen.getAllByText(/^Suggestion \d$/)).toHaveLength(4);
     expect(measurement.closest("details")).not.toHaveAttribute("open");
+    await user.click(screen.getByRole("button", { name: /^Fixes & plan/ }));
+    expect(screen.getAllByText(/^Suggestion \d$/)).toHaveLength(4);
   });
 
   it("keeps raw issue evidence out of the default findings cards", async () => {
@@ -921,7 +925,16 @@ describe("SEO workspace integration", () => {
       "aria-selected",
       "true",
     );
+    expect(
+      screen.getByRole("button", { name: /^Site health/ }),
+    ).toHaveAttribute("aria-pressed", "true");
     // The fix row names the check: an issue row over it would say the same thing twice.
+    expect(
+      screen.queryByRole("heading", {
+        name: "Issue: Markup matches the visible page",
+      }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Fixes & plan/ }));
     expect(
       screen.queryByRole("heading", {
         name: "Issue: Markup matches the visible page",
@@ -1412,7 +1425,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     // A short Actions list leaves room: the page details start open.
     expect(
       screen.getByRole("heading", { name: "Page details" }).closest("details"),
@@ -1471,7 +1484,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     // A short Actions list leaves room: the page details start open.
     expect(
       screen.getByRole("heading", { name: "Page details" }).closest("details"),
@@ -1521,7 +1534,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     // A short Actions list leaves room: the page details start open.
     expect(
       screen.getByRole("heading", { name: "Notes (2)" }).closest("details"),
@@ -1574,7 +1587,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     // A short Actions list leaves room: the page details start open.
     expect(
       screen.getByRole("heading", { name: "Notes (1)" }).closest("details"),
@@ -1637,7 +1650,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     // A short Actions list leaves room: the page details start open.
     expect(
       screen.getByRole("heading", { name: "Notes (1)" }).closest("details"),
@@ -1771,24 +1784,14 @@ describe("SEO workspace integration", () => {
     const noteGroup = screen
       .getByRole("heading", { name: "Notes (2)" })
       .closest("details")!;
-    const recommended = screen
-      .getByRole("heading", { name: "Recommended actions" })
-      .closest("section");
-    expect(recommended).toContainElement(noteGroup);
+    const tabPanel = screen.getByRole("tabpanel", { name: "Actions" });
+    expect(tabPanel).toContainElement(noteGroup);
 
     const detailsHeading = screen.getByRole("heading", {
       name: "Page details",
     });
-    // The fold closes the Actions list: it sits in that section, under its rows.
-    const actionsSection = detailsHeading.closest("section");
-    expect(actionsSection).toBe(recommended);
+    expect(tabPanel).toContainElement(detailsHeading);
     expect(detailsHeading.closest("details")).not.toContainElement(noteGroup);
-    expect(
-      screen.getByRole("heading", {
-        level: 2,
-        name: "Recommended actions",
-      }),
-    ).toBeInTheDocument();
     expect(detailsHeading.closest("details")).toHaveAttribute("open");
     // A measurement is one line; its value drops the words its name says.
     expect(screen.getAllByText("Title length:")[0]).toBeVisible();
@@ -2637,7 +2640,7 @@ describe("SEO workspace integration", () => {
         ),
       ),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     const stops = within(screen.getByRole("group", { name: "Checks" }));
     expect(
       stops.getByRole("button", { name: /Jan 3.*5 rule issues/ }),
@@ -3874,7 +3877,7 @@ describe("SEO workspace integration", () => {
     );
     vi.stubGlobal("fetch", fetch);
     renderWorkspace(workspace, "tab=competitors");
-    await user.click(screen.getByRole("button", { name: "SERP sites" }));
+    await user.click(screen.getByRole("button", { name: "Ranking sites" }));
     await user.click(
       screen.getByRole("button", {
         name: "Actions for https://rival.example/",
@@ -6712,7 +6715,7 @@ describe("SEO workspace integration", () => {
         return Response.json(workspace);
       }),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     expect(await screen.findByText("Awaiting crawl evidence.")).toBeVisible();
     gate.resolve();
     expect(await screen.findByText("Review the new crawl.")).toBeVisible();
@@ -7464,29 +7467,94 @@ describe("SEO workspace integration", () => {
     // The Audit has no page action; the strategy actions alone show the tab.
     expect(screen.getByRole("tab", { name: "Actions" })).toBeVisible();
     await user.click(step);
+    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /^Promotion/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(
       await screen.findByRole("heading", {
-        name: "Recommended actions",
+        name: "Where to promote",
       }),
     ).toBeVisible();
     // "No recommended actions" above these cards would say two things at once.
     expect(screen.queryByRole("heading", { name: "Actions" })).toBeNull();
     expect(screen.queryByText("No recommended actions")).toBeNull();
-    // Without an Actions list the page details stand in a card of their own, a section of the tab.
-    const details = screen.getByRole("heading", {
-      level: 3,
-      name: "Page details",
-    });
-    expect(details.closest("section")).not.toBeNull();
-    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    // Each page of the listing action is a place of its own, with how easy it is in place of the effort.
+    expect(
+      screen.queryByRole("heading", { name: "Where to show the product" }),
+    ).toBeNull();
+    // The task and the site lead; the page title stays under them: a list's title reads as another product.
+    const listsRow = screen
+      .getByRole("button", {
+        name: /^Ask lists\.example to list the product/,
+      })
+      .closest("li");
+    if (!listsRow) throw new Error("no lists row");
+    expect(within(listsRow).getByText("Best battery apps")).toBeVisible();
+    expect(within(listsRow).getByText("Hard")).toBeVisible();
+    await user.click(
+      within(listsRow).getByRole("button", {
+        name: /^Ask lists\.example to list the product/,
+      }),
     );
+    const listsDialog = await screen.findByRole("dialog");
+    expect(
+      within(listsDialog).getByText("The page's author decides."),
+    ).toBeVisible();
+    expect(
+      within(listsDialog).getByText("Ask on the product's merits only."),
+    ).toBeVisible();
+    const list = within(listsDialog).getByRole("link", {
+      name: "Best battery apps",
+    });
+    expect(list).toHaveAttribute("href", "https://lists.example/best");
+    expect(list.closest("li")).toHaveTextContent(
+      "List of products · Does not name the product",
+    );
+    // The reason about all the lists stays off the row of one list.
+    expect(
+      within(listsDialog).queryByText("2 lists of products are in the top 10."),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // A type and a state without a label add no note.
+    await user.click(
+      screen.getByRole("button", {
+        name: /^Ask other\.example to list the product/,
+      }),
+    );
+    const otherDialog = await screen.findByRole("dialog");
+    expect(
+      within(otherDialog)
+        .getByRole("link", { name: "https://other.example/page" })
+        .closest("li"),
+    ).not.toHaveTextContent("·");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Page details live on Site health.
+    await user.click(screen.getByRole("button", { name: /^Site health/ }));
+    expect(
+      screen.getByRole("heading", {
+        level: 3,
+        name: "Page details",
+      }),
+    ).toBeVisible();
+    // Non-place strategy actions live on Fixes & plan.
+    await user.click(screen.getByRole("button", { name: /^Fixes & plan/ }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Recommended actions",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText("No recommended actions")).toBeNull();
     const page = screen
       .getByRole("heading", { name: /Write a comparison page/ })
       .closest("article");
     if (!page) throw new Error("no page card");
-    // The Agent row led here, so the first card is open: the list has a lead. Every other card is one row.
     expect(within(page).getByRole("button", { expanded: true })).toBeVisible();
     // The effort is plain text, and the title alone says the kind of action: no outlined label on a row.
     expect(within(page).getByText("Effort: High")).not.toHaveAttribute(
@@ -7495,48 +7563,6 @@ describe("SEO workspace integration", () => {
     );
     expect(within(page).queryByText("On another site")).toBeNull();
     expect(within(page).queryByText("Limit")).toBeNull();
-    // Each page of the listing action is a place of its own, with how easy it is in place of the effort.
-    expect(
-      screen.queryByRole("heading", { name: "Where to show the product" }),
-    ).toBeNull();
-    // The task and the site lead; the page title stays under them: a list's title reads as another product.
-    const card = screen
-      .getByRole("heading", {
-        name: /^Ask lists\.example to list the product/,
-      })
-      .closest("article");
-    if (!card) throw new Error("no card");
-    expect(within(card).getByText("Best battery apps")).toBeVisible();
-    expect(within(card).getByText("Hard")).toBeVisible();
-    // A closed card is one row: its body and its button are not on the page.
-    expect(
-      within(card).queryByRole("button", { name: "Draft a plan" }),
-    ).toBeNull();
-    await user.click(within(card).getByRole("button", { expanded: false }));
-    expect(within(card).getByText("The page's author decides.")).toBeVisible();
-    expect(
-      within(card).getByText("Ask on the product's merits only."),
-    ).toBeVisible();
-    const list = within(card).getByRole("link", { name: "Best battery apps" });
-    expect(list).toHaveAttribute("href", "https://lists.example/best");
-    expect(list.closest("li")).toHaveTextContent(
-      "List of products · Does not name the product",
-    );
-    // The reason about all the lists stays off the row of one list.
-    expect(
-      within(card).queryByText("2 lists of products are in the top 10."),
-    ).toBeNull();
-    // A type and a state without a label add no note.
-    const other = screen
-      .getByRole("heading", { name: /^Ask other\.example to list the product/ })
-      .closest("article");
-    if (!other) throw new Error("no other card");
-    await user.click(within(other).getByRole("button", { expanded: false }));
-    expect(
-      within(other)
-        .getByRole("link", { name: "https://other.example/page" })
-        .closest("li"),
-    ).not.toHaveTextContent("·");
     // Both buttons have one name; each card's title tells them apart.
     expect(
       within(page).getByRole("button", { name: "Draft a plan" }),
@@ -7547,26 +7573,31 @@ describe("SEO workspace integration", () => {
     await user.click(
       within(page).getByRole("button", { name: "Draft a plan" }),
     );
-    expect(
-      within(await screen.findByRole("dialog")).getByLabelText("Your question"),
-    ).toHaveValue(
+    expect(await screen.findByLabelText("Your question")).toHaveValue(
       "The SEO audit recommends: “Write a comparison page for “battery app alternative””. Draft a plan with the steps in order.",
     );
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: /^Promotion/ }));
     await user.click(
-      within(card).getByRole("button", { name: "Draft a plan" }),
+      screen.getByRole("button", {
+        name: /^Ask lists\.example to list the product/,
+      }),
+    );
+    const planDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(planDialog).getByRole("button", { name: "Draft a plan" }),
     );
     // The limit goes with the question: the agent may not have this action in its evidence. The question names the
     // one place of the row. The chat field keeps the question that was not sent, and the new one follows it.
-    expect(
-      within(await screen.findByRole("dialog")).getByLabelText("Your question"),
-    ).toHaveValue(
+    expect(await screen.findByLabelText("Your question")).toHaveValue(
       "The SEO audit recommends: “Write a comparison page for “battery app alternative””. Draft a plan with the steps in order.\n\nThe SEO audit recommends: “Ask to be added to these lists of products”. Draft a plan with the steps in order. Keep to this limit: Ask on the product's merits only. The place: https://lists.example/best",
     );
     expect(asked).toEqual([]);
   });
 
   it("names the fixes on the Actions tab, with or without the strategy actions", async () => {
+    const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.actions.push({
       id: "action-row",
@@ -7598,26 +7629,7 @@ describe("SEO workspace integration", () => {
     };
     const first = renderWorkspace(workspace, "?tab=actions");
     const tab = screen.getByRole("tabpanel", { name: "Actions" });
-    const details = within(tab)
-      .getByText("Check details", { selector: "summary" })
-      .closest("details");
-    expect(details).not.toHaveAttribute("open");
-    expect(details).toContainElement(
-      within(tab).getByTestId("seo-summary-tiles"),
-    );
     const row = within(tab).getByRole("button", { name: "Fix the page title" });
-    const research = within(tab)
-      .getByRole("heading", { name: "Audit research" })
-      .closest("section");
-    expect(row.closest("section")).toContainElement(details);
-    expect(row.closest("section")?.nextElementSibling).toBe(research);
-    const links = within(research!).getByText("Internal links and indexing", {
-      selector: "summary *",
-    });
-    expect(links.closest("details")).not.toHaveAttribute("open");
-    expect(row.compareDocumentPosition(details!)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
     expect(row).not.toHaveTextContent("A descriptive search result");
     // Alone on the tab, the fixes keep their title and its line: the export menu stands beside them.
     expect(
@@ -7636,6 +7648,22 @@ describe("SEO workspace integration", () => {
         .closest("section")
         ?.querySelector("h2")?.parentElement,
     ).toContainElement(screen.getByRole("button", { name: "Export: Actions" }));
+    // Check details and Audit research live under Site health.
+    await user.click(within(tab).getByRole("button", { name: /^Site health/ }));
+    const details = within(tab)
+      .getByText("Check details", { selector: "summary" })
+      .closest("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toContainElement(
+      within(tab).getByTestId("seo-summary-tiles"),
+    );
+    const research = within(tab)
+      .getByRole("heading", { name: "Audit research" })
+      .closest("section");
+    const links = within(research!).getByText("Internal links and indexing", {
+      selector: "summary *",
+    });
+    expect(links.closest("details")).not.toHaveAttribute("open");
     first.unmount();
     const strategy = seoTestStrategy();
     strategy.actions = Array.from({ length: 7 }, (_, index) => ({
@@ -7726,7 +7754,7 @@ describe("SEO workspace integration", () => {
       .click(screen.getByRole("tab", { name: "Competitors" }));
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "SERP sites" }));
+      .click(screen.getByRole("button", { name: "Ranking sites" }));
     await userEvent.setup().click(
       screen.getByRole("button", {
         name: "Next step: 7 actions from the keyword strategy",
@@ -7772,6 +7800,8 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace);
     await user.click(await screen.findByRole("tab", { name: "Actions" }));
+    await user.click(screen.getByRole("button", { name: /^Promotion/ }));
+    await user.click(screen.getByRole("button", { name: /r\/macapps/ }));
     const list = await screen.findByRole("link", { name: "Best battery apps" });
     // The state still tells the threads apart. The type is the same on each line, and the place names it.
     expect(list.closest("li")).toHaveTextContent("Does not name the product");
@@ -7807,25 +7837,28 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace);
     await user.click(await screen.findByRole("tab", { name: "Actions" }));
+    await user.click(screen.getByRole("button", { name: /^Promotion/ }));
+    await user.click(screen.getByRole("button", { name: /r\/macapps/ }));
+    const dialog = await screen.findByRole("dialog");
     expect(
-      await screen.findByRole("link", { name: "r/macapps" }),
+      within(dialog).getByRole("link", { name: "r/macapps" }),
     ).toHaveAttribute("href", "https://www.reddit.com/r/macapps/");
     // The name does not say which site the link opens, so the site shows beside it.
-    expect(screen.getByText("Community · reddit.com")).toBeVisible();
+    expect(within(dialog).getByText("Community · reddit.com")).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Best battery apps" }),
+      within(dialog).getByRole("link", { name: "Best battery apps" }),
     ).toBeVisible();
     // The line breaks are part of the post.
-    const text = screen.getByTestId("seo-strategy-draft");
+    const text = within(dialog).getByTestId("seo-strategy-draft");
     expect(text.textContent).toBe(draft);
     expect(text).toHaveClass("whitespace-pre-wrap");
     const write = vi.spyOn(navigator.clipboard, "writeText");
-    await user.click(screen.getByRole("button", { name: "Copy text" }));
+    await user.click(within(dialog).getByRole("button", { name: "Copy text" }));
     expect(write).toHaveBeenCalledWith(draft);
-    await user.click(screen.getByRole("button", { name: "Draft a plan" }));
-    expect(
-      within(await screen.findByRole("dialog")).getByLabelText("Your question"),
-    ).toHaveValue(
+    await user.click(
+      within(dialog).getByRole("button", { name: "Draft a plan" }),
+    );
+    expect(await screen.findByLabelText("Your question")).toHaveValue(
       "The SEO audit recommends: “Answer in r/macapps”. Draft a plan with the steps in order. Keep to this limit: Ask on the product's merits only. The place: https://www.reddit.com/r/macapps/",
     );
   });
@@ -7847,8 +7880,9 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace);
     await user.click(await screen.findByRole("tab", { name: "Actions" }));
+    await user.click(screen.getByRole("button", { name: /^Promotion/ }));
     await user.click(
-      screen.getByText("Promotion places", { selector: "summary" }),
+      screen.getByText("Skipped places (2)", { selector: "summary" }),
     );
     const section = await screen.findByTestId("seo-strategy-place-notes");
     expect(
@@ -7856,9 +7890,11 @@ describe("SEO workspace integration", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(strategy.placesNotes);
+    await user.click(screen.getByRole("button", { name: /^Site health/ }));
     expect(
       screen.getByRole("heading", { name: "Strategic planning" }),
     ).toBeVisible();
+    expect(screen.queryByTestId("seo-strategy-place-notes")).toBeNull();
   });
 
   it("keeps the Actions tab without actions: the health of the site stands on it", async () => {
@@ -7930,7 +7966,9 @@ describe("SEO workspace integration", () => {
     expect(screen.queryByRole("combobox", { name: "Traffic" })).toBeNull();
     // A competitor without numbers says why, instead of a bare URL.
     await userEvent.click(screen.getByRole("tab", { name: "Competitors" }));
-    await userEvent.click(screen.getByRole("button", { name: "SERP sites" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ranking sites" }),
+    );
     expect(
       screen.getByText(
         "Rank and backlink numbers need paid search data, which is off in this workspace.",
@@ -9135,6 +9173,7 @@ describe("SEO workspace integration", () => {
     ).toBeVisible();
     // The tests tile splits the tests without a result the way the Timeline row of the check does.
     await userEvent.click(screen.getByRole("tab", { name: "Actions" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Site health/ }));
     await userEvent.click(
       screen.getByText("Check details", { selector: "summary" }),
     );
@@ -9301,6 +9340,7 @@ describe("SEO workspace integration", () => {
     ).toBeVisible();
     // The Actions tab leads with the numbers of the page check, and not with the keyword numbers.
     await user.click(screen.getByRole("tab", { name: "Actions" }));
+    await user.click(screen.getByRole("button", { name: /^Site health/ }));
     await userEvent.click(
       screen.getByText("Check details", { selector: "summary" }),
     );
@@ -9361,7 +9401,7 @@ describe("SEO workspace integration", () => {
       screen.getByRole("heading", { name: "Product competitors" }),
     ).toBeVisible();
     expect(part(/^Search competitors/)).toHaveClass("hidden");
-    const serp = screen.getByRole("button", { name: "SERP sites" });
+    const serp = screen.getByRole("button", { name: "Ranking sites" });
     await user.click(serp);
     expect(serp).toHaveAttribute("aria-pressed", "true");
     expect(part(/^Search competitors/)).not.toHaveClass("hidden");
@@ -10032,40 +10072,30 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
       name: "Open actions (3)",
     }),
   ).toBeVisible();
-  // The search figures and the chart sit above the plan, outside it.
-  const search = screen.getByRole("region", { name: "Search performance" });
+  // The compact Search overview KPI strip sits above the plan, outside it.
+  const search = screen.getByRole("region", { name: "Search overview" });
   expect(
     search.compareDocumentPosition(screen.getByTestId("seo-plan-message")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(card.queryByText("Audit overview & figures")).toBeNull();
-  // The audit's own read is on show: the line names the window it asked for, as a window, and neither the
+  // The audit's own read is on show: the period pill names the window it asked for, and neither the
   // synced statistics' last reported day nor the day of the audit.
+  expect(within(search).getByTestId("seo-kpi-period-pill")).toHaveTextContent(
+    /Dec 30, 2025.*Jan 5, 2026 · 7 days/,
+  );
+  expect(within(search).getByTestId("seo-kpi-strip")).toBeVisible();
+  expect(within(search).getByTestId("seo-kpi-tile-clicks")).toHaveTextContent(
+    "9",
+  );
   expect(
-    within(search).getByText(
-      /Google Search window Dec 30, 2025 to Jan 5, 2026/,
-    ),
+    within(search).getByTestId("seo-kpi-tile-impressions"),
+  ).toHaveTextContent("675");
+  expect(
+    within(search).getByRole("button", { name: "Open traffic trends" }),
   ).toBeVisible();
-  expect(
-    within(search).getByRole("heading", {
-      name: "Web search performance for the entire property",
-    }),
-  ).toBeVisible();
-  expect(
-    within(search).getByTestId("seo-agent-graphics").closest("details"),
-  ).toBeNull();
-  expect(
-    within(screen.getByTestId("seo-agent-graphics")).getByTestId(
-      "seo-chart-period-label",
-    ),
-  ).toHaveTextContent(/Daily trend · Jan 1 – 2, 2026 \(2 days\)/);
+  expect(within(search).queryByTestId("seo-agent-graphics")).toBeNull();
   expect(within(search).queryByText(/data through Jan 5/)).toBeNull();
-  expect(
-    screen
-      .getByTestId("seo-agent-graphics")
-      .compareDocumentPosition(screen.getByTestId("seo-plan-message")) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
   // A proposal that is no action stays under the plan, in a list with its title: the stale statistics step
   // and the competitor check. The action no step names is not among them.
   const proposals = within(
@@ -10192,11 +10222,16 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   }
   renderWorkspace(workspace);
   expect(await screen.findByRole("region", { name: "Strategy" })).toBeVisible();
+  const syncedSearch = screen.getByRole("region", { name: "Search overview" });
   expect(
-    within(
-      screen.getByRole("region", { name: "Search performance" }),
-    ).getByText("Google Search data through Jan 3, 2026"),
-  ).toBeVisible();
+    within(syncedSearch).getByTestId("seo-kpi-period-pill"),
+  ).toHaveTextContent(/Jan 1.*3, 2026 · 3 days/);
+  expect(
+    within(syncedSearch).getByTestId("seo-kpi-tile-clicks"),
+  ).toHaveTextContent("3");
+  expect(
+    within(syncedSearch).getByTestId("seo-kpi-tile-impressions"),
+  ).toHaveTextContent("9");
   expect(screen.getByTestId("seo-agent-figures")).toBeVisible();
   expect(screen.queryByRole("list", { name: "The agent proposes" })).toBeNull();
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
@@ -11178,7 +11213,7 @@ it("keeps long audit text available on demand and background refresh below the s
   expect(firstWave.getByText(/Today\.$/)).toBeVisible();
 });
 
-it("shows the clicks chart directly inside Search performance when totals are missing", async () => {
+it("shows the compact Search overview KPI strip from synced metrics when audit totals are missing", async () => {
   const workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
   audit.kind = "audit_full";
@@ -11208,9 +11243,15 @@ it("shows the clicks chart directly inside Search performance when totals are mi
     vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
   );
   renderWorkspace(workspace);
-  const plot = await screen.findByTestId("seo-agent-graphics");
-  expect(plot.closest("details")).toBeNull();
-  expect(plot).toBeVisible();
+  const search = await screen.findByRole("region", { name: "Search overview" });
+  expect(within(search).getByTestId("seo-kpi-strip")).toBeVisible();
+  expect(within(search).getByTestId("seo-kpi-tile-clicks")).toHaveTextContent(
+    "2",
+  );
+  expect(
+    within(search).getByRole("button", { name: "Open traffic trends" }),
+  ).toBeVisible();
+  expect(screen.queryByTestId("seo-agent-graphics")).toBeNull();
 });
 
 it("keeps an older plan's guide action out of the home step, in its text and in its copied instructions", async () => {
@@ -11356,11 +11397,13 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   renderWorkspace(workspace);
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
   // The audit's read names its window; the three dates stay apart: window end Nov 27, audit Nov 28.
-  const search = screen.getByRole("region", { name: "Search performance" });
+  const search = screen.getByRole("region", { name: "Search overview" });
+  expect(within(search).getByTestId("seo-kpi-period-pill")).toHaveTextContent(
+    /Oct 28.*Nov 27, 2026 · 31 days/,
+  );
+  expect(within(search).getByTestId("seo-kpi-strip")).toBeVisible();
   expect(
-    within(search).getByText(
-      /Google Search window Oct 28, 2026 to Nov 27, 2026/,
-    ),
+    within(search).getByRole("button", { name: "Open traffic trends" }),
   ).toBeVisible();
   expect(within(search).queryByText(/data through/)).toBeNull();
   // The alternative waits inline on the Strategy brief, never inside step instructions.
@@ -11506,7 +11549,7 @@ describe("SEO site crawl page links", () => {
           : Promise.resolve(Response.json(workspace)),
       ),
     );
-    renderWorkspace(workspace, "?tab=actions");
+    renderWorkspace(workspace, "?tab=actions&actions=health");
     await user.click(
       await screen.findByText(messages.App.Seo.siteCrawl.checks.brokenLinks),
     );

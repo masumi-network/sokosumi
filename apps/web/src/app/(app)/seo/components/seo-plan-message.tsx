@@ -158,70 +158,72 @@ export function SeoPlanMessage({
         {ui("planMessage.title")}
       </h2>
 
-      {/* Sticky single-row audit conversation header so the active report context stays visible while scrolling */}
+      {/* Sticky single-row audit conversation header. `-top-4` cancels `main[data-app-main]`'s 1rem top padding so the opaque holder-matched mask sits flush against the scrollport top (and mobile header) with zero bleed gap. */}
       <div
         data-testid="seo-plan-chat-header"
-        className="bg-background border-border sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border px-3 pt-1.5 pb-2.5 md:flex-nowrap"
+        className="bg-card-background sticky -top-4 z-10 -mx-2 px-2 pt-2 pb-1"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <SeoAuditFavicon
-            siteUrl={seoSiteUrl(model.data)}
-            alt=""
-            className="size-8"
-          />
-          <div className="min-w-0 space-y-0.5">
-            <p
-              data-testid="seo-plan-chat-title"
-              className="text-foreground truncate text-sm font-semibold"
-            >
-              {chatTitle}
-            </p>
-            <p
-              data-testid="seo-plan-evidence"
-              className="text-muted-foreground truncate text-xs tabular-nums"
-            >
-              {evidenceParts.length > 0
-                ? evidenceParts.join(" · ")
-                : ui("planMessage.authorName")}
-            </p>
+        <div className="bg-background border-border flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border px-3 py-2 md:flex-nowrap">
+          <div className="flex min-w-0 items-center gap-3">
+            <SeoAuditFavicon
+              siteUrl={seoSiteUrl(model.data)}
+              alt=""
+              className="size-8"
+            />
+            <div className="min-w-0 space-y-0.5">
+              <p
+                data-testid="seo-plan-chat-title"
+                className="text-foreground truncate text-sm font-semibold"
+              >
+                {chatTitle}
+              </p>
+              <p
+                data-testid="seo-plan-evidence"
+                className="text-muted-foreground truncate text-xs tabular-nums"
+              >
+                {evidenceParts.length > 0
+                  ? evidenceParts.join(" · ")
+                  : ui("planMessage.authorName")}
+              </p>
+            </div>
           </div>
-        </div>
-        {options.length > 1 || pdf ? (
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
-            {options.length > 1 ? (
-              <div className="min-w-0 max-w-full">
-                <Label htmlFor={selector} className="sr-only">
-                  {ui("reportFiles.run")}
-                </Label>
-                <Select
-                  value={selected.report?.id ?? ""}
-                  onValueChange={setPicked}
-                >
-                  <SelectTrigger
-                    id={selector}
-                    lang="en"
-                    size="sm"
-                    className="h-8 w-auto max-w-44 gap-1.5 px-2.5 py-1 sm:max-w-52 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-xs"
+          {options.length > 1 || pdf ? (
+            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
+              {options.length > 1 ? (
+                <div className="min-w-0 max-w-full">
+                  <Label htmlFor={selector} className="sr-only">
+                    {ui("reportFiles.run")}
+                  </Label>
+                  <Select
+                    value={selected.report?.id ?? ""}
+                    onValueChange={setPicked}
                   >
-                    <SelectValue>
-                      {compactReportLabel ? (
-                        <bdi>{compactReportLabel}</bdi>
-                      ) : null}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent lang="en" align="end">
-                    {options.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        <bdi>{option.label}</bdi>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-            {pdf ? <div className="min-w-0 max-w-full">{pdf}</div> : null}
-          </div>
-        ) : null}
+                    <SelectTrigger
+                      id={selector}
+                      lang="en"
+                      size="sm"
+                      className="h-8 w-auto max-w-44 gap-1.5 px-2.5 py-1 sm:max-w-52 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-xs"
+                    >
+                      <SelectValue>
+                        {compactReportLabel ? (
+                          <bdi>{compactReportLabel}</bdi>
+                        ) : null}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent lang="en" align="end">
+                      {options.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          <bdi>{option.label}</bdi>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              {pdf ? <div className="min-w-0 max-w-full">{pdf}</div> : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <SeoPlanBriefBubble

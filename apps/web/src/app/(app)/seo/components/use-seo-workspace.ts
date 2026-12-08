@@ -76,9 +76,11 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const { data: session } = useSession();
   const owner = seoWorkspaceOwner(initialData);
   const [pickedPlanId, setPickedPlanId] = useState<string | null>(null);
-  const { filters, setFilters, query, invalidDates } = useSeoFilters(() =>
-    setShownAction(null),
-  );
+  const { filters, setFilters, query, invalidDates } = useSeoFilters(() => {
+    setShownAction(null);
+    setHighlightedAction(null);
+    setShownStrategy(false);
+  });
   const initialQuery = useRef(query.toString());
   const identity = JSON.stringify([
     session?.session.activeOrganizationId,
@@ -416,11 +418,11 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   >(false);
   function showStrategy() {
     setShownStrategy("strategy");
-    void setFilters({ tab: "actions", focus: null });
+    void setFilters({ tab: "actions", focus: null, actions: null });
   }
   function showActions() {
     setShownStrategy("list");
-    void setFilters({ tab: "actions", focus: null });
+    void setFilters({ tab: "actions", focus: null, actions: null });
   }
   // The lead of the Agent tab opens its action on the Actions tab, in the list with the other actions.
   const [shownAction, setShownAction] = useState<string | null>(null);
@@ -435,6 +437,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     if (prevTab === "actions") {
       if (shownAction !== null) setShownAction(null);
       if (highlightedAction !== null) setHighlightedAction(null);
+      if (shownStrategy !== false) setShownStrategy(false);
     }
   } else if (filters.tab === "actions") {
     // Clear the request when the action leaves the list (even if it was the last action and the list unmounts).

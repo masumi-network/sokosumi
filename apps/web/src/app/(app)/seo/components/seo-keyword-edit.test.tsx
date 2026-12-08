@@ -221,7 +221,10 @@ it("opens Keywords on Ideas with a handoff strip when seasonal research is the o
         formats={createFormats()}
         messages={messages}
       >
-        <NuqsTestingAdapter hasMemory>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams="?tab=actions&actions=content"
+        >
           <ActionsHarness />
         </NuqsTestingAdapter>
       </NextIntlClientProvider>

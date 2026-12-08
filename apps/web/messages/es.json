@@ -14887,7 +14887,7 @@
         "googleUpdatesAsOf": "Actualizaciones de Google conocidas hasta el {day}",
         "legendSingleDay": "Un solo día",
         "legendNoData": "Sin datos (brecha)",
-        "markerKind": "{kind, select, change {Cambio de página} audit {Auditoría} task {Tarea hecha} verified {Corrección confirmada} other {Evento}}",
+        "markerKind": "{kind, select, change {Cambio de página} audit {Auditoría} task {Tarea hecha} fixed {Problemas corregidos} verified {Corrección confirmada} other {Evento}}",
         "markerCount": "Número de días con eventos muy próximos",
         "markerEvent": "{kind}: {label}",
         "day": "Día",
@@ -14895,7 +14895,16 @@
         "markerLater": "{day} (aún sin datos de búsqueda): {events}",
         "markerPending": "{events} · {days} (datos de Google Search pendientes)",
         "markerPendingTitle": "¿Por qué están pendientes los datos de Google Search?",
-        "markerPendingHelp": "Las auditorías recientes finalizaron con normalidad. Google Search Console publica datos con un retraso de 2 a 3 días, por lo que los clics e impresiones de estos días aparecerán automáticamente cuando Google los publique."
+        "markerPendingHelp": "Las auditorías recientes finalizaron con normalidad. Google Search Console publica datos con un retraso de 2 a 3 días, por lo que los clics e impresiones de estos días aparecerán automáticamente cuando Google los publique.",
+        "markerDetails": {
+          "markerButton": "Ver detalles del {day}",
+          "markerGroupButton": "Ver detalles de {count} eventos ({from} – {to})",
+          "fixedHeading": "{count, plural, one {1 problema corregido} other {# problemas corregidos}}",
+          "addedHeading": "{count, plural, one {1 problema nuevo} other {# problemas nuevos}}",
+          "issuesDelta": "{from} → {to} abiertos",
+          "moreItems": "+{count} más",
+          "auditCheck": "Revisión del sitio"
+        }
       },
       "keywords": {
         "title": "Palabras clave",
@@ -15326,7 +15335,7 @@
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Suscripción",
         "priceModelOneTime": "Pago único",
-        "serpTab": "Sitios SERP",
+        "serpTab": "Sitios en resultados",
         "productTab": "Producto"
       },
       "actions": {
@@ -15468,7 +15477,29 @@
           "showAll": "Ver todas las acciones"
         },
         "contentMovesTitle": "Acciones de contenido y estacionales",
-        "contentMovesDescription": "Oportunidades editoriales y picos estacionales próximos detectados en tu investigación de palabras clave."
+        "contentMovesDescription": "Oportunidades editoriales y picos estacionales próximos detectados en tu investigación de palabras clave.",
+        "sections": {
+          "label": "Secciones de acciones",
+          "fixes": "Correcciones y plan",
+          "content": "Contenido",
+          "promotion": "Promoción",
+          "health": "Estado del sitio"
+        },
+        "promotion": {
+          "title": "Dónde promocionar",
+          "description": "Comunidades, foros, directorios y listas de productos donde tu sitio puede aparecer y conseguir enlaces.",
+          "filterLabel": "Filtrar lugares de promoción",
+          "all": "Todos",
+          "communities": "Comunidades y foros",
+          "listings": "Directorios y listas",
+          "skippedTitle": "Lugares omitidos ({count})",
+          "skippedHelp": "Sitios encontrados en los resultados de búsqueda que prohíben la promoción o no aceptan envíos.",
+          "emptyTitle": "Aún no hay lugares de promoción",
+          "emptyBody": "Ejecuta una auditoría completa para encontrar comunidades, foros y directorios relevantes.",
+          "draftReady": "Borrador listo",
+          "viewAction": "Ver detalles",
+          "seenInReads": "Visible en {seen} de {total} búsquedas"
+        }
       },
       "pages": {
         "title": "Páginas",
@@ -16541,7 +16572,9 @@
         "fixState": {
           "failing": "Siguió fallando en la comprobación del {day}",
           "notTested": "No se ha vuelto a comprobar desde el {day}"
-        }
+        },
+        "openTraffic": "Abrir tendencias de tráfico",
+        "searchOverview": "Resumen de búsqueda"
       },
       "scopeFilters": "Filtros",
       "unmeasuredColumns": "Aún no medido para estas filas: {columns}.",
@@ -16989,7 +17022,9 @@
         "brandUnavailable": "No se pudieron leer las consultas de este periodo, por lo que no hay división por marca.",
         "brandLoading": "Leyendo la división por marca…",
         "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre.",
-        "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics."
+        "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics.",
+        "savedBanner": "Mostrando captura guardada — la actualización en vivo de Google no está disponible ahora.",
+        "retryLive": "Reintentar en vivo"
       },
       "traffic": {
         "periodInsight": {

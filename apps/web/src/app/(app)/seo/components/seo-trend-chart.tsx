@@ -3,6 +3,7 @@
 import type { ProjectSeoMetric } from "@sokosumi/core-client";
 import {
   BadgeCheck,
+  CheckCheck,
   CircleCheck,
   type LucideIcon,
   PenLine,
@@ -28,6 +29,7 @@ import {
   SeoTrendSrTable,
   SeoTrendUpdateTimelineRow,
 } from "./seo-trend-legend";
+import { SeoTrendMarkerRow } from "./seo-trend-markers";
 import {
   SEO_MARKER_KINDS,
   type SeoChartMarker,
@@ -107,6 +109,7 @@ const MARKER_ICONS: Record<SeoMarkerKind, LucideIcon> = {
   audit: ScanSearch,
   change: PenLine,
   task: CircleCheck,
+  fixed: CheckCheck,
   verified: BadgeCheck,
 };
 
@@ -424,38 +427,17 @@ export function SeoTrendChart({
             <>
               <span />
               {/* One icon per marked day with room, under its dashed line: the strongest event of that day. */}
-              {/* Days too near to draw apart share one marker that counts them; the readout names each event. */}
-              <div ref={setMarkerRow} aria-hidden className="relative h-4">
-                {markerSlots.map(({ from, to, left, width }) => {
-                  const change = plottedChanges[from];
-                  // Centred on its day, held inside the plot at either edge. A near day's icon steps aside.
-                  if (to > from)
-                    return (
-                      <span
-                        key={change.date}
-                        data-testid="seo-trend-marker"
-                        className="bg-muted text-foreground absolute h-3.5 rounded-sm px-0.5 text-center text-xs leading-3.5 font-medium whitespace-nowrap tabular-nums"
-                        style={{ left, minWidth: width }}
-                      >
-                        {to - from + 1}
-                      </span>
-                    );
-                  const Icon = MARKER_ICONS[change.kind];
-                  return (
-                    <Icon
-                      key={change.date}
-                      data-testid="seo-trend-marker"
-                      className={cn(
-                        "absolute size-3.5",
-                        change.kind === "verified"
-                          ? "text-foreground"
-                          : "text-muted-foreground",
-                      )}
-                      style={{ left }}
-                    />
-                  );
-                })}
-              </div>
+              {/* Days too near to draw apart share one marker that counts them; clicking opens full details. */}
+              <SeoTrendMarkerRow
+                rowRef={setMarkerRow}
+                t={t}
+                plottedChanges={plottedChanges}
+                markerSlots={markerSlots}
+                markerIcons={MARKER_ICONS}
+                day={day}
+                fullDay={fullDay}
+                kindName={kindName}
+              />
             </>
           ) : null}
           <span />

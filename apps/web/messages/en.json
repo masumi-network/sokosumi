@@ -14887,7 +14887,7 @@
         "googleUpdatesAsOf": "Google updates known until {day}",
         "legendSingleDay": "Single day",
         "legendNoData": "No data (gap)",
-        "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} verified {Fix confirmed} other {Event}}",
+        "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} fixed {Issues fixed} verified {Fix confirmed} other {Event}}",
         "markerCount": "Number of event days close together",
         "markerEvent": "{kind}: {label}",
         "day": "Day",
@@ -14895,7 +14895,16 @@
         "markerLater": "{day} (no search data yet): {events}",
         "markerPending": "{events} · {days} (Google Search data pending)",
         "markerPendingTitle": "Why is Google Search data pending?",
-        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them."
+        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them.",
+        "markerDetails": {
+          "markerButton": "View details for {day}",
+          "markerGroupButton": "View details for {count} events ({from} – {to})",
+          "fixedHeading": "{count, plural, one {1 issue fixed} other {# issues fixed}}",
+          "addedHeading": "{count, plural, one {1 new issue} other {# new issues}}",
+          "issuesDelta": "{from} → {to} open",
+          "moreItems": "+{count} more",
+          "auditCheck": "Site check"
+        }
       },
       "keywords": {
         "title": "Keywords",
@@ -15326,7 +15335,7 @@
         "priceModelFreemium": "Freemium",
         "priceModelSubscription": "Subscription",
         "priceModelOneTime": "One-time",
-        "serpTab": "SERP sites",
+        "serpTab": "Ranking sites",
         "productTab": "Product"
       },
       "actions": {
@@ -15468,7 +15477,29 @@
           "showAll": "Show all actions"
         },
         "contentMovesTitle": "Content & seasonal moves",
-        "contentMovesDescription": "Editorial opportunities and upcoming seasonal spikes found in your keyword research."
+        "contentMovesDescription": "Editorial opportunities and upcoming seasonal spikes found in your keyword research.",
+        "sections": {
+          "label": "Actions sections",
+          "fixes": "Fixes & plan",
+          "content": "Content",
+          "promotion": "Promotion",
+          "health": "Site health"
+        },
+        "promotion": {
+          "title": "Where to promote",
+          "description": "Communities, forums, directories and product lists where your site can appear and earn links.",
+          "filterLabel": "Filter promotion places",
+          "all": "All",
+          "communities": "Communities & forums",
+          "listings": "Directories & lists",
+          "skippedTitle": "Skipped places ({count})",
+          "skippedHelp": "Sites found in search results that ban promotion or do not accept submissions.",
+          "emptyTitle": "No promotion places yet",
+          "emptyBody": "Run a full audit to find communities, forums and directories relevant to your site.",
+          "draftReady": "Draft ready",
+          "viewAction": "View details",
+          "seenInReads": "Seen in {seen} of {total} searches"
+        }
       },
       "pages": {
         "title": "Pages",
@@ -16541,7 +16572,9 @@
         "fixState": {
           "failing": "Still failed in the check on {day}",
           "notTested": "Not tested again since {day}"
-        }
+        },
+        "openTraffic": "Open traffic trends",
+        "searchOverview": "Search overview"
       },
       "scopeFilters": "Filters",
       "unmeasuredColumns": "Not measured for these rows yet: {columns}.",
@@ -16989,7 +17022,9 @@
         "brandUnavailable": "Could not read the queries for this period, so there is no brand split.",
         "brandLoading": "Reading the brand split…",
         "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
-        "pagesHelp": "Find pages with many impressions and few clicks."
+        "pagesHelp": "Find pages with many impressions and few clicks.",
+        "savedBanner": "Showing saved snapshot — live Google refresh is unavailable right now.",
+        "retryLive": "Retry live"
       },
       "traffic": {
         "periodInsight": {

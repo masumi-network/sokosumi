@@ -24,6 +24,7 @@ import { SeoSerpFeatures } from "./seo-serp-features";
 import type { SeoSerpMarker } from "./seo-serp-features-model";
 import { SeoTooltip } from "./seo-tooltip";
 import { SeoTrendChart } from "./seo-trend-chart";
+import type { SeoChartMarker } from "./seo-trend-model";
 
 type HistoryView =
   | { id: string; kind: "paid"; series: SeoRankSeries }
@@ -40,6 +41,7 @@ export function SeoKeywordHistory({
   series,
   snapshots = [],
   marks,
+  markers,
 }: {
   keyword: string;
   trend: SeoKeywordTrend;
@@ -47,6 +49,7 @@ export function SeoKeywordHistory({
   /** Paid check snapshots including single-day checks so every checked keyword can open a history panel. */
   snapshots?: SeoRankSeries[];
   marks: SeoSerpMarker[];
+  markers?: SeoChartMarker[];
 }) {
   const ui = useTranslations("App.Seo.keywords");
   const uiAll = useTranslations("App.Seo");
@@ -119,6 +122,7 @@ export function SeoKeywordHistory({
           points={trend.points}
           truncated={trend.truncated}
           domain={domain}
+          markers={markers}
         />
       </div>
     );
@@ -293,6 +297,7 @@ export function SeoKeywordHistory({
               : t("historyNotInTop", { count: seoRankShownTop(top) })
           }
           domain={domain}
+          markers={markers}
           positionNote={t("historyPaidAxis")}
         />
       ) : trend.state === "measured" ? (
@@ -301,6 +306,7 @@ export function SeoKeywordHistory({
           points={trend.points}
           truncated={trend.truncated}
           domain={domain}
+          markers={markers}
         />
       ) : null}
 

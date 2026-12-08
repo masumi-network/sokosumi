@@ -159,7 +159,7 @@ export function SeoKeywordIdeas({
   const keywordHeader = useRef<HTMLButtonElement>(null);
   const moves = seoIdeaMovesSummary(ideas, model.data.seasonalIdeas, now);
   function openContentMoves() {
-    void model.setFilters?.({ tab: "actions" });
+    void model.setFilters?.({ tab: "actions", actions: "content" });
     scrollToSeoContentMoves();
   }
   if (!ideas.length) {

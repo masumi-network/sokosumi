@@ -13,6 +13,7 @@ import {
   SeoSection,
 } from "./seo-shared";
 import { SeoSiteBrand } from "./seo-site-brand";
+import { seoChartMarkers } from "./seo-statistics-model";
 import { SeoTrendChart } from "./seo-trend-chart";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -56,6 +57,12 @@ export function SeoSiteTrafficReportView({
   const origin = pages.some((page) => page.url.startsWith(www))
     ? www
     : `https://${report.site}/`;
+  const searchTimeZone =
+    model?.data.metrics.find((item) => item.source === "search_console")
+      ?.timeZone ?? "UTC";
+  const chartMarkers = model
+    ? seoChartMarkers(model.data, searchTimeZone)
+    : undefined;
   return (
     <div className="space-y-5">
       <SeoSection title={t("siteTraffic.trend")}>
@@ -113,6 +120,7 @@ export function SeoSiteTrafficReportView({
                 unit="count"
                 unavailable={t("none")}
                 formatValue={(v) => format.number(v)}
+                markers={chartMarkers}
               />
             </>
           ) : (

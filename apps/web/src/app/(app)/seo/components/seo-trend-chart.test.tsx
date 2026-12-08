@@ -849,4 +849,196 @@ describe("SEO trend chart site events", () => {
     fireEvent.focus(plot);
     expect(readout).toHaveTextContent("Dec 2: 9");
   });
+
+  it("opens a structured details popover when a fixed-issues marker is clicked and deduplicates same-check audit details", () => {
+    const width = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 600, 16));
+    onTestFinished(() => width.mockRestore());
+
+    const sharedDetail = {
+      summary: "Full audit",
+      fixed: ["Missing meta description", "Broken canonical"],
+      fixedTotal: 2,
+      added: ["Slow LCP", "Missing alt text", "Thin copy", "Redirect chain"],
+      addedTotal: 4,
+      issueDelta: { from: 6, to: 8 },
+      observationId: "obs-1",
+    };
+
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-03-01", value: 2 },
+            { date: "2026-03-02", value: 5 },
+            { date: "2026-03-03", value: 4 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "ga4", key: "sessions" }}
+          markers={[
+            {
+              date: "2026-03-02",
+              kind: "audit",
+              label: "",
+              detail: sharedDetail,
+            },
+            {
+              date: "2026-03-02",
+              kind: "fixed",
+              label: "2 fixed",
+              detail: sharedDetail,
+            },
+            {
+              date: "2026-03-02",
+              kind: "change",
+              label: "Updated hero copy",
+            },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    // Legend announces the fixed-issues icon since "fixed" outranks "audit" and "change".
+    expect(screen.getByText("Issues fixed")).toBeVisible();
+    const trigger = screen.getByRole("button", {
+      name: "View details for Mar 2",
+    });
+    expect(trigger).toHaveAttribute("data-testid", "seo-trend-marker");
+    expect(screen.queryByTestId("seo-trend-marker-details")).toBeNull();
+
+    fireEvent.click(trigger);
+    const popover = screen.getByTestId("seo-trend-marker-details");
+    expect(popover).toBeVisible();
+    expect(popover).toHaveTextContent("Mar 2, 2026");
+    expect(popover).toHaveTextContent("6 → 8 open");
+    expect(within(popover).getAllByText("2 issues fixed")).toHaveLength(1);
+    expect(popover).toHaveTextContent("Missing meta description");
+    expect(popover).toHaveTextContent("Broken canonical");
+    // New issues list truncates at 3 items with a +1 more summary.
+    expect(popover).toHaveTextContent("4 new issues");
+    expect(popover).toHaveTextContent("Slow LCP");
+    expect(popover).toHaveTextContent("Missing alt text");
+    expect(popover).toHaveTextContent("Thin copy");
+    expect(popover).not.toHaveTextContent("Redirect chain");
+    expect(popover).toHaveTextContent("+1 more");
+    expect(popover).toHaveTextContent("Page change: Updated hero copy");
+  });
+
+  it("opens a grouped details popover listing all days when close markers collapse into a count pill", () => {
+    // Narrow row forces 4 consecutive days out of 20 into a single count pill.
+    const width = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 80, 16));
+    onTestFinished(() => width.mockRestore());
+
+    const points = Array.from({ length: 20 }, (_, index) => ({
+      date: `2026-03-${String(index + 1).padStart(2, "0")}`,
+      value: index + 1,
+    }));
+
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={points}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "ga4", key: "sessions" }}
+          markers={[
+            { date: "2026-03-05", kind: "audit", label: "" },
+            {
+              date: "2026-03-06",
+              kind: "fixed",
+              label: "Broken canonical",
+              detail: {
+                fixed: ["Broken canonical"],
+                fixedTotal: 1,
+                issueDelta: { from: 3, to: 2 },
+                observationId: "obs-6",
+              },
+            },
+            { date: "2026-03-07", kind: "change", label: "Updated H1" },
+            { date: "2026-03-08", kind: "task", label: "Compressed images" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    const groupButton = screen.getByRole("button", {
+      name: "View details for 4 events (Mar 5 – Mar 8)",
+    });
+    expect(groupButton).toHaveTextContent("4");
+    fireEvent.click(groupButton);
+    const popover = screen.getByTestId("seo-trend-marker-details");
+    expect(popover).toBeVisible();
+    expect(popover).toHaveTextContent("Mar 5, 2026");
+    expect(popover).toHaveTextContent("Site check");
+    expect(popover).toHaveTextContent("Mar 6, 2026");
+    expect(popover).toHaveTextContent("3 → 2 open");
+    expect(popover).toHaveTextContent("1 issue fixed");
+    expect(popover).toHaveTextContent("Broken canonical");
+    expect(popover).toHaveTextContent("Mar 7, 2026");
+    expect(popover).toHaveTextContent("Page change: Updated H1");
+    expect(popover).toHaveTextContent("Mar 8, 2026");
+    expect(popover).toHaveTextContent("Task done: Compressed images");
+  });
+
+  it("layers the marker row above the Google update hit-bridge and deduplicates repeated plain site checks", () => {
+    const width = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 480, 16));
+    onTestFinished(() => width.mockRestore());
+
+    const points = [
+      { date: "2026-09-20", value: 1 },
+      { date: "2026-10-05", value: 2 },
+      { date: "2026-11-12", value: 3 },
+      { date: "2026-11-21", value: 4 },
+    ];
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={points}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+          markers={[
+            { date: "2026-11-21", kind: "audit", label: "" },
+            { date: "2026-11-21", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    const marker = screen.getByRole("button", {
+      name: "View details for Nov 21",
+    });
+    expect(marker.parentElement).toHaveClass("z-10");
+    fireEvent.click(marker);
+    const popover = screen.getByTestId("seo-trend-marker-details");
+    expect(within(popover).getAllByText("Site check")).toHaveLength(1);
+  });
 });

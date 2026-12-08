@@ -128,7 +128,7 @@ export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
         </div>
       )}
 
-      {/* Keep SERP sites mounted while switching sub-tabs so filter and search state persist. */}
+      {/* Keep Ranking sites mounted while switching sub-tabs so filter and search state persist. */}
       <div className={cn("space-y-6", seoSectionClass(section === "serp"))}>
         <SeoCompetitors model={model} />
       </div>

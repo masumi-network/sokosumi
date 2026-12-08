@@ -116,6 +116,15 @@ export type SeoKeywordSection = (typeof SEO_KEYWORD_SECTIONS)[number];
 export const SEO_COMPETITOR_SECTIONS = ["product", "serp"] as const;
 export type SeoCompetitorSection = (typeof SEO_COMPETITOR_SECTIONS)[number];
 
+/** Sub-sections of the Actions tab. */
+export const SEO_ACTION_SECTIONS = [
+  "fixes",
+  "content",
+  "promotion",
+  "health",
+] as const;
+export type SeoActionSection = (typeof SEO_ACTION_SECTIONS)[number];
+
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {
   return shown ? undefined : "hidden";

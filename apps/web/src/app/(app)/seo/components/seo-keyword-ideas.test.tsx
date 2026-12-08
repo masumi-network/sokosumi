@@ -569,7 +569,10 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
         name: "Seasonal · prepare now",
       }),
     );
-    expect(setFilters).toHaveBeenCalledWith({ tab: "actions" });
+    expect(setFilters).toHaveBeenCalledWith({
+      tab: "actions",
+      actions: "content",
+    });
 
     const contentRow = screen
       .getByRole("button", { name: "macbook battery feature" })

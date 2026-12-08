@@ -301,7 +301,11 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
         ],
       }),
       data: workspace,
-      filters: { ...model(fixture).filters, pageId: null },
+      filters: {
+        ...model(fixture).filters,
+        pageId: null,
+        actions: "health" as const,
+      },
     };
   }
   const { rerender } = render(
@@ -326,6 +330,19 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
   );
   expect(recommendation().getByText(help.why[0])).toBeVisible();
   expect(recommendation().queryByText(fixture.audience!)).toBeNull();
+  // Actions rows live under Fixes & plan while Strategic brief context lives under Site health.
+  rerender(
+    <SeoActions
+      model={{
+        ...withGoal("support", [help, sales]),
+        filters: {
+          ...withGoal("support", [help, sales]).filters,
+          actions: "fixes" as const,
+        },
+      }}
+      openPage={vi.fn()}
+    />,
+  );
   await user.click(screen.getByRole("button", { name: action.title }));
   const detail = within(
     await screen.findByRole("dialog", { name: action.title }),

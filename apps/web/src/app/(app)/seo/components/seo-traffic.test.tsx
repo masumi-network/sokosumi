@@ -418,7 +418,7 @@ it("keeps a property covering both a tracked and a discovered page in a mixed se
 });
 
 describe("SEO Traffic search type", () => {
-  it("keeps an unfinished or failed connection check distinct from a disconnected account", async () => {
+  it("shows saved measurements directly with a quiet snapshot banner when the connection check fails", async () => {
     const response = Promise.withResolvers<Response>();
     const workspace = seoTestWorkspace();
     workspace.metrics = [
@@ -437,13 +437,19 @@ describe("SEO Traffic search type", () => {
     const queries = within(section);
     expect(queries.queryByText("Search Console is not connected")).toBeNull();
     response.resolve(new Response(null, { status: 503 }));
+    const banner = await screen.findByTestId("seo-traffic-saved-banner");
+    expect(banner).toHaveAttribute("role", "alert");
+    expect(banner).toHaveTextContent(messages.App.Seo.siteTraffic.savedBanner);
+    // Saved measurements render directly as the primary view without a duplicate disclosure wrapper.
     expect(
-      await screen.findByText("Could not read traffic for this selection."),
+      screen.queryByText(messages.App.Seo.siteTraffic.savedReports),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Traffic for selected pages" }),
     ).toBeVisible();
-    // Saved reports stay open by default when live traffic fails so users immediately see saved data.
     const failed = await screen.findByText("Could not check this connection.");
     expect(failed).toBeVisible();
-    // One owner for the one failed read: the Traffic report's button, not a second one here.
+    // One owner for the one failed read: the Traffic banner's retry button, not a second one here.
     expect(within(failed.closest("section")!).queryByRole("button")).toBeNull();
     const connectionReads = () =>
       vi
@@ -452,14 +458,75 @@ describe("SEO Traffic search type", () => {
           String(url).endsWith("/connections/search_console"),
         ).length;
     const before = connectionReads();
+    await userEvent.click(
+      within(banner).getByRole("button", {
+        name: messages.App.Seo.siteTraffic.retryLive,
+      }),
+    );
+    await waitFor(() => expect(connectionReads()).toBe(before + 1));
+  });
+
+  it("keeps the alert error card with Try again when live traffic fails and no saved data exists", async () => {
+    const response = Promise.withResolvers<Response>();
+    renderTraffic(seoTestWorkspace(), "", false, response.promise);
+    response.resolve(new Response(null, { status: 503 }));
+    expect(
+      await screen.findByText(messages.App.Seo.siteTraffic.failed),
+    ).toBeVisible();
+    expect(screen.queryByTestId("seo-traffic-saved-banner")).toBeNull();
+    const connectionReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).endsWith("/connections/search_console"),
+        ).length;
+    const before = connectionReads();
     const report = screen
-      .getByText("Could not read traffic for this selection.")
+      .getByText(messages.App.Seo.siteTraffic.failed)
       .closest<HTMLElement>("[role='alert']");
     if (!report) throw new Error("Missing failed traffic report");
     await userEvent.click(
-      within(report).getByRole("button", { name: "Try again" }),
+      within(report).getByRole("button", { name: messages.App.Seo.retry }),
     );
     await waitFor(() => expect(connectionReads()).toBe(before + 1));
+  });
+
+  it("shows live traffic as primary with queries below and keeps saved metrics collapsed when live succeeds", async () => {
+    const workspace = twoPageWorkspace();
+    renderTraffic(workspace, "", true);
+    expect(
+      await screen.findByRole("heading", { name: "Daily search traffic" }),
+    ).toBeVisible();
+    expect(screen.queryByTestId("seo-traffic-saved-banner")).toBeNull();
+    // Saved queries stay visible directly below the live report.
+    expect(
+      screen.getByRole("heading", { name: "Search Console queries" }),
+    ).toBeVisible();
+    // Saved per-page metrics stay collapsed inside a single disclosure so two Search Console charts never stack open.
+    const summary = screen.getByText(messages.App.Seo.siteTraffic.savedReports);
+    const details = summary.closest("details");
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+  });
+
+  it("keeps saved measurements visible with a subtle loading bar while live traffic loads", async () => {
+    const report = Promise.withResolvers<void>();
+    beforeTraffic = () => report.promise;
+    const workspace = twoPageWorkspace();
+    renderTraffic(workspace, "", true);
+    const loading = await screen.findByTestId("seo-site-traffic-loading");
+    expect(loading).toHaveTextContent(messages.App.Seo.siteTraffic.loading);
+    // Saved measurements remain visible instead of blanking the view with a full skeleton.
+    expect(
+      screen.getByRole("heading", { name: "Traffic for selected pages" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(messages.App.Seo.siteTraffic.savedReports),
+    ).toBeNull();
+    report.resolve();
+    expect(
+      await screen.findByRole("heading", { name: "Daily search traffic" }),
+    ).toBeVisible();
   });
 
   it("shows the queries as loading, not as a setup prompt, while the connection is read", async () => {

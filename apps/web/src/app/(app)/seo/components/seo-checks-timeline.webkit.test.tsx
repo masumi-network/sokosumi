@@ -582,9 +582,39 @@ describe("SEO Checks timeline & brief layout", () => {
           document.documentElement.scrollWidth - window.innerWidth;
         const checks = document.querySelector("[data-testid='checks-wrapper']");
         const checksRect = checks?.getBoundingClientRect();
+        const stopButtons = Array.from(
+          checks?.querySelectorAll<HTMLButtonElement>(
+            "ol li button[aria-pressed]",
+          ) ?? [],
+        );
+        const minStopPadTop = stopButtons.reduce((min, btn) => {
+          const pad = Number.parseFloat(getComputedStyle(btn).paddingTop);
+          return Math.min(min, pad);
+        }, Number.POSITIVE_INFINITY);
+        const minStopPadBottom = stopButtons.reduce((min, btn) => {
+          const pad = Number.parseFloat(getComputedStyle(btn).paddingBottom);
+          return Math.min(min, pad);
+        }, Number.POSITIVE_INFINITY);
+        const maxDotLineDelta = Array.from(
+          checks?.querySelectorAll<HTMLLIElement>("ol > li") ?? [],
+        ).reduce((max, item) => {
+          const lineEl = item.querySelector<HTMLElement>("span.border-t");
+          const dotEl = item.querySelector<Element>(
+            "button > span.rounded-full, span > span.rounded-full, span > svg",
+          );
+          if (!lineEl || !dotEl) return max;
+          const lineRect = lineEl.getBoundingClientRect();
+          const dotRect = dotEl.getBoundingClientRect();
+          const lineMid = lineRect.top + lineRect.height / 2;
+          const dotMid = dotRect.top + dotRect.height / 2;
+          return Math.max(max, Math.abs(lineMid - dotMid));
+        }, 0);
         return {
           overflow,
           checksHeight: Math.round(checksRect?.height ?? 0),
+          minStopPadTop,
+          minStopPadBottom,
+          maxDotLineDelta,
           inlineBatchTables: checks?.querySelectorAll("table").length ?? 0,
           hasScorecard: Boolean(
             document.querySelector("[data-testid='seo-plan-scorecard']"),
@@ -598,14 +628,71 @@ describe("SEO Checks timeline & brief layout", () => {
         };
       });
       expect(metrics.overflow).toBeLessThanOrEqual(0);
+      expect(metrics.minStopPadTop).toBeGreaterThanOrEqual(10);
+      expect(metrics.minStopPadBottom).toBeGreaterThanOrEqual(10);
+      expect(metrics.maxDotLineDelta).toBeLessThanOrEqual(1.5);
       expect(metrics.inlineBatchTables).toBe(0);
       expect(metrics.hasScorecard).toBe(false);
       expect(metrics.hasEvidenceLine).toBe(true);
       expect(metrics.hasSelectedBar).toBe(true);
       if (width >= 1024) {
-        expect(metrics.checksHeight).toBeLessThanOrEqual(240);
+        expect(metrics.checksHeight).toBeLessThanOrEqual(260);
       }
     },
     30_000,
   );
+
+  it("keeps the sticky Agent header flush at the scrollport top with an opaque mask when scrolled", async () => {
+    await mountChecksAndAgent({ width: 1280, dark: false });
+    const stickyMetrics = await page.evaluate(() => {
+      const container = document.querySelector<HTMLElement>(
+        "[data-testid='checks-wrapper']",
+      )?.parentElement?.parentElement;
+      if (!container) return null;
+      container.style.minHeight = "0";
+      container.style.height = "600px";
+      container.style.maxHeight = "600px";
+      container.style.overflowY = "auto";
+      container.style.overflowX = "hidden";
+      const header = document.querySelector<HTMLElement>(
+        "[data-testid='seo-plan-chat-header']",
+      );
+      if (!header) return null;
+      const planSection = document.querySelector<HTMLElement>(
+        "[data-testid='seo-plan-message']",
+      );
+      if (planSection) {
+        // Ensure plenty of scrollable height beneath the header so it pins at top.
+        const spacer = document.createElement("div");
+        spacer.style.height = "1200px";
+        planSection.appendChild(spacer);
+      }
+      container.scrollTop = 700;
+      const containerRect = container.getBoundingClientRect();
+      const headerRect = header.getBoundingClientRect();
+      const innerCard = header.firstElementChild as HTMLElement | null;
+      const innerCardRect = innerCard?.getBoundingClientRect() ?? null;
+      const style = getComputedStyle(header);
+      return {
+        scrollTop: container.scrollTop,
+        position: style.position,
+        backgroundColor: style.backgroundColor,
+        topGap: headerRect.top - containerRect.top,
+        innerTopOffset: innerCardRect ? innerCardRect.top - headerRect.top : 0,
+      };
+    });
+    if (CAPTURE_DIR) {
+      await page.screenshot({
+        path: path.join(CAPTURE_DIR, "desktop-1280-sticky.png"),
+        clip: { x: 0, y: 0, width: 1280, height: 600 },
+      });
+    }
+    expect(stickyMetrics).not.toBeNull();
+    expect(stickyMetrics?.scrollTop).toBeGreaterThanOrEqual(650);
+    expect(stickyMetrics?.position).toBe("sticky");
+    expect(stickyMetrics?.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(stickyMetrics?.backgroundColor).not.toBe("transparent");
+    expect(Math.abs(stickyMetrics?.topGap ?? 99)).toBeLessThanOrEqual(1);
+    expect(stickyMetrics?.innerTopOffset ?? 0).toBeGreaterThanOrEqual(6);
+  }, 30_000);
 });

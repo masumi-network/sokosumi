@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Globe, RefreshCw } from "lucide-react";
+import { AlertCircle, Globe, Loader2, RefreshCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
@@ -135,6 +135,7 @@ function SeoTrafficContent({
       model.data.landingPages ||
       model.data.aiAssistantPages,
   );
+  const hasSavedMetrics = model.data.metrics.length > 0;
   const waitingForConnection =
     !hasSaved &&
     !canChooseScope &&
@@ -146,7 +147,10 @@ function SeoTrafficContent({
       {hasSaved && <SeoSelectedTraffic model={model} />}
     </>
   );
-  const savedFolded = canChooseScope && Boolean(hasReport);
+  // Live succeeded: keep saved per-page metrics folded so two Search Console charts never stack open.
+  // Live failed/unavailable with saved data: promote saved measurements to the primary view with a quiet status bar.
+  const showSavedBanner =
+    canChooseScope && !hasReport && !loading && !live && !tooMany && hasSaved;
   return (
     <div className="space-y-6">
       {/* Compact inline toolbar controls instead of tall stacked form fields. */}
@@ -209,13 +213,52 @@ function SeoTrafficContent({
               brandLoading={query.isPlaceholderData}
             />
           ) : loading ? (
-            <SeoSiteTrafficSkeleton />
+            hasSaved ? (
+              <div
+                role="status"
+                data-testid="seo-site-traffic-loading"
+                className="bg-card-background border-border text-muted-foreground flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs"
+              >
+                <Loader2
+                  aria-hidden
+                  className="size-3.5 shrink-0 motion-safe:animate-spin"
+                />
+                <span>{t("siteTraffic.loading")}</span>
+              </div>
+            ) : (
+              <SeoSiteTrafficSkeleton />
+            )
           ) : live ? (
             <p role="status" className="text-muted-foreground text-sm">
               {t("siteTraffic.noRows")}
             </p>
+          ) : showSavedBanner ? (
+            // Saved snapshot takes over as the primary view; announce live refresh failure inline.
+            <div
+              role={retry ? "alert" : "status"}
+              data-testid="seo-traffic-saved-banner"
+              className="bg-card-background border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs"
+            >
+              <span className="text-muted-foreground flex items-center gap-2">
+                <AlertCircle
+                  aria-hidden
+                  className="text-muted-foreground size-3.5 shrink-0"
+                />
+                <span>{t("siteTraffic.savedBanner")}</span>
+              </span>
+              {retry ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void retry()}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden />
+                  {t("siteTraffic.retryLive")}
+                </Button>
+              ) : null}
+            </div>
           ) : retry ? (
-            // A failed read is an error, not progress: a screen reader announces it at once.
+            // A failed read with no saved fallback is an error, not progress: a screen reader announces it at once.
             <div
               role="alert"
               className="bg-card-background border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
@@ -233,7 +276,7 @@ function SeoTrafficContent({
               </Button>
             </div>
           ) : (
-            <p role="status">
+            <p role="status" className="text-muted-foreground text-sm">
               {tooMany
                 ? t("selectPagesLimit", { count: SEO_MAX_PAGES })
                 : t("siteTraffic.unavailable")}
@@ -242,31 +285,25 @@ function SeoTrafficContent({
         </>
       )}
       {/* While the first read runs, the setup card would ask for what is already on its way. */}
-      {hasSaved ? (
-        <details
-          key={savedFolded ? "folded" : "open"}
-          className={cn(
-            "space-y-3",
-            savedFolded && cn(HOLDER_ITEM_CLASS, "rounded-xl px-4 py-1"),
-          )}
-          open={savedFolded ? undefined : true}
-        >
-          <SeoFoldSummary
-            className={
-              savedFolded
-                ? "py-2.5 text-sm font-medium"
-                : canChooseScope
-                  ? "py-3 text-sm font-medium"
-                  : "hidden"
-            }
-          >
-            {t("siteTraffic.savedReports")}
-          </SeoFoldSummary>
-          {savedFolded ? <div className="space-y-6 pb-3">{saved}</div> : saved}
-        </details>
+      {hasReport ? (
+        <>
+          {hasSaved && <SeoSelectedTraffic model={model} />}
+          {hasSavedMetrics ? (
+            <details className={cn(HOLDER_ITEM_CLASS, "rounded-xl px-4 py-1")}>
+              <SeoFoldSummary className="py-2.5 text-sm font-medium">
+                {t("siteTraffic.savedReports")}
+              </SeoFoldSummary>
+              <div className="pb-3">
+                <SeoMeasurements model={model} />
+              </div>
+            </details>
+          ) : null}
+        </>
+      ) : hasSaved ? (
+        saved
       ) : waitingForConnection ? (
         <SeoSiteTrafficSkeleton />
-      ) : hasReport || loading ? null : (
+      ) : loading || (Boolean(retry) && !available) ? null : (
         saved
       )}
     </div>
