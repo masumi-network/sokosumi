@@ -18,8 +18,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { formatUsd } from "@/components/soko-bot/format";
 import { Button } from "@/components/ui/button";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { useInterval } from "@/hooks/effects/use-interval";
-import { useScenarioLabMountedRef } from "@/hooks/effects/use-scenario-lab-mounted-ref";
 import { useScenarioLabVersion } from "@/hooks/effects/use-scenario-lab-version";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import {
@@ -239,11 +239,9 @@ export function ScenarioLab({
   onTurnFinished?: () => void;
 }) {
   const t = useTranslations("App.Admin.SokoBots.Lab");
-  const activeVersionRef = useRef<string | null>(versionId);
   const { activeVersion, switching, chooseVersion } = useScenarioLabVersion({
     versionId,
     versions,
-    activeVersionRef,
     onTurnFinished,
   });
   const [promptOpen, setPromptOpen] = useState(false);
@@ -254,8 +252,7 @@ export function ScenarioLab({
   // One at a time: turns share the bot's session lock, so this is the run the
   // whole page is waiting on rather than one of several.
   const [live, setLive] = useState<LiveRun | null>(null);
-  const mountedRef = useRef(false);
-  useScenarioLabMountedRef(mountedRef);
+  const mountedRef = useActiveRef(false);
   /** Where a Run all has got to, so the wait has a denominator. */
   const [batch, setBatch] = useState<{
     done: number;
