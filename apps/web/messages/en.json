@@ -13061,7 +13061,7 @@
         "redid": "Redone",
         "cleared": "Cleared",
         "rowsDeleted": "{count, plural, one {# row deleted} other {# rows deleted}}",
-        "rowDuplicated": "Row duplicated",
+        "rowDuplicated": "Row duplicated at the end",
         "compact": "Compact",
         "comfortable": "Comfortable",
         "tall": "Tall",

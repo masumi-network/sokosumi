@@ -7,9 +7,9 @@ import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
 
 // A new user's Duplicate row in a Files Table, end to end: import a small
-// invented CSV, duplicate one row from its menu, see the copy land right
-// below it, take it back with the toast's Undo, then do the same from the
-// keyboard. Each size signs up its
+// invented CSV, duplicate one row from its menu, see the copy land
+// as the last row, take it back with the toast's Undo, then do the same
+// with the keyboard only. Each size signs up its
 // own disposable mail.tm inbox.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
@@ -98,7 +98,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
 
       await scarf.click({ button: "right" });
       await page.getByRole("menuitem", { name: "Duplicate row" }).click();
-      await page.getByText("Row duplicated").waitFor();
+      await page.getByText("Row duplicated at the end").waitFor();
       await page.waitForFunction(
         () =>
           [...document.querySelectorAll("[role=gridcell]")].filter(
@@ -108,8 +108,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       assert.deepEqual(await items(page), [
         "Linen shirt",
         "Wool scarf",
-        "Wool scarf",
         "Canvas tote",
+        "Wool scarf",
       ]);
       await shot(page, size, "1-duplicated");
 
@@ -125,18 +125,18 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       );
       await shot(page, size, "2-undone");
 
-      // Without a pointer: the shortcut on the cursor row, then undo.
-      await scarf.click();
-      await page.keyboard.press("ControlOrMeta+Shift+D");
-      await page.getByText("Row duplicated").first().waitFor();
+      // Keyboard only: focus the grid, arrow to the row, the shortcut, undo.
+      await page.getByRole("grid", { name: "Shop stock" }).focus();
+      await page.keyboard.press("ControlOrMeta+ArrowUp");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Alt+Shift+KeyD");
+      await page.getByText("Row duplicated at the end").first().waitFor();
       await page.waitForFunction(
         () =>
           [...document.querySelectorAll("[role=gridcell]")].filter(
             (cell) => cell.textContent?.trim() === "Wool scarf",
           ).length === 2,
       );
-      // Keys go to the grid: click the copy first, as a person would.
-      await page.getByText("Wool scarf", { exact: true }).nth(1).click();
       await page.keyboard.press("ControlOrMeta+Z");
       await page.waitForFunction(
         () =>

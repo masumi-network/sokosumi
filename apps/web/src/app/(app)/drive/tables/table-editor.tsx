@@ -1289,7 +1289,7 @@ function TableWorkspace({
             onSelect={sheet.actions.duplicateRow}
           >
             {t("sheet.duplicateRow")}
-            <ContextMenuShortcut>⇧⌘D</ContextMenuShortcut>
+            <ContextMenuShortcut>⌥⇧D</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem
             disabled={!!sort || filters.length > 0}

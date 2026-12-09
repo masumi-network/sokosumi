@@ -452,13 +452,14 @@ export function useSheet({
               "sheet-insert-move",
             )
           : [row];
-      applied(placed.filter(Boolean));
+      // Remembered, so Undo finds the row before the refetch lists it.
+      applied(remember(placed.filter(Boolean)));
       const step = [{ rowId: id, columnId: null, before: true, after: false }];
       undo.push(step);
       bump();
       const index =
         where === "end" ? rows.length : where === "above" ? at : at + 1;
-      setSel(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      select(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
       // The toast undoes this row only while it is still the newest step.
       if (label)
         toast(label, {
@@ -469,7 +470,10 @@ export function useSheet({
         });
     }, "sheet-insert");
   }
-  /** A copy of the cursor row right below it, hidden columns included. */
+  /**
+   * A copy of the cursor row as the table's last row, hidden columns
+   * included. One write: an append cannot be left half placed.
+   */
   function duplicateRow() {
     const row = sel && rows[sel.focus.row];
     if (readOnly || !row || row.archivedAt) return;
@@ -478,7 +482,7 @@ export function useSheet({
         id in row.values ? [[id, row.values[id]]] : [],
       ),
     );
-    insertRow("below", values, t("rowDuplicated"));
+    insertRow("end", values, t("rowDuplicated"));
   }
 
   function startEdit(initial?: string) {
@@ -584,7 +588,7 @@ export function useSheet({
     } else if (mod && lower === "y") {
       handled();
       revert("redo");
-    } else if (mod && event.shiftKey && lower === "d") {
+    } else if (event.altKey && event.shiftKey && event.code === "KeyD") {
       handled();
       duplicateRow();
     } else if (mod && (lower === "d" || lower === "r")) {

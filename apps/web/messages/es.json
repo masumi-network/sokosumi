@@ -13061,7 +13061,7 @@
         "redid": "Rehecho",
         "cleared": "Borrado",
         "rowsDeleted": "{count, plural, one {# fila eliminada} other {# filas eliminadas}}",
-        "rowDuplicated": "Fila duplicada",
+        "rowDuplicated": "Fila duplicada al final",
         "compact": "Compacta",
         "comfortable": "Normal",
         "tall": "Alta",

@@ -20,7 +20,7 @@ const rows = [1, 2, 3].map((n) => ({
 })) as unknown as TableRow[];
 
 function setup(cols: TableColumn[] = columns, readOnly = false) {
-  const send = vi.fn(async () => rows);
+  const send = vi.fn(async (_body: unknown) => rows);
   const live = { rows };
   const el = document.createElement("div");
   const hook = renderHook(() =>
@@ -114,28 +114,46 @@ describe("useSheet", () => {
     expect(body.patch[0].values).toEqual({ a: "New" });
     expect(hook.result.current.selection?.focus.row).toBe(1);
   });
-  it("duplicates the cursor row right below it, and undoes it", async () => {
+  /** Core's answer to an insert: the new row, as saved. */
+  const saved = async (body: unknown) => {
+    const insert = (body as { insert?: { id: string }[] }).insert;
+    return insert
+      ? [{ ...rows[0], id: insert[0].id, version: 3 } as TableRow]
+      : [];
+  };
+  const toastUndo = async () => {
+    const { toast } = await import("sonner");
+    return (
+      vi.mocked(toast).mock.calls.at(-1)?.[1] as unknown as {
+        action: { onClick: () => void };
+      }
+    ).action.onClick;
+  };
+  it("appends a copy of the cursor row in one write", async () => {
     const { hook, send, key } = setup();
-    send.mockImplementation(async () => [rows[1]]);
+    send.mockImplementation(saved);
     key("ArrowDown");
     await act(async () => hook.result.current.actions.duplicateRow());
-    const [insert, move] = send.mock.calls.map(
-      (call) => (call as unknown[])[0],
-    );
-    expect(insert).toEqual({
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0] as unknown[])[0]).toEqual({
       insert: [{ id: expect.any(String), values: { a: "Item 2", b: 20 } }],
     });
-    expect(move).toEqual({
-      patch: [
-        {
-          id: (insert as { insert: { id: string }[] }).insert[0].id,
-          version: 1,
-          afterRowId: "r2",
-        },
-      ],
+  });
+  it("undoes the copy from the toast before the rows are read again", async () => {
+    // getRows still lists the three old rows: only the saved answer knows the copy.
+    const { hook, send } = setup();
+    send.mockImplementation(saved);
+    await act(async () => hook.result.current.actions.duplicateRow());
+    const id = (
+      (send.mock.calls[0] as unknown[])[0] as {
+        insert: { id: string }[];
+      }
+    ).insert[0].id;
+    const undo = await toastUndo();
+    await act(async () => undo());
+    expect((send.mock.calls[1] as unknown[])[0]).toEqual({
+      patch: [{ id, version: 3, archived: true }],
     });
-    expect(hook.result.current.canUndo).toBe(true);
-    expect(hook.result.current.selection?.focus.row).toBe(2);
   });
   it("copies the columns a view hides", async () => {
     const { hook, send } = setup([columns[0]]);
@@ -145,17 +163,38 @@ describe("useSheet", () => {
     };
     expect(insert.insert[0].values).toEqual({ a: "Item 1", b: 10 });
   });
-  it("duplicates with shift+mod+D, and fill down keeps mod+D", async () => {
-    const { send, key } = setup();
-    await key("D", { metaKey: true, shiftKey: true });
+  it("duplicates with Alt+Shift+D, whatever character the layout types", async () => {
+    const { hook, send } = setup();
+    send.mockImplementation(saved);
+    const el = document.createElement("div");
+    await act(async () =>
+      hook.result.current.props.onKeyDown({
+        key: "Î",
+        code: "KeyD",
+        altKey: true,
+        shiftKey: true,
+        target: el,
+        currentTarget: el,
+        preventDefault() {},
+        stopPropagation() {},
+      } as never),
+    );
     expect((send.mock.calls[0] as unknown[])[0]).toHaveProperty("insert");
+  });
+  it("leaves mod+D to fill down", async () => {
+    const { send, key } = setup();
+    key("ArrowDown", { shiftKey: true });
+    await key("d", { metaKey: true });
+    expect((send.mock.calls[0] as unknown[])[0]).toEqual({
+      patch: [expect.objectContaining({ id: "r2", values: { a: "Item 1" } })],
+    });
   });
   it("does nothing on a read-only table", async () => {
     const { hook, send } = setup(columns, true);
     await act(async () => hook.result.current.actions.duplicateRow());
     expect(send).not.toHaveBeenCalled();
   });
-  it("lets the menu key on the grid open the row menu", () => {
+  it("does not stop a context menu event aimed at the grid itself", () => {
     const { hook } = setup();
     const grid = document.createElement("div");
     const stopPropagation = vi.fn();
@@ -166,17 +205,17 @@ describe("useSheet", () => {
     } as never);
     expect(stopPropagation).not.toHaveBeenCalled();
   });
-  it("keeps the toast's Undo from undoing a later edit", async () => {
+  it("ignores the toast's Undo once a later edit is on the stack", async () => {
     const { hook, send, key } = setup();
-    send.mockImplementation(async () => [rows[0]]);
+    send.mockImplementation(saved);
     await act(async () => hook.result.current.actions.duplicateRow());
-    const { toast } = await import("sonner");
-    const options = vi.mocked(toast).mock.calls.at(-1)?.[1] as unknown as {
-      action: { onClick: () => void };
-    };
+    const undo = await toastUndo();
+    key("ArrowUp", { metaKey: true });
     await key("Delete");
-    const calls = send.mock.calls.length;
-    act(() => options.action.onClick());
-    expect(send).toHaveBeenCalledTimes(calls);
+    const afterDelete = send.mock.calls.length;
+    expect(afterDelete).toBe(2);
+    expect(hook.result.current.canUndo).toBe(true);
+    await act(async () => undo());
+    expect(send).toHaveBeenCalledTimes(afterDelete);
   });
 });
