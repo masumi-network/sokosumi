@@ -4,11 +4,12 @@ import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
-import { createMailbox } from "./mailbox.ts";
+import { signUpWithOrganization } from "./sign-up.ts";
 
-// A new user, straight after sign-up, brings an invented CSV in from Home:
-// it is saved in Files, the card offers Open as table, and the import opens
-// with its rows. Each size signs up its own disposable mail.tm inbox.
+// A new user, straight after sign-up into an Organization, brings an
+// invented CSV in from Home: it is saved in the Organization's Files, the
+// card offers Open as table, and the import opens with its columns. Each
+// size signs up its own disposable mail.tm inbox.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const CSV = ["Shop,Orders", "Corner Bakery,12", "Harbour Deli,7"].join("\n");
@@ -46,19 +47,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
 
-      const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
-      await page.getByLabel("Email").fill(mailbox.address);
-      await page.getByRole("button", { name: "Continue with email" }).click();
-      await page.getByLabel("First name").fill("E2E");
-      await page.getByLabel("Last name").fill("Tester");
-      await page
-        .getByLabel("Code from the email")
-        .fill(await mailbox.nextCode());
-      await page.getByRole("button", { name: "Register" }).click();
-      await page.getByRole("button", { name: "Continue" }).click();
-      await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await signUpWithOrganization(page, BASE_URL);
 
       // Next keeps visited pages hidden in the DOM; use the one on screen.
       const card = page.getByTestId("home-file-drop").filter({ visible: true });
@@ -84,7 +73,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
 
       await saved.getByRole("button", { name: "Open as table" }).click();
       const create = page.getByRole("dialog", { name: "New table" });
-      await create.getByRole("cell", { name: "Harbour Deli" }).waitFor();
+      await create.getByText("Corner Bakery · Harbour Deli").waitFor();
       assert.equal(await create.getByLabel("Title").inputValue(), "shops");
       await shot(page, size, "3-table");
       await page.keyboard.press("Escape");
