@@ -6,6 +6,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import QueryProvider from "@/contexts/query-provider";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
 import { APP_SHELL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 
 import { AppShellLoadingFrame } from "./components/app-shell-loading-frame";
 import { AuthSessionGuard } from "./components/auth-session-guard";
@@ -29,7 +31,10 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function AppLayout({ children }: AppLayoutProps) {
+export default async function AppLayout({ children }: AppLayoutProps) {
+  const { network } = await getRequestNetwork();
+  const isPreprod = network === PREPROD;
+
   return (
     <ClientMessageBoundary paths={APP_SHELL_MESSAGE_PATHS}>
       <QueryProvider>
@@ -51,7 +56,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
             <SidebarPanelProvider>
               <Suspense
                 fallback={
-                  <AppShellLoadingFrame>{children}</AppShellLoadingFrame>
+                  <AppShellLoadingFrame isPreprod={isPreprod}>
+                    {children}
+                  </AppShellLoadingFrame>
                 }
               >
                 <AuthenticatedAppFrame>{children}</AuthenticatedAppFrame>

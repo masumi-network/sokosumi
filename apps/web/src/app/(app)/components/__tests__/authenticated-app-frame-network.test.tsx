@@ -1,9 +1,22 @@
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  APP_CONTENT_PREPROD_MD_PT_CLASS,
+  APP_MAIN_MOBILE_PT_CLASS,
+  APP_MAIN_PREPROD_CHROME_CLASS,
+  APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+  APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+} from "../app-shell-safe-area";
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
 const getRequestNetworkMock = vi.fn();
+const headerPropsMock = vi.fn();
+const setNetworkActionMock = vi.fn();
+
+vi.mock("@/lib/actions/network/set-network-action", () => ({
+  setNetworkAction: (...args: unknown[]) => setNetworkActionMock(...args),
+}));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -120,7 +133,10 @@ vi.mock("../private-cached-app-sidebar", () => ({
   },
 }));
 vi.mock("../header", () => ({
-  default: () => null,
+  default: (props: { className?: string; isPreprod?: boolean }) => {
+    headerPropsMock(props);
+    return null;
+  },
 }));
 vi.mock("../app-shell-overlays", () => ({
   default: () => null,
@@ -176,17 +192,40 @@ async function renderFrame() {
   };
 }
 
+function collectElements(
+  node: ReactNode,
+  predicate: (el: ReactElement<Record<string, unknown>>) => boolean,
+  out: ReactElement<Record<string, unknown>>[] = [],
+): ReactElement<Record<string, unknown>>[] {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectElements(item, predicate, out);
+    return out;
+  }
+  const el = node as ReactElement<Record<string, unknown>>;
+  if (predicate(el)) out.push(el);
+  if (el.props && "children" in el.props) {
+    collectElements(el.props.children as ReactNode, predicate, out);
+  }
+  return out;
+}
+
 describe("AuthenticatedAppFrame Network hydrator", () => {
   beforeEach(() => {
     vi.resetModules();
     getRequestNetworkMock.mockReset();
+    headerPropsMock.mockReset();
+    setNetworkActionMock.mockReset();
   });
 
-  it("renders no hydrator for a Mainnet decision", async () => {
+  it("renders no hydrator, no strip, no cookie write, and unchanged layout classes for a Mainnet decision", async () => {
     getRequestNetworkMock.mockResolvedValue({
       network: "mainnet",
       workspaceId: null,
     });
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const initialCookie = document.cookie;
 
     const { children, network, CoreNetworkHydrator } = await renderFrame();
     expect(network).toBe("mainnet");
@@ -196,9 +235,47 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
         (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
       ),
     ).toEqual([]);
+
+    const headers = collectElements(
+      children,
+      (el) =>
+        typeof el.props === "object" &&
+        el.props !== null &&
+        "isPreprod" in el.props,
+    );
+    expect(headers).toHaveLength(1);
+    expect(headers[0]?.props.isPreprod).toBe(false);
+
+    const appContent = collectElements(
+      children,
+      (el) => el.props?.["data-app-content"] === true,
+    )[0];
+    const appMain = collectElements(
+      children,
+      (el) => el.props?.["data-app-main"] === true,
+    )[0];
+    expect(String(appContent?.props.className)).toContain("md:pt-16");
+    expect(String(appContent?.props.className)).not.toContain(
+      APP_CONTENT_PREPROD_MD_PT_CLASS,
+    );
+    expect(String(appMain?.props.className)).toContain(
+      APP_MAIN_MOBILE_PT_CLASS,
+    );
+    expect(String(appMain?.props.className)).toContain(
+      APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+    );
+    expect(String(appMain?.props.className)).toContain(
+      APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+    );
+    expect(String(appMain?.props.className)).not.toContain(
+      APP_MAIN_PREPROD_CHROME_CLASS,
+    );
+    expect(setNetworkActionMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(document.cookie).toBe(initialCookie);
   });
 
-  it("renders the hydrator, ahead of the chrome, for a Preprod decision", async () => {
+  it("renders the hydrator ahead of the chrome and enables the Preprod strip and offsets for a Preprod decision", async () => {
     getRequestNetworkMock.mockResolvedValue({
       network: "preprod",
       workspaceId: WORKSPACE_A,
@@ -214,6 +291,31 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
     expect(hydrators[0]?.props.workspaceId).toBe(WORKSPACE_A);
     expect(children.indexOf(hydrators[0] as ReactNode)).toBeLessThan(
       children.length - 1,
+    );
+
+    const headers = collectElements(
+      children,
+      (el) =>
+        typeof el.props === "object" &&
+        el.props !== null &&
+        "isPreprod" in el.props,
+    );
+    expect(headers).toHaveLength(1);
+    expect(headers[0]?.props.isPreprod).toBe(true);
+
+    const appContent = collectElements(
+      children,
+      (el) => el.props?.["data-app-content"] === true,
+    )[0];
+    const appMain = collectElements(
+      children,
+      (el) => el.props?.["data-app-main"] === true,
+    )[0];
+    expect(String(appContent?.props.className)).toContain(
+      APP_CONTENT_PREPROD_MD_PT_CLASS,
+    );
+    expect(String(appMain?.props.className)).toContain(
+      APP_MAIN_PREPROD_CHROME_CLASS,
     );
   });
 });

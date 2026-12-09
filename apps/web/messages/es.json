@@ -192,7 +192,10 @@
       "organizationSettings": "Ajustes",
       "membersAndSettings": "Miembros",
       "roleAndMemberCount": "{role, select, owner {Propietario} admin {Admin} other {Miembro}} · {count, plural, =1 {1 miembro} other {# miembros}}",
-      "justYou": "Solo tú"
+      "justYou": "Solo tú",
+      "networkHeading": "Red",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -10055,6 +10058,13 @@
       "banner": "Actuando como {name} ({email})",
       "exit": "Salir",
       "stopError": "No se pudo detener la suplantación."
+    },
+    "Network": {
+      "Strip": {
+        "message": "Preprod: datos de prueba, no se cobra nada, puede restablecerse",
+        "switchToMainnet": "Cambiar a Mainnet",
+        "switchError": "No se pudo cambiar de red. Inténtalo de nuevo."
+      }
     },
     "DesignMd": {
       "adHocDialogTitle": "Usar una marca diferente",

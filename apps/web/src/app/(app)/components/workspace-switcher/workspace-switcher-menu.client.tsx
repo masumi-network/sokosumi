@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SIDEBAR_CONTROL_INTERACTION_CLASS } from "@/components/ui/sidebar-classes";
 import { isOrganizationOwnerOrAdmin } from "@/lib/helpers/organization-member";
+import { MAINNET, PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 import {
   useWorkspaceSwitcherState,
@@ -224,6 +225,9 @@ export default function WorkspaceSwitcherMenu({
     selectWorkspace,
     openCreateWorkspace,
     openInviteMembers,
+    canUsePreprod,
+    network,
+    selectNetwork,
   } = useWorkspaceSwitcherState();
   const showOrganizationHeader =
     activeWorkspace !== null && activeOrganizationId !== null;
@@ -342,6 +346,30 @@ export default function WorkspaceSwitcherMenu({
                   disabled={isBusy}
                   onSelect={selectWorkspace}
                 />
+              ))}
+            </>
+          ) : null}
+          {canUsePreprod ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                {tOrganizationSwitcher("networkHeading")}
+              </DropdownMenuLabel>
+              {([MAINNET, PREPROD] as const).map((option) => (
+                <DropdownMenuItem
+                  key={option}
+                  className="flex cursor-pointer items-center justify-between gap-2 py-2"
+                  disabled={isBusy}
+                  onSelect={() => selectNetwork(option)}
+                >
+                  <span>{tOrganizationSwitcher(option)}</span>
+                  <Check
+                    className={cn(
+                      "size-4",
+                      network === option ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                </DropdownMenuItem>
               ))}
             </>
           ) : null}

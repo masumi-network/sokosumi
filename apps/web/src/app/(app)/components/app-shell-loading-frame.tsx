@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 import { AppHeaderFallback } from "./app-header-fallback";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import {
+  APP_CONTENT_PREPROD_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
+  APP_MAIN_PREPROD_CHROME_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
@@ -24,9 +26,13 @@ const INSTANT_NAV_SHELL_FALLBACK_SESSION_ID = "instant-nav-shell-fallback";
 
 interface AppShellLoadingFrameProps {
   children: React.ReactNode;
+  isPreprod?: boolean;
 }
 
-export function AppShellLoadingFrame({ children }: AppShellLoadingFrameProps) {
+export function AppShellLoadingFrame({
+  children,
+  isPreprod = false,
+}: AppShellLoadingFrameProps) {
   return (
     <LiveChatRoomsProvider>
       <SidebarWorkspaceRow
@@ -47,20 +53,30 @@ export function AppShellLoadingFrame({ children }: AppShellLoadingFrameProps) {
       <AppSidebarFallback />
       <SidebarEdgeHandle />
       <div
-        className="flex min-w-0 flex-1 overflow-clip md:pt-16"
+        className={cn(
+          "flex min-w-0 flex-1 overflow-clip",
+          isPreprod ? APP_CONTENT_PREPROD_MD_PT_CLASS : "md:pt-16",
+        )}
         data-app-content
       >
         <div
           className="flex min-w-0 flex-1 flex-col overflow-clip"
           data-app-content-inner
         >
-          <AppHeaderFallback className="px-4 py-3 md:px-4 md:py-0" />
+          <AppHeaderFallback
+            className="px-4 py-3 md:px-4 md:py-0"
+            isPreprod={isPreprod}
+          />
           <main
             className={cn(
               "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] md:pt-4",
-              APP_MAIN_MOBILE_PT_CLASS,
-              APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-              APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+              isPreprod
+                ? APP_MAIN_PREPROD_CHROME_CLASS
+                : [
+                    APP_MAIN_MOBILE_PT_CLASS,
+                    APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+                    APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+                  ],
             )}
             data-app-main
           >

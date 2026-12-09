@@ -192,7 +192,10 @@
       "organizationSettings": "Einstellungen",
       "membersAndSettings": "Mitglieder",
       "roleAndMemberCount": "{role, select, owner {Eigentümer} admin {Admin} other {Mitglied}} · {count, plural, =1 {1 Mitglied} other {# Mitglieder}}",
-      "justYou": "Nur du"
+      "justYou": "Nur du",
+      "networkHeading": "Netzwerk",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -10055,6 +10058,13 @@
       "banner": "Du handelst als {name} ({email})",
       "exit": "Beenden",
       "stopError": "Impersonierung konnte nicht beendet werden."
+    },
+    "Network": {
+      "Strip": {
+        "message": "Preprod: Testdaten, nichts wird berechnet, kann zurückgesetzt werden",
+        "switchToMainnet": "Zu Mainnet wechseln",
+        "switchError": "Netzwerk konnte nicht gewechselt werden. Versuche es erneut."
+      }
     },
     "DesignMd": {
       "adHocDialogTitle": "Eine andere Marke verwenden",

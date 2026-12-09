@@ -51,6 +51,12 @@ export const APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS =
 export const APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS =
   "md:max-h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
 
+/** Preprod-only chrome offsets (2.5rem strip on md, up to 4rem wrapped on phone). */
+export const APP_CONTENT_PREPROD_MD_PT_CLASS =
+  "md:pt-[calc(4rem+2.5rem)]" as const;
+export const APP_MAIN_PREPROD_CHROME_CLASS =
+  "pt-[calc(9rem+env(safe-area-inset-top))] md:min-h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] md:max-h-[calc(100dvh-6.5rem-env(safe-area-inset-top))]" as const;
+
 /** Auth shell: keep ≥1.5rem (p-6) while clearing all four insets. */
 export const AUTH_SHELL_SAFE_AREA_PADDING_CLASS =
   "pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))]" as const;
