@@ -62,6 +62,8 @@ it.each(
 it("exits 1 immediately on a second stop request", async () => {
   const previousArgs = process.argv;
   const previousCode = process.exitCode;
+  const signals = ["SIGTERM", "SIGINT"] as const;
+  const counts = signals.map((signal) => process.listenerCount(signal));
   const on = vi.spyOn(process, "on");
   const exit = vi.spyOn(process, "exit").mockImplementation(() => {
     throw new Error("stopped immediately");
@@ -86,7 +88,13 @@ it("exits 1 immediately on a second stop request", async () => {
       "stopped immediately",
     );
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(signals.map((signal) => process.listenerCount(signal))).toEqual(
+      counts,
+    );
   } finally {
+    for (const [event, listener] of on.mock.calls)
+      if (signals.some((signal) => signal === event))
+        process.off(event, listener);
     process.argv = previousArgs;
     process.exitCode = previousCode;
     vi.restoreAllMocks();
@@ -94,3 +102,46 @@ it("exits 1 immediately on a second stop request", async () => {
     vi.resetModules();
   }
 }, 30_000);
+
+it.each([0, 1, 2, 75, "throw"] as const)(
+  "removes both stop listeners when the run ends with %s",
+  async (outcome) => {
+    const signals = ["SIGTERM", "SIGINT"] as const;
+    const counts = signals.map((signal) => process.listenerCount(signal));
+    const previousArgs = process.argv;
+    const previousCode = process.exitCode;
+    const on = vi.spyOn(process, "on");
+    const run = vi.fn(async () => {
+      expect(signals.map((signal) => process.listenerCount(signal))).toEqual(
+        counts.map((count) => count + 1),
+      );
+      if (outcome === "throw") throw new Error("deployment failed");
+      return outcome;
+    });
+    process.argv = [process.execPath, "migrate-deploy-network.ts"];
+    vi.resetModules();
+    vi.doMock("./rebind-preview.js", () => ({ runGuardedDeploy: run }));
+    try {
+      const entry = import("./migrate-deploy-network.js");
+      if (outcome === "throw")
+        await expect(entry).rejects.toThrow("deployment failed");
+      else {
+        await entry;
+        expect(process.exitCode).toBe(outcome);
+      }
+      expect(run).toHaveBeenCalledOnce();
+      expect(signals.map((signal) => process.listenerCount(signal))).toEqual(
+        counts,
+      );
+    } finally {
+      for (const [event, listener] of on.mock.calls)
+        if (signals.some((signal) => signal === event))
+          process.off(event, listener);
+      process.argv = previousArgs;
+      process.exitCode = previousCode;
+      vi.restoreAllMocks();
+      vi.doUnmock("./rebind-preview.js");
+      vi.resetModules();
+    }
+  },
+);

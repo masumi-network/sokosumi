@@ -14,6 +14,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import {
@@ -1139,6 +1140,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           options.signal?.addEventListener("abort", () => process.send("stopped"));
           let first = true;
           return run({ ...options, artifact: JSON.parse(process.env.TEST_ARTIFACT),
+            ...(process.env.TEST_REFUSED_PORT ? { delaysMs: [600_000] } : {}),
             child: async (args) => {
               if (first && process.env.TEST_REFUSED_PORT) {
                 first = false;
@@ -1227,6 +1229,10 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         const entry = await signalEntry({
           TEST_REFUSED_PORT: String(await freePort()),
         });
+        onTestFinished(async () => {
+          if (entry.child.exitCode === null && entry.child.signalCode === null)
+            await entry.cleanup();
+        });
         try {
           expect((await entry.message())[0]).toBe("backoff");
           entry.child.kill(signal);
@@ -1301,13 +1307,47 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           return result;
         });
         expect(await run({ signal: stop.signal })).toBe(1);
-        expect(lines).toContain("deployment outcome unknown");
+        expect(
+          lines.filter((line) => line === "deployment outcome unknown"),
+        ).toEqual(["deployment outcome unknown"]);
         expect(lines).toContain("step=shared status=applied");
         for (const role of ["mainnet", "preprod"] as const) {
           expect(lines).toContain(`step=${role} status=not-run`);
           expect(await applied(role)).toBe(false);
         }
         expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it(
+      "starts no child when stopped after opening the role checkpoint",
+      async () => {
+        await layout();
+        await history(createTable, null);
+        const stop = new AbortController();
+        const checkpoint = record.checkpoint;
+        vi.spyOn(record, "checkpoint").mockImplementation(async (...args) => {
+          const result = await checkpoint(...args);
+          if (args[2].role === "shared") stop.abort();
+          return result;
+        });
+        const child = vi.fn(async () => ({
+          code: 0,
+          signal: null,
+          output: "",
+          retryable: false,
+        }));
+        expect(await run({ signal: stop.signal, child })).toBe(1);
+        expect(child).not.toHaveBeenCalled();
+        expect(await checkpointRole()).toBe("shared");
+        expect(await applied("shared")).toBe(false);
+        expect(lines).toEqual([
+          "deployment outcome unknown",
+          "step=shared status=unknown",
+          "step=mainnet status=not-run",
+          "step=preprod status=not-run",
+        ]);
       },
       deadline,
     );
