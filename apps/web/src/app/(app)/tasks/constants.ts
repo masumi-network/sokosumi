@@ -14,6 +14,14 @@ export const TASKS_BOARD_MIN_HEIGHT_CLASS = "min-h-[calc(100dvh-9rem)]";
  */
 export const TASKS_BOARD_EDGE_ROW_CLASS = "flex h-8 shrink-0";
 
+/**
+ * Filters and view options beside the Tasks search field: 40px while the
+ * field is (below the `page-toolbar` container's `@2xl`), 32px with it after.
+ * The icon-only Filters trigger on a phone is a 40px square.
+ */
+export const TASKS_TOOLBAR_BUTTON_CLASS =
+  "h-10 max-sm:min-w-10 @2xl/page-toolbar:h-8";
+
 /** The row that holds the Tasks toolbar, on the board and in its loading shell. */
 export const TASKS_TOOLBAR_ROW_CLASS = "flex items-start gap-2";
 

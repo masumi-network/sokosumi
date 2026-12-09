@@ -7,7 +7,10 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { SIDEBAR_PROJECT_SCOPED_CLASS } from "@/components/ui/sidebar-classes";
-import { GlobalRail } from "./sidebar/components/global-rail.client";
+import {
+  GlobalRail,
+  MobileSidebarClose,
+} from "./sidebar/components/global-rail.client";
 import MenuItems from "./sidebar/components/menu-items";
 import { SidebarChatListSkeleton } from "./sidebar/components/sidebar-chat-list-skeleton";
 import { SidebarContextPanel } from "./sidebar/components/sidebar-context-panel";
@@ -31,7 +34,7 @@ export function AppSidebarFallback() {
       mobileTriggerId="app-sidebar-toggle"
       className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]"
     >
-      <SidebarWorkspaceRow mobile>
+      <SidebarWorkspaceRow mobile actions={<MobileSidebarClose />}>
         <WorkspaceSwitcherSkeleton placement="drawer" />
       </SidebarWorkspaceRow>
       <GlobalRail mobile />

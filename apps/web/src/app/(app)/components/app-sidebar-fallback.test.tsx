@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
+  MobileSidebarClose: () => null,
 }));
 
 vi.mock("next/navigation", () => ({
