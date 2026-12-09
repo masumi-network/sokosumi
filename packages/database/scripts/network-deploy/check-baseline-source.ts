@@ -16,6 +16,7 @@ export const sourceInputs = [
   "packages/database/scripts/split-network-layout.sh",
   "packages/database/scripts/network-deploy/baseline-generator.ts",
   "packages/database/scripts/network-rehearsal/catalog.ts",
+  "packages/database/scripts/network-rehearsal/checks.ts",
 ];
 
 export function git(root: string, args: string[]) {
@@ -43,7 +44,7 @@ export function checkBaselineSource(
   log: (line: string) => void,
 ) {
   const directory = join(root, baselineDirectory);
-  if (!existsSync(directory)) {
+  if (!existsSync(join(directory, "source.json"))) {
     log("no Network baselines committed");
     return 0;
   }

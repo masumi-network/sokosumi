@@ -189,6 +189,21 @@ it("refreshes both committed histories", async () => {
     ).toBe(`-- ${side}\n`);
 });
 
+it("leaves no empty target behind when the first run fails to move a history", async () => {
+  vi.mocked(generateBaselines).mockImplementation((_db, outDir, name) =>
+    writeHistories(outDir, name, ["shared"]),
+  );
+  await expect(regenerate()).rejects.toThrow("ENOENT");
+  await expect(readdir(join(root, baselineDirectory))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect(
+    (await readdir(join(root, "packages/database"))).filter((name) =>
+      name.startsWith(".regenerate-"),
+    ),
+  ).toEqual([]);
+});
+
 it("gives byte-equal output on a second run and keeps the first run's name", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-09T10:20:30Z") });
   await regenerate();
