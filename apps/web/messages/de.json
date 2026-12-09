@@ -9215,7 +9215,7 @@
           "taskX402PaymentBillingOwnerMismatch": "Eine Task-Zahlung hat eine widersprüchliche Abrechnungszuordnung. Kontaktiere den Support zur Korrektur und lösche deinen Account danach erneut."
         },
         "Links": {
-          "organizationMembers": "Organisationsmitglieder",
+          "organizationSettings": "Organisationseinstellungen",
           "jobs": "Jobs",
           "tasks": "Tasks"
         }
@@ -9878,7 +9878,8 @@
         "Deletion": {
           "title": "Organisation löschen",
           "description": "Entfernt diesen Workspace für alle darin. Andere Mitglieder, ein laufendes Abonnement und offene Arbeit blockieren das Löschen, bis sie weg sind."
-        }
+        },
+        "loading": "Organisationseinstellungen werden geladen…"
       }
     },
     "Agents": {
@@ -10129,7 +10130,12 @@
       "editBackToProfile": "Zurück zum Profil",
       "discardDialogTitle": "Änderungen verwerfen?",
       "discardDialogDescription": "Deine Bearbeitungen gehen verloren, wenn du ohne Speichern gehst.",
-      "discardConfirm": "Änderungen verwerfen"
+      "discardConfirm": "Änderungen verwerfen",
+      "editNoFileTitle": "Noch keine DESIGN.md",
+      "editNoFileDescription": "Erstelle oder lade eine im Profil hoch und bearbeite sie dann hier.",
+      "editNoAccessDescription": "Nur Inhaber und Admins dieser Organisation können ihre DESIGN.md bearbeiten.",
+      "editBackToHome": "Zur Startseite",
+      "editLoading": "DESIGN.md wird geladen…"
     },
     "Developer": {
       "title": "Entwickler",

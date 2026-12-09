@@ -9215,7 +9215,7 @@
           "taskX402PaymentBillingOwnerMismatch": "Un pago de tarea tiene una titularidad de facturación incoherente; contacta con soporte para repararlo y vuelve a eliminar tu cuenta."
         },
         "Links": {
-          "organizationMembers": "Miembros de la organización",
+          "organizationSettings": "Configuración de la organización",
           "jobs": "Jobs",
           "tasks": "Tareas"
         }
@@ -9878,7 +9878,8 @@
         "Deletion": {
           "title": "Eliminar organización",
           "description": "Elimina este espacio de trabajo para todos sus integrantes. Otros miembros, una suscripción activa y trabajo pendiente lo bloquean hasta que desaparezcan."
-        }
+        },
+        "loading": "Cargando la configuración de la organización…"
       }
     },
     "Agents": {
@@ -10129,7 +10130,12 @@
       "editBackToProfile": "Volver al perfil",
       "discardDialogTitle": "¿Descartar cambios?",
       "discardDialogDescription": "Perderás tus ediciones si sales sin guardar.",
-      "discardConfirm": "Descartar cambios"
+      "discardConfirm": "Descartar cambios",
+      "editNoFileTitle": "Aún no hay DESIGN.md",
+      "editNoFileDescription": "Genera o sube uno en el perfil y luego edítalo aquí.",
+      "editNoAccessDescription": "Solo los propietarios y administradores de esta organización pueden editar su DESIGN.md.",
+      "editBackToHome": "Ir al inicio",
+      "editLoading": "Cargando DESIGN.md…"
     },
     "Developer": {
       "title": "Desarrollador",
