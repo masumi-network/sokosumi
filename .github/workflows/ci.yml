@@ -145,10 +145,11 @@ jobs:
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
-  # them, and a failure in one does not hide the other. Migrations and the
-  # drift check come along, on a database that boots during checkout and
-  # Setup. Same `core` path filter and draft guard as `Test Core`.
-  # The rehearsal also needs this job when its own diff finds inputs or cannot confirm a skip.
+  # them, and a failure in one does not hide the other. The database is built
+  # from the two Network baselines while checkout and Setup run, so the suites
+  # run on the split layout. Same `core` path filter and draft guard as `Test Core`.
+  # The rehearsal gate below is kept for the rehearsal step, which this job
+  # no longer runs (it needs today's layout); it goes with the legacy tree.
   core-postgres:
     name: Test Core PostgreSQL
     needs: changes
@@ -158,9 +159,12 @@ jobs:
            needs.changes.outputs.skip-network-rehearsal != 'true') }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
-    env: &migrated-db
+    env: &baseline-db
       DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
       DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
+      DATABASE_SCHEMA_SHARED: shared
+      DATABASE_SCHEMA_MAINNET: mainnet
+      DATABASE_SCHEMA_PREPROD: preprod
       NODE_OPTIONS: --throw-deprecation
     steps:
       # A plain background container, not a `services:` entry: services
@@ -194,16 +198,24 @@ jobs:
         name: Wait for PostgreSQL
         run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
 
-      # Apply migrations so Calendar erasure also exercises the actual cascade
-      # and outbox triggers, which prisma db push does not install.
-      - &apply-migrations
-        name: Apply migrations to PostgreSQL
-        run: pnpm prisma:migrate:deploy
+      # The baselines install the cascade and outbox triggers Calendar erasure
+      # exercises, which prisma db push does not. The entry takes the URL of
+      # this throwaway container as its argument.
+      - &apply-baselines
+        name: Build the database from the Network baselines
+        run: pnpm --filter @sokosumi/database prisma:apply-baselines "postgresql://user:password@localhost:5432/sokosumi"
 
-      # Seconds, so it runs before the PostgreSQL suites. On drift it prints
-      # the SQL the next `prisma migrate dev` would generate and exits 2.
-      - name: Check Prisma schema matches migrations
-        run: pnpm prisma:check-drift
+      # `first-rule.postgres.test.ts` compares today's layout with the split
+      # one in one process, so it needs a database built from the legacy
+      # history. Goes with the legacy tree.
+      - &build-today-database
+        name: Build today's layout for the first-rule suite
+        env:
+          DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
+          DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi_today"
+        run: |
+          docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today'
+          pnpm prisma:migrate:deploy
 
       - &sample-postgres-locks
         name: Sample PostgreSQL locks while tests run
@@ -211,12 +223,6 @@ jobs:
           nohup bash scripts/ci/sample-postgres-locks.sh "$RUNNER_TEMP/postgres-locks.json" \
             docker exec -i postgres psql --username user --dbname postgres \
             > "$RUNNER_TEMP/postgres-lock-sampler.log" 2>&1 < /dev/null &
-
-      - name: Test the Network rehearsal harness against PostgreSQL
-        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.skip-network-rehearsal != 'true' }}
-        env:
-          NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
-        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts scripts/network-rehearsal/placement-destination.postgres.test.ts scripts/network-rehearsal/placement-bound.postgres.test.ts scripts/network-rehearsal/move-way-back.postgres.test.ts --passWithNoTests=false
 
       # The real replay: the legacy history and the committed Network
       # baselines are each deployed into a fresh database on this server. The
@@ -291,12 +297,17 @@ jobs:
       # copies the migrated database once per Vitest worker
       # (`apps/core/src/test/postgres-worker-databases.ts`), so the files
       # run in parallel, each worker on its own copy.
+      #
+      # Every file not on `apps/core/src/test/split-layout-pending.txt`, the
+      # same partition as `Test Core PostgreSQL split layout`.
       - name: Test against PostgreSQL
         # No `if: ${{ !cancelled() }}`: this job holds no unit suite whose
-        # failure it would have to report past, so a failed migration or drift
-        # check stops it here.
+        # failure it would have to report past, so a failed build of the
+        # database stops it here.
+        env: &split-layout
+          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
         run: |
-          RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
+          SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
             --passWithNoTests=false
 
@@ -317,9 +328,10 @@ jobs:
           fi
 
   # The same PostgreSQL suites on the new layout: one database, its tables in
-  # `shared`, `mainnet` and `preprod`, and Core given those three names. Beside
-  # `Test Core PostgreSQL`, which keeps today's layout (every name `public`),
-  # so neither waits on the other. Not a required check yet.
+  # `shared`, `mainnet` and `preprod`, and Core given those three names. Both
+  # this job and `Test Core PostgreSQL` now build it from the Network
+  # baselines; both names are required checks, so both stay until a cleanup
+  # after the window.
   #
   # Most files cannot pass here until Core reads each Network's tables through
   # that Network's client and raw SQL names its schema. They are listed, each
@@ -335,39 +347,21 @@ jobs:
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
-    env: *migrated-db
+    env: *baseline-db
     steps:
       - *start-postgres
       - *checkout
       - *setup
       - *build-core-dependencies
       - *wait-postgres
-      - *apply-migrations
-
-      # `first-rule.postgres.test.ts` compares today's layout with the split
-      # one in one process: it needs the migrated database as it is before the
-      # split, which the next step cannot give back.
-      - name: Copy the migrated database for the first-rule suite
-        run: docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today TEMPLATE sokosumi'
-
-      # Test only, never a production path. Runs psql and pg_dump in the
-      # container, whose versions match the server.
-      - name: Split the database into shared, mainnet and preprod
-        env:
-          PSQL: docker exec -i postgres psql
-          PG_DUMP: docker exec postgres pg_dump
-        run: packages/database/scripts/split-network-layout.sh "postgresql://user:password@localhost:5432/sokosumi"
-
+      - *apply-baselines
+      - *build-today-database
       - *sample-postgres-locks
 
       # Every file not on the pending list, as `Test Core PostgreSQL` runs
       # them: Vitest's exit code is the verdict.
       - name: Test against PostgreSQL on the split layout
-        env: &split-layout
-          DATABASE_SCHEMA_SHARED: shared
-          DATABASE_SCHEMA_MAINNET: mainnet
-          DATABASE_SCHEMA_PREPROD: preprod
-          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
+        env: *split-layout
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
@@ -651,8 +645,12 @@ jobs:
 
       - *wait-postgres
 
-      - name: Run Prisma Migrate
-        run: pnpm prisma:migrate:dev
+      - name: Build the database from the Network baselines
+        env:
+          DATABASE_SCHEMA_SHARED: shared
+          DATABASE_SCHEMA_MAINNET: mainnet
+          DATABASE_SCHEMA_PREPROD: preprod
+        run: pnpm --filter @sokosumi/database prisma:apply-baselines "postgresql://user:password@localhost:5432/sokosumi"
 
       - name: Run Build
         run: pnpm build

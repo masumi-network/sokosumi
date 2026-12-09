@@ -296,6 +296,7 @@ const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [
   "packages/database/scripts/baseline-reference/replay-fixture.ts -> packages/database/scripts/network-deploy/apply-baselines.ts",
 ];
 const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [
+  "packages/database/package.json#prisma:apply-baselines",
   "packages/database/package.json#prisma:deploy:network",
 ];
 

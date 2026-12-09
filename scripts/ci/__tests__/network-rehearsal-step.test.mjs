@@ -39,9 +39,10 @@ it("gates the rehearsal step on a confirmed skip and keeps the Core PostgreSQL j
     postgres,
     /^    name: Test Core PostgreSQL\n    needs: changes\n    if: >-\n      \$\{\{ !cancelled\(\) && !github\.event\.pull_request\.draft &&\n          \(needs\.changes\.result != 'success' \|\| needs\.changes\.outputs\.core != 'false' \|\|\n           needs\.changes\.outputs\.skip-network-rehearsal != 'true'\) \}\}\n/,
   );
-  assert.match(
+  // The harness clones today's layout; the job now builds the split layout.
+  assert.doesNotMatch(
     postgres,
-    /- name: Test the Network rehearsal harness against PostgreSQL\n        if: \$\{\{ needs\.changes\.result != 'success' \|\| needs\.changes\.outputs\.skip-network-rehearsal != 'true' \}\}/,
+    /network-rehearsal\/runner\.postgres\.test\.ts/,
   );
 });
 

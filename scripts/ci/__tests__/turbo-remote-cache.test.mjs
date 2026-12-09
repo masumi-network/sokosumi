@@ -407,9 +407,13 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["web", "Test Web"],
       ["core", "Test Core"],
       ["core-postgres", "Test Core PostgreSQL"],
+      ["core-postgres-split", "Test Core PostgreSQL split layout"],
       ["packages", "Test Packages"],
       ["cli", "Test CLI"],
       ["ci-config", "Test CI config"],
+      ["biome", "Biome"],
+      ["typecheck", "Typecheck"],
+      ["build", "Build"],
     ]) {
       const block = jobBlock(test, jobId);
       assert.match(block, new RegExp(`\\n    name: ${name}\\n`));

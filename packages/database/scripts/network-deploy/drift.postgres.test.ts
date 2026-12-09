@@ -83,21 +83,14 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     work = await mkdtemp(join(packageRoot, ".drift-"));
     const out = join(work, "baselines");
 
+    // A round trip: the reference is built from the committed baselines.
     ref = await create();
-    assert.equal(
-      command(prisma, ["migrate", "deploy", "--config", "prisma.config.ts"], {
-        ...process.env,
-        DATABASE_URL: ref.href,
-        DATABASE_URL_UNPOOLED: ref.href,
-      }).status,
-      0,
-      "legacy history",
-    );
-    assert.equal(
-      command("bash", ["scripts/split-network-layout.sh", ref.href]).status,
-      0,
-      "split reference",
-    );
+    deployAll(ref, join(packageRoot, "network-migrations"));
+    // The split layout the generator reads has no ledger in its schemas.
+    await withClient(ref, async (db) => {
+      for (const role of roles)
+        await db.query(`DROP TABLE ${quote(role)}._prisma_migrations`);
+    });
 
     await withClient(ref, (db) => generateBaselines(db, out, migration));
     fresh = await create();

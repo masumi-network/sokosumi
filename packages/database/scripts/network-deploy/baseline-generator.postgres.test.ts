@@ -158,21 +158,14 @@ describe.skipIf(!source)("Network baselines", () => {
   }
 
   async function reference() {
+    // A round trip: the reference is built from the committed baselines.
     const url = await create();
-    assert.equal(
-      command(prisma, ["migrate", "deploy", "--config", "prisma.config.ts"], {
-        ...process.env,
-        DATABASE_URL: url.href,
-        DATABASE_URL_UNPOOLED: url.href,
-      }).status,
-      0,
-      "legacy history",
-    );
-    assert.equal(
-      command("bash", ["scripts/split-network-layout.sh", url.href]).status,
-      0,
-      "split reference",
-    );
+    deployAll(url, join(packageRoot, "network-migrations"));
+    // The split layout the generator reads has no ledger in its schemas.
+    await withClient(url, async (db) => {
+      for (const role of roles)
+        await db.query(`DROP TABLE ${quote(role)}._prisma_migrations`);
+    });
     return url;
   }
 
