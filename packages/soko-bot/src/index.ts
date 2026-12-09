@@ -390,6 +390,7 @@ export {
   sokoBotPlanLoopUpdatePlanInputSchema,
   sokoBotPostChatInputSchema,
   sokoBotProvideJobInputSchema,
+  sokoBotQuoteX402ResourceInputSchema,
   sokoBotReadChatInputSchema,
   sokoBotReadContextInputSchema,
   sokoBotReadEmailInputSchema,

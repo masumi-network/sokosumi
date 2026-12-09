@@ -184,6 +184,13 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
         toolCallId: `tool-${randomUUID()}`,
         sessionId: "session",
       });
+    const quote = (body: unknown) =>
+      calls.quoteX402ResourceForBot(turn(), {
+        agentId,
+        resource: RESOURCE,
+        method: "POST",
+        body,
+      });
     const cleanup = async () => {
       config.SOKO_BOT_X402_DAILY_CREDITS = kept;
       config.SOKO_BOT_X402_WORKSPACE_IDS = enabled;
@@ -193,7 +200,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
         .job.deleteMany({ where: { creatorSokoBotId: bot.id } });
       await loaded.prisma.sokoBot.delete({ where: { id: bot.id } });
     };
-    return { agentId, person, call, cleanup };
+    return { agentId, person, call, quote, cleanup };
   }
 
   it(
@@ -224,6 +231,29 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
           );
           expect(paid).toHaveLength(1);
           expect(await world.debits()).toHaveLength(1);
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "quotes the price a call then charges, and pays nothing for the quote",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500);
+        try {
+          serveResource(outside.resource, () => demandOf());
+          outside.payX402.mockClear();
+          const quote = await bot.quote({ prompt: "price" });
+          expect(quote.quotedCredits).toBeGreaterThan(0);
+          expect(quote.dailyBudgetLeftCredits).toBe(500);
+          expect(quote.affordable).toBe(true);
+          expect(outside.payX402).not.toHaveBeenCalled();
+          expect(await world.debits()).toHaveLength(0);
+          const paid = await bot.call({ prompt: "price" });
+          expect(paid.chargedCredits).toBe(quote.quotedCredits);
         } finally {
           await bot.cleanup();
         }

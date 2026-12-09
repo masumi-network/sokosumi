@@ -45,6 +45,7 @@ import {
   findX402ReadySource,
   x402ChainNetwork,
 } from "@/lib/agent-catalog/x402";
+import { getBalance } from "@/lib/credits/balance";
 import { chargesCredits } from "@/lib/credits/policy";
 import {
   type NetworkScope,
@@ -285,11 +286,32 @@ export async function hireX402Job(
   }
 }
 
-async function hireAdmitted(
-  input: HireX402JobInput,
-  idempotencyKey: string,
-  billed: BilledParty,
-): Promise<HireX402JobResult> {
+/** The hire input a quote needs: no key, no Creator, no cap. */
+export type X402QuoteInput = Pick<
+  HireX402JobInput,
+  "catalogScope" | "agentId" | "owner" | "taskId" | "paymentScope" | "authorize"
+> & {
+  request: Pick<
+    CreateX402JobRequest,
+    "resource" | "method" | "query" | "body" | "projectId"
+  >;
+};
+
+export interface X402Quote {
+  /** The 402's price in credits, as a hire would charge it now. */
+  quotedCredits: number;
+  /** DYNAMIC: the seller may name another price for the next 402. */
+  pricingType: "FIXED" | "DYNAMIC";
+  /** What the payer could spend now, in credits. */
+  balanceCredits: number;
+}
+
+/**
+ * Steps 2 to 6 of a hire: the listing gates, the payer's floor, the unpaid
+ * call, the demand checked against the registered sources, and its price.
+ * Signs and charges nothing.
+ */
+async function priceHire(input: X402QuoteInput, billed: BilledParty) {
   const { catalogScope, agentId, request, owner } = input;
 
   // 2. The agent, its listing gates and the requested resource.
@@ -343,7 +365,7 @@ async function hireAdmitted(
 
   // 3. The payer's scope and a balance floor, before any outbound call.
   const sourceNetwork = x402ChainNetwork(resourceSources[0]?.network ?? "");
-  let scope = await input.paymentScope(
+  const scope = await input.paymentScope(
     sourceNetwork,
     billed,
     catalogScope.sharedDb,
@@ -387,7 +409,7 @@ async function hireAdmitted(
     throw unprocessableEntity("Only the exact x402 scheme is supported");
   }
 
-  // 6. The price and the caller's cap.
+  // 6. The price.
   const readySource = findX402ReadySource(
     demand.caip2Network,
     demand.asset,
@@ -403,6 +425,74 @@ async function hireAdmitted(
     creditCosts,
   );
   const quotedCredits = convertCentsToCredits(cents);
+  return {
+    payer,
+    listed,
+    resource,
+    call,
+    normalization,
+    normalized,
+    demand,
+    readySource,
+    cents,
+    quotedCredits,
+    scope,
+    sourceNetwork,
+  };
+}
+
+/**
+ * The price a hire of this resource would charge now, in credits. Runs the
+ * hire's checks up to the price and stops before signing: nothing is paid,
+ * charged or stored. The seller sees one unpaid request.
+ */
+export async function quoteX402Job(input: X402QuoteInput): Promise<X402Quote> {
+  const billed = {
+    userId: input.owner.ownerId,
+    organizationId: input.owner.organizationId,
+  };
+  const release = await admitHire(billed);
+  try {
+    const priced = await priceHire(input, billed);
+    const balance = await getBalance(
+      priced.scope,
+      input.owner.ownerId,
+      input.owner.organizationId,
+      prisma,
+      { projectId: priced.payer.projectId },
+    );
+    return {
+      quotedCredits: priced.quotedCredits,
+      pricingType: priced.demand.pricingType,
+      balanceCredits: convertCentsToCredits(balance),
+    };
+  } finally {
+    release();
+  }
+}
+
+async function hireAdmitted(
+  input: HireX402JobInput,
+  idempotencyKey: string,
+  billed: BilledParty,
+): Promise<HireX402JobResult> {
+  const { catalogScope, agentId, request, owner } = input;
+  const {
+    payer,
+    listed,
+    resource,
+    call,
+    normalization,
+    normalized,
+    demand,
+    readySource,
+    cents,
+    quotedCredits,
+    sourceNetwork,
+    scope: pricedScope,
+  } = await priceHire(input, billed);
+  const { projectId } = payer;
+  let scope = pricedScope;
   if (
     demand.pricingType === PricingType.DYNAMIC &&
     request.maxCredits === undefined
