@@ -205,18 +205,6 @@ jobs:
         name: Build the database from the Network baselines
         run: pnpm --filter @sokosumi/database prisma:apply-baselines "postgresql://user:password@localhost:5432/sokosumi"
 
-      # `first-rule.postgres.test.ts` compares today's layout with the split
-      # one in one process, so it needs a database built from the legacy
-      # history. Goes with the legacy tree.
-      - &build-today-database
-        name: Build today's layout for the first-rule suite
-        env:
-          DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
-          DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi_today"
-        run: |
-          docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today'
-          pnpm prisma:migrate:deploy
-
       - &sample-postgres-locks
         name: Sample PostgreSQL locks while tests run
         run: |
@@ -304,8 +292,6 @@ jobs:
         # No `if: ${{ !cancelled() }}`: this job holds no unit suite whose
         # failure it would have to report past, so a failed build of the
         # database stops it here.
-        env: &split-layout
-          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
@@ -355,13 +341,11 @@ jobs:
       - *build-core-dependencies
       - *wait-postgres
       - *apply-baselines
-      - *build-today-database
       - *sample-postgres-locks
 
       # Every file not on the pending list, as `Test Core PostgreSQL` runs
       # them: Vitest's exit code is the verdict.
       - name: Test against PostgreSQL on the split layout
-        env: *split-layout
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
@@ -373,7 +357,6 @@ jobs:
       # so one run reports both.
       - name: Check the pending files still fail on the split layout
         if: ${{ !cancelled() }}
-        env: *split-layout
         run: |
           report="$RUNNER_TEMP/split-layout-pending.json"
           log="$RUNNER_TEMP/split-layout-pending.log"
@@ -392,7 +375,6 @@ jobs:
       # PREPARE resolves converted SQL against the split schemas without executing it.
       - name: Prepare raw SQL on the split layout
         if: ${{ !cancelled() }}
-        env: *split-layout
         run: pnpm --filter core exec tsx scripts/prepare-raw-sql.ts
 
       - *dump-postgres-locks

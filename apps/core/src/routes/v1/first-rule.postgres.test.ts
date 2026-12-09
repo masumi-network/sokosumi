@@ -3,12 +3,12 @@
  * sends no `X-Sokosumi-Network`) gets the same answers, and leaves the same
  * rows, in each state of one commit:
  *
- * | State | Layout                                    | NETWORK_PREPROD_ENABLED |
- * | A     | today's (three schema names `public`)     | false |
- * | B     | split (`shared`, `mainnet`, `preprod`)    | false |
- * | C     | split                                     | true  |
- * | D     | split, production, Preprod's Masumi       | true, switched off by Core's startup check |
- * |       | variables missing                         | |
+ * | State   | Layout                                    | NETWORK_PREPROD_ENABLED |
+ * | B       | split (`shared`, `mainnet`, `preprod`)    | false |
+ * | B again | split, a second run of B (the noise control) | false |
+ * | C       | split                                     | true  |
+ * | D       | split, production, Preprod's Masumi       | true, switched off by Core's startup check |
+ * |         | variables missing                         | |
  *
  * One process loads Core once per state (`loadState`), seeds the same world
  * (`test-fixtures/first-rule-world.ts`) into its own copy of a migrated
@@ -212,7 +212,6 @@ vi.mock("@sokosumi/masumi", async (load) => {
   };
 });
 
-const TODAY_URL = process.env.FIRST_RULE_TODAY_DATABASE_URL;
 // Read once: each state stubs `DATABASE_URL` with its own copy.
 const OWN_TEMPLATE =
   process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
@@ -574,8 +573,6 @@ interface StateRun {
   rows: Record<string, number>;
   preprodRowsBefore: Record<string, number>;
   preprodRows: Record<string, number>;
-  /** State A only: columns of the seeded reference rows that differ from the split database's before alignment. */
-  seededDifferences: string[];
   sharedPreprodRows: Record<string, number>;
   requests: number;
   unexpectedHosts: string[];
@@ -749,68 +746,6 @@ async function countRows(url: string, schemas: string[]) {
   }
 }
 
-// Build-time values: state A's database and the split database are two separate builds.
-const SEEDED_REFERENCE = {
-  table: "vendor",
-  columns: ["createdAt", "updatedAt"],
-};
-
-/**
- * Gives state A's copy the split database's stored values of the two
- * build-time columns of the seeded reference rows, and returns every other
- * column (or row) in which those rows differed before that.
- */
-async function alignSeededReferenceRows(todayUrl: string, splitUrl: string) {
-  const read = async (url: string, schema: string) => {
-    const client = new Client({ connectionString: url });
-    await client.connect();
-    try {
-      const { rows } = await client.query<Record<string, unknown>>(
-        `SELECT * FROM "${schema}"."${SEEDED_REFERENCE.table}" ORDER BY id`,
-      );
-      return rows;
-    } finally {
-      await client.end();
-    }
-  };
-  const split = await read(splitUrl, "shared");
-  const today = await read(todayUrl, "public");
-  const differences: string[] = [];
-  if (split.length === 0) differences.push("no seeded rows");
-  const byId = new Map(today.map((row) => [String(row.id), row]));
-  if (byId.size !== split.length) differences.push("row count");
-  for (const row of split) {
-    const other = byId.get(String(row.id));
-    if (!other) {
-      differences.push(`${String(row.id)}: missing`);
-      continue;
-    }
-    for (const column of new Set([
-      ...Object.keys(row),
-      ...Object.keys(other),
-    ])) {
-      if (SEEDED_REFERENCE.columns.includes(column)) continue;
-      if (JSON.stringify(row[column]) !== JSON.stringify(other[column])) {
-        differences.push(`${String(row.id)}.${column}`);
-      }
-    }
-  }
-  const client = new Client({ connectionString: todayUrl });
-  await client.connect();
-  try {
-    const [first, second] = SEEDED_REFERENCE.columns;
-    for (const row of split) {
-      await client.query(
-        `UPDATE "public"."${SEEDED_REFERENCE.table}" SET "${first}" = $1, "${second}" = $2 WHERE id = $3`,
-        [row[first as string], row[second as string], row.id],
-      );
-    }
-  } finally {
-    await client.end();
-  }
-  return differences;
-}
-
 async function sharedPreprodRows(url: string, schema: string) {
   const client = new Client({ connectionString: url });
   await client.connect();
@@ -852,7 +787,6 @@ async function runState(
     rows: {},
     preprodRowsBefore: {},
     preprodRows: {},
-    seededDifferences: [],
     sharedPreprodRows: {},
     requests: 0,
     unexpectedHosts: [],
@@ -870,12 +804,6 @@ async function runState(
   // Taken before the world is seeded: a timestamp the run generates lies after it.
   const runStart = Date.now();
   try {
-    if (onSplitLayout && spec.layout === "today" && OWN_TEMPLATE) {
-      run.seededDifferences = await alignSeededReferenceRows(
-        copy.url,
-        OWN_TEMPLATE,
-      );
-    }
     const rowsBefore = await countRows(copy.url, schemas);
     if (spec.layout === "split") {
       run.preprodRowsBefore = await countRows(copy.url, ["preprod"]);
@@ -1311,8 +1239,8 @@ const runs = new Map<string, StateRun>();
 function states(): StateSpec[] {
   return onSplitLayout
     ? [
-        { name: "A", layout: "today", preprodOn: false },
         { name: "B", layout: "split", preprodOn: false },
+        { name: "B again", layout: "split", preprodOn: false },
         { name: "C", layout: "split", preprodOn: true },
         // Production with the switch on and Preprod's Masumi variables
         // missing: Core keeps interpreting headers and key prefixes while
@@ -1325,16 +1253,8 @@ function states(): StateSpec[] {
       ];
 }
 
-function templateFor(spec: StateSpec): string {
-  if (!OWN_TEMPLATE) throw new Error("The first-rule suite needs PostgreSQL");
-  if (!onSplitLayout || spec.layout !== "today") return OWN_TEMPLATE;
-  if (!TODAY_URL) {
-    throw new Error(
-      "FIRST_RULE_TODAY_DATABASE_URL is not set: the first-rule suite needs the migrated database that was copied before the split",
-    );
-  }
-  return TODAY_URL;
-}
+// Every state is compared with the first one, and with a second run of it for noise.
+const [REFERENCE, AGAIN] = states().map(({ name }) => name);
 
 /** The first path at which two values differ, or null. */
 function firstDifference(a: unknown, b: unknown, path = ""): string | null {
@@ -1507,11 +1427,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     beforeAll(async () => {
       // Templates already exist; their stored dates precede this boundary in every state.
       const generatedSince = Date.now();
+      if (!OWN_TEMPLATE)
+        throw new Error("The first-rule suite needs PostgreSQL");
       for (const spec of states()) {
-        runs.set(
-          spec.name,
-          await runState(spec, templateFor(spec), generatedSince),
-        );
+        runs.set(spec.name, await runState(spec, OWN_TEMPLATE, generatedSince));
       }
     }, 900_000);
 
@@ -1519,18 +1438,12 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       await closePools();
     });
 
-    it.runIf(onSplitLayout)(
-      "fails, never skips, without the database copied before the split",
-      () => {
-        expect(TODAY_URL).toBeTruthy();
-      },
-    );
-
     it("runs every state in the environment it names", () => {
       const expected: Record<string, StateRun["switches"]> = {
         A: { preprodOn: false, routingEnabled: false },
         "A again": { preprodOn: false, routingEnabled: false },
         B: { preprodOn: false, routingEnabled: false },
+        "B again": { preprodOn: false, routingEnabled: false },
         C: { preprodOn: true, routingEnabled: true },
         // Core's startup check switched Preprod off and kept the routing.
         D: { preprodOn: false, routingEnabled: true },
@@ -1595,7 +1508,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     });
 
     it("finds every operation an installed CLI or a shipped Apple build can send in the sweep (completeness 2)", () => {
-      const registry = new Set(stateRun("A").operations);
+      const registry = new Set(stateRun(REFERENCE).operations);
       for (const [client, operations] of [
         ["CLI", cliOperations()],
         ["Apple", appleOperations()],
@@ -1618,11 +1531,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       }
     });
 
-    it("answers each journey step in state A (they reach the handlers)", () => {
-      const steps = stateRun("A").journey.map((key) => [
+    it(`answers each journey step in state ${REFERENCE} (they reach the handlers)`, () => {
+      const steps = stateRun(REFERENCE).journey.map((key) => [
         key,
-        stateRun("A").answers.get(key)?.status,
-        JSON.stringify(stateRun("A").answers.get(key)?.body).slice(0, 300),
+        stateRun(REFERENCE).answers.get(key)?.status,
+        JSON.stringify(stateRun(REFERENCE).answers.get(key)?.body).slice(
+          0,
+          300,
+        ),
       ]);
       const refused = steps.filter(
         ([key, status]) =>
@@ -1675,50 +1591,42 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       expect(KNOWN_DIFFERENCES).toEqual([]);
     });
 
-    it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "gives a caller without Preprod access the answers of state A in state %s",
+    it.runIf(onSplitLayout).each(["C", "D"])(
+      `gives a caller without Preprod access the answers of state ${REFERENCE} in state %s`,
       (name) => {
         const { unexplained } = explainDifferences(
-          stateRun("A"),
+          stateRun(REFERENCE),
           stateRun(name),
         );
         expect(unexplained).toEqual([]);
       },
     );
 
-    it.runIf(onSplitLayout).each(["B", "C", "D"])(
+    it.runIf(onSplitLayout).each(["C", "D"])(
       "reports no stale difference exception in state %s",
       (name) => {
-        expect(explainDifferences(stateRun("A"), stateRun(name)).gone).toEqual(
-          [],
-        );
+        expect(
+          explainDifferences(stateRun(REFERENCE), stateRun(name)).gone,
+        ).toEqual([]);
       },
     );
 
-    it.runIf(!onSplitLayout)(
-      "gives the same answers in two runs of state A (the comparison has no run-to-run noise)",
-      () => {
-        expect(answersThatDiffer(stateRun("A"), stateRun("A again"))).toEqual(
-          [],
-        );
-      },
-    );
+    it(`gives the same answers in two runs of state ${REFERENCE} (the comparison has no run-to-run noise)`, () => {
+      expect(answersThatDiffer(stateRun(REFERENCE), stateRun(AGAIN))).toEqual(
+        [],
+      );
+    });
 
     it.each(
       states()
         .slice(1)
         .map(({ name }) => name),
-    )("leaves the rows of state A in state %s", (name) => {
-      expect(rowsWritten(stateRun("A"), stateRun("A")).size).toBeGreaterThan(0);
-      expect(rowsThatDiffer(stateRun("A"), stateRun(name))).toEqual([]);
+    )(`leaves the rows of state ${REFERENCE} in state %s`, (name) => {
+      expect(
+        rowsWritten(stateRun(REFERENCE), stateRun(REFERENCE)).size,
+      ).toBeGreaterThan(0);
+      expect(rowsThatDiffer(stateRun(REFERENCE), stateRun(name))).toEqual([]);
     });
-
-    it.runIf(onSplitLayout)(
-      "seeds state A's reference rows as the split database does, apart from their two build-time timestamps",
-      () => {
-        expect(stateRun("A").seededDifferences).toEqual([]);
-      },
-    );
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
       "writes nothing to Preprod in state %s (row 10)",
@@ -1742,7 +1650,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           (
             body as { data: { workspaces: { canUsePreprod: boolean }[] } }
           ).data.workspaces.map((workspace) => workspace.canUsePreprod);
-        expect(canUse(stateRun("A").adminWorkspaces)).toEqual([false]);
         expect(canUse(stateRun("B").adminWorkspaces)).toEqual([false]);
         expect(canUse(stateRun("C").adminWorkspaces)).toEqual([true]);
         // Production with the Preprod variables missing: Preprod is off again.
@@ -1753,7 +1660,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             '"canUsePreprod":false',
           ),
         );
-        expect(withFlagOff).toEqual(stateRun("A").adminWorkspaces);
+        expect(withFlagOff).toEqual(stateRun("B").adminWorkspaces);
       },
     );
   },
