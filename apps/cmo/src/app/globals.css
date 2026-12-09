@@ -5967,8 +5967,11 @@ button.week-more {
       line-height: 16px;
     }
 
-    /* Picked, today's cell takes the panel's tint and the flag turns Iris. */
+    /* Picked, today's cell takes the panel's tint and the flag turns Iris.
+       It keeps the flag's corner, not the narrow pill's round one. */
     .week-today:has(> button.week-date[aria-expanded="true"]) .week-label {
+      border-radius: 0;
+      border-end-start-radius: var(--radius);
       background: var(--primary);
       color: var(--primary-foreground);
     }
