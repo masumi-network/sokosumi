@@ -118,19 +118,19 @@ up() {
   # Pin both DATABASE_URL and DATABASE_URL_UNPOOLED (prisma.config.ts and
   # seed-auth-fixtures.mjs prefer DATABASE_URL_UNPOOLED) so migrate and seed
   # only ever target the local PGlite endpoint.
-  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
-    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+  # The empty database is built from the Network baselines; the entry, the seed and Core read the split names.
+  local split=(DATABASE_SCHEMA_SHARED=shared DATABASE_SCHEMA_MAINNET=mainnet DATABASE_SCHEMA_PREPROD=preprod NETWORK_PREPROD_ENABLED=)
+  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" "${split[@]}" \
     VERCEL= VERCEL_ENV= \
-    pnpm prisma:migrate:deploy >"$STATE/migrate.log" 2>&1 || { tail -20 "$STATE/migrate.log" >&2; exit 1; }
-  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
-    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    pnpm --filter @sokosumi/database prisma:apply-baselines "$DB_URL" >"$STATE/migrate.log" 2>&1 ||
+    { tail -20 "$STATE/migrate.log" >&2; echo "To start fresh: local-stack down, then local-stack up." >&2; exit 1; }
+  env DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" "${split[@]}" \
     CLOUD_AGENT_DB_FORCE=1 CLOUD_AGENT_DB_SKIP_FIXTURES=0 \
     pnpm agent-db:seed-auth --local-only >"$STATE/seed.log" 2>&1 || { tail -20 "$STATE/seed.log" >&2; exit 1; }
   echo "seeded auth fixtures (alice/bob/admin/zero @sokosumi.test)"
   # Process env wins over .env, so the checked-in-shaped .env files stay untouched.
   start core env NODE_OPTIONS="--require $PGLITE_HOME/pg-single-connection.cjs" VERIFY_PG_FROM="$REPO_ROOT/apps/core" \
-    DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" \
-    DATABASE_SCHEMA_SHARED= DATABASE_SCHEMA_MAINNET= DATABASE_SCHEMA_PREPROD= NETWORK_PREPROD_ENABLED= \
+    DATABASE_URL="$DB_URL" DATABASE_URL_UNPOOLED="$DB_URL" "${split[@]}" \
     PORT="$CORE_PORT" WEB_APP_BASE_URL="$WEB_URL" \
     BETTER_AUTH_URL="$CORE_URL" BETTER_AUTH_COOKIE_DOMAIN= pnpm --filter @sokosumi/core dev
   wait_for core 180 http_ready "$CORE_URL/v1/openapi.json"

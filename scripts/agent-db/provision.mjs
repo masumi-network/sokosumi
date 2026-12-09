@@ -158,31 +158,23 @@ export function runMigrations(urls, spawn = spawnSync, parentDigest) {
   }
 
   log("Applying pending Prisma migrations");
-  const args = parentDigest
-    ? [
-        "exec",
-        "tsx",
-        "packages/database/scripts/network-deploy/migrate-deploy-network.ts",
-      ]
-    : ["prisma:migrate:deploy"];
+  const args = [
+    "exec",
+    "tsx",
+    "packages/database/scripts/network-deploy/migrate-deploy-network.ts",
+  ];
   const result = spawn("pnpm", args, {
     cwd: REPO_ROOT,
-    env: parentDigest
-      ? {
-          DATABASE_URL: urls.databaseUrl,
-          DATABASE_URL_UNPOOLED: urls.databaseUrlUnpooled,
-          DATABASE_SCHEMA_SHARED: "shared",
-          DATABASE_SCHEMA_MAINNET: "mainnet",
-          DATABASE_SCHEMA_PREPROD: "preprod",
-          NETWORK_PREPROD_ENABLED: "false",
-          NETWORK_PREVIEW_PARENT_DIGEST: parentDigest,
-          PATH: process.env.PATH,
-        }
-      : {
-          ...process.env,
-          DATABASE_URL: urls.databaseUrl,
-          DATABASE_URL_UNPOOLED: urls.databaseUrlUnpooled,
-        },
+    env: {
+      DATABASE_URL: urls.databaseUrl,
+      DATABASE_URL_UNPOOLED: urls.databaseUrlUnpooled,
+      DATABASE_SCHEMA_SHARED: "shared",
+      DATABASE_SCHEMA_MAINNET: "mainnet",
+      DATABASE_SCHEMA_PREPROD: "preprod",
+      NETWORK_PREPROD_ENABLED: "false",
+      NETWORK_PREVIEW_PARENT_DIGEST: parentDigest,
+      PATH: process.env.PATH,
+    },
     stdio: "inherit",
     shell: false,
   });
@@ -229,27 +221,26 @@ export async function main() {
   try {
     const { branchId, reused, urls, databaseUrlUnpooledHost } =
       await provisionAgentBranch(config, branchName);
-    let parentDigest;
-    if (
-      process.env.CLOUD_AGENT_DB_SKIP_MIGRATE !== "1" &&
-      (await branchPlaced(urls.databaseUrlUnpooled))
-    ) {
-      await access(
-        path.join(
-          REPO_ROOT,
-          "packages/database/network-migrations/source.json",
-        ),
-      ).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-        throw new Error(
-          "this Neon branch is a copy of production after the Network switch, and this checkout is older than the switch. Merge origin/main once the switch has merged, then run pnpm db:down --force and pnpm db:up. Until then, use the local database.",
-        );
-      });
-      const parent = await resolveParentBranch(config, isAgentBranchName);
-      parentDigest = previewParentDigest(
-        await readWriteEndpointHost(config, parent),
+    // A branch copied before the Network switch holds the old layout, which nothing on this checkout builds on.
+    if (!(await branchPlaced(urls.databaseUrlUnpooled))) {
+      throw new Error(
+        "this Neon branch is a copy from before the Network switch. For an agent database run pnpm db:down --force, then pnpm db:up.",
       );
     }
+    await access(
+      path.join(REPO_ROOT, "packages/database/network-migrations/source.json"),
+    ).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      throw new Error(
+        "this Neon branch is a copy of production after the Network switch, and this checkout is older than the switch. Merge origin/main once the switch has merged, then run pnpm db:down --force and pnpm db:up. Until then, use the local database.",
+      );
+    });
+    const parentDigest = previewParentDigest(
+      await readWriteEndpointHost(
+        config,
+        await resolveParentBranch(config, isAgentBranchName),
+      ),
+    );
 
     const state = {
       agentId,

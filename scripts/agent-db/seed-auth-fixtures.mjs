@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NETWORK_TO_SHARED_KEYS } from "../../apps/core/src/lib/db/crossing-keys.ts";
-import { readState, readUrlsFile } from "./apply-env.mjs";
+import { readState } from "./apply-env.mjs";
 import { assertAgentFixtureSafety } from "./assert-agent-database.mjs";
 import {
   AUTH_FIXTURES,
@@ -33,64 +33,14 @@ const { v7: uuidv7 } = await importFromCore("uuid");
 
 const ZERO_WORKSPACE_RESET_SAVEPOINT = "zero_workspace_reset";
 
-/** Core validates the layout once before the seed connects. */
-async function parseLayout(env) {
-  const { networkLayoutSchema } = await import(
-    "../../apps/core/src/config/network-layout.ts"
-  );
-  const layout = networkLayoutSchema.safeParse(env);
-  if (!layout.success) {
-    throw new Error(
-      `Auth fixtures blocked: ${layout.error.issues
-        .map((issue) => [issue.path.join("."), issue.message].join(" "))
-        .join("; ")
-        .trim()}`,
-    );
-  }
-  return layout.data;
-}
-
-/** @param {Awaited<ReturnType<typeof parseLayout>>} layout @returns {SharedTable} */
-function sharedTableOf(layout) {
-  return (table) => `"${layout.DATABASE_SCHEMA_SHARED}"."${table}"`;
-}
-
-/** Each Network's schema once: one name on today's layout, two on the split. */
-function networkSchemasOf(layout) {
-  return [
-    ...new Set([
-      layout.DATABASE_SCHEMA_MAINNET,
-      layout.DATABASE_SCHEMA_PREPROD,
-    ]),
-  ];
-}
-
 /**
- * Names the shared tables of one layout with their schema,
- * `"<schema>"."<table>"`, as `sharedTable` of `@sokosumi/database/sql-tables`
- * does (plain Node cannot import that module: it needs the generated client).
- * The layout is read once, before any query, by Core's own parser, so a
- * layout Core refuses stops the seed: a name that is no schema name, a
- * PostgreSQL system schema, or only some of the three names set.
- *
- * @param {Record<string, string | undefined>} env The `DATABASE_SCHEMA_*` variables
- *   and `NETWORK_PREPROD_ENABLED`; blank or missing is `public` and off.
- * @returns {Promise<SharedTable>}
+ * Agent and local databases are built on the split layout only. Names a
+ * shared table as `sharedTable` of `@sokosumi/database/sql-tables` does
+ * (plain Node cannot import that module: it needs the generated client).
+ * @type {SharedTable}
  */
-export async function sharedTableFor(env) {
-  return sharedTableOf(await parseLayout(env));
-}
-
-/**
- * The distinct schema names of the two Networks, from the same parse as
- * `sharedTableFor`.
- *
- * @param {Record<string, string | undefined>} env
- * @returns {Promise<string[]>}
- */
-export async function networkSchemasFor(env) {
-  return networkSchemasOf(await parseLayout(env));
-}
+const sharedTable = (table) => `"shared"."${table}"`;
+const networkSchemas = ["mainnet", "preprod"];
 
 /**
  * @typedef {(table: "account" | "member" | "organization" | "preprod_access_change" | "project" | "session" | "soko_bot" | "user" | "workspace") => string} SharedTable
@@ -492,32 +442,21 @@ async function upsertFixtureOrganization(
 }
 
 /**
- * The database to seed and the variables that name its layout. The two come
- * from the same place: a provisioned agent branch is migrated on today's
- * layout (all `public`), so schema names exported in the shell describe
- * another database. That is the URL the provisioner passes, and the URL
- * `with-db.mjs` puts into the environment from the provisioned URLs file. Any
- * other URL from the environment takes its layout from the environment.
+ * The database to seed: the URL the caller passes (the provisioner), else the
+ * environment's, which `with-db.mjs` sets from the provisioned URLs file.
  *
  * @param {string | undefined} passedUrl
  * @param {Record<string, string | undefined>} env
- * @param {{ databaseUrl: string, databaseUrlUnpooled: string } | null} provisioned
- * @returns {{ databaseUrl: string, layoutEnv: Record<string, string | undefined> }}
+ * @returns {{ databaseUrl: string }}
  */
-export function seedDatabase(passedUrl, env, provisioned) {
-  const passed = passedUrl?.trim();
-  const databaseUrl =
-    passed ||
-    env.DATABASE_URL_UNPOOLED?.trim() ||
-    env.DATABASE_URL?.trim() ||
-    "";
-  const isProvisioned =
-    Boolean(passed) ||
-    (databaseUrl !== "" &&
-      [provisioned?.databaseUrl, provisioned?.databaseUrlUnpooled].includes(
-        databaseUrl,
-      ));
-  return { databaseUrl, layoutEnv: isProvisioned ? {} : env };
+export function seedDatabase(passedUrl, env) {
+  return {
+    databaseUrl:
+      passedUrl?.trim() ||
+      env.DATABASE_URL_UNPOOLED?.trim() ||
+      env.DATABASE_URL?.trim() ||
+      "",
+  };
 }
 
 /**
@@ -534,11 +473,7 @@ export async function seedAuthFixtures(options = {}) {
   }
 
   const state = options.localOnly ? null : await readState(REPO_ROOT);
-  const { databaseUrl, layoutEnv } = seedDatabase(
-    options.databaseUrl,
-    process.env,
-    options.localOnly ? null : await readUrlsFile(REPO_ROOT),
-  );
+  const { databaseUrl } = seedDatabase(options.databaseUrl, process.env);
   const force =
     options.force === true || process.env.CLOUD_AGENT_DB_FORCE === "1";
 
@@ -554,9 +489,6 @@ export async function seedAuthFixtures(options = {}) {
       "Auth fixtures blocked: no admin fixture to record Preprod access changes as",
     );
   }
-  const layout = await parseLayout(layoutEnv);
-  const sharedTable = sharedTableOf(layout);
-  const networkSchemas = networkSchemasOf(layout);
 
   const [{ hashPassword }, { default: pg }] = await Promise.all([
     importFromCore("better-auth/crypto"),
