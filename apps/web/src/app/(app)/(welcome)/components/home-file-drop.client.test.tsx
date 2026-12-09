@@ -32,11 +32,18 @@ vi.mock("@/app/drive/tables/table-create-dialog", () => ({
   TableCreateDialog: ({
     sourceFile,
     workspaceId,
+    attachment,
   }: {
     sourceFile: { url: string; name: string; kind: string };
     workspaceId: string | null;
+    attachment?: boolean;
   }) => (
-    <button type="button" data-url={sourceFile.url} data-ws={workspaceId}>
+    <button
+      type="button"
+      data-url={sourceFile.url}
+      data-ws={workspaceId}
+      data-labelled={String(Boolean(attachment))}
+    >
       table {sourceFile.kind}
     </button>
   ),
@@ -95,6 +102,8 @@ describe("HomeFileDrop", () => {
       scope: "org",
       organizationId: "o1",
     });
+    // Its label shows on phones too.
+    expect(table.dataset.labelled).toBe("true");
     expect(table.dataset.url).toBe(
       "/api/drive/files/r1/content?scope=org&organizationId=o1",
     );

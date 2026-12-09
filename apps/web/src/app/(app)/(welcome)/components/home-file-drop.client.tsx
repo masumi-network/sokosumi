@@ -234,6 +234,8 @@ function SavedFile({
     if (sheet) {
       return (
         <TableCreateDialog
+          // Labelled on phones too: it is the card's main action.
+          attachment
           workspaceId={organizationId}
           sourceFile={{
             url: contentUrl({ resourceId, store }),
