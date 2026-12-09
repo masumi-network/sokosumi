@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   Bot,
   ChevronLeft,
+  FolderKanban,
   History,
   MoreHorizontal,
   RotateCcw,
@@ -29,6 +30,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { EmptyState } from "@/components/common/empty-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -216,8 +218,15 @@ function TableWorkspace({
   // removes the notice.
   const restoreOpener = useRef<HTMLButtonElement | null>(null);
   const [dialog, setDialog] = useState<
-    "views" | "history" | "enrich" | "rename" | "archive" | null
+    "views" | "history" | "enrich" | "rename" | "archive" | "project" | null
   >(null);
+  const [projectChoice, setProjectChoice] = useState(table.projectId ?? "");
+  const projects = useQuery({
+    queryKey: ["table-project-options", table.workspaceId],
+    enabled: dialog === "project",
+    queryFn: () => dataTableService.projects(),
+  });
+  const project = useSelectedScopeProject(table.projectId);
   // What the archive dialog was opened to do. Polling can change
   // `archivedAt` while the dialog is open; the dialog keeps its action.
   const [archiving, setArchiving] = useState(true);
@@ -736,6 +745,15 @@ function TableWorkspace({
           style={{ width: `${Math.max(8, table.title.length + 2)}ch` }}
         />
         <div className="hidden min-w-0 items-center gap-1.5 overflow-hidden md:flex">
+          {project && (
+            <Link
+              href={`/projects/${project.id}`}
+              className={cn(chip, "hover:bg-quinary max-w-56 pe-2.5")}
+            >
+              <FolderKanban aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{project.name}</span>
+            </Link>
+          )}
           {view && (
             <button
               type="button"
@@ -954,6 +972,16 @@ function TableWorkspace({
               {t("configureView")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {!table.archivedAt && (
+              <DropdownMenuItem
+                onClick={() => {
+                  setProjectChoice(table.projectId ?? "");
+                  setDialog("project");
+                }}
+              >
+                {t("project.menu")}
+              </DropdownMenuItem>
+            )}
             {!table.archivedAt && (
               <DropdownMenuItem onClick={() => setFindReplace(true)}>
                 {t("findReplace.title")}
@@ -1421,9 +1449,11 @@ function TableWorkspace({
                     ? t("askAgent")
                     : dialogKind === "rename"
                       ? t("rename")
-                      : archiving
-                        ? t("archive")
-                        : t("restore")}
+                      : dialogKind === "project"
+                        ? t("project.title")
+                        : archiving
+                          ? t("archive")
+                          : t("restore")}
             </DialogTitle>
             <DialogDescription>
               {dialogKind === "enrich"
@@ -1432,9 +1462,52 @@ function TableWorkspace({
                   ? t("historyDescription")
                   : dialogKind === "archive"
                     ? t(archiving ? "archiveDescription" : "restoreDescription")
-                    : t("tableSettings")}
+                    : dialogKind === "project"
+                      ? t("project.description")
+                      : t("tableSettings")}
             </DialogDescription>
           </DialogHeader>
+          {dialog === "project" && (
+            <div className="grid gap-2">
+              <Label htmlFor="table-project-choice">{t("project.label")}</Label>
+              <select
+                id="table-project-choice"
+                className={withEditableTextSize(
+                  "bg-background h-10 rounded-md border px-3 py-2",
+                )}
+                value={projectChoice}
+                onChange={(event) => setProjectChoice(event.target.value)}
+                disabled={pending || projects.isPending}
+              >
+                <option value="">{t("noProject")}</option>
+                {/* The current Project stays choosable even past the first page or once closed. */}
+                {project &&
+                  !projects.data?.some((p) => p.id === project.id) && (
+                    <option value={project.id}>{project.name}</option>
+                  )}
+                {projects.data
+                  ?.filter((p) => !p.closedAt || p.id === table.projectId)
+                  .map((p) => (
+                    <option value={p.id} key={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+              {projects.isError && (
+                <p role="alert" className="text-destructive text-sm">
+                  {t("project.loadFailed")}
+                </p>
+              )}
+              {project && (
+                <Link
+                  href={`/projects/${project.id}`}
+                  className="text-muted-foreground hover:text-foreground w-fit text-sm underline underline-offset-4"
+                >
+                  {t("project.open", { name: project.name })}
+                </Link>
+              )}
+            </div>
+          )}
           {dialog === "rename" && (
             <div className="grid gap-2">
               <Label htmlFor="rename-table">{t("title")}</Label>
@@ -1854,6 +1927,18 @@ function TableWorkspace({
                           { version: renameVersion, title },
                           (body) => dataTableService.update(table.id, body),
                         );
+                      else if (
+                        dialog === "project" &&
+                        projectChoice !== (table.projectId ?? "")
+                      )
+                        await mutate(
+                          "project",
+                          {
+                            version: table.version,
+                            projectId: projectChoice || null,
+                          },
+                          (body) => dataTableService.update(table.id, body),
+                        );
                       else if (dialog === "archive") {
                         await mutate(
                           "archive",
@@ -1907,11 +1992,13 @@ function TableWorkspace({
                       ? "save-view"
                       : dialog === "rename"
                         ? "rename"
-                        : dialog === "archive"
-                          ? "archive"
-                          : dialog === "enrich"
-                            ? enrichmentKey
-                            : undefined,
+                        : dialog === "project"
+                          ? "project"
+                          : dialog === "archive"
+                            ? "archive"
+                            : dialog === "enrich"
+                              ? enrichmentKey
+                              : undefined,
                   )
                 }
               >

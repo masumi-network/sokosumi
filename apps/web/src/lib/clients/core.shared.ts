@@ -317,6 +317,7 @@ import {
   getCoworkersByIdApiKeys as coreGetCoworkersByIdApiKeys,
   getCreditTopUpPriceCatalog as coreGetCreditTopUpPriceCatalog,
   getDeveloperOwnedCoworkerTask as coreGetDeveloperOwnedCoworkerTask,
+  getDriveTables as coreGetDriveTables,
   getEnterpriseContracts as coreGetEnterpriseContracts,
   getEnterpriseContractsById as coreGetEnterpriseContractsById,
   getEnterpriseContractsByIdPeriodsPreview as coreGetEnterpriseContractsByIdPeriodsPreview,
@@ -3340,6 +3341,20 @@ export function createCoreClient(getClient: GetCoreClient) {
           path: { id },
         }),
       "Failed to unpin project",
+    );
+  }
+
+  /** The Tables put on one Project, most recently changed first. */
+  async function getProjectTables(projectId: string, limit: number) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetDriveTables({
+          client,
+          query: { projectId, limit },
+          cache: "no-store",
+        }),
+      "Failed to fetch project tables",
     );
   }
 
@@ -7573,6 +7588,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getProjects,
     pinProject,
     unpinProject,
+    getProjectTables,
     getProjectHide,
     hideProject,
     getProjectShare,

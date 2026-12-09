@@ -24,7 +24,16 @@ const route = withCoworkerContextHeaderParameters(
       }),
       params: z.object({ id: z.uuid() }),
       body: {
-        content: { "application/json": { schema: tableMutationSchema } },
+        content: {
+          "application/json": {
+            schema: tableMutationSchema.extend({
+              projectId: z.uuid().nullable().optional().openapi({
+                description:
+                  "Puts the table on an open Project of this workspace; null takes it off.",
+              }),
+            }),
+          },
+        },
       },
     },
     responses: {

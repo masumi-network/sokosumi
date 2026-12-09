@@ -3859,6 +3859,12 @@
           "stop": "Teilen beenden",
           "stopped": "Teilen beendet. Der Link funktioniert nicht mehr.",
           "stopError": "Teilen konnte nicht beendet werden. Versuche es noch einmal."
+        },
+        "tables": {
+          "title": "Tabellen",
+          "empty": "Noch keine Tabellen in diesem Projekt. Öffne eine Tabelle und wähle Projekt… in ihrem Menü.",
+          "open": "Tabellen öffnen",
+          "all": "Alle Tabellen"
         }
       },
       "Newsletter": {
@@ -13337,6 +13343,14 @@
         "colColumns": "Spalten",
         "colUpdated": "Aktualisiert",
         "empty": "Noch keine Tabellen. Füge aus einer Tabelle ein oder importiere eine Datei."
+      },
+      "project": {
+        "menu": "Projekt…",
+        "title": "Tabelle einem Projekt zuordnen",
+        "description": "Die Tabelle erscheint in der Übersicht des Projekts, damit alle im Projekt sie dort finden.",
+        "label": "Projekt",
+        "open": "{name} öffnen",
+        "loadFailed": "Projekte konnten nicht geladen werden. Schließe den Dialog und versuche es erneut."
       }
     },
     "ProjectScope": {

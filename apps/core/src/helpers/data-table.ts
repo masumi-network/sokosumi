@@ -476,11 +476,23 @@ export async function mutateDataTable(
   input: z.infer<typeof tableMutationSchema> & {
     /** Columns to delete, with their values; named, so a column left out of `columns` by mistake is never lost. */
     removeColumnIds?: string[];
+    /** Puts the table on an open Project of its workspace; null takes it off. Person route only, not a bot tool. */
+    projectId?: string | null;
   },
   complete?: TableOperationCompletion,
 ) {
-  const body = tableMutationSchema.parse(input);
+  const body = {
+    ...tableMutationSchema.parse(input),
+    ...(input.projectId !== undefined && { projectId: input.projectId }),
+  };
   const removed = new Set(input.removeColumnIds ?? []);
+  // A bot kept to one Project never moves a table out of it.
+  if (
+    actor.projectScope &&
+    body.projectId !== undefined &&
+    body.projectId !== actor.projectScope
+  )
+    throw forbidden("This table stays in the bot's own Project");
   if (await scopeForTask(actor, id, prisma))
     throw forbidden("Selected-row tasks cannot change table metadata");
   if (
@@ -569,6 +581,17 @@ export async function mutateDataTable(
         }
       }
       if (removed.size) await removeColumns(tx, table, [...removed]);
+      if (
+        body.projectId &&
+        !(await tx.project.findFirst({
+          where: {
+            id: body.projectId,
+            workspaceId: actor.workspaceId,
+            closedAt: null,
+          },
+        }))
+      )
+        throw notFound("Project not found");
       const updated = await tx.dataTable.update({
         where: { id },
         data: {
@@ -579,6 +602,7 @@ export async function mutateDataTable(
           ...(body.archived !== undefined && {
             archivedAt: body.archived ? new Date() : null,
           }),
+          ...(body.projectId !== undefined && { projectId: body.projectId }),
           version: { increment: 1 },
         },
         include: tableInclude,

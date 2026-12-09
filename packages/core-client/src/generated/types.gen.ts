@@ -55173,6 +55173,10 @@ export type PatchDriveTablesByIdData = {
             width?: number | null;
             wrap?: boolean | null;
         }>;
+        /**
+         * Puts the table on an open Project of this workspace; null takes it off.
+         */
+        projectId?: string | null;
     };
     headers?: {
         /**

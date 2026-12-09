@@ -17,6 +17,7 @@ const {
     getProjectsStats: vi.fn(),
     isProjectHidden: vi.fn(async () => false),
     listRecentActivity: vi.fn(),
+    listProjectTables: vi.fn(),
   },
   notificationServiceMock: { listNeedsYou: vi.fn() },
   workspaceColumnMock: vi.fn(),
@@ -180,6 +181,7 @@ describe("ProjectDetailPage", () => {
     vi.clearAllMocks();
     projectServiceMock.getProjectsStats.mockResolvedValue(stats([]));
     projectServiceMock.listRecentActivity.mockResolvedValue([]);
+    projectServiceMock.listProjectTables.mockResolvedValue([]);
     notificationServiceMock.listNeedsYou.mockResolvedValue([]);
   });
 
@@ -510,6 +512,50 @@ describe("ProjectDetailPage", () => {
     );
 
     expect(screen.queryByTestId("project-status-strip")).toBeNull();
+    expect(screen.getByTestId("project-briefing")).toBeInTheDocument();
+  });
+
+  it("lists the Tables put on the project, read for this project only", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue(buildProject());
+    projectServiceMock.listProjectTables.mockResolvedValue([
+      {
+        id: "table-1",
+        title: "Leads",
+        updatedAt: "2026-12-08T10:00:00.000Z",
+      },
+    ]);
+
+    const { default: ProjectDetailPage } = await import("./page");
+    render(
+      await ProjectDetailPage({
+        params: Promise.resolve({ projectId: "project-1" }),
+      }),
+    );
+
+    expect(projectServiceMock.listProjectTables).toHaveBeenCalledWith(
+      "project-1",
+      6,
+    );
+    const section = screen.getByTestId("project-tables");
+    expect(section.closest(".space-y-8")).not.toBeNull();
+    expect(
+      screen.getByRole("link", { name: /Leads/ }).getAttribute("href"),
+    ).toBe("/tables/table-1");
+  });
+
+  it("leaves Tables out when they fail to load", async () => {
+    expectConsole("warn", "Project Overview tables failed");
+    projectServiceMock.getProjectById.mockResolvedValue(buildProject());
+    projectServiceMock.listProjectTables.mockRejectedValue(new Error("down"));
+
+    const { default: ProjectDetailPage } = await import("./page");
+    render(
+      await ProjectDetailPage({
+        params: Promise.resolve({ projectId: "project-1" }),
+      }),
+    );
+
+    expect(screen.queryByTestId("project-tables")).toBeNull();
     expect(screen.getByTestId("project-briefing")).toBeInTheDocument();
   });
 

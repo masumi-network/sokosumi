@@ -3859,6 +3859,12 @@
           "stop": "Dejar de compartir",
           "stopped": "Se dejó de compartir. El enlace ya no funciona.",
           "stopError": "No se pudo dejar de compartir. Inténtalo de nuevo."
+        },
+        "tables": {
+          "title": "Tablas",
+          "empty": "Este proyecto aún no tiene tablas. Abre una tabla y elige Proyecto… en su menú.",
+          "open": "Abrir tablas",
+          "all": "Todas las tablas"
         }
       },
       "Newsletter": {
@@ -13337,6 +13343,14 @@
         "colColumns": "Columnas",
         "colUpdated": "Actualizada",
         "empty": "Aún no hay tablas. Pega desde una hoja de cálculo o importa un archivo."
+      },
+      "project": {
+        "menu": "Proyecto…",
+        "title": "Asignar esta tabla a un proyecto",
+        "description": "La tabla aparece en la vista general del proyecto, para que todo el equipo del proyecto la encuentre allí.",
+        "label": "Proyecto",
+        "open": "Abrir {name}",
+        "loadFailed": "No se pudieron cargar los proyectos. Cierra e inténtalo de nuevo."
       }
     },
     "ProjectScope": {
