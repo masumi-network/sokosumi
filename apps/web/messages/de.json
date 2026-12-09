@@ -2693,6 +2693,7 @@
           "createdTasks": "Erstellte Tasks",
           "noCreatedTasks": "Noch keine Tasks erstellt.",
           "firstTaskArrives": "Noch keine Tasks. Der erste kommt am {datetime}.",
+          "loading": "Zeitplan wird geladen…",
           "properties": "Eigenschaften",
           "state": "Status",
           "rule": "Wiederholung",

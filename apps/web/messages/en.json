@@ -2693,6 +2693,7 @@
           "createdTasks": "Tasks created",
           "noCreatedTasks": "No tasks created yet.",
           "firstTaskArrives": "No tasks yet. The first one arrives {datetime}.",
+          "loading": "Loading schedule…",
           "properties": "Properties",
           "state": "State",
           "rule": "Repeats",

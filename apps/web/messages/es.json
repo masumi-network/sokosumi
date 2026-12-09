@@ -2693,6 +2693,7 @@
           "createdTasks": "Tareas creadas",
           "noCreatedTasks": "Todavía no se han creado tareas.",
           "firstTaskArrives": "Todavía no hay tareas. La primera llega el {datetime}.",
+          "loading": "Cargando programación…",
           "properties": "Propiedades",
           "state": "Estado",
           "rule": "Se repite",

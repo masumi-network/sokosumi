@@ -246,7 +246,8 @@ async function TaskScheduleDetailContent({
                   nextRun &&
                   !dueAt
                     ? t("Detail.firstTaskArrives", {
-                        datetime: nextRun.schedule,
+                        // The viewer's clock: the sentence has no zone label.
+                        datetime: nextRun.local ?? nextRun.schedule,
                       })
                     : t("Detail.noCreatedTasks")}
                 </p>

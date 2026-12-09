@@ -299,6 +299,10 @@ describe("TaskScheduleDetailPage", () => {
       expect(
         screen.getByText("Detail.thenRun").nextElementSibling,
       ).toHaveTextContent(laterRun.effectiveScheduledAt.toISOString());
+      expect(screen.getByText("Detail.noCreatedTasks")).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Detail\.firstTaskArrives/),
+      ).not.toBeInTheDocument();
     });
 
     it("keeps a paused schedule's next run as it is", async () => {

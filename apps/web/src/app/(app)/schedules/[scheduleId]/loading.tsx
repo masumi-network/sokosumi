@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import {
   TASK_DETAIL_GRID_CLASS,
   TASK_DETAIL_MAIN_CLASS,
@@ -12,10 +13,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /** Shaped like the schedule page so it does not jump when the page lands. */
-export default function TaskScheduleDetailLoading() {
+export default async function TaskScheduleDetailLoading() {
+  const t = await getTranslations("App.Tasks.Schedules.Detail");
+
   return (
-    <div className="min-h-full w-full" aria-busy>
-      <div className={TASK_DETAIL_SHELL_CLASS}>
+    <div
+      className="min-h-full w-full"
+      aria-busy="true"
+      aria-live="polite"
+      role="status"
+    >
+      <span className="sr-only">{t("loading")}</span>
+      <div aria-hidden className={TASK_DETAIL_SHELL_CLASS}>
         <div className={TASK_DETAIL_GRID_CLASS}>
           <div className={TASK_DETAIL_MAIN_CLASS}>
             <div className="space-y-4">
@@ -50,7 +59,7 @@ export default function TaskScheduleDetailLoading() {
             </section>
           </div>
 
-          <aside className={TASK_DETAIL_SIDEBAR_CLASS}>
+          <div className={TASK_DETAIL_SIDEBAR_CLASS}>
             <section className="space-y-4">
               <Skeleton className="h-3 w-20" />
               <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3">
@@ -62,7 +71,7 @@ export default function TaskScheduleDetailLoading() {
                 ))}
               </div>
             </section>
-          </aside>
+          </div>
         </div>
       </div>
     </div>
