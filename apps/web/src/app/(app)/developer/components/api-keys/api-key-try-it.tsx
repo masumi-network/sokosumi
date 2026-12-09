@@ -90,7 +90,7 @@ export function ApiKeyTryIt({
             <>
               {t("works", { name: outcome.name })}
               {/* Own line: a long email only breaks when it cannot fit. */}
-              <span className="text-muted-foreground block wrap-anywhere">
+              <span className="text-muted-foreground block text-xs wrap-anywhere">
                 {outcome.email}
               </span>
             </>
