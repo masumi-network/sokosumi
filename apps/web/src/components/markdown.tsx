@@ -194,7 +194,7 @@ interface HastLinkNode {
   position?: { start?: { offset?: number } };
 }
 
-// Marks links typed as a bare URL (or `<url>`) whose target is an image. The
+// Marks links typed as a bare URL whose target is an image. The
 // source syntax decides, not label === href: `[url](url)` is a labelled link,
 // and a raw-Unicode URL's href is percent-encoded while its label is not.
 function rehypeMarkBareImageLinks() {
