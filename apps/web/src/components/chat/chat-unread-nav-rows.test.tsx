@@ -376,6 +376,56 @@ describe("ChatUnreadNavRows", () => {
     expect(container.querySelector('[data-slot="catch-up-count"]')).toBeNull();
   });
 
+  // Without the toggle the row is a plain
+  // Sidebar row: Catch up, then its count. Nothing is drawn over its end, so
+  // nothing holds the label clear.
+  it("draws no chip when the row is not given the toggle", () => {
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ChatUnreadNavRows
+          rooms={[makeRoom({ id: "a", unreadNeedsYouCount: 3 })]}
+          markAllRooms={[makeRoom({ id: "a", unreadNeedsYouCount: 3 })]}
+          dismissSheetOnNavigate={false}
+          unreadOnly={false}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.queryByRole("button", { name: "Unreads" })).toBeNull();
+    expect(
+      container.querySelector('[data-slot="catch-up-end-spacer"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="catch-up-count"]'),
+    ).toHaveTextContent("3");
+    expect(catchUpRow()).toHaveAccessibleName(
+      /^Catch up.*3 messages need you$/,
+    );
+  });
+
+  // Mark all as read goes where the chip goes.
+  it("draws no Mark all as read without the chip", () => {
+    const { container } = render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ChatUnreadNavRows
+          rooms={[makeRoom({ id: "a", unreadCount: 2, channelUnreadCount: 2 })]}
+          markAllRooms={[
+            makeRoom({ id: "a", unreadCount: 2, channelUnreadCount: 2 }),
+          ]}
+          dismissSheetOnNavigate={false}
+          unreadOnly
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Mark all as read" }),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="catch-up-end-spacer"]'),
+    ).toBeNull();
+  });
+
   it("offers the Mark all as read button only while the filter is on", async () => {
     const rooms = [
       makeRoom({ id: "channel", unreadCount: 2, channelUnreadCount: 2 }),

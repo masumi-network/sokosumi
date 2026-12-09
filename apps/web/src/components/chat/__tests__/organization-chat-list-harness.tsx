@@ -223,10 +223,12 @@ vi.mock("@/components/chat/chat-unread-nav-rows", async (importActual) => {
         <actual.ChatUnreadNavRows {...props} />
       ) : (
         <li data-testid="chat-unread-nav-rows">
-          <UnreadsToggleMarker
-            unreadOnly={props.unreadOnly}
-            onUnreadOnlyChange={props.onUnreadOnlyChange}
-          />
+          {props.onUnreadOnlyChange ? (
+            <UnreadsToggleMarker
+              unreadOnly={props.unreadOnly}
+              onUnreadOnlyChange={props.onUnreadOnlyChange}
+            />
+          ) : null}
         </li>
       ),
   };
