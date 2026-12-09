@@ -106,7 +106,7 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 
 **Buttons.** The brand guide's action buttons: at least 40px high, 0 16px, 6px radius, a 1px edge (`--line`), the card fill, body text, and the 3px Iris shadow (`--shadow-button`).
 
-- Primary: 700, trailing arrow. One per screen; its label is the screen's question ("Start reading", "Looks like us", "Approve plan", "Launch {agent}"). PP Mori draws 700 with its SemiBold cut, so the arrow and its place set it apart.
+- Primary: 700, trailing arrow. One per screen; its label is the screen's question ("Start reading", "Looks like us", "Approve plan", "Launch {agent}").
 - Secondary: the same button at 600.
 - Small: 32px high, 0 12px, 12px text, 600, the same edge and shadow, for dense rows ("Edit text", the "Needs you" rows after the first). An answer already given ("Yes" on a question) stays pressed in: 3px right and down, no shadow, the press tint, so it reads on a white row and on a grey one.
 - Icon: 40 by 40 (the side panel's close).
@@ -191,7 +191,6 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 - None on lines, shadows and corners: they follow the guide's thin line system (UI guide, approved 2026-12-01), and buttons and pickers follow its buttons board.
 - Dark Iris fills at `#D141D1`.
 - Dark page and card stay `#0C0C0C` where the buttons board uses `#000` and `#0E0E0E`, and the dark hairline stays `#262626` where it uses white at 20%.
-- PP Mori, not Inter, on buttons; it has no 700 cut, so the primary button draws as SemiBold like a secondary.
 
 Raise these with the guide owner rather than drifting further.
 
