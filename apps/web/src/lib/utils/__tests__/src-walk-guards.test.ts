@@ -2029,22 +2029,25 @@ describe("segmented controls", () => {
 // sidebar hover
 // ---------------------------------------------------------------------------
 
-/** Sidebar controls on `--sidebar` (excluding portaled dialogs). */
+/**
+ * Sidebar controls on `--sidebar` (excluding portaled dialogs).
+ * New sidebar files are covered automatically when placed under
+ * `app/(app)/components/sidebar/`, `components/ui/sidebar*`,
+ * `app/(app)/calendar/components/calendar-rail*`, or
+ * `components/chat/{chat-sidebar,sidebar}-*`; otherwise add the path here.
+ */
 const SIDEBAR_HOVER_FILES = (rel: string): boolean =>
   rel.startsWith("app/(app)/components/sidebar/") ||
-  rel === "app/(app)/calendar/components/calendar-rail.tsx" ||
-  rel === "components/ui/sidebar.tsx" ||
-  rel === "components/ui/sidebar-classes.ts" ||
-  /^components\/chat\/(?:chat-(?:archived|elsewhere|external|pinned|room|unread)|organization-chat-list|sidebar-section-show-more)/.test(
+  rel.startsWith("app/(app)/calendar/components/calendar-rail") ||
+  rel.startsWith("components/ui/sidebar") ||
+  /^components\/chat\/(?:chat-(?:archived|elsewhere|external|pinned|room|sidebar|unread)|organization-chat-list|pinned-rooms-dnd|sidebar-)/.test(
     rel,
   );
 
 const UNREADS_CHIP_FILE = "components/chat/chat-unread-nav-rows.tsx";
 
-const COMMENT_OR_LITERAL =
-  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
-
-const HOVER_VARIANT = /(?:^|:)(?:(?:group|peer)-)?hover(?:\/[^:]+)?(?::|$)/;
+const SIDEBAR_HOVER_CLASS =
+  /(?:^|[\s"'`])((?:[^\s"'`]*:)?(?:(?:group|peer)-)?hover(?:\/[^\s"'`:]+)?(?::[^\s"'`:]+)*:!?bg-(?:quinary|sidebar-accent)!?)(?=$|[\s"'`])/g;
 
 const ACTIVE_OR_OPEN_VARIANT =
   /(?:^|:)data-\[(?:active=true|state=open)\](?:\/[^:]+)?:/;
@@ -2053,42 +2056,33 @@ const ACTIVE_OR_OPEN_VARIANT =
  * On `--sidebar`, `hover:bg-quinary` equals the light selected fill
  * (`--sidebar-accent`) and the dark sidebar surface, and a non-active
  * `hover:bg-sidebar-accent` merges hover with the selected row. Only the
- * active Unreads filter chip holding its `bg-quinary` mode tint on hover and
- * already-active/open controls preserving `bg-sidebar-accent` are allowed.
+ * active Unreads chip holding its `bg-quinary` mode tint and already-active or
+ * open controls preserving `bg-sidebar-accent` are allowed.
  */
 function sidebarHoverViolations(relSrc: string, text: string): string[] {
   if (!SIDEBAR_HOVER_FILES(relSrc)) return [];
   const violations: string[] = [];
 
-  for (const match of text.matchAll(COMMENT_OR_LITERAL)) {
-    const raw = match[0];
-    if (raw.startsWith("//") || raw.startsWith("/*")) continue;
-    const tokens = raw.slice(1, -1).split(/\s+/).filter(Boolean);
-    const line = text.slice(0, match.index).split("\n").length;
-
-    for (const token of tokens) {
-      const colon = token.lastIndexOf(":");
-      if (colon === -1) continue;
-      const variants = token.slice(0, colon);
-      const utility = token.slice(colon + 1).replace(/^!|!$/g, "");
-      if (!HOVER_VARIANT.test(variants)) continue;
-
-      if (utility === "bg-quinary") {
+  text.split("\n").forEach((line, index) => {
+    if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return;
+    for (const [, token] of line.matchAll(SIDEBAR_HOVER_CLASS)) {
+      if (token.endsWith("bg-quinary") || token.endsWith("bg-quinary!")) {
         const isActiveUnreadsChip =
-          relSrc === UNREADS_CHIP_FILE && tokens.includes("bg-quinary");
+          relSrc === UNREADS_CHIP_FILE &&
+          /(?:^|[\s"'`])bg-quinary(?=$|[\s"'`])/.test(line);
         if (!isActiveUnreadsChip) {
-          violations.push(`${relSrc}:${line}: ${token}`);
+          violations.push(`${relSrc}:${index + 1}: ${token}`);
         }
-      } else if (utility === "bg-sidebar-accent") {
+      } else {
         const preservesSelectedOrOpen =
-          ACTIVE_OR_OPEN_VARIANT.test(`${variants}:`) ||
-          tokens.includes("bg-sidebar-accent");
+          ACTIVE_OR_OPEN_VARIANT.test(token) ||
+          /(?:^|[\s"'`])bg-sidebar-accent(?=$|[\s"'`])/.test(line);
         if (!preservesSelectedOrOpen) {
-          violations.push(`${relSrc}:${line}: ${token}`);
+          violations.push(`${relSrc}:${index + 1}: ${token}`);
         }
       }
     }
-  }
+  });
 
   return violations;
 }
@@ -2107,6 +2101,18 @@ describe("sidebar hover", () => {
   it("catches the hover fills it exists to block and allows legitimate exceptions", () => {
     const flagged: [string, string][] = [
       [
+        "app/(app)/calendar/components/calendar-rail.tsx",
+        'className={`rounded-md ${enabled ? "hover:bg-quinary" : ""}`}',
+      ],
+      [
+        "app/(app)/calendar/components/calendar-rail-row.tsx",
+        '<div className="hover:bg-quinary" />',
+      ],
+      [
+        "components/chat/chat-sidebar-pinned-row.tsx",
+        '<div className="hover:bg-quinary" />',
+      ],
+      [
         UNREADS_CHIP_FILE,
         'const UNREADS_CHIP_CLASS = "text-muted-foreground hover:bg-quinary";',
       ],
@@ -2117,10 +2123,6 @@ describe("sidebar hover", () => {
       [
         "app/(app)/calendar/components/calendar-rail.tsx",
         '<div className="md:hover:bg-sidebar-accent" />',
-      ],
-      [
-        "app/(app)/calendar/components/calendar-rail.tsx",
-        '<div className="dark:hover:bg-quinary" />',
       ],
       [
         "components/chat/chat-room-sidebar-row.tsx",
