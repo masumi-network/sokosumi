@@ -1,20 +1,22 @@
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { integrationFindMany, memberFindUnique, fetchEvents, nativeFindMany } =
+const { queryRaw, memberFindUnique, fetchEvents, getRedisClientMock } =
   vi.hoisted(() => ({
-    integrationFindMany: vi.fn(),
+    queryRaw: vi.fn(),
     memberFindUnique: vi.fn(),
     fetchEvents: vi.fn(),
-    nativeFindMany: vi.fn(),
+    getRedisClientMock: vi.fn(),
   }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    sokoBotIntegration: { findMany: integrationFindMany },
-    calendarEvent: { findMany: nativeFindMany },
+    $queryRaw: queryRaw,
     member: { findUnique: memberFindUnique },
   },
+}));
+vi.mock("@/lib/redis", () => ({
+  getRedisClient: getRedisClientMock,
 }));
 vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
   ...(await load<object>()),
@@ -63,8 +65,24 @@ function connection(
   };
 }
 
+let connectionRows: Record<string, unknown>[] = [];
+let nativeEventRows: Record<string, unknown>[] = [];
+
+function sqlTextOf(strings: TemplateStringsArray): string {
+  return Array.isArray(strings) ? strings.join("") : String(strings);
+}
+
 beforeEach(() => {
-  nativeFindMany.mockResolvedValue([]);
+  connectionRows = [];
+  nativeEventRows = [];
+  getRedisClientMock.mockReset();
+  getRedisClientMock.mockReturnValue(null);
+  queryRaw.mockReset();
+  queryRaw.mockImplementation((strings: TemplateStringsArray) => {
+    const sql = sqlTextOf(strings);
+    if (sql.includes('e."startsAt"')) return Promise.resolve(nativeEventRows);
+    return Promise.resolve(connectionRows);
+  });
 });
 
 describe("meetingAsSeen", () => {
@@ -221,24 +239,25 @@ function ctx(userId: string, viewAs?: string): CalendarReadContext {
 }
 
 describe("readMeetings", () => {
+  const defaultConnectionRow = {
+    id: CONNECTION,
+    sokoBotId: "33333333-3333-7333-8333-333333333333",
+    provider: "googlecalendar",
+    composioAccountId: "acc",
+    connectorUserId: null,
+    cursor: null,
+    updatedAt: new Date(0),
+    calendarVisibility: "BUSY",
+    hiddenCalendarEventIds: [],
+    ownerId: OWNER.id,
+    ownerName: OWNER.name,
+    ownerImage: OWNER.image,
+  };
+
   beforeEach(() => {
     clearMeetingsCache();
     fetchEvents.mockReset();
-    integrationFindMany.mockReset();
-    integrationFindMany.mockResolvedValue([
-      {
-        id: CONNECTION,
-        sokoBotId: "33333333-3333-7333-8333-333333333333",
-        provider: "googlecalendar",
-        composioAccountId: "acc",
-        connectorUserId: null,
-        cursor: null,
-        updatedAt: new Date(0),
-        calendarVisibility: "BUSY",
-        hiddenCalendarEventIds: [],
-        sokoBot: { user: OWNER },
-      },
-    ]);
+    connectionRows = [defaultConnectionRow];
     fetchEvents.mockResolvedValue([event]);
   });
 
@@ -250,21 +269,50 @@ describe("readMeetings", () => {
     expect(second.items[0]).toMatchObject({ busy: false, title: "Board call" });
   });
 
+  it("shares cached events across instances via Redis and invalidates on updatedAt", async () => {
+    const store = new Map<string, string>();
+    const redis = {
+      status: "ready",
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => {
+        store.set(key, value);
+        return "OK";
+      }),
+    };
+    getRedisClientMock.mockReturnValue(redis);
+
+    const first = await readMeetings(ctx(TEAMMATE));
+    expect(first.items).toHaveLength(1);
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
+    expect(redis.set).toHaveBeenCalledTimes(1);
+
+    // Another Core instance with an empty L1 cache hits Redis without calling Composio.
+    clearMeetingsCache();
+    const second = await readMeetings(ctx(OWNER.id));
+    expect(second.items[0]).toMatchObject({ busy: false, title: "Board call" });
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
+
+    // A write bumping updatedAt invalidates both L1 and Redis keys.
+    connectionRows = [{ ...defaultConnectionRow, updatedAt: new Date(1000) }];
+    await readMeetings(ctx(OWNER.id));
+    expect(fetchEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails open when Redis is unavailable or throws", async () => {
+    getRedisClientMock.mockReturnValue({
+      status: "ready",
+      get: vi.fn().mockRejectedValue(new Error("redis down")),
+      set: vi.fn().mockRejectedValue(new Error("redis down")),
+    });
+    const res = await readMeetings(ctx(OWNER.id));
+    expect(res.items).toHaveLength(1);
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
+  });
+
   it("does not read a private calendar for a teammate at all", async () => {
-    integrationFindMany.mockResolvedValue([
-      {
-        id: CONNECTION,
-        sokoBotId: "33333333-3333-7333-8333-333333333333",
-        provider: "googlecalendar",
-        composioAccountId: "acc",
-        connectorUserId: null,
-        cursor: null,
-        updatedAt: new Date(0),
-        calendarVisibility: "PRIVATE",
-        hiddenCalendarEventIds: [],
-        sokoBot: { user: OWNER },
-      },
-    ]);
+    connectionRows = [
+      { ...defaultConnectionRow, calendarVisibility: "PRIVATE" },
+    ];
     expect((await readMeetings(ctx(TEAMMATE))).items).toEqual([]);
     expect(fetchEvents).not.toHaveBeenCalled();
   });

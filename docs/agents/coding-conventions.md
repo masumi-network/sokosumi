@@ -101,6 +101,8 @@ function handler(_req, res) {
 
 - **Preserve access when cutting round trips.** Keep live authorization, rate limits and single-use guarantees when joining reads or reusing matching request context. Test the applicable denial, revocation or concurrent-use case to catch weakened checks.
 - **Parallelize independent work.** Keep validation and prerequisite reads ahead of the work they gate, and test that skipped paths issue no downstream reads. Await Prisma queries sequentially inside an interactive transaction because its single connection serializes queries even with `Promise.all`. [Core data access](./core-data-access.md#interactive-transactions-avoid-on-read-only-gets)
+- **Never advance `@updatedAt` on a read whose cache keys on it.** Prisma `.update()` always bumps `@updatedAt`; stamping read telemetry (such as `lastIngestAt` in `fetchCalendarEvents`) with `.update()` silently gives an `updatedAt`-keyed cache a 0% hit rate, hidden when unit tests mock the fetcher. Stamp read-only telemetry with raw SQL that leaves `"updatedAt"` untouched and test cache-key stability against real PostgreSQL.
+- **Collapse Prisma relation fan-out on multi-layer reads.** Without `relationJoins`, every nested `select`/`include` issues a separate `WHERE id IN ($1, …)` query — even for zero parent rows (`IN (NULL)`) and with un-deduplicated foreign keys across thousands of rows. On multi-layer GETs sharing Core's 10-connection pool (such as `GET /v1/workspaces/calendar`), replace multi-relation fan-out with a single schema-qualified SQL join and bound per-request layer concurrency (`pLimit`).
 
 ## Security
 

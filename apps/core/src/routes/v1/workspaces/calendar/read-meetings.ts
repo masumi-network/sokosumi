@@ -1,10 +1,12 @@
 import { CalendarVisibility } from "@sokosumi/database";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 
 import { forbidden } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
+import { getRedisClient } from "@/lib/redis";
 import {
   meetingCalendarItemSchema,
   SOKOSUMI_CALENDAR_ID,
@@ -34,9 +36,8 @@ export function isCalendarProvider(value: string): value is CalendarProvider {
 const CACHE_TTL_MS = 5 * 60 * 1000;
 /** Google and Outlook both page; one page of this size covers a 90-day range for most calendars. */
 const EVENTS_PER_READ = 250;
+const REDIS_KEY_PREFIX = "calendar:meetings:v1:";
 
-// ponytail: per-instance cache keyed by connection and range; a shared cache
-// (Redis, Global Config) when several Core instances serve one workspace.
 const eventCache = new Map<
   string,
   { at: number; events: Promise<SokoBotCalendarEvent[]> }
@@ -53,6 +54,34 @@ export function clearMeetingsCache(connectionId?: string) {
   }
 }
 
+async function readCachedEventsFromRedis(
+  redisKey: string,
+): Promise<SokoBotCalendarEvent[] | null> {
+  const redis = getRedisClient();
+  if (!redis || redis.status !== "ready") return null;
+  try {
+    const raw = await redis.get(redisKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as SokoBotCalendarEvent[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedEventsToRedis(
+  redisKey: string,
+  events: SokoBotCalendarEvent[],
+): Promise<void> {
+  const redis = getRedisClient();
+  if (!redis || redis.status !== "ready") return;
+  try {
+    await redis.set(redisKey, JSON.stringify(events), "PX", CACHE_TTL_MS);
+  } catch {
+    // Shared cache write is best-effort; L1 still serves this instance.
+  }
+}
+
 interface CalendarConnectionRow {
   id: string;
   sokoBotId: string;
@@ -66,6 +95,12 @@ interface CalendarConnectionRow {
   hiddenCalendarEventIds: string[];
 }
 
+interface CalendarConnectionSqlRow extends CalendarConnectionRow {
+  ownerId: string;
+  ownerName: string;
+  ownerImage: string | null;
+}
+
 /** One connection's events in the range, read at most once per five minutes. */
 function cachedEvents(
   row: CalendarConnectionRow,
@@ -77,6 +112,7 @@ function cachedEvents(
   const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
   const hit = eventCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.events;
+  const redisKey = `${REDIS_KEY_PREFIX}${key}`;
   const integration: ActiveIntegration = {
     id: row.id,
     sokoBotId: row.sokoBotId,
@@ -85,23 +121,30 @@ function cachedEvents(
     connectorUserId: row.connectorUserId,
     cursor: row.cursor,
   };
-  const events = fetchCalendarEvents(integration, {
-    from,
-    to,
-    limit: EVENTS_PER_READ,
-  }).catch((error: unknown) => {
-    eventCache.delete(key);
-    recordCoreWarning(
-      { operation: "calendar_meetings_read", connectionId: row.id },
-      {
-        message: "A connected calendar could not be read for the Calendar",
-        why: "The provider refused or did not answer the events request",
-        fix: "Reconnect the calendar in Settings if it keeps failing",
-        cause: error,
-      },
-    );
-    return [] as SokoBotCalendarEvent[];
-  });
+  const events = readCachedEventsFromRedis(redisKey)
+    .then(async (shared) => {
+      if (shared) return shared;
+      const fetched = await fetchCalendarEvents(integration, {
+        from,
+        to,
+        limit: EVENTS_PER_READ,
+      });
+      await writeCachedEventsToRedis(redisKey, fetched);
+      return fetched;
+    })
+    .catch((error: unknown) => {
+      eventCache.delete(key);
+      recordCoreWarning(
+        { operation: "calendar_meetings_read", connectionId: row.id },
+        {
+          message: "A connected calendar could not be read for the Calendar",
+          why: "The provider refused or did not answer the events request",
+          fix: "Reconnect the calendar in Settings if it keeps failing",
+          cause: error,
+        },
+      );
+      return [] as SokoBotCalendarEvent[];
+    });
   eventCache.set(key, { at: Date.now(), events });
   return events;
 }
@@ -212,23 +255,48 @@ export function nativeEventAsSeen(
   });
 }
 
+interface NativeEventSqlRow extends NativeEventRow {
+  ownerId: string;
+  ownerName: string;
+  ownerImage: string | null;
+}
+
 async function readNativeEvents(
   ctx: Parameters<CalendarReader>[0],
   viewerId: string,
 ): Promise<CalendarEntry[]> {
   const { workspaceId, query } = ctx;
-  const rows = await prisma.calendarEvent.findMany({
-    where: {
-      workspaceId,
-      startsAt: { lt: query.to },
-      endsAt: { gt: query.from },
-      // A private event is not even read for a teammate.
-      OR: [{ userId: viewerId }, { visibility: { not: "PRIVATE" } }],
-    },
-    include: { user: { select: { id: true, name: true, image: true } } },
-  });
+  const rows = await prisma.$queryRaw<NativeEventSqlRow[]>`
+    SELECT
+      e.id,
+      e.title,
+      e."startsAt",
+      e."endsAt",
+      e."allDay",
+      e.location,
+      e.description,
+      e.guests,
+      e.visibility::text AS visibility,
+      u.id AS "ownerId",
+      u.name AS "ownerName",
+      u.image AS "ownerImage"
+    FROM ${sharedTable("calendar_event")} e
+    JOIN ${sharedTable("user")} u ON u.id = e."userId"
+    WHERE e."workspaceId" = ${workspaceId}::uuid
+      AND e."startsAt" < (${query.to.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND e."endsAt" > (${query.from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND (
+        e."userId" = ${viewerId}
+        OR e.visibility != 'PRIVATE'::${sharedType("CalendarVisibility")}
+      )
+  `;
   return rows.flatMap((row) => {
-    const seen = nativeEventAsSeen(row, row.user, viewerId, workspaceId);
+    const seen = nativeEventAsSeen(
+      row,
+      { id: row.ownerId, name: row.ownerName, image: row.ownerImage },
+      viewerId,
+      workspaceId,
+    );
     return seen ? [seen] : [];
   });
 }
@@ -241,39 +309,44 @@ async function readNativeEvents(
 export const readMeetings: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query } = ctx;
   const viewerId = query.viewAs ?? userId;
-  const connectionsRead = prisma.sokoBotIntegration.findMany({
-    where: {
-      status: "ACTIVE",
-      provider: { in: [...CALENDAR_PROVIDERS] },
-      sokoBot: {
-        workspaceId,
-        userId: { not: null },
-        archivedAt: null,
-        deletedAt: null,
-      },
-    },
-    select: {
-      id: true,
-      sokoBotId: true,
-      provider: true,
-      composioAccountId: true,
-      connectorUserId: true,
-      cursor: true,
-      updatedAt: true,
-      calendarVisibility: true,
-      hiddenCalendarEventIds: true,
-      sokoBot: {
-        select: { user: { select: { id: true, name: true, image: true } } },
-      },
-    },
-  });
+  const providers = [...CALENDAR_PROVIDERS];
+  const connectionsRead = prisma.$queryRaw<CalendarConnectionSqlRow[]>`
+    SELECT
+      i.id,
+      i."sokoBotId",
+      i.provider,
+      i."composioAccountId",
+      i."connectorUserId",
+      i.cursor,
+      i."updatedAt",
+      i."calendarVisibility"::text AS "calendarVisibility",
+      i."hiddenCalendarEventIds",
+      u.id AS "ownerId",
+      u.name AS "ownerName",
+      u.image AS "ownerImage"
+    FROM ${sharedTable("soko_bot_integration")} i
+    JOIN ${sharedTable("soko_bot")} b ON b.id = i."sokoBotId"
+    JOIN ${sharedTable("user")} u ON u.id = b."userId"
+    WHERE i.status = 'ACTIVE'::${sharedType("SokoBotIntegrationStatus")}
+      AND i.provider = ANY(${providers}::text[])
+      AND b."workspaceId" = ${workspaceId}::uuid
+      AND b."archivedAt" IS NULL
+      AND b."deletedAt" IS NULL
+      AND (
+        b."userId" = ${viewerId}
+        OR i."calendarVisibility" != 'PRIVATE'::${sharedType("CalendarVisibility")}
+      )
+  `;
   const [nativeEvents, perConnection] = await Promise.all([
     readNativeEvents(ctx, viewerId),
     connectionsRead.then((connections) =>
       Promise.all(
         connections.map(async (row) => {
-          const owner = row.sokoBot.user;
-          if (!owner) return [];
+          const owner = {
+            id: row.ownerId,
+            name: row.ownerName,
+            image: row.ownerImage,
+          };
           // A private calendar is not even read for a teammate.
           if (
             owner.id !== viewerId &&

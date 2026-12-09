@@ -754,4 +754,62 @@ describe.runIf(enabled)("Calendar range read", () => {
       await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
     }
   });
+
+  it("stamps lastIngestAt on calendar reads without advancing updatedAt or busting the meetings cache", async () => {
+    const composioTools = await import(
+      "@/services/composio-integration-tools.service"
+    );
+    const { fetchCalendarEvents: realFetchCalendarEvents, resolveProvider } =
+      await vi.importActual<
+        typeof import("@/services/soko-bot-integrations.service")
+      >("@/services/soko-bot-integrations.service");
+    const connection = await prisma.sokoBotIntegration.create({
+      data: {
+        sokoBotId: world.bots.member,
+        provider: "googlecalendar",
+        status: "ACTIVE",
+        composioAccountId: randomUUID(),
+        calendarVisibility: "SHARED",
+      },
+    });
+    const executeSpy = vi
+      .spyOn(composioTools, "executeIntegrationTool")
+      .mockResolvedValue({ items: [] });
+    try {
+      await realFetchCalendarEvents(
+        {
+          id: connection.id,
+          sokoBotId: connection.sokoBotId,
+          provider: resolveProvider(connection.provider),
+          composioAccountId: connection.composioAccountId,
+          connectorUserId: connection.connectorUserId,
+          cursor: null,
+        },
+        { from: FROM, to: new Date(FROM.getTime() + DAY), limit: 10 },
+      );
+      const after = await prisma.sokoBotIntegration.findUniqueOrThrow({
+        where: { id: connection.id },
+        select: { updatedAt: true, lastIngestAt: true },
+      });
+      expect(after.lastIngestAt).not.toBeNull();
+      expect(after.updatedAt.getTime()).toBe(connection.updatedAt.getTime());
+    } finally {
+      executeSpy.mockRestore();
+      await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
+    }
+  });
+
+  it("reads Social, Contacts, Leave, Marketing and folded Tasks without per-relation fan-out", async () => {
+    const sql = recordStatements();
+    try {
+      await read({
+        types: ["social", "contacts", "leave", "marketing", "tasks"],
+        collapse: "day",
+      });
+      // 1 query each for social, contacts, leave, marketing, plus 2 for tasks (folded runs + runAt tasks).
+      expect(sql.texts.length).toBeLessThanOrEqual(7);
+    } finally {
+      sql.restore();
+    }
+  });
 });
