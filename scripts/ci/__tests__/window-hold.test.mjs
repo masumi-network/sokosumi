@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "vitest";
 
-const HOLD = new URL(
-  "../../../packages/database/network-migrations/WINDOW-HOLD",
-  import.meta.url,
-);
+const HOLD = new URL("../../../packages/database/WINDOW-HOLD", import.meta.url);
 
 // GitHub Actions sets GITHUB_EVENT_NAME for every step; a local run has none.
 test("a held branch fails pull_request and merge_group runs while WINDOW-HOLD exists", () => {
