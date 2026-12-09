@@ -18,6 +18,7 @@ export const sourceInputs = [
   "packages/database/scripts/network-rehearsal/catalog.ts",
   "packages/database/scripts/network-rehearsal/checks.ts",
 ];
+const [legacyTree] = sourceInputs;
 
 export function git(root: string, args: string[]) {
   return execFileSync("git", args, {
@@ -51,7 +52,23 @@ export function checkBaselineSource(
   const recorded = JSON.parse(
     readFileSync(join(directory, "source.json"), "utf8"),
   ).inputs;
+  try {
+    git(root, ["rev-parse", "--verify", `${ref}^{commit}`]);
+  } catch {
+    log(`${ref} does not resolve`);
+    return 1;
+  }
+  const present = existsSync(join(root, legacyTree));
+  if (present)
+    log(
+      `${legacyTree} must not exist after the Network switch; see packages/database/AGENTS.md.`,
+    );
   const current = inputIds(root, ref);
+  // A base without the legacy tree is past the switch: nothing to compare.
+  if (!current[legacyTree]) {
+    log(`${ref} holds no ${legacyTree}: only the must-not-exist rule applies`);
+    return present ? 1 : 0;
+  }
   const changed = sourceInputs.filter(
     (path) => !current[path] || recorded?.[path] !== current[path],
   );
@@ -63,7 +80,7 @@ export function checkBaselineSource(
     return 1;
   }
   log(`${sourceInputs.length} inputs match ${ref}`);
-  return 0;
+  return present ? 1 : 0;
 }
 
 if (import.meta.main)
