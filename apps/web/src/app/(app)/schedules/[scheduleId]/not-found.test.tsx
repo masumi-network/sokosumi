@@ -7,6 +7,10 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ prefetch: vi.fn(), push: vi.fn(), back: vi.fn() }),
+}));
+
 describe("TaskScheduleNotFound", () => {
   it("keeps the boundary synchronous (async breaks PPR resume, SOK-1080)", () => {
     expect(TaskScheduleNotFound.constructor.name).toBe("Function");

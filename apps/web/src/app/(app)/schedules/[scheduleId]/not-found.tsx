@@ -1,8 +1,8 @@
 import { CalendarSync } from "lucide-react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
+import { BackLink } from "@/components/back-link";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
@@ -21,7 +21,7 @@ export default function TaskScheduleNotFound() {
           description={t("description")}
           action={
             <Button asChild>
-              <Link href={TASK_SCHEDULES_PATH}>{t("back")}</Link>
+              <BackLink href={TASK_SCHEDULES_PATH}>{t("back")}</BackLink>
             </Button>
           }
         />
