@@ -22,6 +22,7 @@ import { waitUntil } from "@vercel/functions";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -80,6 +81,7 @@ import { buildMonthSlotTrendFormats } from "@/services/cmo-trend-packet.service"
 import {
   parseMarketingPlan,
   planMarketingStrategyPosts,
+  planTimeZone,
 } from "@/services/marketing-strategy.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
@@ -1404,7 +1406,8 @@ async function saveWrite(input: {
         where: { id: input.versionId },
         data: { plan: jsonInput(plan) },
       });
-      const today = input.now.toISOString().slice(0, 10);
+      const timeZone = await planTimeZone(input.cuso.projectId, tx);
+      const today = toLocalDateKey(input.now, timeZone);
       await planMarketingStrategyPosts(tx, {
         version: { id: input.versionId, projectId: input.cuso.projectId },
         workspaceId: input.cuso.workspaceId,
