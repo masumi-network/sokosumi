@@ -66,6 +66,10 @@ import {
 import { requireLockedOpenProject } from "./project-social-connections.service";
 import { pinSeoAuditBrief } from "./seo-audit-brief-dispatch";
 import {
+  type AuditGoogleAnalyticsProof,
+  checkAuditGoogleAnalytics,
+} from "./seo-audit-google-analytics";
+import {
   type AuditSearchConsoleProof,
   assertAuditSearchConsoleCurrent,
   checkAuditSearchConsole,
@@ -223,9 +227,15 @@ export async function requestProjectSeoAnalysis(
     ready.pages,
     input.searchConsolePropertyId,
   );
+  const analyticsAccess = await checkAuditGoogleAnalytics(
+    actor,
+    input.analyticsPropertyId,
+    input.includePropertyTotals,
+  );
   return serializableTransaction(
     (tx) =>
       requestProjectSeoAnalysisInTransaction(actor, input, tx, hooks, {
+        analyticsAccess,
         searchConsoleAccess: {
           ...proof,
           ...(input.includePageDiscovery && { includePageDiscovery: true }),
@@ -246,6 +256,8 @@ export async function requestProjectSeoAnalysisInTransaction(
   hooks: SeoMutationHooks = {},
   options: {
     searchConsoleAccess?: AuditSearchConsoleProof | null;
+    /** Optional GA4 grant. Absent means the audit reads no Google Analytics. */
+    analyticsAccess?: AuditGoogleAnalyticsProof;
     pages?: AuditPage[];
     frozenScopeVersion?: number;
     requireScheduledExecutor?: boolean;
@@ -376,6 +388,10 @@ export async function requestProjectSeoAnalysisInTransaction(
     ...(access !== undefined && {
       searchConsoleAccess: access && { ...access },
     }),
+    ...(access &&
+      options.analyticsAccess && {
+        analyticsAccess: { ...options.analyticsAccess },
+      }),
     ...((input.fullAuditPrice || input.lightAudit) && {
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),

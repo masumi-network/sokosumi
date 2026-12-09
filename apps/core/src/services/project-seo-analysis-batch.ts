@@ -41,6 +41,7 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
+import { checkAuditGoogleAnalytics } from "./seo-audit-google-analytics";
 import {
   type AuditSearchConsoleProof,
   checkAuditSearchConsole,
@@ -278,6 +279,14 @@ export async function requestProjectSeoAnalysisBatch(
           child.focusPageId,
           await auditSearchConsole(actor, input, child),
         );
+  // One optional GA4 check for the batch. Every full audit in it gets the same grant or none.
+  const analyticsAccess = limited
+    ? undefined
+    : await checkAuditGoogleAnalytics(
+        actor,
+        input.analyticsPropertyId,
+        input.includePropertyTotals,
+      );
   return serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     await hooks.authorize?.(tx);
@@ -343,6 +352,7 @@ export async function requestProjectSeoAnalysisBatch(
               searchConsoleAccess: limited
                 ? null
                 : access.get(child.focusPageId),
+              analyticsAccess,
             }),
             pages: child.pages,
             excludePageUrls: child.excludePageUrls,
