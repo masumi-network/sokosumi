@@ -678,13 +678,19 @@ function renderReport(
   expectedWayBackTables: number,
   verdictRead: boolean,
   baselineSchemas: string[] | undefined,
+  locksFile: string,
 ) {
   const all = [...foreignKeys, ...comparisons, ...gates];
   const wayBackOk = wayBackPassed(all, expectedWayBackTables);
   const pass = all.every(({ pass }) => pass) && (!reverse || wayBackOk);
   const drift = all.filter(({ pass, wayBack }) => !pass && !wayBack);
   const longest = locks
-    .toSorted((a, b) => b.last - b.first - (a.last - a.first))
+    .toSorted(
+      (a, b) =>
+        Number(b.mode === "AccessExclusiveLock") -
+          Number(a.mode === "AccessExclusiveLock") ||
+        b.last - b.first - (a.last - a.first),
+    )
     .slice(0, 10);
   const secs = (ms: number) => (ms / 1000).toFixed(3);
   const rowRead = timings.find((r) => r.name === "Read recorded rows");
@@ -729,6 +735,7 @@ function renderReport(
     ),
     "\n## Longest observed locks\n",
     "The sampler polls every 10 ms plus query time. Durations are lower bounds from first to last observation.\n",
+    `Ranked with AccessExclusiveLock first, then by duration. Full observations (${locks.length}): \`${locksFile}\`.\n`,
     table(
       ["Relation or lock type", "Mode", "State", "Observed ms", "Samples"],
       longest.map((row) => [
@@ -921,6 +928,7 @@ export async function rehearse(
     directory,
     reverse ? `rollback-report${attempt}.md` : "report.md",
   );
+  const locksFile = reverse ? `locks.rollback${attempt}.json` : "locks.json";
   // Reserve the report before any mutation. A retry cannot overwrite
   // earlier evidence or reverse a database without a place for its report.
   await writeFile(filename, "# Network rehearsal — incomplete\n", {
@@ -1388,7 +1396,9 @@ export async function rehearse(
     recorded.length,
     verdictRead,
     baselineSchemas,
+    locksFile,
   );
+  await writeJson(join(directory, locksFile), locks);
   if (reverse) {
     await writeFile(`${filename}.final`, report + unresolvedRows, {
       mode: 0o600,
