@@ -307,7 +307,11 @@ export async function quoteX402ResourceForBot(
     });
   } catch (error) {
     if (error instanceof HTTPException && error.status < 500) {
-      throw refuse(`${error.message} Nothing was charged.`);
+      throw refuse(
+        error.message.includes("Nothing was charged")
+          ? error.message
+          : `${error.message} Nothing was charged.`,
+      );
     }
     throw error;
   }
@@ -318,16 +322,18 @@ export async function quoteX402ResourceForBot(
     workspace.id,
     new Date(),
   );
-  const budgetLeft = Math.max(0, cap - convertCentsToCredits(spent));
-  const { balanceCredits } = quote;
+  const budgetLeft = convertCreditsToCents(cap) - spent;
+  const twoDecimals = (cents: bigint) =>
+    Math.round(convertCentsToCredits(cents > 0n ? cents : 0n) * 100) / 100;
   return {
     quotedCredits: quote.quotedCredits,
     pricingType: quote.pricingType,
-    dailyBudgetLeftCredits: Math.floor(budgetLeft * 100) / 100,
-    balanceCredits: Math.floor(balanceCredits * 100) / 100,
+    dailyBudgetLeftCredits: twoDecimals(budgetLeft),
+    balanceCredits: twoDecimals(quote.balanceCents),
+    // Integer cents, as the paid call decides.
     affordable:
-      quote.quotedCredits <= budgetLeft &&
-      quote.quotedCredits <= balanceCredits,
+      capRefusal(spent, quote.cents, cap) === null &&
+      quote.cents <= quote.balanceCents,
     note:
       quote.pricingType === "DYNAMIC"
         ? "The seller prices each request: the paid call may cost a little more or less. Nothing was charged."

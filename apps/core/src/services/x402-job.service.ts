@@ -304,6 +304,9 @@ export interface X402Quote {
   pricingType: "FIXED" | "DYNAMIC";
   /** What the payer could spend now, in credits. */
   balanceCredits: number;
+  /** The price and the balance in cents, for exact comparisons. */
+  cents: bigint;
+  balanceCents: bigint;
 }
 
 /**
@@ -465,6 +468,8 @@ export async function quoteX402Job(input: X402QuoteInput): Promise<X402Quote> {
       quotedCredits: priced.quotedCredits,
       pricingType: priced.demand.pricingType,
       balanceCredits: convertCentsToCredits(balance),
+      cents: priced.cents,
+      balanceCents: balance,
     };
   } finally {
     release();
