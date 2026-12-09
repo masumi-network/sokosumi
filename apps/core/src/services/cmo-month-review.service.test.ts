@@ -1687,8 +1687,9 @@ describe("advanceCmoMonthReview", () => {
     expect(stored?.rewriteRunId).toBe("cmo-production:bot-1:1:review:3:2");
     expect(stored?.rewriteQueue).toEqual([["p3"]]);
 
-    // Round-1 startRewrite failure rolls back monthReview to Prisma.DbNull so the next sync retries cleanly.
-    let round1Stored: unknown = null;
+    // Round-1 startRewrite failure keeps Jev's paid verdicts and queues the rewrite
+    // chunks so the next sync retries startRewrite without re-running Jev.
+    let round1Stored = null as CmoMonthReview | null;
     updateMany.mockImplementation(async ({ data }) => {
       round1Stored = data.monthReview;
       return { count: 1 };
@@ -1706,10 +1707,25 @@ describe("advanceCmoMonthReview", () => {
         },
       }),
     ).rejects.toThrow("round-1 launch failure");
-    expect(round1Stored).toEqual(expect.anything());
-    expect(
-      updateMany.mock.calls.at(-1)?.[0]?.data?.monthReview,
-    ).not.toMatchObject({ round: 1 });
+    expect(round1Stored).toMatchObject({
+      round: 1,
+      rewriteQueue: [["p1"]],
+    });
+    expect(round1Stored?.rewriteRunId).toBeUndefined();
+
+    // Next sync dispatches the queued rewrite directly without calling Jev again.
+    evaluateWithJev.mockClear();
+    startRewrite.mockClear();
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: pieces.slice(0, 2) },
+      version: { id: "v-r1-rollback", monthReview: round1Stored },
+      runs: [],
+      ready: 2,
+      startRewrite,
+    });
+    expect(evaluateWithJev).not.toHaveBeenCalled();
+    expect(startRewrite).toHaveBeenCalledTimes(1);
 
     // Drained rewriteQueue with zero remaining made pieces clears stale rewriteQueue on early return.
     let drainedStored: CmoMonthReview | null = {
@@ -1736,6 +1752,119 @@ describe("advanceCmoMonthReview", () => {
       ready: 1,
     });
     expect(drainedStored?.rewriteQueue).toBeUndefined();
+  });
+
+  it("caps incomplete Jev resume retries at 3 with deterministic billing keys and closes the round", async () => {
+    const strategy = {
+      pillars: PILLARS,
+      calendar: [entry("a"), entry("b")],
+    };
+    let stored: CmoMonthReview | null = {
+      round: 1,
+      checkedAt: NOW.toISOString(),
+      pieces: { a: PILLARS[0]!.name },
+      writing: {
+        a: {
+          followsSkill: true,
+          soundsLikeBrand: true,
+          missed: [],
+          problems: [],
+        },
+      },
+      incomplete: ["b"],
+    };
+    updateMany.mockImplementation(async ({ data }) => {
+      stored = data.monthReview;
+      return { count: 1 };
+    });
+    evaluateWithJev.mockRejectedValue(new Error("persistent outage"));
+    recordUsage.mockClear();
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await advanceCmoMonthReview({
+        ...base,
+        strategy,
+        version: { id: "v-cap", monthReview: stored },
+        runs: [],
+        ready: 2,
+        now: new Date(NOW.getTime() + attempt * 60_000),
+      });
+      expect(recordUsage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          key: `cmo-review:v-cap:1:resume:${attempt}`,
+        }),
+      );
+      if (attempt < 3) {
+        expect(stored?.incomplete).toEqual(["b"]);
+        expect(stored?.resumeAttempts).toBe(attempt);
+      } else {
+        // Attempt 3 drops remaining incomplete so the round closes cleanly.
+        expect(stored?.incomplete).toBeUndefined();
+        expect(stored?.resumeAttempts).toBeUndefined();
+      }
+    }
+  });
+
+  it("re-dispatches a crashed rewrite run with no SokoBotTurn row after 10 minutes instead of wedging forever", async () => {
+    const strategy = {
+      pillars: PILLARS,
+      calendar: [entry("p1"), entry("p2")],
+    };
+    let stored: CmoMonthReview = {
+      round: 1,
+      checkedAt: NOW.toISOString(),
+      pieces: { p1: PILLARS[0]!.name, p2: PILLARS[1]!.name },
+      writing: {
+        p1: {
+          followsSkill: false,
+          soundsLikeBrand: true,
+          missed: ["rule 1"],
+          problems: [],
+        },
+        p2: {
+          followsSkill: true,
+          soundsLikeBrand: true,
+          missed: [],
+          problems: [],
+        },
+      },
+      rewriteRunId: "cmo-production:bot-1:1:review:2",
+      rewriteDispatchedAt: NOW.toISOString(),
+      rewritePendingIds: ["p1"],
+    };
+    updateMany.mockImplementation(async ({ data }) => {
+      stored = data.monthReview;
+      return { count: 1 };
+    });
+    startRewrite.mockClear();
+
+    // 2 minutes later: still within 10-minute grace window -> waits.
+    await advanceCmoMonthReview({
+      ...base,
+      strategy,
+      version: { id: "v-crash", monthReview: stored },
+      runs: [],
+      ready: 2,
+      now: new Date(NOW.getTime() + 2 * 60_000),
+      startRewrite,
+    });
+    expect(startRewrite).not.toHaveBeenCalled();
+
+    // 11 minutes later with still no turn row -> re-dispatches idempotently.
+    await advanceCmoMonthReview({
+      ...base,
+      strategy,
+      version: { id: "v-crash", monthReview: stored },
+      runs: [],
+      ready: 2,
+      now: new Date(NOW.getTime() + 11 * 60_000),
+      startRewrite,
+    });
+    expect(startRewrite).toHaveBeenCalledTimes(1);
+    expect(startRewrite).toHaveBeenCalledWith(
+      expect.any(String),
+      "cmo-production:bot-1:1:review:2",
+    );
   });
 
   it("does not complete the month on a Jev outage and one counted error, and resumes unread pieces on recovery", async () => {
