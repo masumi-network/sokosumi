@@ -1274,7 +1274,6 @@ function WorkspaceCalendarView({
       {currentUserId ? (
         <CalendarRealtimeBridge
           currentUserId={currentUserId}
-          onAccessRevoked={() => router.refresh()}
           onInvalidated={() => undefined}
           workspaceId={workspaceId}
         />

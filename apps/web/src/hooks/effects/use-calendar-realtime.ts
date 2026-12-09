@@ -33,6 +33,11 @@ const calendarAccessRevokedEventSchema = z.object({
 });
 
 const CALENDAR_REFRESH_COALESCE_MS = 50;
+const DROPPED_STATES: ReadonlySet<Ably.ConnectionState> = new Set([
+  "disconnected",
+  "suspended",
+  "failed",
+]);
 const CALENDAR_AUTH_RETRY_MS = 5_000;
 
 function hasSubscribeCapability(
@@ -66,7 +71,8 @@ function hasSubscribeCapability(
 export interface UseCalendarRealtimeOptions {
   currentUserId: string;
   workspaceId: string;
-  onAccessRevoked: () => void;
+  /** Local cleanup on access loss; the hook itself redirects and refreshes. */
+  onAccessRevoked?: () => void;
   onInvalidated: () => void;
 }
 
@@ -82,14 +88,16 @@ export function useCalendarRealtime({
   onAccessRevokedRef.current = onAccessRevoked;
   const onInvalidatedRef = useRef(onInvalidated);
   onInvalidatedRef.current = onInvalidated;
-  // A fresh mount shows the page the server just rendered; only a later run
-  // (an Activity reveal, a workspace switch) can show an old one.
-  const mounted = useRef(false);
+  // Set when a live subscription is dropped (an Activity hide, a workspace
+  // switch): the next run may have missed an invalidation and refreshes. A
+  // fresh mount, and StrictMode's replay before anything subscribed, do not.
+  const missedEvents = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     let revoked = false;
     let calendarSubscribed = false;
+    let live = false;
     let controlSubscribed = false;
     let syncGeneration = 0;
     let refreshTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -155,7 +163,7 @@ export function useCalendarRealtime({
       clearTimeout(refreshTimeout);
       refreshTimeout = undefined;
       detachCalendar();
-      onAccessRevokedRef.current();
+      onAccessRevokedRef.current?.();
       router.replace("/");
       router.refresh();
     }
@@ -256,6 +264,8 @@ export function useCalendarRealtime({
       if (cancelled || revoked || generation !== syncGeneration) {
         return;
       }
+      live = true;
+      missedEvents.current = false;
       if (resync) {
         router.refresh();
       }
@@ -289,20 +299,25 @@ export function useCalendarRealtime({
     // after it loaded. Accepted gap: a change committed between the server
     // render and the subscription shows on the next focus, visibility,
     // reconnect or invalidation (docs/agents/web-ui.md, Realtime refreshes).
-    void syncAccess(mounted.current);
-    mounted.current = true;
+    void syncAccess(missedEvents.current);
 
     const handleRecovery = () => {
       void syncAccess(true);
     };
-    // The first connect of a fresh client is not a recovery: nothing was missed.
+    // The first connect of a fresh client is not a recovery: nothing was
+    // missed. A connect after a drop, or after an earlier connect, is.
     let connectedBefore = ably.connection.state === "connected";
-    const handleConnected = () => {
-      if (!connectedBefore) {
-        connectedBefore = true;
+    let dropped = DROPPED_STATES.has(ably.connection.state);
+    const handleConnectionState = (change: Ably.ConnectionStateChange) => {
+      if (DROPPED_STATES.has(change.current)) {
+        dropped = true;
         return;
       }
-      handleRecovery();
+      if (change.current !== "connected") return;
+      const recovered = connectedBefore || dropped;
+      connectedBefore = true;
+      dropped = false;
+      if (recovered) handleRecovery();
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -313,9 +328,10 @@ export function useCalendarRealtime({
     window.addEventListener("focus", handleRecovery);
     window.addEventListener("online", handleRecovery);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    ably.connection.on("connected", handleConnected);
+    ably.connection.on(handleConnectionState);
 
     return () => {
+      if (live) missedEvents.current = true;
       cancelled = true;
       revoked = true;
       syncGeneration += 1;
@@ -324,7 +340,7 @@ export function useCalendarRealtime({
       window.removeEventListener("focus", handleRecovery);
       window.removeEventListener("online", handleRecovery);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      ably.connection.off("connected", handleConnected);
+      ably.connection.off(handleConnectionState);
       detachCalendar();
       controlChannel.unsubscribe(
         CALENDAR_ACCESS_REVOKED_EVENT_NAME,

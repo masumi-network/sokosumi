@@ -1,5 +1,5 @@
 import { act, render } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ably/realtime-channel-environment", () => ({
@@ -63,8 +63,10 @@ vi.mock("ably/react", () => ({
   useAbly: () => ablyState.client,
 }));
 
+// Next's router is one object for the app's life, so a re-render keeps it.
+const router = { refresh: refreshMock, replace: replaceMock };
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: refreshMock, replace: replaceMock }),
+  useRouter: () => router,
 }));
 
 vi.mock("@/contexts/lazy-ably-provider", () => ({
@@ -86,11 +88,35 @@ function eventHandler(channelName: string, eventName: string) {
   return call?.[1] as ((message: { data: unknown }) => void) | undefined;
 }
 
-function connectedHandler(): () => void {
-  const call = ablyState.client.connection.on.mock.calls.find(
-    ([event]) => event === "connected",
+/** Moves the fake Ably connection to `current`, as the client reports it. */
+function emitConnection(previous: string, current: string) {
+  const listener = ablyState.client.connection.on.mock.calls.at(
+    -1,
+  )?.[0] as (change: { previous: string; current: string }) => void;
+  ablyState.client.connection.state = current;
+  listener({ previous, current });
+}
+
+function renderBridge() {
+  return render(
+    <CalendarRealtimeBridge
+      currentUserId={USER_ID}
+      workspaceId={WORKSPACE_ID}
+      onInvalidated={vi.fn()}
+    />,
   );
-  return call?.[1] as () => void;
+}
+
+function invalidation(id: string) {
+  return {
+    data: {
+      id,
+      workspaceId: WORKSPACE_ID,
+      projectId: null,
+      calendarRevision: 1,
+      payload: {},
+    },
+  };
 }
 
 async function flushAuthorization() {
@@ -225,18 +251,112 @@ describe("CalendarRealtimeBridge", () => {
       />,
     );
     await flushAuthorization();
-    ablyState.client.connection.state = "connected";
-    connectedHandler()();
+    emitConnection("connecting", "connected");
     await flushAuthorization();
 
     // Each refresh re-renders the page and reads the calendar from Core again.
     expect(refreshMock).not.toHaveBeenCalled();
 
     // A later connect follows a drop, which may have missed an invalidation.
-    connectedHandler()();
+    emitConnection("connected", "disconnected");
+    emitConnection("disconnected", "connecting");
+    emitConnection("connecting", "connected");
     await flushAuthorization();
 
     expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not refresh a fresh page under StrictMode's double mount", async () => {
+    render(
+      <StrictMode>
+        <CalendarRealtimeBridge
+          currentUserId={USER_ID}
+          workspaceId={WORKSPACE_ID}
+          onInvalidated={vi.fn()}
+        />
+      </StrictMode>,
+    );
+    await flushAuthorization();
+
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh on an unrelated re-render", async () => {
+    const { rerender } = renderBridge();
+    await flushAuthorization();
+    rerender(
+      <CalendarRealtimeBridge
+        currentUserId={USER_ID}
+        workspaceId={WORKSPACE_ID}
+        onInvalidated={vi.fn()}
+      />,
+    );
+    await flushAuthorization();
+
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["disconnected", "suspended"])(
+    "refreshes once when a first connect follows %s",
+    async (dropped) => {
+      ablyState.client.connection.state = "connecting";
+      renderBridge();
+      await flushAuthorization();
+
+      // No connect was seen before the drop; the drop alone can miss events.
+      emitConnection("connecting", dropped);
+      emitConnection(dropped, "connecting");
+      emitConnection("connecting", "connected");
+      await flushAuthorization();
+
+      expect(refreshMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("refreshes once when the tab becomes visible", async () => {
+    renderBridge();
+    await flushAuthorization();
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes once when the browser comes back online", async () => {
+    renderBridge();
+    await flushAuthorization();
+
+    window.dispatchEvent(new Event("online"));
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("still refreshes for an invalidation after a burst", async () => {
+    renderBridge();
+    await flushAuthorization();
+    const handleInvalidated = eventHandler(
+      CALENDAR_CHANNEL,
+      "calendar_invalidated",
+    );
+
+    act(() => {
+      handleInvalidated?.(invalidation("invalidation_1"));
+      handleInvalidated?.(invalidation("invalidation_2"));
+      vi.runAllTimers();
+    });
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    act(() => {
+      handleInvalidated?.(invalidation("invalidation_3"));
+      vi.runAllTimers();
+    });
+    expect(refreshMock).toHaveBeenCalledTimes(2);
   });
 
   it("coalesces a burst of committed invalidations into one refresh", async () => {
