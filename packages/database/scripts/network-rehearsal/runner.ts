@@ -43,6 +43,7 @@ import {
   summarizeTable,
   type TriggerProbeEvidence,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   triggerFiringChecks,
   triggerProbeKey,
@@ -761,7 +762,7 @@ function renderReport(
     "- Schema-scoped default privileges of roles the mover is not a member of stay with public, are not copied, and are compared after COMMIT.",
     "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
     "- NOT CHECKED: Application-level delete paths for crossing keys (covered by Core's crossing-key deletion tests). The move verifies the native crossing-key manifest, validation and zero orphans.",
-    "- NOT CHECKED: Ticket 33 share cutover, lock key changes, and ticket 18 fresh baselines and Prisma drift.",
+    "- NOT CHECKED: Ticket 18 baseline registration and three-schema Prisma drift (network-deploy, after the move). Not part of the move: the share table stays in shared (owner O1, 2026-12-06), and lock keys keep their names (ruling K-3).",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
     "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
     ...(!foreignKeys.length
@@ -1016,6 +1017,7 @@ export async function rehearse(
             await sokoBotDelegationTagsGate(db, layouts.public),
             await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
+            await taskHistoryAmountsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
             await validatedKeysGate(db),
@@ -1241,6 +1243,7 @@ export async function rehearse(
             ({ kind, schema }) => kind === "table" && schema === "preprod",
           );
           gates.push(
+            await taskHistoryAmountsGate(db, layouts.split),
             await nonemptyPreprodGate(db, preprod),
             await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
             await linkNetworkCheckGate(
