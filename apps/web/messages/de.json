@@ -14233,7 +14233,10 @@
       "description": "Profil, Team, Abwesenheiten und Finanzierungsrunde deines Unternehmens an einem Ort.",
       "loading": "Unternehmen wird geladen",
       "personalWorkspaceTitle": "Unternehmen gehört in einen Organisations-Workspace",
-      "personalWorkspace": "Wechsle in den Workspace deiner Organisation, um Profil, Team, Abwesenheiten und Runde hier zu führen.",
+      "personalWorkspace": "Wechsle in den Workspace deiner Organisation, um Profil, Team, Abwesenheiten und Finanzierung hier zu führen.",
+      "personalWorkspaceNoOrganization": "Erstelle einen Organisations-Workspace, um Profil, Team, Abwesenheiten und Finanzierung deines Unternehmens hier zu führen.",
+      "createOrganization": "Organisations-Workspace erstellen",
+      "switchTo": "Zu {name} wechseln",
       "error": {
         "title": "Unternehmen konnte nicht geladen werden",
         "description": "Etwas ist schiefgelaufen. Versuch es noch einmal.",

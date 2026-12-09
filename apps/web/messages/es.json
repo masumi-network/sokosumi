@@ -14233,7 +14233,10 @@
       "description": "El perfil, el equipo, las ausencias y la ronda de tu empresa en un solo lugar.",
       "loading": "Cargando la empresa",
       "personalWorkspaceTitle": "Empresa vive en un espacio de organización",
-      "personalWorkspace": "Cambia al espacio de trabajo de tu organización para llevar aquí su perfil, equipo, ausencias y ronda.",
+      "personalWorkspace": "Cambia al espacio de trabajo de tu organización para llevar aquí su perfil, equipo, ausencias y financiación.",
+      "personalWorkspaceNoOrganization": "Crea un espacio de organización para llevar aquí el perfil, el equipo, las ausencias y la financiación de tu empresa.",
+      "createOrganization": "Crear espacio de organización",
+      "switchTo": "Cambiar a {name}",
       "error": {
         "title": "No se pudo cargar la empresa",
         "description": "Algo salió mal. Inténtalo de nuevo.",
