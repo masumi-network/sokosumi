@@ -110,7 +110,7 @@ export async function signed(request: unknown) {
     nonce,
   };
   return ok({
-    attemptId: "fixture-attempt",
+    attemptId: `fixture-attempt-${randomUUID()}`,
     payer: PAYER.address.toLowerCase(),
     caip2Network: CAIP2,
     asset: USDC,

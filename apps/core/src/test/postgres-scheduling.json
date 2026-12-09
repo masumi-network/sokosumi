@@ -170,6 +170,7 @@
     "src/services/task-x402-payment-spend.postgres.test.ts",
     "src/services/x402-job-guards.postgres.test.ts",
     "src/services/x402-job-payer.postgres.test.ts",
+    "src/services/x402-job-settlement.postgres.test.ts",
     "src/services/x402-job.postgres.test.ts"
   ]
 }
