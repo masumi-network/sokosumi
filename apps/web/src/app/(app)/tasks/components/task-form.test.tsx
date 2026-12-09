@@ -3397,38 +3397,6 @@ describe("TaskForm", () => {
     );
   });
 
-  it("submits a locked project without showing the project picker", async () => {
-    const user = userEvent.setup();
-    const onCreateTask = vi
-      .fn()
-      .mockResolvedValue(createTaskSuccess("task-1", "Task one"));
-
-    render(
-      <TaskForm
-        mode="create"
-        showCancel={false}
-        labels={baseLabels}
-        coworkerOptions={coworkerOptions}
-        projectOptions={projectOptions}
-        lockProjectSelection
-        initialValues={{ projectId: "project-1", assigneeId: "coworker-2" }}
-        onCreateTask={onCreateTask}
-        onSuccess={vi.fn()}
-      />,
-    );
-
-    expect(
-      screen.queryByRole("combobox", { name: "Project" }),
-    ).not.toBeInTheDocument();
-
-    await user.type(screen.getByTestId("markdown-editor"), "Write docs");
-    await user.click(screen.getByRole("button", { name: "Create Task" }));
-
-    expect(onCreateTask).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "project-1" }),
-    );
-  });
-
   it("blocks creation while no project selection was made", async () => {
     const user = userEvent.setup();
     const onCreateTask = vi

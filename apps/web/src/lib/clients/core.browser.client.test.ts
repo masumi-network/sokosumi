@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 export {};
 
-const getAgentsByIdInputSchemaMock = vi.fn();
+const getUsersByIdCreditsMock = vi.fn();
 const postUsersByIdFilesMock = vi.fn();
 const createClientMock = vi.fn();
 const mockClient = {
@@ -18,7 +18,7 @@ vi.mock("@sokosumi/core-client/client", () => ({
 }));
 
 vi.mock("@sokosumi/core-client", () => ({
-  getAgentsByIdInputSchema: getAgentsByIdInputSchemaMock,
+  getUsersByIdCredits: getUsersByIdCreditsMock,
   postUsersByIdFiles: (...args: unknown[]) => postUsersByIdFilesMock(...args),
 }));
 
@@ -30,34 +30,25 @@ describe("core.browser.client", () => {
   });
 
   it("executes generated operations through the browser transport", async () => {
-    getAgentsByIdInputSchemaMock.mockResolvedValue({
-      data: {
-        data: {
-          input_data: [
-            {
-              id: "prompt",
-              name: "Prompt",
-              type: "string",
-            },
-          ],
-        },
-      },
+    getUsersByIdCreditsMock.mockResolvedValue({
+      data: { data: { spendable: 42 } },
       response: new Response("{}", { status: 200 }),
     });
 
     const { coreClient } = await import("./core.browser.client");
-    const response = await coreClient.getAgentInputSchema("agent_1");
+    const response = await coreClient.getMyCredits();
 
     expect(createClientMock).toHaveBeenCalledWith({
       baseUrl: "https://api.sokosumi.com/v1",
       credentials: "include",
       headers: { "x-sokosumi-web-build-version": "1" },
     });
-    expect(getAgentsByIdInputSchemaMock).toHaveBeenCalledWith({
+    expect(getUsersByIdCreditsMock).toHaveBeenCalledWith({
       client: mockClient,
-      path: { id: "agent_1" },
+      path: { id: "me" },
+      cache: "no-store",
     });
-    expect("input_data" in response.data).toBe(true);
+    expect(response.data).toEqual({ spendable: 42 });
   });
 
   it("re-exports shared action error mapping", async () => {

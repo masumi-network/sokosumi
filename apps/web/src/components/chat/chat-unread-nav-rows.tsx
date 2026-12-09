@@ -56,9 +56,8 @@ interface ChatUnreadsFilterChipProps {
 }
 
 /**
- * The All unreads filter's switch (⌘⇧U): the Unreads chip. The sidebar's
- * Chats heading carries it; the phone's Chats page, which has no such
- * heading, keeps it at the end of the Catch up row.
+ * The All unreads filter's switch (⌘⇧U): the Unreads chip, at the end of the
+ * Catch up row.
  */
 export function ChatUnreadsFilterChip({
   unreadOnly,
@@ -199,22 +198,16 @@ interface ChatUnreadNavRowsProps {
   dismissSheetOnNavigate?: boolean;
   /** The All unreads filter: the list below shows only rooms with unread. */
   unreadOnly: boolean;
-  /**
-   * Given, the Unreads chip stands at this row's end: the phone's Chats page.
-   * Left out where the sidebar's Chats heading carries the chip.
-   */
-  onUnreadOnlyChange?: (unreadOnly: boolean) => void;
+  onUnreadOnlyChange: (unreadOnly: boolean) => void;
 }
 
 /**
- * One entry for everything the reader missed, first under the Chats heading:
+ * One entry for everything the reader missed, first in the chat list:
  * Catch up opens the written overview and the unread Threads (tabs of one
  * page). Its count is what waits on the reader (the needs-you pill), else the
  * Threads mark: the `@` pill where a Thread names them, the muted count of
  * unread Threads otherwise. While the All unreads filter is on, Mark all as
- * read stands at its end in the count's place, beside the Unreads chip where
- * the row carries it. Where the Chats heading carries the chip, Mark all as
- * read goes with it, and the row keeps neither.
+ * read stands at its end in the count's place, beside the Unreads chip.
  */
 export function ChatUnreadNavRows({
   rooms,
@@ -225,7 +218,6 @@ export function ChatUnreadNavRows({
 }: ChatUnreadNavRowsProps) {
   const t = useTranslations("App.Channels.UnreadNav");
   const pathname = useNavPathname();
-  const showsChip = onUnreadOnlyChange !== undefined;
 
   const { threadCount, mentionCount } = resolveUnreadThreadsAttention(rooms);
   const wrapLink = (link: ReactNode) =>
@@ -239,11 +231,9 @@ export function ChatUnreadNavRows({
       room.mutedAt == null ? sum + (room.unreadNeedsYouCount ?? 0) : sum,
     0,
   );
-  const showMarkAll =
-    showsChip && unreadOnly && markAllReadTargets(markAllRooms).length > 0;
+  const showMarkAll = unreadOnly && markAllReadTargets(markAllRooms).length > 0;
   // While the filter is on, the list below is the count; the row makes room
-  // for Mark all instead (where the row carries the chip; on the heading,
-  // Mark all sits beside it there).
+  // for Mark all instead.
   const showCount = !unreadOnly && (needsYouTotal > 0 || threadCount > 0);
 
   return (
@@ -310,43 +300,32 @@ export function ChatUnreadNavRows({
                   `px-2`. From md, `-ms-1` leaves 4px of the row's 8px gap
                   before them; a phone keeps all 8px, as far as the buttons'
                   touch targets reach. */}
-              {showMarkAll || showsChip ? (
-                <span
-                  aria-hidden
-                  data-slot="catch-up-end-spacer"
-                  className="invisible -me-1 flex shrink-0 items-center md:-ms-1"
-                >
-                  {showMarkAll ? (
-                    <span
-                      data-slot="catch-up-end-spacer-action"
-                      className="size-7"
-                    />
-                  ) : null}
-                  {showsChip ? (
-                    <span className={UNREADS_CHIP_CLASS}>
-                      {t("allUnreads")}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
+              <span
+                aria-hidden
+                data-slot="catch-up-end-spacer"
+                className="invisible -me-1 flex shrink-0 items-center md:-ms-1"
+              >
+                {showMarkAll ? (
+                  <span
+                    data-slot="catch-up-end-spacer-action"
+                    className="size-7"
+                  />
+                ) : null}
+                <span className={UNREADS_CHIP_CLASS}>{t("allUnreads")}</span>
+              </span>
             </Link>,
           )}
         </SidebarMenuButton>
-        {onUnreadOnlyChange ? (
-          <div
-            data-slot="catch-up-end-controls"
-            className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center"
-          >
-            <ChatMarkAllReadButton
-              rooms={markAllRooms}
-              unreadOnly={unreadOnly}
-            />
-            <ChatUnreadsFilterChip
-              unreadOnly={unreadOnly}
-              onUnreadOnlyChange={onUnreadOnlyChange}
-            />
-          </div>
-        ) : null}
+        <div
+          data-slot="catch-up-end-controls"
+          className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center"
+        >
+          <ChatMarkAllReadButton rooms={markAllRooms} unreadOnly={unreadOnly} />
+          <ChatUnreadsFilterChip
+            unreadOnly={unreadOnly}
+            onUnreadOnlyChange={onUnreadOnlyChange}
+          />
+        </div>
       </SidebarMenuItem>
     </SidebarMenu>
   );
