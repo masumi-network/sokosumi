@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { runResetDbJobComment } from "./preview-db-reset.mjs";
 
 import {
   cleanupClosedPreview,
@@ -85,6 +87,7 @@ function setup() {
           ],
         });
       }
+      if (url.pathname.endsWith("/restore")) return json({ operations: [] });
       const index = branches.findIndex((branch) =>
         url.pathname.endsWith(`/${branch.id}`),
       );
@@ -916,4 +919,125 @@ test("inventory finds a fork preview branch whose /deploy failed before its env 
         call.url.pathname.endsWith("/git/refs/heads/preview-fork/pr-7"),
     ),
   );
+});
+
+describe("preview commands during the Network switch window", () => {
+  beforeEach(() => {
+    vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", undefined);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T08:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function commandRun(commentBody: string, tokenReads?: string[]) {
+    const fixture = setup();
+    const posted: string[] = [];
+    if (commentBody !== "/deploy") {
+      fixture.branches.push({
+        id: "br-preview",
+        name: "preview/gh-99-pr-7",
+        parent_id: "br-production",
+        default: false,
+        protected: false,
+      });
+    }
+    const options = {
+      ...fixture.options,
+      commentBody,
+      isPullRequest: true,
+      issueNumber: 7,
+      readPermission: async () => "write",
+      readPullRequest: async () => fixture.pull,
+      listFiles: async () => [{ filename: "apps/core/src/index.ts" }],
+      postComment: async (body: string) => {
+        posted.push(body);
+      },
+      addReaction: async () => {},
+    };
+    if (tokenReads) {
+      Object.defineProperty(options.neonEnv, "NEON_API_KEY", {
+        get() {
+          tokenReads.push("neon");
+          throw new Error("Neon key read");
+        },
+      });
+    }
+    return {
+      ...fixture,
+      posted,
+      run: () =>
+        commentBody === "/deploy"
+          ? runPreviewDeployComment(options)
+          : runResetDbJobComment(options),
+    };
+  }
+
+  function recordedCalls(calls: ReturnType<typeof setup>["calls"]) {
+    return JSON.stringify(
+      calls
+        .filter(({ url }) => url.host !== "api.github.com")
+        .map(({ url, method, body }) => [method, String(url), body]),
+    );
+  }
+
+  for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
+    test(`${command} with an unset or empty variable keeps main's recorded calls`, async () => {
+      for (const value of [undefined, ""]) {
+        vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", value);
+        const fixture = commandRun(command);
+        await fixture.run();
+        expect(recordedCalls(fixture.calls)).toMatchSnapshot(command);
+        assert.ok(
+          fixture.calls.some(({ url }) => url.host === "console.neon.tech"),
+        );
+        assert.ok(
+          fixture.calls.some(({ url }) => url.host === "api.vercel.com"),
+        );
+      }
+    });
+
+    for (const [value, until] of [
+      ["2026-12-09T11:42Z", "until about 11:42 UTC"],
+      ["2000-01-01T00:00Z", "until about 00:00 UTC"],
+      ["not-a-time <private>", "until the switch is finished"],
+      ["2026-12-09T11:42:00Z", "until the switch is finished"],
+      [" ", "until the switch is finished"],
+    ]) {
+      test(`${command} with ${JSON.stringify(value)} replies without reading the Neon key or calling Neon or Vercel`, async () => {
+        vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", value);
+        const tokenReads: string[] = [];
+        const fixture = commandRun(command, tokenReads);
+        assert.equal((await fixture.run()).kind, "paused");
+        assert.deepEqual(fixture.posted, [
+          `Previews are paused while the Sokosumi Network switch is in progress, ${until}. Nothing was created or changed for this pull request. Comment \`/deploy\` again after that time.`,
+        ]);
+        assert.deepEqual(fixture.calls, []);
+        assert.deepEqual(tokenReads, []);
+      });
+    }
+  }
+
+  for (const action of ["closed", "renew", "cleanup"]) {
+    test(`${action} keeps main's recorded calls with the variable set`, async () => {
+      for (const value of [undefined, "2026-12-09T11:42Z"]) {
+        vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", value);
+        const fixture = setup();
+        await preparePreviewResources(
+          fixture.options,
+          deployTargets(["mainnet"], ["core"]),
+        );
+        fixture.calls.length = 0;
+        if (action === "renew") await renewOpenPreview(fixture.options);
+        else {
+          fixture.pull.state = "closed";
+          if (action === "closed") await cleanupClosedPreview(fixture.options);
+          else await previewCleanupInventory(fixture.options);
+        }
+        expect(recordedCalls(fixture.calls)).toMatchSnapshot(action);
+        assert.ok(fixture.calls.length > 0);
+      }
+    });
+  }
 });

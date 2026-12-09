@@ -193,3 +193,50 @@ describe("Merge queue", () => {
     }
   });
 });
+
+describe("preview command window variable", () => {
+  for (const [job, script] of [
+    ["comment", "vercel-deploy.mjs preview"],
+    ["reset-db", "preview-db-reset.mjs"],
+  ]) {
+    it(`${job} receives the repository variable`, async () => {
+      const yaml = await readRepoFile(
+        ".github",
+        "workflows",
+        "preview-deploy.yml",
+      );
+      assert.match(
+        jobBlock(yaml, job),
+        /^    env:\n      NETWORK_SWITCH_WINDOW_UNTIL: \$\{\{ vars\.NETWORK_SWITCH_WINDOW_UNTIL \}\}/m,
+      );
+    });
+    it(`${job} adds no dependency, installation, or secret`, async () => {
+      const yaml = await readRepoFile(
+        ".github",
+        "workflows",
+        "preview-deploy.yml",
+      );
+      const block = jobBlock(yaml, job);
+      assert.doesNotMatch(block, /^    needs:/m);
+      assert.deepEqual(
+        [...block.matchAll(/uses: (.+)/g)].map((match) => match[1]),
+        ["actions/checkout@v7", "actions/setup-node@v7"],
+      );
+      assert.deepEqual(
+        [...block.matchAll(/run: (.+)/g)].map((match) => match[1]),
+        [`node scripts/ci/${script}`],
+      );
+      assert.deepEqual(
+        [...block.matchAll(/\$\{\{([\s\S]*?)\}\}/g)]
+          .map((match) => match[1].trim())
+          .filter((expression) => /\bsecrets\b/.test(expression))
+          .sort(),
+        [
+          "secrets.GITHUB_TOKEN",
+          "secrets.NEON_API_KEY",
+          "secrets.VERCEL_TOKEN",
+        ],
+      );
+    });
+  }
+});
