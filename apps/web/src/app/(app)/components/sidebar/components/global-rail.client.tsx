@@ -169,7 +169,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
           <Button
             variant="ghost"
             size="icon"
-            className="size-11 shrink-0"
+            className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
             aria-label={sidebar("hide")}
           >
             <X aria-hidden />

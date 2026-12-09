@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BRIDGES,
   contrastOf,
   GLOBALS_CSS,
   luminanceOf,
@@ -27,6 +28,9 @@ const PAIRS: [string, string, number][] = [
   ["primary-foreground", "primary", TEXT],
   ["primary-foreground", "primary-hover", TEXT],
   ["sidebar-primary-foreground", "sidebar-primary", TEXT],
+  ["sidebar-accent-foreground", "sidebar-accent", TEXT],
+  ["tertiary-foreground", "sidebar-accent", TEXT],
+  ["muted-foreground", "sidebar-accent", TEXT],
   ["sidebar-accent-foreground", "sidebar-hover", TEXT],
   ["tertiary-foreground", "sidebar-hover", TEXT],
   ["muted-foreground", "sidebar-hover", TEXT],
@@ -71,6 +75,12 @@ describe("token contrast", () => {
       expect(hover).toBeLessThan(Math.max(rest, selected));
     });
   }
+
+  it("bridges --sidebar-hover in @theme inline", () => {
+    expect(BRIDGES).toMatch(
+      /--color-sidebar-hover:\s*var\(\s*--sidebar-hover\s*\);/,
+    );
+  });
 
   it("keeps the retired info ramp retired", () => {
     // Every consumer of --semantic-info meant "in flight", never

@@ -2024,3 +2024,77 @@ describe("segmented controls", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// sidebar hover
+// ---------------------------------------------------------------------------
+
+const SIDEBAR_HOVER_FILES = (rel: string): boolean =>
+  rel.startsWith("app/(app)/components/sidebar/") ||
+  rel === "app/(app)/calendar/components/calendar-rail.tsx" ||
+  rel === "components/ui/sidebar.tsx" ||
+  rel === "components/ui/sidebar-classes.ts" ||
+  rel === "app/(app)/chat/components/browse-channels-dialog.tsx" ||
+  /^components\/chat\/(?:chat-(?:archived|elsewhere|external|pinned|room|unread)|organization-chat-list|sidebar-section-show-more)/.test(
+    rel,
+  );
+
+/**
+ * On `--sidebar`, `hover:bg-quinary` equals the light selected fill
+ * (`--sidebar-accent`) and the dark sidebar surface, so hover looks either
+ * selected or invisible. The only legal `hover:bg-quinary` in a sidebar file
+ * is the active Unreads filter chip holding its `bg-quinary` mode tint on
+ * hover (`chat-unread-nav-rows-filter-hover.test.tsx`).
+ */
+const SIDEBAR_QUINARY_HOVER_ALLOWLIST = new Set([
+  "components/chat/chat-unread-nav-rows.tsx",
+]);
+
+describe("sidebar hover", () => {
+  it("uses --sidebar-hover instead of hover:bg-quinary in sidebar files", () => {
+    const violations: string[] = [];
+
+    for (const file of SRC_FILES) {
+      if (file.ext !== ".ts" && file.ext !== ".tsx") continue;
+      if (file.relSrc.includes(".test.")) continue;
+      if (!SIDEBAR_HOVER_FILES(file.relSrc)) continue;
+      if (SIDEBAR_QUINARY_HOVER_ALLOWLIST.has(file.relSrc)) continue;
+
+      file.lines.forEach((line, index) => {
+        if (/(?<![\w-])hover:bg-quinary(?![\w-])/.test(line)) {
+          violations.push(`${file.relSrc}:${index + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
+    expect(violations, violations.join("\n")).toEqual([]);
+  });
+
+  it("never leaves a bare hover:bg-sidebar-accent in sidebar files", () => {
+    // Only an already-active or open control keeps `bg-sidebar-accent` on
+    // hover (`data-[active=true]:hover:bg-sidebar-accent`,
+    // `data-[state=open]:hover:bg-sidebar-accent`, or an active branch that
+    // also sets `bg-sidebar-accent` on the same line).
+    const violations: string[] = [];
+
+    for (const file of SRC_FILES) {
+      if (file.ext !== ".ts" && file.ext !== ".tsx") continue;
+      if (file.relSrc.includes(".test.")) continue;
+      if (!SIDEBAR_HOVER_FILES(file.relSrc)) continue;
+
+      file.lines.forEach((line, index) => {
+        const hasBareHover = /(?<![\w:-])hover:bg-sidebar-accent(?![\w-])/.test(
+          line,
+        );
+        const keepsActiveFill = /(?<![\w:-])bg-sidebar-accent(?![\w-])/.test(
+          line,
+        );
+        if (hasBareHover && !keepsActiveFill) {
+          violations.push(`${file.relSrc}:${index + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
+    expect(violations, violations.join("\n")).toEqual([]);
+  });
+});
