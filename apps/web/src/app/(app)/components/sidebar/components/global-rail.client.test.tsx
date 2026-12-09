@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_LINK_CLASS } from "@/components/ui/sidebar-classes";
@@ -47,6 +48,24 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ prefetch: vi.fn(), push: pushMock }),
   useSearchParams: () => new URLSearchParams(searchRef.current),
 }));
+vi.mock("next/link", () => ({
+  default: ({
+    onNavigate,
+    onClick,
+    ...props
+  }: ComponentProps<typeof import("next/link").default>) => (
+    <a
+      {...props}
+      href={String(props.href)}
+      onClick={(event) => {
+        onClick?.(event);
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        onNavigate?.({ preventDefault() {} });
+      }}
+    />
+  ),
+}));
 vi.mock("@/app/components/project-scope/use-project-scope", () => ({
   useProjectScope: () => ({ hrefFor: (href: string) => href }),
 }));
@@ -66,7 +85,9 @@ function Shell() {
         Open drawer
       </button>
       <output>{open || openMobile ? "open" : "closed"}</output>
-      {!mobile && <GlobalRail />}
+      {!mobile && (
+        <GlobalRail scope={{ userId: "alice", organizationId: "org-a" }} />
+      )}
       <Sidebar>
         {mobile && <GlobalRail mobile />}
         <SidebarContextPanel
@@ -107,12 +128,12 @@ function Fixture() {
 it("opens a collapsed panel and preserves the draft until the route changes", () => {
   const { rerender } = render(<Fixture />);
   const composer = screen.getByRole("textbox", { name: "Composer" });
-  const marketing = screen.getByRole("button", { name: "groups.marketing" });
+  const marketing = screen.getByRole("link", { name: "groups.marketing" });
   expect(screen.getByRole("status")).toHaveTextContent("closed");
 
   fireEvent.click(marketing);
   expect(screen.getByRole("status")).toHaveTextContent("open");
-  expect(marketing).toHaveAttribute("aria-pressed", "true");
+  expect(marketing).toHaveAttribute("data-panel-active");
   expect(marketing).not.toHaveAttribute("aria-current");
   const chats = screen.getByRole("button", { name: "chats" });
   expect(chats).toHaveAttribute("aria-current", "location");
@@ -128,7 +149,7 @@ it("opens a collapsed panel and preserves the draft until the route changes", ()
   rerender(<Fixture />);
   pathname = "/chat/rooms/test";
   rerender(<Fixture />);
-  expect(marketing).toHaveAttribute("aria-pressed", "false");
+  expect(marketing).not.toHaveAttribute("data-panel-active");
   expect(screen.getByText("Room list")).toBeVisible();
 });
 
@@ -177,7 +198,7 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
 it("overlays the compact panel and dismisses it on second click, Escape or navigation", () => {
   compact = true;
   const { container, rerender } = render(<Fixture />);
-  const marketing = screen.getByRole("button", { name: "groups.marketing" });
+  const marketing = screen.getByRole("link", { name: "groups.marketing" });
   expect(container.querySelector('[data-slot="sidebar-gap"]')).toHaveClass(
     "max-lg:w-0",
   );
@@ -185,25 +206,25 @@ it("overlays the compact panel and dismisses it on second click, Escape or navig
   fireEvent.click(marketing);
   expect(screen.getByText("marketing links")).toBeVisible();
   fireEvent.click(marketing);
-  expect(marketing).toHaveAttribute("aria-pressed", "false");
+  expect(marketing).not.toHaveAttribute("data-panel-active");
 
   fireEvent.click(marketing);
   fireEvent.keyDown(marketing, { key: "Escape" });
-  expect(marketing).toHaveAttribute("aria-pressed", "false");
+  expect(marketing).not.toHaveAttribute("data-panel-active");
 
   fireEvent.click(marketing);
   pathname = "/social";
   rerender(<Fixture />);
-  expect(marketing).toHaveAttribute("aria-pressed", "false");
+  expect(marketing).not.toHaveAttribute("data-panel-active");
 });
 
-it("hands keyboard focus directly to the open panel", async () => {
+it("hands keyboard focus directly to the open Chats panel", async () => {
   render(<Fixture />);
-  fireEvent.click(screen.getByRole("button", { name: "groups.marketing" }), {
+  fireEvent.click(screen.getByRole("button", { name: "chats" }), {
     detail: 0,
   });
   await waitFor(() =>
-    expect(screen.getByRole("link", { name: "marketing links" })).toHaveFocus(),
+    expect(screen.getByRole("link", { name: "home" })).toHaveFocus(),
   );
 });
 
@@ -238,9 +259,11 @@ it("rests Home like the rooms below it when another page is open", () => {
 
 it("gives every group a 16px glyph, Agents the bot", () => {
   render(<Fixture />);
-  for (const button of within(screen.getByRole("navigation")).getAllByRole(
-    "button",
-  )) {
+  const rail = within(screen.getByRole("navigation"));
+  for (const button of [
+    ...rail.getAllByRole("button"),
+    ...rail.getAllByRole("link"),
+  ]) {
     expect(button).toHaveClass("h-12", "w-16");
     const icon = button.querySelector("svg");
     expect(icon).toHaveAttribute("stroke-width", "2");
@@ -261,8 +284,18 @@ it("opens the Calendar at once, on the view last used, when its rail icon is cli
   expect(pushMock).toHaveBeenLastCalledWith("/calendar");
 });
 
-it("only opens the list for the other groups", () => {
+it("links Company to the last committed page even after leaving and remounting", () => {
+  const { rerender, unmount } = render(<Fixture />);
+  const company = () => screen.getByRole("link", { name: "groups.company" });
+  expect(company()).toHaveAttribute("href", "/company");
+
+  pathname = "/company/holidays";
+  rerender(<Fixture />);
+  expect(company()).toHaveAttribute("href", "/company/holidays");
+  pathname = "/studio";
+  rerender(<Fixture />);
+  unmount();
   render(<Fixture />);
-  fireEvent.click(screen.getByRole("button", { name: "groups.records" }));
-  expect(pushMock).not.toHaveBeenCalled();
+
+  expect(company()).toHaveAttribute("href", "/company/holidays");
 });

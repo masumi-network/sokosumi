@@ -1,12 +1,18 @@
 "use client";
 
 import { MessageCircle, X } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense } from "react";
+import {
+  type ComponentProps,
+  type MouseEvent,
+  Suspense,
+  useSyncExternalStore,
+} from "react";
 import { useChatTabUnreadPresence } from "@/app/chat/components/use-chat-tab-unread-presence";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
+import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Button } from "@/components/ui/button";
 import { SheetClose } from "@/components/ui/sheet";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -16,11 +22,32 @@ import {
   lastCalendarPath,
   useRememberCalendarView,
 } from "@/hooks/effects/use-remember-calendar-view";
+import { useRememberSidebarDestination } from "@/hooks/effects/use-remember-sidebar-destination";
 import { cn } from "@/lib/utils";
 import { useSidebarPanel } from "./sidebar-context-panel";
-import { NAV_GROUPS, sidebarSection } from "./sidebar-sections";
+import {
+  readSidebarDestination,
+  type SidebarDestinationScope,
+  subscribeSidebarDestination,
+} from "./sidebar-destination-memory";
+import {
+  destinationIsActive,
+  destinationTarget,
+  NAV_GROUPS,
+  type NavGroup,
+  resolveSidebarDestination,
+  type SidebarDestination,
+  type SidebarDestinationAccess,
+  sidebarSection,
+  visibleSidebarDestinations,
+} from "./sidebar-sections";
 
-export function GlobalRail({ mobile = false }: { mobile?: boolean }) {
+interface GlobalRailProps extends SidebarDestinationAccess {
+  mobile?: boolean;
+  scope?: SidebarDestinationScope;
+}
+
+export function GlobalRail({ mobile = false, ...props }: GlobalRailProps) {
   const { isMobile } = useSidebar();
   if (mobile && !isMobile) return null;
 
@@ -32,21 +59,30 @@ export function GlobalRail({ mobile = false }: { mobile?: boolean }) {
         )
       }
     >
-      <RailControls mobile={mobile} />
+      <RailControls mobile={mobile} {...props} />
     </Suspense>
   );
 }
 
-function RailControls({ mobile }: { mobile: boolean }) {
+function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const sidebar = useTranslations("App.Sidebar");
   const nav = useTranslations("App.Channels.MobileNav");
   const { open, openMobile, setOpen, isCompact } = useSidebar();
+  const pathname = usePathname();
   const navPathname = useNavPathname();
   const currentSection = sidebarSection(navPathname);
   const router = useRouter();
   const { hrefFor } = useProjectScope();
-  useRememberCalendarView(navPathname, useSearchParams().get("view"));
+  const searchParams = useSearchParams();
+  useRememberCalendarView(navPathname, searchParams.get("view"));
+  const visible = visibleSidebarDestinations(access);
+  const currentDestination = visible.find(
+    (destination) =>
+      destination.group !== "calendar" &&
+      destinationIsActive(destination, pathname, searchParams),
+  );
+  useRememberSidebarDestination(scope, currentDestination);
   useCloseCompactSidebarOnNavigation(!mobile && isCompact, setOpen);
   useEventListener(
     !mobile && isCompact && open ? "document" : null,
@@ -62,9 +98,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
       const panel = document.getElementById("app-sidebar-panel");
       if (panel?.contains(document.activeElement)) {
         document
-          .querySelector<HTMLElement>(
-            '[data-global-rail] [aria-pressed="true"]',
-          )
+          .querySelector<HTMLElement>("[data-global-rail] [data-panel-active]")
           ?.focus();
       }
       setOpen(false);
@@ -102,11 +136,62 @@ function RailControls({ mobile }: { mobile: boolean }) {
           const isActive = id === section && (mobile ? openMobile : open);
           const isCurrent = id === currentSection;
           const unread = id === "chats" && showUnreadDot;
+          const isLink = !mobile && id !== "calendar" && id !== "chats";
+
+          function openPanel() {
+            if (!mobile && isCompact && isActive) {
+              setOpen(false);
+              return false;
+            }
+            selectSection?.(id);
+            if (!mobile && !open) setOpen(true);
+            return true;
+          }
+
+          function handlePanelClick(event: MouseEvent<HTMLButtonElement>) {
+            if (!openPanel()) return;
+            // Calendar is one page: the icon opens it, on the view last used.
+            if (id === "calendar" && !mobile) {
+              router.push(hrefFor(lastCalendarPath()));
+            }
+            if (event.detail === 0) {
+              requestAnimationFrame(() => {
+                const panel = document.querySelector(
+                  "#app-sidebar-panel > div:not([hidden])",
+                );
+                const focusable = panel?.querySelectorAll<HTMLElement>(
+                  "a[href], button:not(:disabled)",
+                );
+                const first = Array.from(focusable ?? []).find(
+                  (element) =>
+                    element.checkVisibility?.({ visibilityProperty: true }) !==
+                    false,
+                );
+                first?.focus();
+              });
+            }
+          }
+
+          const content = (
+            <>
+              <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
+              <span aria-hidden className="max-w-full truncate">
+                {label}
+              </span>
+              {unread ? (
+                <span
+                  aria-hidden
+                  className="bg-foreground ring-sidebar absolute end-1 top-1 size-1.5 rounded-full ring-2"
+                />
+              ) : null}
+            </>
+          );
 
           return (
             <Button
               key={id}
-              type="button"
+              asChild={isLink}
+              type={isLink ? undefined : "button"}
               variant="ghost"
               size="icon"
               className={cn(
@@ -119,46 +204,25 @@ function RailControls({ mobile }: { mobile: boolean }) {
               aria-label={unread ? `${label}, ${nav("chatsUnread")}` : label}
               aria-controls="app-sidebar-panel"
               aria-current={isCurrent ? "location" : undefined}
-              aria-pressed={isActive}
-              onClick={(event) => {
-                if (!mobile && isCompact && isActive) {
-                  setOpen(false);
-                  return;
-                }
-                selectSection?.(id);
-                if (!mobile && !open) setOpen(true);
-                // Calendar is one page: the icon opens it, on the view last used.
-                if (id === "calendar" && !mobile)
-                  router.push(hrefFor(lastCalendarPath()));
-                if (event.detail === 0) {
-                  requestAnimationFrame(() => {
-                    const panel = document.querySelector(
-                      "#app-sidebar-panel > div:not([hidden])",
-                    );
-                    const focusable = panel?.querySelectorAll<HTMLElement>(
-                      "a[href], button:not(:disabled)",
-                    );
-                    const first = Array.from(focusable ?? []).find(
-                      (element) =>
-                        element.checkVisibility?.({
-                          visibilityProperty: true,
-                        }) !== false,
-                    );
-                    first?.focus();
-                  });
-                }
-              }}
+              aria-pressed={isLink ? undefined : isActive}
+              data-panel-active={isActive ? "" : undefined}
+              onClick={isLink ? undefined : handlePanelClick}
             >
-              <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
-              <span aria-hidden className="max-w-full truncate">
-                {label}
-              </span>
-              {unread ? (
-                <span
-                  aria-hidden
-                  className="bg-foreground ring-sidebar absolute end-1 top-1 size-1.5 rounded-full ring-2"
-                />
-              ) : null}
+              {isLink ? (
+                <RailDestinationLink
+                  group={id}
+                  scope={scope}
+                  visible={visible}
+                  current={currentDestination}
+                  pathname={pathname}
+                  hrefFor={hrefFor}
+                  onNavigate={openPanel}
+                >
+                  {content}
+                </RailDestinationLink>
+              ) : (
+                content
+              )}
             </Button>
           );
         })}
@@ -175,5 +239,46 @@ function RailControls({ mobile }: { mobile: boolean }) {
         </SheetClose>
       ) : null}
     </nav>
+  );
+}
+
+interface RailDestinationLinkProps
+  extends Omit<ComponentProps<typeof RestingIntentLink>, "href"> {
+  group: NavGroup;
+  scope: SidebarDestinationScope | undefined;
+  visible: readonly SidebarDestination[];
+  current: SidebarDestination | undefined;
+  pathname: string;
+  hrefFor: (href: string) => string;
+}
+
+function RailDestinationLink({
+  group,
+  scope,
+  visible,
+  current,
+  pathname,
+  hrefFor,
+  ...props
+}: RailDestinationLinkProps) {
+  const remembered = useSyncExternalStore(
+    subscribeSidebarDestination,
+    () => (scope ? readSidebarDestination(scope, group) : null),
+    () => null,
+  );
+  const destination =
+    current?.group === group
+      ? current
+      : resolveSidebarDestination(visible, group, remembered);
+  if (!destination) return null;
+
+  return (
+    <RestingIntentLink
+      {...props}
+      href={destinationTarget(destination, hrefFor)}
+      prefetchContent={
+        destination.prefetchContent === true && pathname !== destination.href
+      }
+    />
   );
 }
