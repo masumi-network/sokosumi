@@ -6,7 +6,11 @@ import {
   sokoBotListX402ResourcesInputSchema,
   sokoBotQuoteX402ResourceInputSchema,
 } from "@sokosumi/soko-bot";
-import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
+import {
+  convertCentsToCredits,
+  convertCreditsToCents,
+  floorCentsToCreditHundredths,
+} from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
@@ -323,13 +327,11 @@ export async function quoteX402ResourceForBot(
     new Date(),
   );
   const budgetLeft = convertCreditsToCents(cap) - spent;
-  const twoDecimals = (cents: bigint) =>
-    Math.round(convertCentsToCredits(cents > 0n ? cents : 0n) * 100) / 100;
   return {
     quotedCredits: quote.quotedCredits,
     pricingType: quote.pricingType,
-    dailyBudgetLeftCredits: twoDecimals(budgetLeft),
-    balanceCredits: twoDecimals(quote.balanceCents),
+    dailyBudgetLeftCredits: floorCentsToCreditHundredths(budgetLeft),
+    balanceCredits: floorCentsToCreditHundredths(quote.balanceCents),
     // Integer cents, as the paid call decides.
     affordable:
       capRefusal(spent, quote.cents, cap) === null &&
