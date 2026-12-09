@@ -94,18 +94,6 @@ export function TablesPage() {
         <h1 className="text-base font-semibold tracking-tight">
           {t("tables")}
         </h1>
-        {projectId && (
-          <span className="bg-accent inline-flex min-w-0 items-center gap-1.5 rounded-full ps-2.5 text-xs">
-            <FolderKanban aria-hidden className="size-3 shrink-0" />
-            <span className="max-w-24 truncate md:max-w-56">
-              {project?.name ?? "…"}
-            </span>
-            <ChipRemoveButton
-              aria-label={t("project.showAll")}
-              onClick={() => void setProjectId(null)}
-            />
-          </span>
-        )}
         <div className="flex-1" />
         <label className="bg-accent flex h-7 w-40 items-center gap-1.5 rounded-md px-2 md:w-56">
           <Search aria-hidden className="text-muted-foreground size-3.5" />
@@ -157,6 +145,19 @@ export function TablesPage() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {/* Its own row: in the toolbar a phone squeezed the name away. */}
+      {projectId && (
+        <div className="flex shrink-0 px-3.5 pb-2">
+          <span className="bg-accent inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full ps-2.5 text-xs">
+            <FolderKanban aria-hidden className="size-3 shrink-0" />
+            <span className="min-w-0 truncate">{project?.name ?? "…"}</span>
+            <ChipRemoveButton
+              aria-label={t("project.showAll")}
+              onClick={() => void setProjectId(null)}
+            />
+          </span>
+        </div>
+      )}
       <div className="border-border min-h-0 flex-1 overflow-auto border-t">
         <div
           className={cn(
