@@ -35,8 +35,10 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
 - **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
+- **Docs state the present.** A guide states current behaviour and status once; replace a stale line instead of appending a dated observation or correction, since git keeps the history. The change that finishes a `.scratch/` spec or ticket deletes it, after moving any decision recorded nowhere else.
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.
 - **Dead exports.** Check runtime callers before removing an export, including dynamic imports and package entry points that can escape a symbol search. Keep test-only aliases in tests and preserve assertions on production behavior. An export whose only caller is its own test is dead: delete both, plus whatever only it called, and move any assertion on a shared path to a live caller.
+- **Test-only props are dead.** A component prop that only tests pass keeps an unreachable branch looking covered. When a change removes the last production caller that passes one, delete the prop and its branch (unless an open PR's caller relies on it), and run any test that used it to set up other behaviour the way production renders.
 - **Replacements delete what they replace.** The change that swaps out a page, flow or caller also removes the stylesheet, script, route handler, prop and dependency only the old one used. Search the whole repository for a file's name before deleting it: docs and build recipes in other workspaces can use it as input.
 - **Promise ownership.** Return or await promises so the caller can handle failures. Handle background rejections where the work starts, clear failed cached initializations so callers can retry, and deliver upstream read failures to the stream consumer.
 
@@ -102,6 +104,7 @@ function handler(_req, res) {
 
 ## Security
 
+- **Verify bundled native dependencies.** For a security bump, check the native component version in the parent package’s release metadata and verify that the affected bundle is gone from the lockfile across platforms. Exercise the application path that uses the native library.
 - **Redirect targets keep the host.** Never build a redirect as `new URL(requestPath, base)`: a path like `//evil.example/x` is protocol-relative, so only the scheme survives and the target leaves the site. Strip leading `/` and `\` from the path, assign it to `target.pathname`, and assert `new URL(location).host` in the test.
 - **Redact a caught error without assigning to a read-only `message`.** A `DOMException`'s `message` is a getter, so assigning to it throws a `TypeError` that replaces the original error. When the error has no writable own `message`, throw a new `Error` with the redacted text and the same `name` (`apps/cmo-cli/src/mcp/client.ts`).
 

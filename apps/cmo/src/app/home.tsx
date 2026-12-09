@@ -30,7 +30,6 @@ import { signOut } from "./actions";
 import {
   addCompetitor,
   addCompetitorMoveToStrategy,
-  addMailingList,
   addNewsletterSubscriber,
   addTrendSource,
   answerBrandQuestion,
@@ -496,7 +495,6 @@ export async function Home({ searchParams, view }: HomeProps) {
         connectChannel: connectChannel.bind(null, projectId),
         changeChannel: changeChannel.bind(null, projectId),
         disconnectChannel: disconnectChannel.bind(null, projectId),
-        addMailingList: addMailingList.bind(null, projectId),
         connectMeasurement: connectMeasurement.bind(null, projectId),
         connectAds: connectAds.bind(null, projectId),
         launchAd: launchAd.bind(null, projectId),

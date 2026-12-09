@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { workspaceRepository } from "@sokosumi/database/repositories";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 import prisma from "@/lib/db/prisma";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 /** For competitor tests on a real PostgreSQL (`*.postgres.test.ts`). */
 const CREDIT = 10_000_000_000n;
@@ -111,7 +114,7 @@ async function grantCredits(
 ): Promise<void> {
   if (credits <= 0n) return;
   const amount = credits * CREDIT;
-  await prisma.transaction.create({
+  await mainnetDb.transaction.create({
     data: {
       amount,
       organizationId,
@@ -177,18 +180,18 @@ export async function deleteSeededCusos(): Promise<void> {
   for (const cuso of seeded.splice(0)) {
     await prisma.project.delete({ where: { id: cuso.projectId } });
     if (cuso.sokoBotId) {
-      await prisma.sokoBotUsage.deleteMany({
+      await mainnetDb.sokoBotUsage.deleteMany({
         where: { sokoBotId: cuso.sokoBotId },
       });
       await prisma.sokoBot.deleteMany({ where: { id: cuso.sokoBotId } });
     }
-    await prisma.creditConsumption.deleteMany({
+    await mainnetDb.creditConsumption.deleteMany({
       where: { transaction: { organizationId: cuso.organizationId } },
     });
-    await prisma.transaction.deleteMany({
+    await mainnetDb.transaction.deleteMany({
       where: { organizationId: cuso.organizationId },
     });
-    await prisma.creditBucket.deleteMany({
+    await mainnetDb.creditBucket.deleteMany({
       where: { organizationId: cuso.organizationId },
     });
     await prisma.polarSubscription.deleteMany({

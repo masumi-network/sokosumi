@@ -93,7 +93,6 @@ function stubActions(): CmoAppActions {
     },
     connectChannel: noopConnect,
     changeChannel: noopConnect,
-    addMailingList: async () => ({ overview: null, error: null }),
     connectMeasurement: noopConnect,
     connectAds: noopConnect,
     launchAd: async () => ({ overview: null, error: null }),

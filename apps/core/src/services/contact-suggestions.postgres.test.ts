@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { creditBucketRepository } from "@sokosumi/database/repositories";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createContactList } from "./contact-lists.service";
 import {
@@ -22,6 +23,8 @@ import {
   inContactTransaction,
   upsertContact,
 } from "./contacts.service";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -135,11 +138,11 @@ describe.runIf(enabled)("Find people on PostgreSQL", () => {
     await prisma.workspace.create({
       data: { id: workspaceId, organizationId },
     });
-    const topUp = await prisma.transaction.create({
+    const topUp = await mainnetDb.transaction.create({
       data: { amount: 20n * CREDIT, organizationId },
       select: { id: true },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: 20n * CREDIT,
         organizationId,
@@ -157,11 +160,11 @@ describe.runIf(enabled)("Find people on PostgreSQL", () => {
     await prisma.contactPeopleSearch.deleteMany({ where: { workspaceId } });
     await prisma.contact.deleteMany({ where: { workspaceId } });
     await prisma.workspace.deleteMany({ where: { id: workspaceId } });
-    await prisma.creditConsumption.deleteMany({
+    await mainnetDb.creditConsumption.deleteMany({
       where: { bucket: { organizationId } },
     });
-    await prisma.creditBucket.deleteMany({ where: { organizationId } });
-    await prisma.transaction.deleteMany({ where: { organizationId } });
+    await mainnetDb.creditBucket.deleteMany({ where: { organizationId } });
+    await mainnetDb.transaction.deleteMany({ where: { organizationId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: alice } });
   });
@@ -357,16 +360,16 @@ describe.runIf(enabled)("Find people on PostgreSQL", () => {
   });
 
   it("refuses a run the balance cannot pay for, before searching", async () => {
-    await prisma.creditConsumption.create({
+    await mainnetDb.creditConsumption.create({
       data: {
         bucketId: (
-          await prisma.creditBucket.findFirstOrThrow({
+          await mainnetDb.creditBucket.findFirstOrThrow({
             where: { organizationId },
           })
         ).id,
         amount: 12n * CREDIT,
         transactionId: (
-          await prisma.transaction.create({
+          await mainnetDb.transaction.create({
             data: { amount: -12n * CREDIT, organizationId },
             select: { id: true },
           })

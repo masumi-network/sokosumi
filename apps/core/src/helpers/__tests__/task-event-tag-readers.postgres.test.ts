@@ -10,12 +10,8 @@ await vi.hoisted(async () => {
   await useHistoricalTaskEventDatabase();
 });
 
-import {
-  backfillDatabase,
-  readChargeBackfill,
-  setHistoricalEventDebit,
-} from "@/test/charge-link";
-import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import { backfillDatabase, setHistoricalEventDebit } from "@/test/charge-link";
+import { testSchemaNames } from "@/test/split-layout";
 
 const { pools, publish, webhook } = vi.hoisted(() => ({
   pools: [] as Pool[],
@@ -232,16 +228,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           DATABASE_SCHEMA_SHARED: shared,
           DATABASE_SCHEMA_MAINNET: main,
         } = testSchemaNames();
-        if (onSplitLayout) {
-          await db.query(
-            `UPDATE "${shared}"."taskEvent" SET network='mainnet' WHERE id=$1`,
-            [world.events[0]],
-          );
-          await db.query(
-            `INSERT INTO "${main}".task_event_charge SELECT id,network,"transactionId" FROM "${shared}"."taskEvent" WHERE id=$1`,
-            [world.events[0]],
-          );
-        } else await db.query(await readChargeBackfill());
+        await db.query(
+          `UPDATE "${shared}"."taskEvent" SET network='mainnet' WHERE id=$1`,
+          [world.events[0]],
+        );
+        await db.query(
+          `INSERT INTO "${main}".task_event_charge SELECT id,network,"transactionId" FROM "${shared}"."taskEvent" WHERE id=$1`,
+          [world.events[0]],
+        );
         expect(
           (
             await db.query(

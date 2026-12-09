@@ -61,11 +61,7 @@ import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
-import type {
-  AddMailingList,
-  ConnectChannel,
-  DisconnectChannel,
-} from "./pages";
+import type { ConnectChannel, DisconnectChannel } from "./pages";
 import { cmoPause, PausedBanner } from "./paused";
 import type { PictureActions } from "./pictures-page";
 import {
@@ -182,7 +178,6 @@ export interface CmoAppActions
   changeChannel?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
   /** Disconnects a connected social account from this Cuso's Project. */
   disconnectChannel?: DisconnectChannel;
-  addMailingList: AddMailingList;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
     from: "app" | "seo" | "channels",
@@ -1014,7 +1009,6 @@ export function CmoApp({
                       compose={compose}
                       connect={actions.connectChannel}
                       connectAds={actions.connectAds}
-                      addMailingList={actions.addMailingList}
                       onChange={setOverview}
                       connectError={nav.connectError}
                       adsError={nav.adsError}

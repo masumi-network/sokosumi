@@ -1,20 +1,14 @@
 # Hermes Preprod pilot
 
-[REPORTED: user request, 2026-09-27] Prepare one complete Task test for tomorrow, without changing Core.
+## Status
 
-[REPORTED: Preprod pilot run by `/root`, 2026-09-27] Admin provisioning and developer Workspace connection reached `GRANTED`. Existing membership was reused. The paid pilot organization had no unused Seats, and the inspected member had no Seat assigned. See the [reported setup fields](agent-runtime-pilot.md#observed-setup-2026-09-27). No live Hermes or Task runtime was tested.
+[OPEN] No live Hermes or Task run has been tested, and paid execution is unproven. Hermes completion posts only status and result text. See the [pilot status](agent-runtime-pilot.md#status).
 
-[CORRECTION, OPEN: documentation review, 2026-09-30] The Seat result above is historical. Current capacity and eligibility have not been rechecked. Recheck the selected Workspace before running this pilot.
-
-[VERIFIED: merged source `c2271e441`, 2026-09-30] [#5342](https://github.com/masumi-network/sokosumi/pull/5342) adds `runtime receipt` and the Core receipt route. [VERIFIED: `completeVerifiedTask` in `apps/cli/src/coworker/runtime-task.ts`] Hermes completion still posts only status and result text. [OPEN] Paid execution and live end-to-end seller proof remain pending. The [three payment drafts](developer-cli-implementation-plan.md#payment-delivery-status-2026-09-30) contain plans only.
-
-[CORRECTION, REPORTED: user decisions, 2026-09-30] The first flow will use an existing developer-managed MPS seller. Self-service CLI setup will store its scoped credential encrypted in Core. The Task billing owner will approve each fixed quote. Organization approval will require membership and applicable Seat eligibility in the original billing organization. Implementation and live seller proof remain pending.
-
-[VERIFIED: `apps/cli/src/cli/commands/runtime.ts`, `apps/cli/src/coworker/runtime-task.ts`] `runtime run` starts and completes one assigned Task through the existing Hermes profile. It uses a `coworker_*` key on Preprod. It does not read developer credentials. These are source checks, not live proof.
+[VERIFIED: `apps/cli/src/cli/commands/runtime.ts`, `apps/cli/src/coworker/runtime-task.ts`] `runtime run` starts and completes one assigned Task through the existing Hermes profile. It uses a `coworker_*` key on Preprod. It does not read developer credentials.
 
 [REPORTED: user clarification, 2026-09-27] Developers choose where their agent runs. Their cloud environment and their own hardware are both valid deployment locations. Host selection is not a product prerequisite.
 
-[CORRECTION, VERIFIED: `apps/cli/src/coworker/hermes-runtime.ts`, `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/commands/runtime.ts`] The earlier same-machine description combined two separate requirements. The runtime adapter runs beside Hermes. The developer CLI can run elsewhere. Runtime commands use a Coworker key from their scoped OS-vault entry or stdin and bypass developer login. The pipelines below show the optional case where both commands run on one machine. Cross-host key delivery is not implemented by this CLI.
+[VERIFIED: `apps/cli/src/coworker/hermes-runtime.ts`, `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/commands/runtime.ts`] The runtime adapter runs beside Hermes. The developer CLI can run elsewhere. Runtime commands use a Coworker key from their scoped OS-vault entry or stdin and bypass developer login. The pipelines below show the optional case where both commands run on one machine. Cross-host key delivery is not implemented by this CLI.
 
 ## Before the test
 
@@ -27,15 +21,15 @@
 
 [VERIFIED: `apps/cli/src/coworker/hermes-runtime.ts:55`] The child receives a limited environment. With an explicit `--provider`, it inherits only the matching provider key: `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. Without that override, no provider keys pass from the parent shell. Other shell-exported tool credentials do not pass through. Configure those credentials through Hermes's own supported setup, or use the [generic runtime commands](agent-runtime-pilot.md) from the existing agent. Preflight checks the executable interface; it does not test provider or tool authentication.
 
-[CORRECTION, VERIFIED: `apps/cli/src/coworker/hermes-runtime.ts`; REPORTED: earlier upstream review, [Hermes startup](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/hermes_cli/main.py), [profile resolution](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/hermes_cli/profiles.py)] The first adapter relied on `HERMES_HOME` alone. Hermes can override an ordinary home through its saved active profile. The adapter now selects `--profile default` for ordinary homes and preserves explicit named-profile paths. Path normalization is identical for selection and the child environment.
+[VERIFIED: `apps/cli/src/coworker/hermes-runtime.ts`; REPORTED: upstream review, [Hermes startup](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/hermes_cli/main.py), [profile resolution](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/hermes_cli/profiles.py)] Hermes can override an ordinary home through its saved active profile, so `HERMES_HOME` alone is not enough. The adapter selects `--profile default` for ordinary homes and preserves explicit named-profile paths. Path normalization is identical for selection and the child environment.
 
-[CORRECTION, REPORTED: existing-agent requirement in `apps/cli/SPEC.md`; official-source review by `/root/hermes_runtime_contract`, 2026-09-27] The first pilot forced safe mode and text-only work. That skipped the developer's agent configuration, including its web providers. The integration must use the selected existing profile. A new one-shot Task session is sufficient; attaching to a running conversation is not required. Actual tool availability still depends on that profile and is not proven by local fixtures.
+[REPORTED: existing-agent requirement in `apps/cli/SPEC.md`] The integration uses the selected existing profile, not safe mode or text-only work, which would skip the developer's agent configuration, including its web providers. A new one-shot Task session is sufficient; attaching to a running conversation is not required. Actual tool availability depends on that profile.
 
 [VERIFIED: `apps/cli/SPEC.md`, V77-V78; ADR 0004] This pilot is for a trusted private runtime. Profile tools have the access allowed by the developer's OS account and configuration. Keeping the adapter's key outside the child environment does not isolate the filesystem or prevent access to other credentials already available to that account. Public paid runtime isolation remains separate work.
 
 ## Build and inspect
 
-[CORRECTION, VERIFIED: `apps/cli/package.json:2-18,30-31`, at `da193024e`] The source manifest declares version `1.1.0`, public access, Node.js 26.x, and `dist` plus `skills`. [OPEN] This review did not check npm's current release or a fresh registry installation. Run these commands with Node.js 26.x from the repository root. They build local CLI output and show its help.
+[VERIFIED: `apps/cli/package.json`] Run these commands with Node.js 26.x from the repository root. They build local CLI output and show its help.
 
 ```sh
 pnpm build --filter=@masumi_network/sokosumi --cache=local:w
@@ -67,9 +61,9 @@ node apps/cli/dist/bin/sokosumi.js --preprod workspaces check \
 
 Require the intended developer identity, `GRANTED`, and `taskSeatEligible: true` before creating the Task. Seat eligibility does not verify credits or runtime readiness. If false, ask the organization owner or admin to resolve it. `connect` does not assign a Seat or run this check.
 
-[CORRECTION, VERIFIED: `apps/cli/src/cli/commands/coworkers.ts`, `apps/cli/src/cli/commands/runtime.ts`] Seat availability does not gate Coworker provisioning, connection, or operator key preparation. Finish those setup steps while the developer handles subscriptions in Web. Keep the Seat check before creating or running the organization Task.
+[VERIFIED: `apps/cli/src/cli/commands/coworkers.ts`, `apps/cli/src/cli/commands/runtime.ts`] Seat availability does not gate Coworker provisioning, connection, or operator key preparation. Finish those setup steps while the developer handles subscriptions in Web. Keep the Seat check before creating or running the organization Task.
 
-[CORRECTION, VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/api/http-client.ts`; Core `apps/core/src/middleware/organization.ts:166`] The earlier guide used Web for Task creation. The CLI now accepts the selected organization's slug on every `tasks` command. Set `PILOT_WORKSPACE_SLUG` from `workspaces list`. OAuth defaults to the personal Workspace without this flag. Core authorizes the selected Workspace.
+[VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/api/http-client.ts`; Core `apps/core/src/middleware/organization.ts:166`] The CLI accepts the selected organization's slug on every `tasks` command. Set `PILOT_WORKSPACE_SLUG` from `workspaces list`. OAuth defaults to the personal Workspace without this flag. Core authorizes the selected Workspace.
 
 After resolving the Seat check, create one approved Task. Copy the returned Task ID into `PILOT_TASK_ID`.
 
@@ -99,7 +93,7 @@ node apps/cli/dist/bin/sokosumi.js runtime run "$PILOT_TASK_ID" \
 
 [VERIFIED: `apps/cli/src/coworker/runtime-task.ts`] The runtime checks the Coworker and Task, writes `RUNNING`, invokes Hermes, then checks the assignment and status again. It posts `COMPLETED` with the actual answer. Success output contains the Task ID and completion event ID. The runtime does not poll for more work or retry a Task.
 
-[VERIFIED: Core `apps/core/src/routes/v1/tasks/[id]/events/post.ts:468`, `apps/core/src/helpers/task-event-charge.ts:46`, `apps/core/src/helpers/task.ts:155`] Correction: Core does guard writes against the status read inside that request. The earlier draft incorrectly called all Core writes unguarded. There is no caller-supplied expected-status condition or worker lease. A status change after the CLI read but before Core reads the POST can still race with this command. Run only one executor for the Task.
+[VERIFIED: Core `apps/core/src/routes/v1/tasks/[id]/events/post.ts:468`, `apps/core/src/helpers/task-event-charge.ts:46`, `apps/core/src/helpers/task.ts:155`] Core guards writes against the status read inside that request. There is no caller-supplied expected-status condition or worker lease. A status change after the CLI read but before Core reads the POST can still race with this command. Run only one executor for the Task.
 
 ## Recovery
 
@@ -116,7 +110,7 @@ node apps/cli/dist/bin/sokosumi.js --preprod tasks events "$PILOT_TASK_ID" \
 
 [VERIFIED: `apps/cli/test/cli/runtime.test.ts`, `apps/cli/test/coworker/hermes-runtime.test.ts`] The tests include a real subprocess fixture through CLI dispatch. They exercise profile selection, environment filtering, cancellation, bounded output, and final-result parsing. They do not use a live Hermes installation, model provider, or Core account.
 
-[VERIFIED: `apps/cli/src/cli/commands/runtime.ts:258-276`, at `c2271e441`] `runtime receipt TASK_ID --coworker-id COWORKER_ID --json` reads an existing payment through Core. [VERIFIED: `apps/core/src/helpers/coworker-task-receipt.ts:113-122`] A settled response can have a null `txHash`. [OPEN] Task completion and receipt command availability do not establish a paid Hermes run. The [receipt plan](coworker-mps-receipt-plan.md) records the remaining live proof.
+[VERIFIED: `apps/cli/src/cli/commands/runtime.ts:258-276`, at `c2271e441`] `runtime receipt TASK_ID --coworker-id COWORKER_ID --json` reads an existing payment through Core. [VERIFIED: `apps/core/src/helpers/coworker-task-receipt.ts:113-122`] A settled response can have a null `txHash`. Task completion and receipt command availability do not establish a paid Hermes run. The [receipt plan](coworker-mps-receipt-plan.md) records the remaining live proof.
 
 ## Least confident decisions
 

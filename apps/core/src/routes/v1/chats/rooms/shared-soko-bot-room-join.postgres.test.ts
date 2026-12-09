@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import {
   createSqlTables,
-  type SqlTables,
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { afterAll, describe, expect, it } from "vitest";
@@ -23,189 +21,7 @@ afterAll(async () => {
   await db?.$disconnect();
 });
 
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../../../../packages/database/prisma/migrations/20261016100200_shared_soko_bot_room_member_join/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-
-const WS_ORG1 = "00000000-0000-4000-8000-0000000000a1";
-const WS_ORG2 = "00000000-0000-4000-8000-0000000000a2";
-const SHARED_ROOM = "00000000-0000-4000-8000-000000000001";
-const ARCHIVED_ROOM = "00000000-0000-4000-8000-000000000002";
-const OTHER_ORG_ROOM = "00000000-0000-4000-8000-000000000003";
-const PLAIN_CHANNEL = "00000000-0000-4000-8000-000000000004";
-const FOREIGN_ROOM = "00000000-0000-4000-8000-000000000005";
-const CROSS_BOT_ROOM = "00000000-0000-4000-8000-000000000006";
-const DELETED_BOT_ROOM = "00000000-0000-4000-8000-000000000007";
-const PERSONAL_BOT_ROOM = "00000000-0000-4000-8000-000000000008";
-
 class RollbackStub extends Error {}
-
-// Opt-in real Postgres proof. Applies the migration to stub tables in a
-// throwaway schema, then rolls everything back.
-async function withMigratedStub(
-  run: (
-    tx: Prisma.TransactionClient,
-    stubTable: SqlTables["sharedTable"],
-  ) => Promise<void>,
-) {
-  if (!db) throw new Error("Missing integration database");
-  await db
-    .$transaction(
-      async (tx) => {
-        const schema = `shared_room_join_test_${randomUUID().replaceAll("-", "")}`;
-        await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
-        const { sharedTable: stubTable } = createSqlTables({
-          shared: schema,
-          mainnet: "unused_mainnet",
-          preprod: "unused_preprod",
-          preprodOn: false,
-        });
-        for (const sql of [
-          `CREATE TABLE ${stubTable("organization").sql} (id text PRIMARY KEY)`,
-          `INSERT INTO ${stubTable("organization").sql} VALUES ('org1'), ('org2'), ('org3')`,
-          `CREATE TABLE ${stubTable("member").sql} (id text PRIMARY KEY, "organizationId" text, "userId" text)`,
-          `CREATE TABLE ${stubTable("workspace").sql} (id uuid PRIMARY KEY, "organizationId" text)`,
-          `CREATE TABLE ${stubTable("chat_room").sql} (id uuid PRIMARY KEY, "organizationId" text, kind text, "archivedAt" timestamp)`,
-          `CREATE TABLE ${stubTable("soko_bot").sql} (id uuid PRIMARY KEY, "userId" text, "deletedAt" timestamp, "workspaceId" uuid, "sharedRoomId" uuid)`,
-          `CREATE TABLE ${stubTable("chat_room_user_member").sql} (id uuid PRIMARY KEY, "roomId" uuid, "userId" text, access text, "createdAt" timestamp)`,
-          `CREATE UNIQUE INDEX ON ${stubTable("chat_room_user_member").sql} ("roomId", "userId")`,
-          `CREATE TABLE ${stubTable("chat_room_read_state").sql} (id uuid PRIMARY KEY, "roomId" uuid, "userId" text, "lastReadAt" timestamp, "createdAt" timestamp, "updatedAt" timestamp)`,
-          `CREATE UNIQUE INDEX ON ${stubTable("chat_room_read_state").sql} ("roomId", "userId")`,
-          `INSERT INTO ${stubTable("workspace").sql} VALUES ('${WS_ORG1}', 'org1'), ('${WS_ORG2}', 'org2')`,
-          `INSERT INTO ${stubTable("chat_room").sql} VALUES
-            ('${SHARED_ROOM}', 'org1', 'channel', NULL),
-            ('${ARCHIVED_ROOM}', 'org1', 'channel', now()),
-            ('${OTHER_ORG_ROOM}', 'org2', 'channel', NULL),
-            ('${PLAIN_CHANNEL}', 'org1', 'channel', NULL),
-            ('${FOREIGN_ROOM}', 'org2', 'channel', NULL),
-            ('${CROSS_BOT_ROOM}', 'org1', 'channel', NULL),
-            ('${DELETED_BOT_ROOM}', 'org1', 'channel', NULL),
-            ('${PERSONAL_BOT_ROOM}', 'org1', 'channel', NULL)`,
-          `INSERT INTO ${stubTable("soko_bot").sql} VALUES
-            (gen_random_uuid(), NULL, NULL, '${WS_ORG1}', '${SHARED_ROOM}'),
-            (gen_random_uuid(), NULL, NULL, '${WS_ORG1}', '${ARCHIVED_ROOM}'),
-            (gen_random_uuid(), NULL, NULL, '${WS_ORG2}', '${OTHER_ORG_ROOM}'),
-            (gen_random_uuid(), 'owner', NULL, '${WS_ORG1}', NULL),
-            (gen_random_uuid(), NULL, NULL, '${WS_ORG1}', '${FOREIGN_ROOM}'),
-            (gen_random_uuid(), NULL, NULL, '${WS_ORG2}', '${CROSS_BOT_ROOM}'),
-            (gen_random_uuid(), NULL, now(), '${WS_ORG1}', '${DELETED_BOT_ROOM}')`,
-        ]) {
-          await tx.$executeRawUnsafe(sql);
-        }
-        // The historical migration and its trigger resolve bare names in this stub schema.
-        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
-        await tx.$executeRawUnsafe(migrationSql);
-        await run(tx, stubTable);
-        throw new RollbackStub();
-      },
-      { timeout: 20000 },
-    )
-    .catch((error: unknown) => {
-      if (!(error instanceof RollbackStub)) throw error;
-    });
-}
-
-async function roomsOf(
-  tx: Prisma.TransactionClient,
-  stubTable: SqlTables["sharedTable"],
-  userId: string,
-) {
-  const rows = await tx.$queryRawUnsafe<{ roomId: string; access: string }[]>(
-    `SELECT "roomId"::text AS "roomId", access FROM ${stubTable("chat_room_user_member").sql} WHERE "userId" = $1 ORDER BY "roomId"`,
-    userId,
-  );
-  return rows;
-}
-
-describe.skipIf(!enabled)(
-  "shared Soko Bot room join trigger against PostgreSQL",
-  () => {
-    it("puts a new organization member into each live shared room of that organization only", async () => {
-      await withMigratedStub(async (tx, stubTable) => {
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("member").sql} VALUES ('m1', 'org1', 'ana')`,
-        );
-
-        expect(await roomsOf(tx, stubTable, "ana")).toEqual([
-          { roomId: SHARED_ROOM, access: "member" },
-        ]);
-        const [readState] = await tx.$queryRawUnsafe<
-          { lastReadAt: Date | null }[]
-        >(
-          `SELECT "lastReadAt" FROM ${stubTable("chat_room_read_state").sql} WHERE "userId" = 'ana' AND "roomId" = '${SHARED_ROOM}'`,
-        );
-        expect(readState?.lastReadAt).toBeInstanceOf(Date);
-      });
-    });
-
-    it("refuses a shared room on a bot with an owner", async () => {
-      await withMigratedStub(async (tx, stubTable) => {
-        await expect(
-          tx.$executeRawUnsafe(
-            `INSERT INTO ${stubTable("soko_bot").sql} VALUES (gen_random_uuid(), 'owner', NULL, '${WS_ORG1}', '${PERSONAL_BOT_ROOM}')`,
-          ),
-        ).rejects.toThrow(/soko_bot_shared_room_owner_check/);
-      });
-    });
-
-    it("joins only rooms of bots without an owner, even past the check", async () => {
-      await withMigratedStub(async (tx, stubTable) => {
-        await tx.$executeRawUnsafe(
-          `ALTER TABLE ${stubTable("soko_bot").sql} DROP CONSTRAINT soko_bot_shared_room_owner_check`,
-        );
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("soko_bot").sql} VALUES (gen_random_uuid(), 'owner', NULL, '${WS_ORG1}', '${PERSONAL_BOT_ROOM}')`,
-        );
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("member").sql} VALUES ('m5', 'org1', 'dee')`,
-        );
-
-        expect(await roomsOf(tx, stubTable, "dee")).toEqual([
-          { roomId: SHARED_ROOM, access: "member" },
-        ]);
-      });
-    });
-
-    it("keeps an existing row as it is and adds nothing twice", async () => {
-      await withMigratedStub(async (tx, stubTable) => {
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("chat_room_user_member").sql} VALUES (gen_random_uuid(), '${SHARED_ROOM}', 'ben', 'guest', now())`,
-        );
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("member").sql} VALUES ('m2', 'org1', 'ben')`,
-        );
-        await tx.$executeRawUnsafe(
-          `DELETE FROM ${stubTable("member").sql} WHERE id = 'm2'`,
-        );
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("member").sql} VALUES ('m3', 'org1', 'ben')`,
-        );
-
-        expect(await roomsOf(tx, stubTable, "ben")).toEqual([
-          { roomId: SHARED_ROOM, access: "guest" },
-        ]);
-      });
-    });
-
-    it("joins nothing for an organization without shared rooms", async () => {
-      await withMigratedStub(async (tx, stubTable) => {
-        await tx.$executeRawUnsafe(
-          `INSERT INTO ${stubTable("member").sql} VALUES ('m4', 'org3', 'cy')`,
-        );
-
-        expect(await roomsOf(tx, stubTable, "cy")).toEqual([]);
-        const [count] = await tx.$queryRawUnsafe<{ n: number }[]>(
-          `SELECT count(*)::int AS n FROM ${stubTable("chat_room_read_state").sql} WHERE "userId" = 'cy'`,
-        );
-        expect(count?.n).toBe(0);
-      });
-    });
-  },
-);
 
 const REAL_ORG = `org-${randomUUID()}`;
 const REAL_WS = randomUUID();
@@ -254,6 +70,14 @@ async function inRealRoom(tx: Prisma.TransactionClient, userId: string) {
   return row?.n === 1;
 }
 
+async function roomsOf(tx: Prisma.TransactionClient, userId: string) {
+  return tx.$queryRaw<{ roomId: string; access: string }[]>`
+    SELECT "roomId"::text AS "roomId", access
+    FROM ${sharedTable("chat_room_user_member")}
+    WHERE "userId" = ${userId}
+    ORDER BY "roomId"`;
+}
+
 describe.skipIf(!enabled)(
   "shared Soko Bot room join on the real schema",
   () => {
@@ -265,6 +89,101 @@ describe.skipIf(!enabled)(
         await expect(
           tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, ${ANA}, ${REAL_WS}::uuid, ${randomUUID()}::uuid, now())`,
         ).rejects.toThrow(/soko_bot_shared_room_owner_check/);
+      });
+    });
+
+    it("joins a new member only into live shared channels of that organization and records read state", async () => {
+      await withRealSharedRoom(async (tx) => {
+        const otherOrg = `other-org-${randomUUID()}`;
+        const otherWs = randomUUID();
+        const archivedRoom = randomUUID();
+        const directRoom = randomUUID();
+        const otherOrgRoom = randomUUID();
+        const foreignRoom = randomUUID();
+        const crossBotRoom = randomUUID();
+        const plainChannel = randomUUID();
+        const deletedBotRoom = randomUUID();
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("organization")} (id, name, slug) VALUES (${otherOrg}, 'Other Org', ${otherOrg})`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("workspace")} (id, "organizationId", "updatedAt") VALUES (${otherWs}::uuid, ${otherOrg}, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "archivedAt", "createdByUserId", "updatedAt") VALUES (${archivedRoom}::uuid, ${REAL_ORG}, 'Archived Bot', 'archived-bot', 'channel', 'public', now(), ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, "directKey", discoverability, "createdByUserId", "updatedAt") VALUES (${directRoom}::uuid, ${REAL_ORG}, 'Direct Bot', NULL, 'direct', ${`direct-${randomUUID()}`}, NULL, ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${otherOrgRoom}::uuid, ${otherOrg}, 'Other Org Bot', 'other-org-bot', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${foreignRoom}::uuid, ${otherOrg}, 'Foreign Room Bot', 'foreign-room-bot', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${crossBotRoom}::uuid, ${REAL_ORG}, 'Cross Bot Room', 'cross-bot-room', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${plainChannel}::uuid, ${REAL_ORG}, 'Plain Channel', 'plain-channel', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${deletedBotRoom}::uuid, ${REAL_ORG}, 'Deleted Bot Room', 'deleted-bot-room', 'channel', 'public', ${ANA}, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${REAL_WS}::uuid, ${archivedRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${REAL_WS}::uuid, ${directRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${otherWs}::uuid, ${otherOrgRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${REAL_WS}::uuid, ${foreignRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${otherWs}::uuid, ${crossBotRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, ${ANA}, NULL, ${REAL_WS}::uuid, NULL, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, now(), ${REAL_WS}::uuid, ${deletedBotRoom}::uuid, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${REAL_ORG}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([
+          { roomId: REAL_ROOM, access: "member" },
+        ]);
+        const readStates = await tx.$queryRaw<
+          { roomId: string; lastReadAt: Date | null }[]
+        >`
+          SELECT "roomId"::text AS "roomId", "lastReadAt"
+          FROM ${sharedTable("chat_room_read_state")}
+          WHERE "userId" = ${CY}`;
+        expect(readStates).toHaveLength(1);
+        expect(readStates[0]?.roomId).toBe(REAL_ROOM);
+        expect(readStates[0]?.lastReadAt).toBeInstanceOf(Date);
+      });
+    });
+
+    it("joins only rooms of bots without an owner even past the owner check", async () => {
+      await withRealSharedRoom(async (tx) => {
+        const ownedBotRoom = randomUUID();
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${ownedBotRoom}::uuid, ${REAL_ORG}, 'Owned Bot Room', 'owned-bot-room', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRawUnsafe(
+          `ALTER TABLE ${sharedTable("soko_bot").sql} DROP CONSTRAINT soko_bot_shared_room_owner_check`,
+        );
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, ${ANA}, ${REAL_WS}::uuid, ${ownedBotRoom}::uuid, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${REAL_ORG}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([
+          { roomId: REAL_ROOM, access: "member" },
+        ]);
+      });
+    });
+
+    it("keeps an existing membership row unchanged when a user joins the organization", async () => {
+      await withRealSharedRoom(async (tx) => {
+        await tx.$executeRaw`UPDATE ${sharedTable("chat_room")} SET discoverability = 'external' WHERE id = ${REAL_ROOM}::uuid`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room_user_member")} (id, "roomId", "userId", access, "createdAt") VALUES (${randomUUID()}::uuid, ${REAL_ROOM}::uuid, ${CY}, 'guest', now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${REAL_ORG}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([
+          { roomId: REAL_ROOM, access: "guest" },
+        ]);
+        const [readStateCount] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM ${sharedTable("chat_room_read_state")}
+          WHERE "userId" = ${CY}`;
+        expect(readStateCount?.n).toBe(0);
+      });
+    });
+
+    it("joins nothing for an organization without shared rooms", async () => {
+      await withRealSharedRoom(async (tx) => {
+        const emptyOrg = `empty-org-${randomUUID()}`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("organization")} (id, name, slug) VALUES (${emptyOrg}, 'Empty Org', ${emptyOrg})`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${emptyOrg}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([]);
+        const [count] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM ${sharedTable("chat_room_read_state")}
+          WHERE "userId" = ${CY}`;
+        expect(count?.n).toBe(0);
       });
     });
 

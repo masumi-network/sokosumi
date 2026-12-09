@@ -397,7 +397,7 @@ async function isReadyFileOfReadWork(
       : null,
     jobIds.length === 0
       ? null
-      : authorized.reader.sharedScope && !networkUsesSharedSchema()
+      : !networkUsesSharedSchema()
         ? networkScope.networkDb.$queryRaw<{ id: string }[]>`
             SELECT b.id FROM ${networkScope.networkTable("blob")} b
             JOIN ${networkScope.networkTable("jobEvent")} e ON e.id = b."eventId"
