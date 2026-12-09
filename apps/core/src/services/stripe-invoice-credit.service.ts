@@ -12,11 +12,11 @@ import {
 } from "@sokosumi/database/repositories";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type Stripe from "stripe";
-
 import { stripeClient } from "@/clients/stripe.client";
 import { getEnv } from "@/config/env";
 import { notifyInvoicePaid } from "@/helpers/billing-notifications";
 import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
+import { isStripeResourceMissing } from "@/helpers/stripe-error";
 import {
   findStripeInvoiceGrant,
   grant,
@@ -370,15 +370,6 @@ type InvoiceCreditOwnerResolveResult =
       kind: "permanent_miss";
       reason: PermanentUnknownInvoiceCustomerReason;
     };
-
-function isStripeResourceMissing(error: unknown): boolean {
-  return (
-    error !== null &&
-    typeof error === "object" &&
-    "code" in error &&
-    (error as { code: unknown }).code === "resource_missing"
-  );
-}
 
 async function writeBackUserStripeCustomerId(
   userId: string,

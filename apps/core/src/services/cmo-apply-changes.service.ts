@@ -2543,14 +2543,6 @@ export function paidAdApprovalReason(
   return null;
 }
 
-/** True when a mid-month patch adds or raises paid ad spend, channels, campaigns, or entries. */
-export function hasNewOrIncreasedPaidAds(
-  basePlan: MarketingStrategyPlan,
-  nextPlan: MarketingStrategyPlan,
-): boolean {
-  return paidAdApprovalReason(basePlan, nextPlan) !== null;
-}
-
 const MAX_STRATEGY_CHANGE_FIELD_COUNT = 8;
 const MAX_STRATEGY_CHANGE_VALUE_CHARS = 240;
 

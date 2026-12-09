@@ -132,7 +132,7 @@ export function isInlineRenderable(mimeType: string | null): boolean {
  * and "Download" for a PDF rather than an embedded frame that does not
  * render.
  */
-export function contentSecurityPolicyFor(_contentType: string): string {
+export function contentSecurityPolicyFor(): string {
   return "sandbox; default-src 'none'";
 }
 
