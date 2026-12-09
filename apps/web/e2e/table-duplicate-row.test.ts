@@ -8,7 +8,8 @@ import { createMailbox } from "./mailbox.ts";
 
 // A new user's Duplicate row in a Files Table, end to end: import a small
 // invented CSV, duplicate one row from its menu, see the copy land right
-// below it, then take it back with the toast's Undo. Each size signs up its
+// below it, take it back with the toast's Undo, then do the same from the
+// keyboard. Each size signs up its
 // own disposable mail.tm inbox.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
@@ -123,6 +124,24 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
           ).length === 1,
       );
       await shot(page, size, "2-undone");
+
+      // Without a pointer: the shortcut on the cursor row, then undo.
+      await scarf.click();
+      await page.keyboard.press("ControlOrMeta+Shift+D");
+      await page.getByText("Row duplicated").first().waitFor();
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll("[role=gridcell]")].filter(
+            (cell) => cell.textContent?.trim() === "Wool scarf",
+          ).length === 2,
+      );
+      await page.keyboard.press("ControlOrMeta+Z");
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll("[role=gridcell]")].filter(
+            (cell) => cell.textContent?.trim() === "Wool scarf",
+          ).length === 1,
+      );
 
       const overflow = await page.evaluate(
         () =>

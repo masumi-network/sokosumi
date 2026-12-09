@@ -444,6 +444,7 @@ function TableWorkspace({
       frozen: Math.min(prefs.frozen, columns.length),
     }),
     columns,
+    storedColumnIds: writableColumns.map((column) => column.id),
     readOnly: !!table.archivedAt || archivedRows,
     canMoveRows: !definition.sort && !definition.filters?.length,
     hasMore: !!rows.hasNextPage,
@@ -1283,8 +1284,12 @@ function TableWorkspace({
           <ContextMenuItem onSelect={() => sheet.actions.insertRow("below")}>
             {t("sheet.insertBelow")}
           </ContextMenuItem>
-          <ContextMenuItem onSelect={sheet.actions.duplicateRow}>
+          <ContextMenuItem
+            disabled={!!table.archivedAt || archivedRows}
+            onSelect={sheet.actions.duplicateRow}
+          >
             {t("sheet.duplicateRow")}
+            <ContextMenuShortcut>⇧⌘D</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem
             disabled={!!sort || filters.length > 0}

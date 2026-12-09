@@ -66,6 +66,7 @@ const TYPES_TO_REPLACE = new Set<TableColumn["type"]>([
 export function useSheet({
   rows,
   columns,
+  storedColumnIds,
   readOnly,
   canMoveRows,
   hasMore,
@@ -79,6 +80,8 @@ export function useSheet({
 }: {
   rows: TableRow[];
   columns: TableColumn[];
+  /** Every column that stores a value, also those a view hides: a copy keeps them. */
+  storedColumnIds: string[];
   readOnly: boolean;
   /** Rows have their own order (no sort or filter), so they can be moved. */
   canMoveRows: boolean;
@@ -434,7 +437,6 @@ export function useSheet({
     void run(async () => {
       const [row] = await send({ insert: [{ id, values }] }, "sheet-insert");
       // The new row lands last; a second write puts it where it was asked.
-      // If that fails, the row leaves again rather than stay at the end.
       const placed =
         where !== "end" && row
           ? await send(
@@ -448,36 +450,33 @@ export function useSheet({
                 ],
               },
               "sheet-insert-move",
-            ).catch(async (error: unknown) => {
-              await send(
-                { patch: [{ id, version: row.version, archived: true }] },
-                "sheet-insert-undo",
-              ).catch(() => undefined);
-              throw error;
-            })
+            )
           : [row];
       applied(placed.filter(Boolean));
-      undo.push([{ rowId: id, columnId: null, before: true, after: false }]);
+      const step = [{ rowId: id, columnId: null, before: true, after: false }];
+      undo.push(step);
       bump();
       const index =
         where === "end" ? rows.length : where === "above" ? at : at + 1;
       setSel(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      // The toast undoes this row only while it is still the newest step.
       if (label)
         toast(label, {
-          action: { label: t("undo"), onClick: () => revert("undo") },
+          action: {
+            label: t("undo"),
+            onClick: () => undo.last() === step && revert("undo"),
+          },
         });
     }, "sheet-insert");
   }
-  /** A copy of the cursor row right below it; Last updated is Core's own. */
+  /** A copy of the cursor row right below it, hidden columns included. */
   function duplicateRow() {
     const row = sel && rows[sel.focus.row];
-    if (!row || row.archivedAt) return;
+    if (readOnly || !row || row.archivedAt) return;
     const values = Object.fromEntries(
-      columns
-        .filter((column) => column.type !== "last_updated")
-        .flatMap((column) =>
-          column.id in row.values ? [[column.id, row.values[column.id]]] : [],
-        ),
+      storedColumnIds.flatMap((id) =>
+        id in row.values ? [[id, row.values[id]]] : [],
+      ),
     );
     insertRow("below", values, t("rowDuplicated"));
   }
@@ -585,6 +584,9 @@ export function useSheet({
     } else if (mod && lower === "y") {
       handled();
       revert("redo");
+    } else if (mod && event.shiftKey && lower === "d") {
+      handled();
+      duplicateRow();
     } else if (mod && (lower === "d" || lower === "r")) {
       handled();
       fillAxis(lower === "d" ? "down" : "right");
@@ -816,8 +818,12 @@ export function useSheet({
             setSel(selectRow(row, size));
           return;
         }
-        // Off the cells the browser's own menu stays.
-        if (!el) return event.stopPropagation();
+        // The menu key on the focused grid opens the menu for the cursor
+        // cell; off the cells otherwise the browser's own menu stays.
+        if (!el) {
+          if (event.target !== event.currentTarget) event.stopPropagation();
+          return;
+        }
         const cell = { row: +(el.dataset.r ?? 0), col: +(el.dataset.c ?? 0) };
         if (!(sel && contains(sel, cell.row, cell.col)))
           setSel(cellSelection(cell));
