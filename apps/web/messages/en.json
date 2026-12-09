@@ -14231,10 +14231,13 @@
     },
     "Company": {
       "title": "Company",
-      "description": "Your company's profile, team, holidays and round in one place.",
+      "description": "Your company's profile, team, holidays and fundraising in one place.",
       "loading": "Loading the company",
       "personalWorkspaceTitle": "Company lives in an organization workspace",
-      "personalWorkspace": "Switch to your organization's workspace to keep its profile, team, holidays and round here.",
+      "personalWorkspace": "Switch to your organization's workspace to keep its profile, team, holidays and fundraising here.",
+      "personalWorkspaceNoOrganization": "Create an organization workspace to keep your company's profile, team, holidays and fundraising here.",
+      "createOrganization": "Create organization workspace",
+      "switchTo": "Switch to {name}",
       "error": {
         "title": "Could not load the company",
         "description": "Something went wrong. Try again.",

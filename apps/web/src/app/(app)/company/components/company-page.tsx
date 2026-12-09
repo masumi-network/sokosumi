@@ -1,8 +1,9 @@
-import { Building2, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { EmptyState } from "@/components/common/empty-state";
+import { PersonalWorkspaceEmptyState } from "./personal-workspace-empty-state";
 
 /**
  * One Company page: its panels, content first, like Tasks and Contacts. The
@@ -33,15 +34,10 @@ export function CompanyPage({
 }
 
 /** What a personal workspace sees on every Company page. */
-export async function PersonalWorkspaceNotice({ title }: { title: string }) {
-  const t = await getTranslations("App.Company");
+export function PersonalWorkspaceNotice({ title }: { title: string }) {
   return (
     <CompanyPage title={title}>
-      <EmptyState
-        icon={Building2}
-        title={t("personalWorkspaceTitle")}
-        description={t("personalWorkspace")}
-      />
+      <PersonalWorkspaceEmptyState />
     </CompanyPage>
   );
 }

@@ -154,6 +154,44 @@ describe("CreateOrganizationWizard", () => {
     expect(screen.getByRole("button", { name: "Invite.copy" })).toBeDisabled();
   });
 
+  it("returns focus to the button that opened it when dismissed", async () => {
+    const user = userEvent.setup();
+    function OpenerHarness() {
+      const [open, setOpen] = useState(false);
+      const [opener, setOpener] = useState<HTMLElement | null>(null);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={(event) => {
+              setOpener(event.currentTarget);
+              setOpen(true);
+            }}
+          >
+            Open wizard
+          </button>
+          <CreateOrganizationWizard
+            open={open}
+            onOpenChange={setOpen}
+            returnFocusTo={opener}
+          />
+        </>
+      );
+    }
+    render(<OpenerHarness />);
+    const opener = screen.getByRole("button", { name: "Open wizard" });
+
+    await user.click(opener);
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    // Radix moves focus on close after a timeout; wait for it.
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it("does not complete when dismissed before create", async () => {
     const user = userEvent.setup();
     render(<WizardHarness onOrganizationReady={onOrganizationReadyMock} />);

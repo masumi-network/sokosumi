@@ -5,7 +5,8 @@ import type { Page } from "playwright";
 import { createMailbox } from "./mailbox.ts";
 
 async function expectStep(page: Page, path: RegExp, heading: string) {
-  await page.waitForURL(path);
+  // Setup URLs carry `?next=`; match the path alone.
+  await page.waitForURL((url) => path.test(url.pathname));
   await page
     .getByRole("main")
     .getByRole("heading", { name: heading })
@@ -53,7 +54,9 @@ export async function signUpWithSokoBot(
   await page.getByRole("textbox", { name: "Name" }).fill(bot);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: `Create ${bot}` }).click();
-  await page.waitForURL(/\/setup\/assistant\/connect$/);
+  await page.waitForURL((url) =>
+    /\/setup\/assistant\/connect$/.test(url.pathname),
+  );
   if (leaveAtConnect) {
     await page.goto(`${baseUrl}/`);
     return;
