@@ -2553,7 +2553,8 @@
           "ENDED": "Ended"
         },
         "newSchedule": "New schedule",
-        "empty": "No schedules here yet. A schedule creates a new task every time it runs.",
+        "emptyTitle": "No schedules yet",
+        "empty": "A schedule creates a new task every time it runs.",
         "zoneTime": "{zone} time",
         "localTime": "{datetime} your time",
         "nextRunWithLocal": "Next run {datetime} ({local} your time)",
@@ -2682,7 +2683,8 @@
           "back": "Schedules",
           "upcomingRuns": "Upcoming runs",
           "noUpcomingRuns": "No runs planned yet.",
-          "noUpcomingRunsInactive": "No runs are planned while the schedule is paused or ended.",
+          "noUpcomingRunsPaused": "Paused. Resume the schedule to plan its runs again.",
+          "noUpcomingRunsEnded": "This schedule has ended and won't run again.",
           "runSkipped": "Skipped",
           "taskRunNow": "Run now",
           "runMoved": "Moved",
@@ -2707,6 +2709,11 @@
         "Page": {
           "title": "Schedules",
           "description": "Every schedule in your workspace. Each run creates a new task."
+        },
+        "NotFound": {
+          "title": "This schedule isn’t here",
+          "description": "It may have been deleted, or it belongs to another workspace. Tasks it already created stay on the board.",
+          "back": "Back to schedules"
         }
       },
       "Priority": {

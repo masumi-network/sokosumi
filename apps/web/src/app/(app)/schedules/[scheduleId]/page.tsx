@@ -229,7 +229,7 @@ async function TaskScheduleDetailContent({
 
             <UpcomingRuns
               runs={upcomingRuns}
-              isActive={schedule.state === TaskScheduleState.ACTIVE}
+              state={schedule.state}
               isDue={isDue}
               timeZone={timeZone}
               formatter={formatter}
@@ -375,14 +375,14 @@ async function TaskScheduleDetailContent({
 
 function UpcomingRuns({
   runs,
-  isActive,
+  state,
   isDue,
   timeZone,
   formatter,
   t,
 }: {
   runs: TaskScheduleRun[];
-  isActive: boolean;
+  state: TaskScheduleState;
   isDue: (run: TaskScheduleRun) => boolean;
   timeZone: string;
   formatter: Awaited<ReturnType<typeof getFormatter>>;
@@ -395,9 +395,11 @@ function UpcomingRuns({
       </h2>
       {runs.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {isActive
-            ? t("Detail.noUpcomingRuns")
-            : t("Detail.noUpcomingRunsInactive")}
+          {state === TaskScheduleState.PAUSED
+            ? t("Detail.noUpcomingRunsPaused")
+            : state === TaskScheduleState.ENDED
+              ? t("Detail.noUpcomingRunsEnded")
+              : t("Detail.noUpcomingRuns")}
         </p>
       ) : (
         <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>

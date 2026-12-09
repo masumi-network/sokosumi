@@ -221,6 +221,17 @@ describe("TaskScheduleDetailPage", () => {
     expect(ends).not.toHaveTextContent("Detail.endsAfter");
   });
 
+  it.each([
+    { state: "PAUSED", copy: "Detail.noUpcomingRunsPaused" },
+    { state: "ENDED", copy: "Detail.noUpcomingRunsEnded" },
+  ])("says why a $state schedule plans no runs", async ({ state, copy }) => {
+    getScheduleMock.mockResolvedValue({ ...SCHEDULE, state });
+
+    await renderPage();
+
+    expect(screen.getByText(copy)).toBeInTheDocument();
+  });
+
   describe("when the next run's time has passed before its Task exists", () => {
     const dueAt = new Date(Date.now() - 60_000);
     const dueRun = {
