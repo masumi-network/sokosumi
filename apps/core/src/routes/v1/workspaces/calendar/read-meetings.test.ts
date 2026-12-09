@@ -274,6 +274,7 @@ describe("readMeetings", () => {
     const redis = {
       status: "ready",
       get: vi.fn(async (key: string) => store.get(key) ?? null),
+      pttl: vi.fn(async (key: string) => (store.has(key) ? 300_000 : -2)),
       set: vi.fn(async (key: string, value: string) => {
         store.set(key, value);
         return "OK";
@@ -309,6 +310,11 @@ describe("readMeetings", () => {
           const entry = store.get(key);
           return entry && entry.expiresAt > Date.now() ? entry.value : null;
         }),
+        pttl: vi.fn(async (key: string) => {
+          const entry = store.get(key);
+          const left = entry ? entry.expiresAt - Date.now() : -2;
+          return left > 0 ? left : -2;
+        }),
         set: vi.fn(
           async (key: string, value: string, _px: string, ttl: number) => {
             store.set(key, { value, expiresAt: Date.now() + ttl });
@@ -335,10 +341,47 @@ describe("readMeetings", () => {
     }
   });
 
+  it("drops a shared copy when Redis drops it, whatever the writer's clock says", async () => {
+    vi.useFakeTimers();
+    try {
+      // Written by an instance whose clock runs 2 s ahead of this one.
+      const writtenAt = Date.now();
+      const ttl = 5 * 60 * 1000;
+      let stored: string | null = null;
+      getRedisClientMock.mockReturnValue({
+        status: "ready",
+        get: vi.fn(async () =>
+          stored && Date.now() < writtenAt + ttl ? stored : null,
+        ),
+        pttl: vi.fn(async () => {
+          const left = writtenAt + ttl - Date.now();
+          return stored && left > 0 ? left : -2;
+        }),
+        set: vi.fn(async () => "OK"),
+      });
+      stored = JSON.stringify({
+        expiresAt: writtenAt + 2000 + ttl,
+        events: [event],
+      });
+
+      vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).not.toHaveBeenCalled();
+
+      // Redis has dropped the key; this instance must not keep serving it.
+      vi.advanceTimersByTime(2 * 1000);
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails open when Redis is unavailable or throws", async () => {
     getRedisClientMock.mockReturnValue({
       status: "ready",
       get: vi.fn().mockRejectedValue(new Error("redis down")),
+      pttl: vi.fn().mockRejectedValue(new Error("redis down")),
       set: vi.fn().mockRejectedValue(new Error("redis down")),
     });
     const res = await readMeetings(ctx(OWNER.id));
@@ -353,6 +396,7 @@ describe("readMeetings", () => {
       getRedisClientMock.mockReturnValue({
         status: "ready",
         get: vi.fn(never),
+        pttl: vi.fn(never),
         set: vi.fn(never),
       });
       const pending = readMeetings(ctx(OWNER.id));

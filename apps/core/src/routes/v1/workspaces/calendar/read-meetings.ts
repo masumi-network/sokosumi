@@ -92,16 +92,16 @@ async function readCachedEventsFromRedis(
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return null;
   try {
-    const raw = await withRedisTimeout(redis.get(redisKey), null);
-    if (!raw) return null;
+    // The deadline comes from Redis's own TTL, not the writer's clock: a
+    // reader whose clock lags the writer's would otherwise outlive the key.
+    const [raw, ttl] = await Promise.all([
+      withRedisTimeout(redis.get(redisKey), null),
+      withRedisTimeout(redis.pttl(redisKey), -2),
+    ]);
+    if (!raw || ttl <= 0) return null;
     const parsed = JSON.parse(raw) as Partial<CachedEvents> | null;
-    if (
-      typeof parsed?.expiresAt !== "number" ||
-      parsed.expiresAt <= Date.now() ||
-      !Array.isArray(parsed.events)
-    )
-      return null;
-    return { expiresAt: parsed.expiresAt, events: parsed.events };
+    if (!Array.isArray(parsed?.events)) return null;
+    return { expiresAt: Date.now() + ttl, events: parsed.events };
   } catch {
     return null;
   }
