@@ -130,44 +130,34 @@ const SHORT_BRAND_PICTURES = 3;
  * The models a picture in a reference library style goes through, one per
  * try. Muse Image first, twice: on ten pieces of CMO.XYZ's month (2026-11-19)
  * it passed the style check 16 of 20 times at 1 credit, with every headline
- * spelled right. GPT Image 2.6 passed 9 of 10 and letters bolder, at 21
- * credits, so it is the remake. Nano Banana 2.1 is the last try.
+ * spelled right. Updated 2026-12-09: replaced GPT Image 2.6 ($0.21) with
+ * Seedream 5 Pro ($0.0675) strictly as fallback when Muse fails; Nano Banana
+ * 2.1 is the last try.
  */
 export const REFERENCE_STYLE_MODELS = [
   "muse-image",
   "muse-image",
-  "gpt-image-2-6",
+  "seedream-5-pro",
   "nano-banana-2-1",
 ] as const;
 
 /**
- * The alternatives a cmo-v11 picture starts at once, one per entry: two on
- * Muse Image, one on MAI-Image 2.7 (trimmed from 3+2 to save 40% picture
- * alternatives and 46% MAI-frame image credits while keeping multi-model
- * diversity; 2026-11-21 model test on the layout prompt: Muse 19 of 24 passed
- * at $0.026 a passed picture, MAI 10 of 16 with the richest scenes). MAI needs
- * both sides at 768 px or more, so a wide or tall frame takes Muse in its
- * place. The check model picks the best that passed; GPT Image 2.6 remakes
- * only when none did.
+ * The alternatives a cmo-v11 picture starts at once, one per entry: originally
+ * two on Muse Image and one on MAI-Image 2.7 (2026-11-21 layout test: Muse 19
+ * of 24 passed at $0.026 a passed picture, MAI 10 of 16). Updated 2026-12-09:
+ * all three alternatives run on Meta Muse Image ($0.01/image each, dropping
+ * mai-image-2-7), and Seedream 5 Pro ($0.0675/image) runs strictly as fallback
+ * only when none of the three Muse alternatives pass (replacing gpt-image-2-6).
  */
-export const PICK_MODELS = [
-  "muse-image",
-  "muse-image",
-  "mai-image-2-7",
-] as const;
-export const PICK_REMAKE_MODELS = ["gpt-image-2-6"] as const;
-/** Frames MAI-Image 2.7 can make at 1K. */
-const MAI_FRAMES = new Set(["1:1", "4:5", "3:4", "4:3", "5:4"]);
+export const PICK_MODELS = ["muse-image", "muse-image", "muse-image"] as const;
+export const PICK_REMAKE_MODELS = ["seedream-5-pro"] as const;
 
 /** The model of a picker alternative or remake, by its attempt label. */
-export function cmoPickModel(attempt: string, aspectRatio: string): string {
+export function cmoPickModel(attempt: string, _aspectRatio?: string): string {
   const index = Number(attempt.slice(1)) - 1;
   if (attempt.startsWith("r"))
     return PICK_REMAKE_MODELS[index] ?? PICK_REMAKE_MODELS[0];
-  const model = PICK_MODELS[index] ?? "muse-image";
-  return model === "mai-image-2-7" && !MAI_FRAMES.has(aspectRatio)
-    ? "muse-image"
-    : model;
+  return PICK_MODELS[index] ?? "muse-image";
 }
 
 /** Whether a Cuso version picks each picture from several alternatives (cmo-v11). */

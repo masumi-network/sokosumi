@@ -24,6 +24,11 @@ import {
   readSplitCatalog,
 } from "../network-rehearsal/catalog.js";
 import { admitDestination } from "../network-rehearsal/destination.js";
+import {
+  matchesMoveMarker,
+  move,
+  recordTiming,
+} from "../network-rehearsal/move.js";
 import { readAssetOutcome } from "../network-rehearsal/outcome.js";
 import { lockSchemas, MEMBERS } from "../network-rehearsal/placement.js";
 import { withPlacement } from "../network-rehearsal/placement-session.js";
@@ -35,6 +40,7 @@ import {
   type Role,
   roles,
 } from "./artifact.js";
+import { generateBaselines } from "./baseline-generator.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
 import { runResolveChild } from "./child.js";
 import * as ledger from "./ledger.js";
@@ -1261,5 +1267,167 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       },
       deadline,
     );
+
+    it.each([
+      ["preprod schema comment", "COMMENT ON SCHEMA preprod IS 'drift'"],
+      [
+        "non-marker mainnet schema comment",
+        "COMMENT ON SCHEMA mainnet IS 'not a move marker'",
+      ],
+      [
+        "forged mainnet schema marker",
+        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${randomUUID()}:${"0".repeat(64)}'`,
+      ],
+      [
+        "mainnet object comment",
+        "COMMENT ON TABLE mainnet.network_fixture IS 'drift'",
+      ],
+    ])(
+      "refuses %s drift without recording a step",
+      async (_name, statement) => {
+        await sql(statement);
+        await unchangedRun(2);
+      },
+      deadline,
+    );
+
+    it("accepts a database moved by the real move with its mainnet schema marker", async () => {
+      const tempDbs: string[] = [];
+      const tempDir = await mkdtemp(join(root, "real-move-"));
+      const createDb = async (prefix: string, sourceTemplate = "template0") => {
+        const name = prefix + randomUUID().replaceAll("-", "");
+        await admin.query(
+          `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(sourceTemplate)}`,
+        );
+        tempDbs.push(name);
+        return name;
+      };
+      const dropDb = async (name: string) => {
+        await admin.query(`DROP DATABASE ${quote(name)} WITH (FORCE)`);
+        const index = tempDbs.indexOf(name);
+        if (index >= 0) tempDbs.splice(index, 1);
+      };
+      try {
+        const legacy = await createDb("register_legacy_");
+        const legacyPrismaUrl = new URL(url(legacy));
+        legacyPrismaUrl.searchParams.set("sslmode", "require");
+        legacyPrismaUrl.searchParams.set("sslaccept", "strict");
+        legacyPrismaUrl.searchParams.set("sslcert", join(root, "ca.pem"));
+        execFileSync(
+          join(packageRoot, "node_modules/.bin/prisma"),
+          ["migrate", "deploy", "--config", "prisma.config.ts"],
+          {
+            cwd: packageRoot,
+            env: {
+              ...process.env,
+              DATABASE_URL: legacyPrismaUrl.href,
+              DATABASE_URL_UNPOOLED: legacyPrismaUrl.href,
+            },
+            maxBuffer: 32 * 1024 * 1024,
+            timeout: 240_000,
+          },
+        );
+
+        const moved = await createDb("register_real_moved_", legacy);
+        const movedRunId = randomUUID();
+        const movedDestination = admitDestination(
+          "deploy",
+          "shared",
+          environment(moved),
+        );
+        await witness(async (db) => {
+          await move(
+            db,
+            recordTiming([]),
+            "move",
+            () => {},
+            movedRunId,
+            movedDestination.endpointDigest,
+          );
+          await db.query("BEGIN READ ONLY");
+          try {
+            expect(
+              matchesMoveMarker(await readSplitCatalog(db), movedRunId),
+            ).toBe(true);
+          } finally {
+            await db.query("ROLLBACK");
+          }
+        }, moved);
+        const baselineSource = await createDb("register_real_src_", legacy);
+        await dropDb(legacy);
+        const baselineUrl = new URL(url(baselineSource));
+        baselineUrl.searchParams.set("sslrootcert", join(root, "ca.pem"));
+        const psql =
+          pgDump === "pg_dump"
+            ? "psql"
+            : pgDump
+                .replace(/^docker exec /, "docker exec -i ")
+                .replace(/pg_dump$/, "psql");
+        execFileSync(
+          "bash",
+          ["scripts/split-network-layout.sh", baselineUrl.href],
+          {
+            cwd: packageRoot,
+            env: { ...process.env, PSQL: psql, PG_DUMP: pgDump },
+            maxBuffer: 32 * 1024 * 1024,
+            timeout: 240_000,
+          },
+        );
+        const baselinesDir = join(tempDir, "baselines");
+        await witness(async (db) => {
+          await generateBaselines(db, baselinesDir, "20261209000000_baseline");
+        }, baselineSource);
+        await dropDb(baselineSource);
+
+        const realArtifact = buildArtifact(
+          join(baselinesDir, "shared"),
+          join(baselinesDir, "network"),
+        );
+        const realRef = await createDb("register_real_ref_");
+        const realTpl = await createDb("register_real_tpl_");
+        expect(
+          await runBootstrapDeploy({
+            artifact: realArtifact,
+            env: {
+              ...environment(realRef),
+              NETWORK_BOOTSTRAP_TEMPLATE_URL: url(realTpl),
+            },
+            log: () => {},
+          }),
+        ).toBe(0);
+
+        expect(
+          await registerMoveBaselines({
+            artifact: realArtifact,
+            env: {
+              ...environment(moved),
+              NETWORK_MOVE_REFERENCE_URL: url(realRef),
+            },
+            dump: { pgDump },
+            log: (line) => lines.push(line),
+          }),
+        ).toBe(0);
+
+        const finalState = record.boundPlacement(await placement(moved));
+        expect(finalState.state).toBe("ready");
+        for (const role of roles)
+          expect(finalState.record.receipts[role]).toBe("resolved on move");
+        const comment = (
+          await sql(
+            "SELECT pg_catalog.obj_description('mainnet'::regnamespace, 'pg_namespace') AS comment",
+            undefined,
+            moved,
+          )
+        ).rows[0].comment;
+        expect(comment).toMatch(/^network-rehearsal-v1:/);
+      } finally {
+        for (const name of tempDbs.toReversed()) {
+          await admin
+            .query(`DROP DATABASE ${quote(name)} WITH (FORCE)`)
+            .catch(() => {});
+        }
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    }, 240_000);
   },
 );

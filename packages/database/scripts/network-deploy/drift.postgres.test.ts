@@ -6,7 +6,13 @@ import { join } from "node:path";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../baseline-reference/replay-fixture.js";
-import { quote, readSplitCatalog } from "../network-rehearsal/catalog.js";
+import {
+  digest,
+  publicCatalog,
+  quote,
+  readSplitCatalog,
+} from "../network-rehearsal/catalog.js";
+import { matchesMoveMarker } from "../network-rehearsal/move.js";
 import { placementRecord } from "../network-rehearsal/record.js";
 import { packageRoot, roles } from "./artifact.js";
 import { generateBaselines } from "./baseline-generator.js";
@@ -594,4 +600,193 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       reason: "extra on target",
     });
   }, 30_000);
+
+  it("T10 accepts only a matching mainnet move marker and keeps all other comments as drift", async () => {
+    const computeMarker = async (targetUrl: URL, runId: string) =>
+      withClient(targetUrl, async (db) => {
+        await db.query("BEGIN READ ONLY");
+        try {
+          const rows = await readSplitCatalog(db);
+          const checksum = digest(
+            JSON.stringify(
+              publicCatalog(
+                rows.filter(
+                  (row) =>
+                    row.schema !== "public" &&
+                    row.table !== "_prisma_migrations" &&
+                    !(
+                      row.kind === "table" && row.name === "_prisma_migrations"
+                    ) &&
+                    (row.kind !== "schema comment" || row.schema !== "mainnet"),
+                ),
+              ),
+            ),
+          );
+          return `network-rehearsal-v1:${runId}:${checksum}`;
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+
+    const runId = randomUUID();
+    const withMarker = await create(fresh);
+    const marker = await computeMarker(withMarker, runId);
+    await withClient(withMarker, async (db) => {
+      await db.query(`COMMENT ON SCHEMA mainnet IS '${marker}'`);
+      await db.query("BEGIN READ ONLY");
+      try {
+        const rows = (await readSplitCatalog(db)).filter(
+          (row) =>
+            row.table !== "_prisma_migrations" &&
+            !(row.kind === "table" && row.name === "_prisma_migrations"),
+        );
+        expect(matchesMoveMarker(rows, runId)).toBe(true);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
+    const withoutOption = await withPair(withMarker, ref, (t, e) =>
+      checkThreeSchemaDrift(t, e, {
+        dump: { targetUrl: withMarker, expectedUrl: ref },
+      }),
+    );
+    expect(withoutOption.ok).toBe(false);
+    expect(
+      withoutOption.differences.map((d) => `${d.source}:${d.schema}`),
+    ).toEqual(
+      expect.arrayContaining([
+        "catalog:mainnet",
+        "symmetry:preprod",
+        "pg_dump:mainnet",
+      ]),
+    );
+
+    const wrongRunId = await withPair(withMarker, ref, (t, e) =>
+      checkThreeSchemaDrift(t, e, {
+        allowMoveMarkerRunId: randomUUID(),
+        dump: { targetUrl: withMarker, expectedUrl: ref },
+      }),
+    );
+    expect(wrongRunId.ok).toBe(false);
+    expect(
+      wrongRunId.differences.map((d) => `${d.source}:${d.schema}`),
+    ).toEqual(
+      expect.arrayContaining([
+        "catalog:mainnet",
+        "symmetry:preprod",
+        "pg_dump:mainnet",
+      ]),
+    );
+
+    const allowed = await withPair(withMarker, ref, (t, e) =>
+      checkThreeSchemaDrift(t, e, {
+        allowMoveMarkerRunId: runId,
+        dump: { targetUrl: withMarker, expectedUrl: ref },
+      }),
+    );
+    expect(allowed).toEqual({ ok: true, differences: [] });
+
+    const preprodComment = await create(fresh);
+    await withClient(preprodComment, (db) =>
+      db.query("COMMENT ON SCHEMA preprod IS 'unexpected preprod comment'"),
+    );
+    const preprodResult = await withPair(preprodComment, ref, (t, e) =>
+      checkThreeSchemaDrift(t, e, {
+        allowMoveMarkerRunId: runId,
+        dump: { targetUrl: preprodComment, expectedUrl: ref },
+      }),
+    );
+    expect(preprodResult.ok).toBe(false);
+    expect(
+      preprodResult.differences.map((d) => `${d.source}:${d.schema}`),
+    ).toEqual(
+      expect.arrayContaining([
+        "catalog:preprod",
+        "symmetry:mainnet",
+        "pg_dump:preprod",
+      ]),
+    );
+
+    const sharedComment = await create(fresh);
+    await withClient(sharedComment, (db) =>
+      db.query("COMMENT ON SCHEMA shared IS 'unexpected shared comment'"),
+    );
+    const sharedResult = await withPair(sharedComment, ref, (t, e) =>
+      checkThreeSchemaDrift(t, e, {
+        allowMoveMarkerRunId: runId,
+        dump: { targetUrl: sharedComment, expectedUrl: ref },
+      }),
+    );
+    expect(sharedResult.ok).toBe(false);
+    expect(
+      sharedResult.differences.map((d) => `${d.source}:${d.schema}`),
+    ).toEqual(expect.arrayContaining(["catalog:shared", "pg_dump:shared"]));
+
+    for (const badComment of [
+      "not a move marker",
+      `network-rehearsal-v1:${runId}:${"0".repeat(64)}`,
+    ]) {
+      const badMainnet = await create(fresh);
+      await withClient(badMainnet, (db) =>
+        db.query(`COMMENT ON SCHEMA mainnet IS '${badComment}'`),
+      );
+      const badResult = await withPair(badMainnet, ref, (t, e) =>
+        checkThreeSchemaDrift(t, e, {
+          allowMoveMarkerRunId: runId,
+          dump: { targetUrl: badMainnet, expectedUrl: ref },
+        }),
+      );
+      expect(badResult.ok).toBe(false);
+      expect(
+        badResult.differences.map((d) => `${d.source}:${d.schema}`),
+      ).toEqual(
+        expect.arrayContaining([
+          "catalog:mainnet",
+          "symmetry:preprod",
+          "pg_dump:mainnet",
+        ]),
+      );
+    }
+
+    const objectComment = await create(fresh);
+    await withClient(objectComment, (db) =>
+      db.query(
+        "COMMENT ON TABLE mainnet.\"Job\" IS 'unexpected object comment'",
+      ),
+    );
+    const objectMarker = await computeMarker(objectComment, runId);
+    await withClient(objectComment, (db) =>
+      db.query(`COMMENT ON SCHEMA mainnet IS '${objectMarker}'`),
+    );
+    const objectResult = await withPair(objectComment, ref, (t, e) =>
+      checkThreeSchemaDrift(t, e, {
+        allowMoveMarkerRunId: runId,
+        dump: { targetUrl: objectComment, expectedUrl: ref },
+      }),
+    );
+    expect(objectResult.ok).toBe(false);
+    expect(
+      objectResult.differences.some(
+        (d) =>
+          d.source === "catalog" &&
+          d.schema === "mainnet" &&
+          d.reason === "changed" &&
+          d.key.includes("Job"),
+      ),
+    ).toBe(true);
+    expect(
+      objectResult.differences.some(
+        (d) => d.source === "catalog" && d.key.includes("schema comment"),
+      ),
+    ).toBe(false);
+    expect(objectResult.differences.some((d) => d.source === "symmetry")).toBe(
+      true,
+    );
+    expect(
+      objectResult.differences.some(
+        (d) => d.source === "pg_dump" && d.schema === "mainnet",
+      ),
+    ).toBe(true);
+  }, 60_000);
 });

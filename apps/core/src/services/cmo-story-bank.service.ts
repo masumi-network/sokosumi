@@ -64,9 +64,9 @@ import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
  * upgrades reuse the exact same bank and cooldown state at zero extra LLM cost.
  */
 
-export const CMO_STORY_BANK_MODEL = "openai/gpt-6.2-sol";
-const STORY_BANK_PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
-export const CMO_STORY_BANK_TIMEOUT_MS = 40_000;
+export const CMO_STORY_BANK_MODEL = "deepseek/deepseek-v4.1-flash";
+const STORY_BANK_PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
+export const CMO_STORY_BANK_TIMEOUT_MS = 55_000;
 /** Minimum remaining calendar wall-clock budget required to run a fresh Pass A call. */
 export const CMO_STORY_BANK_MIN_REMAINING_MS = 120_000;
 /** Hard input ceiling so Pass A never bloats token spend or latency. */
@@ -1250,7 +1250,7 @@ export async function resolveCmoStoryBank(input: {
       system: CMO_STORY_BANK_SYSTEM,
       prompt: `${directive}\n\n${packet.prompt}`,
       output: Output.object({ schema: cmoStoryBankOutputSchema }),
-      maxOutputTokens: 4_500,
+      maxOutputTokens: 6_000,
       abortSignal: AbortSignal.timeout(timeoutMs),
     }).catch(rethrowAiGatewayFailure);
 
