@@ -125,6 +125,7 @@ export async function registerMoveBaselines(options: Options = {}) {
             if (!current) return false;
             const drift = await checkThreeSchemaDrift(db, expected, {
               allowPlacementRecord: true,
+              allowMoveMarkerRunId: state.record.runId,
               expectedOutcome: options.expectedOutcome,
               dump,
             });
