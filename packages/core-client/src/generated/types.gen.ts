@@ -15358,6 +15358,10 @@ export type RequestProjectSeoAnalysisRequest = {
     includeSitemaps?: true;
     includePropertyTotals?: true;
     includePageDiscovery?: true;
+    /**
+     * The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.
+     */
+    analyticsPropertyId?: string;
     publicSitemapUrl?: string;
     sitemapPageHints?: Array<string>;
     /**
@@ -20007,6 +20011,10 @@ export type CreateTaskScheduleRunRequest = {
     expectedRevision: number;
     searchConsolePropertyId?: string;
     allowLimitedAudit?: true;
+    /**
+     * The GA4 property this full-audit Run may also read. Optional: the Run never waits for Google Analytics.
+     */
+    analyticsPropertyId?: string;
 };
 
 export type UpdateTaskScheduleRunRequest = {
@@ -20304,6 +20312,101 @@ export type SeoTaskSearchAnalyticsQuery = {
     dataState?: 'final' | 'all';
     rowLimit: number;
     startRow: number;
+};
+
+export type SeoTaskGoogleAnalyticsStatus = {
+    provider: 'google-analytics';
+    status: 'NOT_CONNECTED' | 'PENDING' | 'CONNECTED' | 'UNAVAILABLE';
+    reason?: 'not_connected' | 'reconnect' | 'property' | 'unavailable';
+    authenticationUrl: string;
+    expiresAt: string | null;
+    /**
+     * The GA4 property frozen when the audit was approved. Null unless the status is CONNECTED. A read names exactly this property.
+     */
+    propertyId: string | null;
+    /**
+     * True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path and names no other page dimension.
+     */
+    includePropertyTotals: boolean;
+};
+
+export type SeoTaskGoogleAnalyticsReply = {
+    status: number;
+    /**
+     * GA4's native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata
+     */
+    body: {
+        [key: string]: unknown;
+    };
+};
+
+export type SeoTaskGoogleAnalyticsRead = {
+    operation: 'runReport';
+    propertyId: string;
+    report: SeoTaskGoogleAnalyticsReport;
+    expectedOwnerId: string;
+    expectedOrganizationId: string | null;
+};
+
+export type SeoTaskGoogleAnalyticsReport = {
+    dateRanges: Array<{
+        startDate: string;
+        endDate: string;
+    }>;
+    dimensions: Array<{
+        name: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+    }>;
+    metrics: Array<{
+        name: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
+    }>;
+    dimensionFilter?: {
+        andGroup: {
+            expressions: Array<{
+                filter: {
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    stringFilter: {
+                        matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
+                        value: string;
+                        caseSensitive?: boolean;
+                    };
+                } | {
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    inListFilter: {
+                        values: Array<string>;
+                        caseSensitive?: boolean;
+                    };
+                };
+            }>;
+        };
+    } | {
+        filter: {
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            stringFilter: {
+                matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
+                value: string;
+                caseSensitive?: boolean;
+            };
+        } | {
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            inListFilter: {
+                values: Array<string>;
+                caseSensitive?: boolean;
+            };
+        };
+    };
+    orderBys?: Array<{
+        metric: {
+            metricName: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
+        };
+        desc?: boolean;
+    } | {
+        dimension: {
+            dimensionName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+        };
+        desc?: boolean;
+    }>;
+    limit: number;
+    offset: number;
 };
 
 export type SendTaskToChatRequest = {
@@ -122334,6 +122437,276 @@ export type PostTasksByIdIntegrationsSearchConsoleReadsResponses = {
 };
 
 export type PostTasksByIdIntegrationsSearchConsoleReadsResponse = PostTasksByIdIntegrationsSearchConsoleReadsResponses[keyof PostTasksByIdIntegrationsSearchConsoleReadsResponses];
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/google-analytics';
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsError = GetTasksByIdIntegrationsGoogleAnalyticsErrors[keyof GetTasksByIdIntegrationsGoogleAnalyticsErrors];
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsResponses = {
+    /**
+     * Google Analytics status for the audit Task
+     */
+    200: {
+        data: SeoTaskGoogleAnalyticsStatus;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsResponse = GetTasksByIdIntegrationsGoogleAnalyticsResponses[keyof GetTasksByIdIntegrationsGoogleAnalyticsResponses];
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsData = {
+    body: SeoTaskGoogleAnalyticsRead;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/google-analytics/reads';
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: task_context_changed, seo_ga4_not_connected, seo_ga4_reconnect, seo_ga4_property or seo_ga4_unavailable.
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The Task used its Google Analytics read budget
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. `kind` seo_ga4_response_too_large means Google answered with more than Core forwards.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Google Analytics could not be read. Retry.
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsError = PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors];
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses = {
+    /**
+     * Google's HTTP status and native runReport JSON
+     */
+    200: {
+        data: SeoTaskGoogleAnalyticsReply;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponse = PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses];
 
 export type DeleteTasksByIdShareData = {
     body?: never;
