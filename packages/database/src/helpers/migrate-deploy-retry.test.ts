@@ -11,7 +11,9 @@ const UNREACHABLE = {
 };
 const APPLIED = { code: 0, output: "All migrations have been applied." };
 
-function harness(runs: { code: number; output: string }[]) {
+function harness(
+  runs: { code: number; output: string; retryable?: boolean }[],
+) {
   const run = vi.fn(async () => {
     const next = runs.shift();
     if (!next) throw new Error("ran more often than the test allows");
@@ -73,5 +75,25 @@ describe("migrateDeployWithRetry", () => {
 
     expect(h.run).toHaveBeenCalledTimes(3);
     expect(h.wait.mock.calls.map(([ms]) => ms)).toEqual([1, 2]);
+  });
+
+  it("honors explicit retryable overrides before inspecting output", async () => {
+    const retryThenPass = harness([
+      { code: 1, output: "", retryable: true },
+      APPLIED,
+    ]);
+    await expect(
+      migrateDeployWithRetry({ ...retryThenPass, delaysMs: [1] }),
+    ).resolves.toBe(0);
+    expect(retryThenPass.wait.mock.calls.map(([ms]) => ms)).toEqual([1]);
+
+    const nonRetryable = harness([
+      { ...UNREACHABLE, retryable: false },
+      APPLIED,
+    ]);
+    await expect(
+      migrateDeployWithRetry({ ...nonRetryable, delaysMs: [1] }),
+    ).resolves.toBe(1);
+    expect(nonRetryable.wait).not.toHaveBeenCalled();
   });
 });

@@ -21,6 +21,7 @@ export interface MigrateDeployRun {
   code: number;
   /** Its stdout and stderr, joined. */
   output: string;
+  retryable?: boolean;
 }
 
 export interface MigrateDeployRetryOptions<
@@ -40,7 +41,8 @@ export async function migrateDeployWithRetry<Run extends MigrateDeployRun>({
   log,
   delaysMs = MIGRATE_DEPLOY_RETRY_DELAYS_MS,
   // With FORCE_COLOR or a TTY the CLI puts colour codes inside the line.
-  isRetryable = ({ output }) =>
+  isRetryable = ({ output, retryable }) =>
+    retryable ??
     stripVTControlCharacters(output).includes(DATABASE_UNREACHABLE_LINE),
 }: MigrateDeployRetryOptions<Run>): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
