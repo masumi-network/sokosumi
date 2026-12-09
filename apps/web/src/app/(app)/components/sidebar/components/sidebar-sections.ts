@@ -55,7 +55,7 @@ export const NAV_GROUPS = [
   { id: "marketing", Icon: PanelsTopLeft },
 ] as const;
 
-type NavGroup = (typeof NAV_GROUPS)[number]["id"];
+export type NavGroup = (typeof NAV_GROUPS)[number]["id"];
 
 /** A page the nav leads to. Each one says which heading it sits under. */
 interface NavDestination extends MenuItemConfig {
@@ -285,6 +285,74 @@ export type SidebarDestination = NavDestination &
   (typeof NAV_DESTINATIONS)[number];
 
 export type SidebarSection = NavGroup | "chats";
+
+export interface SidebarDestinationAccess {
+  newsletterEnabled?: boolean;
+  companyManage?: boolean;
+}
+
+const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
+
+export function visibleSidebarDestinations(
+  { newsletterEnabled, companyManage }: SidebarDestinationAccess,
+  isMobile = false,
+): SidebarDestination[] {
+  return destinations.filter(
+    (destination) =>
+      !(isMobile && destination.desktopOnly) &&
+      (newsletterEnabled || !destination.requiresNewsletter) &&
+      (companyManage || !destination.requiresCompanyManage),
+  );
+}
+
+/** Whether the page belongs to this destination's row. */
+export function destinationIsActive(
+  { href, exact, query, defaultForHref, alsoActiveOn }: SidebarDestination,
+  pathname: string,
+  searchParams: Pick<URLSearchParams, "get">,
+): boolean {
+  // A query row is one view of its page, so a child path is another row.
+  const onPath =
+    exact || query ? pathname === href : isPathActive(pathname, href);
+  const viaOtherPath =
+    alsoActiveOn?.some((path) => isPathActive(pathname, path)) ?? false;
+  // A row with a query is one view of a shared page: current only for its view.
+  return (
+    viaOtherPath ||
+    (onPath &&
+      (!query ||
+        Object.entries(query).every(
+          ([key, value]) =>
+            searchParams.get(key) === value ||
+            (defaultForHref === true && searchParams.get(key) === null),
+        )))
+  );
+}
+
+export function destinationTarget(
+  { href, query, hash }: SidebarDestination,
+  hrefFor: (href: string) => string,
+): string {
+  const scoped = hrefFor(href);
+  return `${
+    query
+      ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+      : scoped
+  }${hash ? `#${hash}` : ""}`;
+}
+
+export function resolveSidebarDestination(
+  visible: readonly SidebarDestination[],
+  group: NavGroup,
+  remembered: string | null,
+): SidebarDestination | undefined {
+  return (
+    visible.find(
+      (destination) =>
+        destination.group === group && destination.key === remembered,
+    ) ?? visible.find((destination) => destination.group === group)
+  );
+}
 
 /**
  * The section the reader was last in. A Document opens from Files, a project,
