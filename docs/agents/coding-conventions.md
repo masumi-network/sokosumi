@@ -34,6 +34,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Formatting**: Run `pnpm format` after substantial edits
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
+- **Keep shared renderers server-safe.** A module Server Components import (`components/markdown.tsx`) may use only server-safe hooks (`useMemo`, `useCallback`, `use`). A piece that needs `useState`, `useEffect`, or a browser API moves into its own `'use client'` file (`markdown-bare-image-link.tsx`); `next build` fails otherwise, while Vitest and typecheck still pass.
 - **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
 - **Docs state the present.** A guide states current behaviour and status once; replace a stale line instead of appending a dated observation or correction, since git keeps the history. The change that finishes a `.scratch/` spec or ticket deletes it, after moving any decision recorded nowhere else.
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.

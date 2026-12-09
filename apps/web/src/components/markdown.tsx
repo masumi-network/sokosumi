@@ -1,12 +1,6 @@
-import { getUrlBasename, linkifyBareDomainsInMarkdown } from "@sokosumi/utils";
+import { linkifyBareDomainsInMarkdown } from "@sokosumi/utils";
 import Link from "next/link";
-import {
-  type ComponentPropsWithoutRef,
-  type ComponentPropsWithRef,
-  type ReactNode,
-  useMemo,
-  useState,
-} from "react";
+import { type ComponentPropsWithRef, type ReactNode, useMemo } from "react";
 import ReactMarkdown, {
   type Components,
   type ExtraProps,
@@ -18,15 +12,16 @@ import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
 import { ContactMentionCard } from "@/components/contact-mention-card";
 import { contactMentionTarget } from "@/components/contact-mention-target";
+import { BareImageLink } from "@/components/markdown-bare-image-link";
 import { rehypeSearchTermHighlight } from "@/components/markdown-highlight";
 import { markdownHighlightThemeCss } from "@/components/markdown-highlight-theme";
 import { rehypeMarkdownCodeHighlight } from "@/components/markdown-highlighter";
+import { MarkdownImage } from "@/components/markdown-image";
 import { remarkRestoreInlineCodeEntities } from "@/components/markdown-inline-code";
 import { prepareMermaidMarkdown } from "@/components/mermaid/markdown-mermaid";
 import { MermaidBlock } from "@/components/mermaid/mermaid-block";
 import { ConnectLinkButton } from "@/components/soko-bot/connect-link-button";
 import { connectLinkTarget } from "@/components/soko-bot/connect-link-target";
-import { useRememberedImageSize } from "@/hooks/use-remembered-image-size";
 import { cn } from "@/lib/utils";
 import { normalizeLooseInlineMarkdown } from "@/lib/utils/composer-markdown-dom";
 import {
@@ -161,31 +156,6 @@ interface MarkdownProps {
   embedImageLinks?: boolean;
 }
 
-/**
- * Sized from its last load, so a row that scrolls back into a virtualized
- * list does not grow by the image a frame after it mounts.
- */
-function MarkdownImage({
-  src,
-  alt,
-  ...props
-}: Omit<ComponentPropsWithoutRef<"img">, "src"> & {
-  src?: Blob | string;
-}) {
-  const size = useRememberedImageSize(
-    typeof src === "string" ? src : undefined,
-  );
-  return (
-    <img
-      src={typeof src === "string" ? src : undefined}
-      alt={alt}
-      className="h-auto max-w-full rounded-lg"
-      {...props}
-      {...size}
-    />
-  );
-}
-
 interface HastLinkNode {
   type?: string;
   tagName?: string;
@@ -216,39 +186,6 @@ function rehypeMarkBareImageLinks() {
     }
     visit(tree);
   };
-}
-
-function BareImageLink({
-  href,
-  children,
-  className,
-  sameTab,
-  ...props
-}: Omit<ComponentPropsWithoutRef<"a">, "href"> & {
-  href: string;
-  sameTab: boolean;
-}) {
-  const [failedHref, setFailedHref] = useState<string | null>(null);
-  const failed = failedHref === href;
-
-  return (
-    <a
-      href={href}
-      {...props}
-      className={cn(className, !failed && "inline-block")}
-      {...(sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}
-    >
-      {failed ? (
-        children
-      ) : (
-        <MarkdownImage
-          src={href}
-          alt={getUrlBasename(href) ?? href}
-          onError={() => setFailedHref(href)}
-        />
-      )}
-    </a>
-  );
 }
 
 /** A Markdown table that scrolls sideways inside its own frame. A replacement `table` component reuses it. */
