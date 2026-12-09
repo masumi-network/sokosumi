@@ -25,6 +25,7 @@ import {
 } from "./check-baseline-source.js";
 
 class Refusal extends Error {}
+class RestoreError extends Error {}
 
 // A first run has no committed entry to move aside or put back.
 const absent = (error: NodeJS.ErrnoException) => {
@@ -71,6 +72,7 @@ export async function regenerateBaselines(
   const name = await baselineName(target);
   const work = await mkdtemp(join(root, "packages/database/.regenerate-"));
   let fixture: ReplayFixture | undefined;
+  let keepWork = false;
   try {
     fixture = await ReplayFixture.open(sourceUrl);
     const { major, version } = (
@@ -160,16 +162,22 @@ export async function regenerateBaselines(
     } catch (error) {
       // On a failed move, put every committed entry back before the work folder goes.
       for (const entry of entries.slice(0, movedAside)) {
-        await rm(join(target, entry), { recursive: true, force: true });
-        await rename(join(committed, entry), join(target, entry)).catch(absent);
+        const dest = join(target, entry);
+        try {
+          await rm(dest, { recursive: true, force: true });
+          await rename(join(committed, entry), dest).catch(absent);
+        } catch {
+          keepWork = true;
+        }
       }
+      if (keepWork) throw new RestoreError(`restore failed; saved in ${work}`);
       throw error;
     }
     log(
       `${legacyCount} legacy migrations became 2 histories named ${name} in ${baselineDirectory}`,
     );
   } finally {
-    await rm(work, { recursive: true, force: true });
+    if (!keepWork) await rm(work, { recursive: true, force: true });
     await fixture?.close();
   }
 }
@@ -188,7 +196,9 @@ if (import.meta.main) {
       console.error(
         error instanceof Refusal
           ? `regeneration refused: ${error.message}`
-          : `regeneration failed: ${error instanceof Error ? error.name : "unknown"}`,
+          : error instanceof RestoreError
+            ? `regeneration failed: ${error.message}`
+            : `regeneration failed: ${error instanceof Error ? error.name : "unknown"}`,
       );
       process.exitCode = 1;
     });

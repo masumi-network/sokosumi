@@ -32,6 +32,25 @@ vi.mock("../baseline-reference/replay-fixture.js", () => ({
   run: server.run,
 }));
 vi.mock("./baseline-generator.js", () => ({ generateBaselines: vi.fn() }));
+const fsFault = vi.hoisted(() => ({
+  beforeRename: undefined as ((from: string, to: string) => void) | undefined,
+}));
+vi.mock("node:fs/promises", async () => {
+  const actual =
+    await vi.importActual<typeof import("node:fs/promises")>(
+      "node:fs/promises",
+    );
+  return {
+    ...actual,
+    rename: async (
+      from: Parameters<typeof actual.rename>[0],
+      to: Parameters<typeof actual.rename>[1],
+    ) => {
+      fsFault.beforeRename?.(String(from), String(to));
+      return actual.rename(from, to);
+    },
+  };
+});
 
 let root: string;
 const git = (...args: string[]) =>
@@ -80,6 +99,7 @@ async function writeHistories(
 }
 
 beforeEach(async () => {
+  fsFault.beforeRename = undefined;
   root = await mkdtemp(join(tmpdir(), "regenerate-baselines-"));
   for (const path of sourceInputs) {
     const file = /\.\w+$/.test(path)
@@ -99,6 +119,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  fsFault.beforeRename = undefined;
   vi.useRealTimers();
   await rm(root, { recursive: true, force: true });
 });
@@ -196,3 +217,43 @@ it.each(sourceInputs.filter((path) => /\.(ts|json)$/.test(path)))(
     expect(server.query).not.toHaveBeenCalled();
   },
 );
+
+it("finishes remaining put-backs and keeps the work folder when a put-back fails", async () => {
+  const target = join(root, baselineDirectory);
+  await writeHistories(
+    target,
+    "20260101000000_baseline",
+    undefined,
+    " committed",
+  );
+  await writeFile(join(target, "source.json"), "committed\n");
+  // The output lacks the Network history, so restoration runs; deny putting Shared back.
+  vi.mocked(generateBaselines).mockImplementation((_db, outDir, name) =>
+    writeHistories(outDir, name, ["shared"]),
+  );
+  fsFault.beforeRename = (from, to) => {
+    if (from.endsWith("/committed/shared") && to === join(target, "shared")) {
+      throw Object.assign(new Error("put-back failed"), { code: "EACCES" });
+    }
+  };
+  const error = await regenerate().then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(Error);
+  const [work] = (await readdir(join(root, "packages/database"))).filter(
+    (name) => name.startsWith(".regenerate-"),
+  );
+  expect(work).toBeDefined();
+  const kept = join(root, "packages/database", work ?? "");
+  expect(error instanceof Error ? error.message : "").toContain(kept);
+  expect(await snapshot(target)).toEqual({
+    "/network/migrations/20260101000000_baseline/migration.sql":
+      "-- network committed\n",
+    "/source.json": "committed\n",
+  });
+  expect(await snapshot(kept)).toMatchObject({
+    "/committed/shared/migrations/20260101000000_baseline/migration.sql":
+      "-- shared committed\n",
+  });
+});
