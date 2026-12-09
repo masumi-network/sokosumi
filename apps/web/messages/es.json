@@ -17091,6 +17091,7 @@
         "unavailable": "Los datos actuales requieren una propiedad de Search Console que corresponda a este sitio.",
         "saved": "Tráfico de las páginas seguidas",
         "brandBuckets": {
+          "all": "Todo",
           "branded": "De marca",
           "nonBranded": "Sin marca",
           "unlisted": "Sin consulta"
@@ -17103,7 +17104,8 @@
         "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre.",
         "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics.",
         "savedBanner": "Los datos en vivo de Google no están disponibles ahora. Se muestran datos guardados de las páginas seguidas.",
-        "retryLive": "Reintentar en vivo"
+        "retryLive": "Reintentar en vivo",
+        "brandDetected": "Detectados en tu sitio"
       },
       "traffic": {
         "periodInsight": {
@@ -17150,7 +17152,8 @@
           "label": "Secciones de tráfico",
           "overview": "Resumen",
           "queries": "Consultas",
-          "pages": "Páginas"
+          "pages": "Páginas",
+          "markets": "Mercados"
         },
         "overview": {
           "topQueries": "Consultas principales",
@@ -17179,8 +17182,7 @@
         "brandSaved": "Términos de marca guardados",
         "noQueryData": "Este tipo de búsqueda no tiene datos de consultas",
         "keyEventsNotRead": "No leído: comparte una ruta de página de destino con otra página seleccionada",
-        "keyEventsNotSelected": "No está en esta lectura",
-        "brandSplitHelp": "Compara las búsquedas que mencionan tu marca con las que usan otros términos."
+        "keyEventsNotSelected": "No está en esta lectura"
       },
       "export": {
         "menu": "Exportar: {table}",

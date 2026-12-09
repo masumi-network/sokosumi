@@ -20,7 +20,7 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate, SeoPeriod } from "./seo-date";
-import { seoMarketEvidence } from "./seo-markets-model";
+import { seoMarketEvidence, seoMarketsShown } from "./seo-markets-model";
 import {
   SEO_STACKED_TABLE_CLASS,
   SeoFoldSummary,
@@ -56,6 +56,7 @@ export function SeoMarkets({
   const t = useSeoResultTranslations("App.Seo.markets");
   const format = useSeoResultFormatter();
   const [showAllCountries, setShowAllCountries] = useState(false);
+  const market = seoMarketEvidence(data, pageId);
   const {
     site,
     page,
@@ -68,11 +69,11 @@ export function SeoMarkets({
     candidates,
     others,
     versions,
-  } = seoMarketEvidence(data, pageId);
+  } = market;
   const comparison = site?.markets;
   const note = site?.marketNote;
   const countries = evidence?.countries;
-  if (!page && !site && !countries) return null;
+  if (!seoMarketsShown(market)) return null;
   const siteUrl = seoSiteUrl(data);
   const percent = (value: number) =>
     format.number(value, { style: "percent", maximumFractionDigits: 1 });

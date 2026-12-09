@@ -13748,6 +13748,7 @@ export type ProjectSeoWorkspace = {
     searchQueries: ProjectSeoSearchQueries | null;
     searchBreakdown?: ProjectSeoWorkspaceSearchBreakdown | null;
     brandTerms?: Array<string>;
+    brandTermsSource?: 'saved' | 'detected';
     landingPages?: ProjectSeoLandingPages | null;
     aiAssistantPages?: ProjectSeoLandingPages | null;
     indexStatus?: ProjectSeoIndexStatus | null;

@@ -698,8 +698,13 @@ export const projectSeoWorkspaceSchema = z
     searchBreakdown: z
       .union([seoWorkspaceSearchBreakdownSchema, z.null()])
       .optional(),
-    /** Owner-chosen brand terms that split Search Console queries. Absent before any was saved. */
+    /**
+     * Brand terms that split Search Console queries: the owner's saved list, else the newest site audit's.
+     * Absent when neither has any. A saved empty list turns the split off.
+     */
     brandTerms: z.array(z.string()).optional(),
+    /** Where the brand terms come from. Present with them. */
+    brandTermsSource: z.enum(["saved", "detected"]).optional(),
     ...workspaceLandingFields,
     /** Google's index verdict per page from the newest Search Console sync that inspected them. */
     indexStatus: z.union([seoIndexStatusSchema, z.null()]).optional(),

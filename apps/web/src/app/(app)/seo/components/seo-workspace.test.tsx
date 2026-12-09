@@ -427,6 +427,7 @@ describe("SEO workspace integration", () => {
       screen.queryByRole("heading", { name: "Markets and countries" }),
     ).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: "Traffic" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Markets" }));
     const marketsCard = await screen.findByTestId("seo-markets-card");
     expect(within(marketsCard).getByText("Germany · German")).toBeVisible();
   });
@@ -4840,7 +4841,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=traffic&trafficView=breakdown");
+    renderWorkspace(workspace, "?tab=traffic&trafficView=markets");
     const heading = screen.getByRole("heading", {
       name: "Countries and devices",
     });
@@ -4907,10 +4908,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    const same = renderWorkspace(
-      workspace,
-      "?tab=traffic&trafficView=breakdown",
-    );
+    const same = renderWorkspace(workspace, "?tab=traffic&trafficView=markets");
     await userEvent.click(
       screen.getByRole("heading", { name: "Countries and devices" }),
     );
@@ -4924,7 +4922,7 @@ describe("SEO workspace integration", () => {
     same.unmount();
     // Different counts: each table says its own.
     breakdown.devices = split(5, "desktop");
-    renderWorkspace(workspace, "?tab=traffic&trafficView=breakdown");
+    renderWorkspace(workspace, "?tab=traffic&trafficView=markets");
     await userEvent.click(
       screen.getByRole("heading", { name: "Countries and devices" }),
     );

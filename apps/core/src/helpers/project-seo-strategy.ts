@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-
+import { detectedSeoBrandTerms } from "@/lib/seo/site-traffic-brand";
 import { seoUrlSchema } from "@/schemas/project-seo.schema";
 import {
   importedSeoForumQuestions,
@@ -91,6 +91,8 @@ const source = z.object({
     // The bot sends one entry per note; a Report from before joins them in `placesNote`.
     placesNotes: z.array(z.unknown()).nullish().catch(undefined),
     placesNote: z.string().nullish().catch(undefined),
+    // Core kept no terms before, so a list it cannot read loses the terms, not the strategy.
+    brandTerms: z.unknown().optional(),
   }),
 });
 /** A Report from before the list joins its place notes with this separator in one line. */
@@ -288,6 +290,10 @@ export function publicSeoStrategy(
       parsed.data.pages ?? [],
     ),
     ...publicSeoKeywordReach(raw as Record<string, unknown>, webAddress),
+    ...(() => {
+      const brandTerms = detectedSeoBrandTerms(parsed.data.strategy.brandTerms);
+      return brandTerms ? { brandTerms } : {};
+    })(),
   });
   return strategy.success
     ? { strategy: strategy.data }

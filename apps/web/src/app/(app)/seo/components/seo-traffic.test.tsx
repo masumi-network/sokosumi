@@ -23,7 +23,7 @@ import {
 } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
-import { SeoSiteTrafficReportView } from "./seo-site-traffic";
+import { SeoSiteTrafficPages, SeoSiteTrafficTrend } from "./seo-site-traffic";
 import {
   SEO_TEST_PROJECT,
   seoTestMetric,
@@ -217,6 +217,15 @@ it("ranks five pages at a time and keeps Google's total when only some pages wer
     };
     return { ...row, submitted: [], variants: [row] };
   });
+  const report = {
+    site: "example.com",
+    propertyId: "sc-domain:example.com",
+    from: "2026-08-22",
+    to: "2026-11-19",
+    totals: { clicks: 50, impressions: 800 },
+    limited: true,
+    pages,
+  };
   render(
     <NextIntlClientProvider
       locale="en"
@@ -224,17 +233,8 @@ it("ranks five pages at a time and keeps Google's total when only some pages wer
       messages={messages}
       formats={createFormats()}
     >
-      <SeoSiteTrafficReportView
-        report={{
-          site: "example.com",
-          propertyId: "sc-domain:example.com",
-          from: "2026-08-22",
-          to: "2026-11-19",
-          totals: { clicks: 50, impressions: 800 },
-          limited: true,
-          pages,
-        }}
-      />
+      <SeoSiteTrafficTrend report={report} />
+      <SeoSiteTrafficPages report={report} />
     </NextIntlClientProvider>,
   );
   expect(screen.getByText("800", { selector: "dd" })).toBeVisible();
@@ -326,7 +326,9 @@ it("opens traffic for the current website and narrows it to the selected page an
     screen
       .getByRole("heading", { name: "Daily search traffic" })
       .closest("section")!;
+  const open = (name: string) => user.click(screen.getByRole("tab", { name }));
   expect(await screen.findByText("90", { selector: "dd" })).toBeVisible();
+  await open("Pages");
   expect(within(ranking()).getAllByRole("row")[1]).toHaveTextContent("/about");
   await user.click(
     within(ranking()).getByRole("button", { name: "Times shown" }),
@@ -336,8 +338,11 @@ it("opens traffic for the current website and narrows it to the selected page an
   );
   await user.click(filter);
   await user.click(screen.getByRole("option", { name: "Selected pages" }));
-  expect(await screen.findByText("78", { selector: "dd" })).toBeVisible();
-  await user.click(ranking().querySelector("summary")!);
+  await user.click(
+    (await screen.findByRole("heading", { name: "Traffic by page" }))
+      .closest("section")!
+      .querySelector("summary")!,
+  );
   expect(
     within(ranking()).getByRole("link", { name: "https://example.com/" }),
   ).toBeVisible();
@@ -354,14 +359,17 @@ it("opens traffic for the current website and narrows it to the selected page an
     screen.getByRole("checkbox", { name: "https://example.com/about" }),
   );
   await user.click(screen.getByRole("button", { name: "Apply filter" }));
-  expect(await screen.findByText("12", { selector: "dd" })).toBeVisible();
-  expect(within(daily()).getByRole("table")).toHaveTextContent("12");
   expect(
-    within(ranking()).getByRole("link", { name: "https://example.com/about" }),
+    await within(ranking()).findByRole("link", {
+      name: "https://example.com/about",
+    }),
   ).toBeVisible();
   expect(
     within(ranking()).queryByRole("link", { name: "https://www.example.com/" }),
   ).toBeNull();
+  await open("Overview");
+  expect(await screen.findByText("12", { selector: "dd" })).toBeVisible();
+  expect(within(daily()).getByRole("table")).toHaveTextContent("12");
   const calls = vi
     .mocked(fetch)
     .mock.calls.filter(([url]) => String(url).endsWith("/statistics/traffic"))
@@ -828,7 +836,7 @@ describe("SEO Traffic search type", () => {
     ).toBeVisible();
     expect(screen.getByText("Clicks by device: Mobile 100%")).toBeVisible();
     await userEvent.click(
-      screen.getByRole("button", { name: "View all: Countries and devices" }),
+      screen.getByRole("button", { name: "View all: Markets" }),
     );
     const heading = screen.getByRole("heading", {
       name: "Countries and devices",
@@ -1200,6 +1208,15 @@ describe("SEO Traffic branded split", () => {
     if (!section) throw new Error("Queries section missing");
     return within(section);
   };
+  /** The Search traffic card on the Overview, with the brand split as its chart filter. */
+  const trafficCard = async () => {
+    const heading = await screen.findByRole("heading", {
+      name: "Daily search traffic",
+    });
+    const section = heading.closest("section");
+    if (!section) throw new Error("Search traffic card missing");
+    return within(section);
+  };
 
   it("lists branded or non-branded queries and gives the clicks on each side", async () => {
     const user = userEvent.setup();
@@ -1215,30 +1232,59 @@ describe("SEO Traffic branded split", () => {
     expect(queriesSection().getByText("example shop")).toBeVisible();
   });
 
-  it("shows the site split with the traffic that has no listed query", async () => {
+  it("filters the Search traffic chart by the brand split, the traffic with no listed query too", async () => {
     const user = userEvent.setup();
     renderTraffic(brandWorkspace(["acme"]), "", true);
-    const heading = await screen.findByRole("heading", { name: "Brand split" });
-    const section = within(heading.closest("section") as HTMLElement);
+    const card = await trafficCard();
+    const filter = within(
+      await card.findByRole("group", { name: "Brand split" }),
+    );
     // 90 impressions in total: 20 branded, 10 non-branded, 60 under no query.
-    const part = (name: string) =>
-      section.getByRole("button", { name }).closest("div");
-    expect(part("Branded")).toHaveTextContent("20 22%");
-    expect(part("Non-branded")).toHaveTextContent("10 11%");
-    expect(part("No query listed")).toHaveTextContent("60 67%");
-    await user.click(section.getByRole("button", { name: "No query listed" }));
-    expect(section.getByRole("table")).toHaveTextContent(
+    expect(filter.getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(filter.getByRole("button", { name: "Branded 22%" })).toBeVisible();
+    expect(
+      filter.getByRole("button", { name: "Non-branded 11%" }),
+    ).toBeVisible();
+    await user.click(
+      filter.getByRole("button", { name: "No query listed 67%" }),
+    );
+    expect(card.getByRole("table")).toHaveTextContent(
       "No query listed · Times shown",
     );
-    expect(section.getByRole("table")).toHaveTextContent("60");
+    expect(card.getByRole("table")).toHaveTextContent("60");
+    expect(
+      card.getByText(
+        "Google lists no query for rare searches. That traffic is in the total and shows as No query listed.",
+      ),
+    ).toBeVisible();
+    await user.click(filter.getByRole("button", { name: "All" }));
+    expect(card.getByRole("table")).not.toHaveTextContent("No query listed");
+    expect(card.getByText("Brand terms:", { exact: false })).toHaveTextContent(
+      "Brand terms: acme",
+    );
+    expect(card.queryByText(/Detected from your site/)).toBeNull();
+  });
+
+  it("names brand terms the audit found as detected", async () => {
+    const workspace = brandWorkspace(["acme"]);
+    workspace.brandTermsSource = "detected";
+    renderTraffic(workspace, "", true);
+    const card = await trafficCard();
+    await card.findByRole("group", { name: "Brand split" });
+    expect(card.getByText("Brand terms:", { exact: false })).toHaveTextContent(
+      "Brand terms: acme · Detected from your site",
+    );
+    await expectTermEditor(card, "acme");
   });
 
   it("shows the split without a chart when no day has data", async () => {
     renderTraffic(brandWorkspace(["nodays"]), "", true);
-    const heading = await screen.findByRole("heading", { name: "Brand split" });
-    const section = within(heading.closest("section") as HTMLElement);
-    expect(section.getByRole("button", { name: "Branded" })).toBeVisible();
-    expect(section.queryByRole("table")).toBeNull();
+    const card = await trafficCard();
+    expect(await card.findByRole("button", { name: /^Branded/ })).toBeVisible();
+    expect(card.queryByRole("table")).toBeNull();
   });
 
   it("reads the term list again when Core split by a newer one", async () => {
@@ -1252,10 +1298,9 @@ describe("SEO Traffic branded split", () => {
       readsBefore = workspaceReads;
     };
     renderTraffic(brandWorkspace(["older"]), "", true);
-    const heading = await screen.findByRole("heading", { name: "Brand split" });
-    const section = within(heading.closest("section") as HTMLElement);
+    const section = await trafficCard();
     expect(
-      await section.findByRole("button", { name: "Branded" }),
+      await section.findByRole("button", { name: /^Branded/ }),
     ).toBeVisible();
     expect(workspaceReads).toBeGreaterThan(readsBefore);
     await expectTermEditor(section, "newer");
@@ -1265,17 +1310,14 @@ describe("SEO Traffic branded split", () => {
     "shows the report without a split that is not proved for this list (%s)",
     async (term) => {
       renderTraffic(brandWorkspace([term]), "", true);
-      const heading = await screen.findByRole("heading", {
-        name: "Brand split",
-      });
-      const section = within(heading.closest("section") as HTMLElement);
-      await screen.findByRole("heading", { name: "Traffic by page" });
+      const section = await trafficCard();
       expect(
-        section.getByText(
+        await section.findByText(
           "Could not read the queries for this period, so there is no brand split.",
+          { exact: false },
         ),
       ).toBeVisible();
-      expect(section.queryByRole("button", { name: "Branded" })).toBeNull();
+      expect(section.queryByRole("button", { name: /^Branded/ })).toBeNull();
     },
   );
 
@@ -1283,9 +1325,8 @@ describe("SEO Traffic branded split", () => {
     const user = userEvent.setup();
     const workspace = brandWorkspace(["acme"]);
     renderTraffic(workspace, "", true);
-    const heading = await screen.findByRole("heading", { name: "Brand split" });
-    const section = within(heading.closest("section") as HTMLElement);
-    await section.findByRole("button", { name: "Branded" });
+    const section = await trafficCard();
+    await section.findByRole("button", { name: /^Branded/ });
     // The read for the new list waits, so the page shows what it holds meanwhile.
     const read = vi.mocked(fetch).getMockImplementation() as typeof fetch;
     let release = () => {};
@@ -1309,13 +1350,11 @@ describe("SEO Traffic branded split", () => {
     await user.click(section.getByRole("button", { name: "Save brand terms" }));
     expect(await section.findByText("Reading the brand split…")).toBeVisible();
     expect(trafficBodies).toHaveLength(1);
-    expect(section.queryByRole("button", { name: "Branded" })).toBeNull();
-    expect(
-      screen.getByRole("heading", { name: "Traffic by page" }),
-    ).toBeVisible();
+    expect(section.queryByRole("button", { name: /^Branded/ })).toBeNull();
+    expect(section.getByText("90", { selector: "dd" })).toBeVisible();
     release();
     expect(
-      await section.findByRole("button", { name: "Branded" }),
+      await section.findByRole("button", { name: /^Branded/ }),
     ).toBeVisible();
   });
 
@@ -1330,7 +1369,7 @@ describe("SEO Traffic branded split", () => {
 
   it("reads a report with the split of another list again at the next chance", async () => {
     renderTraffic(brandWorkspace(["other-list"]), "", true);
-    await screen.findByRole("heading", { name: "Traffic by page" });
+    await trafficCard();
     const reads = () =>
       vi
         .mocked(fetch)
@@ -1345,15 +1384,15 @@ describe("SEO Traffic branded split", () => {
 
   it("shows no split for a feed, which has no queries", async () => {
     renderTraffic(brandWorkspace(["acme"]), "&searchType=discover", true);
-    await screen.findByRole("heading", { name: "Traffic by page" });
-    expect(screen.queryByRole("heading", { name: "Brand split" })).toBeNull();
+    const card = await trafficCard();
+    expect(card.queryByRole("group", { name: "Brand split" })).toBeNull();
+    expect(card.queryByText("Brand terms:", { exact: false })).toBeNull();
   });
 
   it("offers the site name as the first brand terms", async () => {
     const user = userEvent.setup();
     renderTraffic(brandWorkspace(), "", true);
-    const heading = await screen.findByRole("heading", { name: "Brand split" });
-    const section = within(heading.closest("section") as HTMLElement);
+    const section = await trafficCard();
     await user.click(section.getByRole("button", { name: "Add brand terms" }));
     expect(section.getByLabelText("Brand terms")).toHaveValue("example");
   });

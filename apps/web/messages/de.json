@@ -17091,6 +17091,7 @@
         "unavailable": "Für aktuelle Suchzugriffe ist eine passende Search Console-Property für diese Website erforderlich.",
         "saved": "Traffic der erfassten Seiten",
         "brandBuckets": {
+          "all": "Alle",
           "branded": "Marke",
           "nonBranded": "Ohne Marke",
           "unlisted": "Ohne Suchanfrage"
@@ -17103,7 +17104,8 @@
         "brandEmpty": "Füge deine Markenbegriffe hinzu, um zu sehen, wie viel Traffic über Suchen nach deinem Namen kommt.",
         "pagesHelp": "Finde Seiten mit vielen Impressionen und wenigen Klicks.",
         "savedBanner": "Live-Daten von Google sind gerade nicht verfügbar. Gezeigt werden gespeicherte Daten der erfassten Seiten.",
-        "retryLive": "Live erneut versuchen"
+        "retryLive": "Live erneut versuchen",
+        "brandDetected": "Auf deiner Website erkannt"
       },
       "traffic": {
         "periodInsight": {
@@ -17150,7 +17152,8 @@
           "label": "Traffic-Bereiche",
           "overview": "Übersicht",
           "queries": "Suchanfragen",
-          "pages": "Seiten"
+          "pages": "Seiten",
+          "markets": "Märkte"
         },
         "overview": {
           "topQueries": "Top-Suchanfragen",
@@ -17179,8 +17182,7 @@
         "brandSaved": "Markenbegriffe gespeichert",
         "noQueryData": "Für diesen Suchtyp gibt es keine Suchanfragen",
         "keyEventsNotRead": "Nicht gelesen: teilt einen Landingpage-Pfad mit einer anderen ausgewählten Seite",
-        "keyEventsNotSelected": "Nicht in diesem Abruf",
-        "brandSplitHelp": "Vergleiche Suchanfragen, die deine Marke nennen, mit solchen, die andere Begriffe verwenden."
+        "keyEventsNotSelected": "Nicht in diesem Abruf"
       },
       "export": {
         "menu": "Exportieren: {table}",

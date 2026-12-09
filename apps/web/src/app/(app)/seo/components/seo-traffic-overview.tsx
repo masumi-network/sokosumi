@@ -18,6 +18,7 @@ import { SeoSearchQueries } from "./seo-search-queries";
 import { SeoPageLink, SeoSection, seoSiteUrl } from "./seo-shared";
 import {
   type SeoTrafficView,
+  seoBreakdownShown,
   seoTrafficOverview,
 } from "./seo-traffic-overview-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -124,8 +125,8 @@ export function SeoTrafficOverview({
           </p>
         )
       ) : null}
-      {views.includes("breakdown") ? (
-        <SeoSection title={t("breakdown.title")} actions={viewAll("breakdown")}>
+      {seoBreakdownShown(model.data) ? (
+        <SeoSection title={t("breakdown.title")} actions={viewAll("markets")}>
           <div className="space-y-1 px-2 pb-1 text-sm">
             {devices.shares.length ? (
               <p suppressHydrationWarning>
