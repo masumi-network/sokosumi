@@ -17421,7 +17421,7 @@
           },
           "38": {
             "title": "Exportación y periodos predefinidos",
-            "missing": "No hay una comparación con el mismo periodo del año anterior. Las tablas «Países y dispositivos», «Asistentes de IA», «Qué cambió en las visitas orgánicas» y «Site speed» no se pueden exportar. El separador del CSV sigue el idioma de la aplicación, no la región del ordenador."
+            "missing": "No hay una comparación con el mismo periodo del año anterior. Las tablas «Países y dispositivos», «Asistentes de IA», «Qué cambió en las visitas orgánicas», «Site speed» y «Mercados y países» no se pueden exportar. El separador del CSV sigue el idioma de la aplicación, no la región del ordenador."
           },
           "39": {
             "title": "Historial de citas en resúmenes de IA",
@@ -17468,7 +17468,7 @@
         "productBadge": "Producto"
       },
       "markets": {
-        "title": "Markets to investigate",
+        "title": "Mercados y países",
         "baseline": "Audit market",
         "unknown": "Unavailable",
         "next": "Check local queries in {markets}. Compare search volume, intent and ranking pages with the page you would localize.",
@@ -17478,18 +17478,14 @@
         "noCandidates": "No country and language pair met the investigation criteria in this comparison.",
         "other": "Other markets in the comparison ({count})",
         "outside": "Mean competitor share outside the compared markets: {share}.",
-        "sources": "Source domains, estimated monthly visits and read dates",
         "site": "Audited site",
         "product": "Competing product",
         "missing": "Sin comparación de competidores.",
         "pageBasis": "Página revisada",
-        "noVersions": "Esta auditoría no contiene versiones regionales.",
         "observed": "Observed search exposure by country",
         "selectedPages": "Google Search Console, selected pages, outside the audit country",
-        "measuredPages": "Audited pages in these totals",
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
-        "moreCountries": "More countries ({count})",
-        "exposure": "{impressions, plural, one {# impression} other {# impressions}}, {clicks, plural, one {# click} other {# clicks}}",
+        "moreCountries": "{count, plural, one {Mostrar # país más} other {Mostrar # países más}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
@@ -17510,8 +17506,24 @@
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
         "regionalVersion": "Declared version: {tag}",
-        "summaryCandidates": "{count, plural, one {# mercado candidato} other {# mercados candidatos}}",
-        "summaryCountries": "{count, plural, one {# país fuera del mercado principal} other {# países fuera del mercado principal}}"
+        "summaryCandidates": "{count, plural, one {# mercado de expansión} other {# mercados de expansión}}",
+        "summaryInternationalShare": "{share} fuera de {country}",
+        "summaryCountries": "{count, plural, one {# país fuera del mercado principal} other {# países fuera del mercado principal}}",
+        "verdictCandidates": "Los competidores obtienen tráfico de búsqueda relevante en {markets}. Considera páginas localizadas o campañas regionales.",
+        "verdictPassive": "Las impresiones internacionales parecen alcance global pasivo. Todavía no destaca un candidato claro de localización.",
+        "primarySplit": "{country} · {share}",
+        "internationalSplit": "Internacional · {share} ({count, plural, one {# país} other {# países}})",
+        "countryColumn": "País",
+        "impressionsColumn": "Impresiones",
+        "clicksColumn": "Clics",
+        "shareColumn": "Cuota",
+        "askButton": "Preguntar al agente",
+        "askDraft": "¿Debería localizar o lanzar ofertas y campañas comunitarias regionales para {markets}? Resume los pasos de mayor impacto.",
+        "askCountryButton": "Preguntar sobre {country}",
+        "askCountryDraft": "Recibo impresiones de búsqueda desde {country}. ¿Vale la pena localizar o centrarse en ofertas y foros regionales allí?",
+        "detailsSummary": "{count, plural, =0 {Metodología de comparación y dominios fuente} one {Otro mercado comparado (#) y dominios fuente} other {Otros mercados comparados (#) y dominios fuente}}",
+        "opportunityTitle": "{count, plural, one {Oportunidad de expansión internacional} other {# oportunidades de expansión internacional}}",
+        "inspectInTraffic": "Ver en Tráfico"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# búsqueda} other {# búsquedas}} al mes",

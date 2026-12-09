@@ -32,6 +32,7 @@ import { SeoExportMenu } from "./seo-export-menu";
 import { seoTopPagesExport } from "./seo-export-model";
 import { SeoFold } from "./seo-fold";
 import { SEO_MAX_PAGES } from "./seo-form-model";
+import { SeoMarkets } from "./seo-markets";
 import { SeoMeasurements } from "./seo-measurements";
 import { SeoSearchQueries } from "./seo-search-queries";
 import {
@@ -291,6 +292,15 @@ function SeoTrafficContent({
           )}
         </>
       )}
+      <SeoMarkets
+        data={model.data}
+        pageId={model.filters.pageId}
+        onAsk={
+          model.data.auditId
+            ? (question: string) => model.openChat(question)
+            : undefined
+        }
+      />
       {/* While the first read runs, the setup card would ask for what is already on its way. */}
       {hasReport ? (
         <>

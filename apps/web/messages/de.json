@@ -17421,7 +17421,7 @@
           },
           "38": {
             "title": "Export und Zeitraum-Vorlagen",
-            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“, „Was sich bei organischen Besuchen geändert hat“ und „Site speed“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
+            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“, „Was sich bei organischen Besuchen geändert hat“, „Site speed“ und „Märkte und Länder“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
           },
           "39": {
             "title": "Verlauf der Zitate in KI-Übersichten",
@@ -17468,7 +17468,7 @@
         "productBadge": "Produkt"
       },
       "markets": {
-        "title": "Markets to investigate",
+        "title": "Märkte und Länder",
         "baseline": "Audit market",
         "unknown": "Unavailable",
         "next": "Check local queries in {markets}. Compare search volume, intent and ranking pages with the page you would localize.",
@@ -17478,18 +17478,14 @@
         "noCandidates": "No country and language pair met the investigation criteria in this comparison.",
         "other": "Other markets in the comparison ({count})",
         "outside": "Mean competitor share outside the compared markets: {share}.",
-        "sources": "Source domains, estimated monthly visits and read dates",
         "site": "Audited site",
         "product": "Competing product",
         "missing": "Kein Wettbewerbsvergleich.",
         "pageBasis": "Geprüfte Seite",
-        "noVersions": "Keine regionalen Versionen in diesem Audit.",
         "observed": "Observed search exposure by country",
         "selectedPages": "Google Search Console, selected pages, outside the audit country",
-        "measuredPages": "Audited pages in these totals",
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
-        "moreCountries": "More countries ({count})",
-        "exposure": "{impressions, plural, one {# impression} other {# impressions}}, {clicks, plural, one {# click} other {# clicks}}",
+        "moreCountries": "{count, plural, one {# weiteres Land anzeigen} other {# weitere Länder anzeigen}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
@@ -17510,8 +17506,24 @@
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
         "regionalVersion": "Declared version: {tag}",
-        "summaryCandidates": "{count, plural, one {# möglicher Markt} other {# mögliche Märkte}}",
-        "summaryCountries": "{count, plural, one {# Land außerhalb des Hauptmarkts} other {# Länder außerhalb des Hauptmarkts}}"
+        "summaryCandidates": "{count, plural, one {# möglicher Expansionsmarkt} other {# mögliche Expansionsmärkte}}",
+        "summaryInternationalShare": "{share} außerhalb von {country}",
+        "summaryCountries": "{count, plural, one {# Land außerhalb des Hauptmarkts} other {# Länder außerhalb des Hauptmarkts}}",
+        "verdictCandidates": "Wettbewerber erzielen spürbaren Such-Traffic in {markets}. Ziehe lokalisierte Seiten oder regionale Kampagnen in Betracht.",
+        "verdictPassive": "Internationale Impressionen wirken wie passive globale Reichweite. Noch kein klarer Lokalisierungskandidat.",
+        "primarySplit": "{country} · {share}",
+        "internationalSplit": "International · {share} ({count, plural, one {# Land} other {# Länder}})",
+        "countryColumn": "Land",
+        "impressionsColumn": "Impressionen",
+        "clicksColumn": "Klicks",
+        "shareColumn": "Anteil",
+        "askButton": "Agent fragen",
+        "askDraft": "Sollte ich für {markets} lokalisieren oder regionale Deals und Community-Kampagnen starten? Nenne die wirkungsvollsten Schritte.",
+        "askCountryButton": "Zu {country} fragen",
+        "askCountryDraft": "Ich erhalte Such-Impressionen aus {country}. Lohnt sich dort eine Lokalisierung oder der Fokus auf regionale Deals und Foren?",
+        "detailsSummary": "{count, plural, =0 {Vergleichsmethodik und Quelldomains} one {Weiterer verglichener Markt (#) und Quelldomains} other {Weitere verglichene Märkte (#) und Quelldomains}}",
+        "opportunityTitle": "{count, plural, one {Internationale Expansionschance} other {# internationale Expansionschancen}}",
+        "inspectInTraffic": "In Traffic ansehen"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# Suche} other {# Suchen}} pro Monat",
