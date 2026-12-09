@@ -12,4 +12,9 @@ else if (command === "--bootstrap" && !args.length)
 else if (command !== undefined) {
   console.info("deployment command refused");
   process.exitCode = 2;
-} else process.exitCode = await runGuardedDeploy();
+} else {
+  // The build host injects PG* names that pg would read; the deploy uses only its explicit URLs.
+  for (const key of Object.keys(process.env))
+    if (key.startsWith("PG")) delete process.env[key];
+  process.exitCode = await runGuardedDeploy();
+}

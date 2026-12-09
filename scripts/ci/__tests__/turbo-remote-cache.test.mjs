@@ -638,7 +638,7 @@ describe("Vercel web turbo build command", () => {
       "pnpm --filter @sokosumi/database prisma:generate",
     );
     const tsupAt = script.lastIndexOf("pnpm run build");
-    const migrateAt = script.indexOf("prisma:migrate:deploy");
+    const migrateAt = script.indexOf("prisma:deploy:network");
     assert.ok(generateAt >= 0, "Core vercel-build must run prisma:generate");
     assert.ok(tsupAt > generateAt, "Core tsup must follow prisma:generate");
     assert.ok(migrateAt > tsupAt, "migrate deploy must follow Core tsup");

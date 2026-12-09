@@ -293,7 +293,9 @@ function deployToolingFixture(files: Record<string, string>) {
 // by one, sorted. The importer -> target pairs and package scripts must equal these
 // lists exactly, so an unlisted crossing and an entry nothing uses both fail.
 const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [];
-const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [];
+const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [
+  "packages/database/package.json#prisma:deploy:network",
+];
 
 it("pins deploy tooling imports and package scripts to their exact lists", () => {
   const inventory = inventoryCandidateImports(

@@ -50,6 +50,7 @@
     "prisma:generate": "pnpm exec prisma generate --no-hints && pnpm exec tsx scripts/generate-client-candidates.ts",
     "prisma:migrate:dev": "pnpm exec prisma migrate dev",
     "prisma:migrate:deploy": "tsx scripts/migrate-deploy.ts",
+    "prisma:deploy:network": "tsx scripts/network-deploy/migrate-deploy-network.ts",
     "prisma:migrate:reset": "pnpm exec prisma migrate reset",
     "prisma:check-drift": "pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma --script --exit-code",
     "prisma:studio": "pnpm exec prisma studio",

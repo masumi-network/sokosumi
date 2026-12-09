@@ -381,7 +381,7 @@ describe("the deploy step that checks the schema layout", () => {
 
     expect(code).not.toBe(0);
     expect(steps).toContain("node scripts/check-bundle-includes.mjs");
-    expect(steps).not.toContain("prisma:migrate:deploy");
+    expect(steps).not.toContain("prisma:deploy:network");
   }, 30_000);
 
   it("reaches the migration on today's layout", async () => {
@@ -389,7 +389,7 @@ describe("the deploy step that checks the schema layout", () => {
 
     expect(code).toBe(0);
     expect(steps.trim().split("\n").at(-1)).toBe(
-      "pnpm --filter @sokosumi/database prisma:migrate:deploy",
+      "pnpm --filter @sokosumi/database prisma:deploy:network",
     );
   }, 30_000);
 });
