@@ -1318,7 +1318,7 @@ describe("SEO product competitors", () => {
       .getAllByRole("listitem")
       .find(
         (el) =>
-          !list.contains(el) && el.textContent?.includes("apphousekitchen.com"),
+          !list.contains(el) && within(el).queryByText("Product") !== null,
       );
     if (!sovItem) throw new Error("Share of voice item missing");
     await user.hover(within(sovItem).getByText("Product"));
