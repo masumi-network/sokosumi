@@ -72,6 +72,17 @@ describe("You submenu stacked screens", () => {
     openSpy.mockRestore();
   });
 
+  it("shows the support address, so it is readable when no mail app opens", () => {
+    render(<YouHelpStackClient />);
+
+    expect(screen.getByTestId("you-help-support")).toHaveTextContent(
+      "info@sokosumi.com",
+    );
+    expect(screen.getByTestId("you-help-documentation")).toHaveTextContent(
+      /^documentation$/,
+    );
+  });
+
   it("lists legal links and cookie consent on the Legal stack", () => {
     render(<YouLegalStackClient />);
 

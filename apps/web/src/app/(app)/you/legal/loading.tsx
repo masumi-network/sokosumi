@@ -2,5 +2,5 @@ import { MobileStackedMenuSkeleton } from "@/app/components/mobile-stacked-menu/
 
 /** Sync shell only — no cookies/`connection()` (Instant Nav). */
 export default function YouLegalLoading() {
-  return <MobileStackedMenuSkeleton />;
+  return <MobileStackedMenuSkeleton rows={6} />;
 }

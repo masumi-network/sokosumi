@@ -1,3 +1,4 @@
+import { MobileStackedMenuGroupSkeleton } from "@/app/components/mobile-stacked-menu/mobile-stacked-menu-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
@@ -25,13 +26,11 @@ export function YouPageSkeleton(): React.ReactElement {
           <Skeleton className="h-1.5 w-full rounded-full" />
           <Skeleton className="h-10 w-full rounded-md" />
         </div>
-        <ul data-testid="you-loading-menu" className="flex flex-col gap-2">
-          {Array.from({ length: 4 }, (_, index) => (
-            <li key={index}>
-              <Skeleton className="h-12 w-full rounded-lg" />
-            </li>
-          ))}
-        </ul>
+        {/* Credit history, then the start of the destinations group. */}
+        <div data-testid="you-loading-menu" className="space-y-6">
+          <MobileStackedMenuGroupSkeleton rows={1} />
+          <MobileStackedMenuGroupSkeleton rows={6} />
+        </div>
       </div>
     </div>
   );

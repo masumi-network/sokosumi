@@ -57,12 +57,15 @@ export function MobileStackedMenuAction({
   testId,
   onClick,
   chevron = true,
+  detail,
 }: {
   icon: ReactElement;
   label: string;
   testId: string;
   onClick: () => void;
   chevron?: boolean;
+  /** Value shown at the row's end, such as the address a mail row writes to. */
+  detail?: string;
 }): ReactElement {
   return (
     <Button
@@ -77,6 +80,9 @@ export function MobileStackedMenuAction({
         {icon}
         <span className="truncate">{label}</span>
       </span>
+      {detail ? (
+        <span className="min-w-0 truncate text-xs select-text">{detail}</span>
+      ) : null}
       {chevron ? (
         <ChevronRight className="size-4 shrink-0 opacity-60" aria-hidden />
       ) : null}

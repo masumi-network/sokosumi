@@ -77,6 +77,12 @@ export function YouHelpStackClient(): ReactElement {
               testId={`you-help-${item.translationKey}`}
               onClick={() => openExternalUrl(item.url)}
               chevron={false}
+              // Without a mail app the tap does nothing; the address stays readable.
+              detail={
+                item.url.startsWith("mailto:")
+                  ? item.url.slice("mailto:".length)
+                  : undefined
+              }
             />
           );
         })}
