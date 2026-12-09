@@ -9276,10 +9276,10 @@
             "steps": {
               "readKey": "1. Füge den API-Key ein, wenn dein Terminal wartet. Er landet nicht im Shell-Verlauf.",
               "curl": "2. Frag Sokosumi, für wen der API-Key handelt",
-              "cli": "3. Oder prüfe ihn mit der Sokosumi CLI"
+              "cli": "Oder prüfe ihn mit der Sokosumi CLI"
             },
             "testButton": "API-Key testen",
-            "works": "Funktioniert. Dieser API-Key handelt als {name} ({email}).",
+            "works": "Funktioniert. Dieser API-Key handelt als {name}.",
             "refused": "Sokosumi hat diesen API-Key abgelehnt (HTTP {status}). Erstelle einen neuen API-Key und versuche es erneut.",
             "unavailable": "Sokosumi konnte den API-Key gerade nicht prüfen (HTTP {status}). Versuche es gleich noch einmal.",
             "failed": "Der API-Key konnte nicht getestet werden. Prüfe deine Verbindung und versuche es erneut."

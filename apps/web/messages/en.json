@@ -9312,10 +9312,10 @@
             "steps": {
               "readKey": "1. Paste the key when your terminal waits. It stays out of your shell history.",
               "curl": "2. Ask Sokosumi who the key acts as",
-              "cli": "3. Or check it with the Sokosumi CLI"
+              "cli": "Or check it with the Sokosumi CLI"
             },
             "testButton": "Test key",
-            "works": "Works. This key acts as {name} ({email}).",
+            "works": "Works. This key acts as {name}.",
             "refused": "Sokosumi refused this key (HTTP {status}). Create a new key and try again.",
             "unavailable": "Sokosumi could not check the key right now (HTTP {status}). Try again in a moment.",
             "failed": "Unable to test the key. Check your connection and try again."

@@ -11,12 +11,15 @@ interface CliCommandBlockProps {
   command: string;
   label?: string;
   className?: string;
+  /** Wrap long commands instead of scrolling, so every character stays readable. */
+  wrap?: boolean;
 }
 
 export function CliCommandBlock({
   command,
   label,
   className,
+  wrap = false,
 }: CliCommandBlockProps) {
   const t = useTranslations("App.Developer.Cli");
   const { copied, copy } = useClipboard({
@@ -31,8 +34,13 @@ export function CliCommandBlock({
         className,
       )}
     >
-      <div className="min-w-0 flex-1 overflow-x-auto">
-        <code className="text-foreground block font-mono text-xs whitespace-nowrap">
+      <div className={cn("min-w-0 flex-1", !wrap && "overflow-x-auto")}>
+        <code
+          className={cn(
+            "text-foreground block font-mono text-xs",
+            wrap ? "wrap-anywhere whitespace-pre-wrap" : "whitespace-nowrap",
+          )}
+        >
           <span
             aria-hidden="true"
             className="text-muted-foreground mr-2 select-none"

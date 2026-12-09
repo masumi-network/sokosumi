@@ -9276,10 +9276,10 @@
             "steps": {
               "readKey": "1. Pega la clave cuando el terminal espere. No queda en el historial de la shell.",
               "curl": "2. Pregunta a Sokosumi en nombre de quién actúa la clave",
-              "cli": "3. O compruébala con la CLI de Sokosumi"
+              "cli": "O compruébala con la CLI de Sokosumi"
             },
             "testButton": "Probar clave",
-            "works": "Funciona. Esta clave actúa como {name} ({email}).",
+            "works": "Funciona. Esta clave actúa como {name}.",
             "refused": "Sokosumi rechazó esta clave (HTTP {status}). Crea una clave nueva y vuelve a intentarlo.",
             "unavailable": "Sokosumi no pudo comprobar la clave ahora (HTTP {status}). Vuelve a intentarlo en un momento.",
             "failed": "No se pudo probar la clave. Comprueba tu conexión y vuelve a intentarlo."

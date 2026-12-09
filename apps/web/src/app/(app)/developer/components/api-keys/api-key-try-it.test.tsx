@@ -37,6 +37,8 @@ describe("ApiKeyTryIt", () => {
       screen.getByRole("button", { name: "Copy curl command" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(KEY))).toBeNull();
+    // Commands wrap so the whole line stays readable.
+    expect(screen.getByText(/^curl -H/)).toHaveClass("whitespace-pre-wrap");
   });
 
   it("shows who the key acts as", async () => {
@@ -49,10 +51,9 @@ describe("ApiKeyTryIt", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test key" }));
 
     expect(
-      await screen.findByText(
-        "Works. This key acts as Ada Lovelace (ada@example.com).",
-      ),
+      await screen.findByText("Works. This key acts as Ada Lovelace."),
     ).toHaveAttribute("role", "status");
+    expect(screen.getByText("ada@example.com")).toBeInTheDocument();
     expect(testApiKey).toHaveBeenCalledWith({ apiKey: KEY });
   });
 

@@ -71,12 +71,12 @@ export function ApiKeyTryIt({
             <p className="text-muted-foreground text-xs">
               {t(`steps.${step.key}`)}
             </p>
-            <CliCommandBlock command={step.command} label={step.tool} />
+            <CliCommandBlock command={step.command} label={step.tool} wrap />
           </li>
         ))}
       </ol>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="space-y-2">
         <Button
           type="button"
           variant="outline"
@@ -85,16 +85,22 @@ export function ApiKeyTryIt({
         >
           {t("testButton")}
         </Button>
-        <p role="status" className="min-w-0 flex-1 text-sm break-words">
-          {outcome?.kind === "works"
-            ? t("works", { name: outcome.name, email: outcome.email })
-            : outcome?.kind === "refused"
-              ? t("refused", { status: outcome.status })
-              : outcome?.kind === "unavailable"
-                ? t("unavailable", { status: outcome.status })
-                : outcome?.kind === "failed"
-                  ? t("failed")
-                  : null}
+        <p role="status" className="text-sm">
+          {outcome?.kind === "works" ? (
+            <>
+              {t("works", { name: outcome.name })}
+              {/* Own line: a long email only breaks when it cannot fit. */}
+              <span className="text-muted-foreground block wrap-anywhere">
+                {outcome.email}
+              </span>
+            </>
+          ) : outcome?.kind === "refused" ? (
+            t("refused", { status: outcome.status })
+          ) : outcome?.kind === "unavailable" ? (
+            t("unavailable", { status: outcome.status })
+          ) : outcome?.kind === "failed" ? (
+            t("failed")
+          ) : null}
         </p>
       </div>
     </section>
