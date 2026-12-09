@@ -710,7 +710,7 @@ function TableWorkspace({
   const chipX =
     "text-tertiary hover:text-foreground hover:bg-quinary hit-area grid size-4 place-items-center rounded-full";
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
         <Link
           href="/tables"

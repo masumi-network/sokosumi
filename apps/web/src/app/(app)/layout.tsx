@@ -44,9 +44,10 @@ export default async function AppLayout({ children }: AppLayoutProps) {
             paint; SidebarProvider takes over at hydration. */}
           <SidebarBootScript />
           <SidebarProvider
-            // Cookie preference restored client-side (boot script before paint,
-            // SidebarProvider at hydration) so this layout stays sync for
-            // Instant Nav.
+            // Sidebar cookie preference is restored client-side (boot script
+            // before paint, SidebarProvider at hydration); this layout awaits
+            // only the request's Network decision, a cookie read with no Core
+            // call on Mainnet.
             defaultOpen
             data-app-shell
             className="flex max-w-svw overflow-clip [--app-rail-width:calc(var(--spacing)*18)]"

@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { setNetworkAction } from "@/lib/actions/network/set-network-action";
 import { MAINNET } from "@/lib/network/network-choice";
 
-/** Look C (inverted neutral): keep the strip colours in one place. */
+/** Look C (inverted neutral): keep the strip colours and fixed single-line height in one place. */
 const PREPROD_STRIP_SURFACE_CLASS =
-  "relative z-10 flex min-h-10 w-full items-center justify-between gap-3 bg-foreground px-3 py-1 text-background md:px-4";
+  "relative z-10 flex h-[var(--app-strip-height,2.5rem)] w-full items-center justify-between gap-2 bg-foreground px-3 text-background md:gap-3 md:px-4";
 const PREPROD_STRIP_ACTION_CLASS =
   "shrink-0 border-background bg-background text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-background focus-visible:ring-offset-foreground";
 
@@ -37,7 +37,10 @@ export function PreprodStrip() {
 
   return (
     <div data-testid="preprod-strip" className={PREPROD_STRIP_SURFACE_CLASS}>
-      <p className="min-w-0 flex-1 text-xs leading-4 font-medium md:text-sm md:leading-5">
+      <p
+        className="min-w-0 flex-1 truncate text-xs leading-4 font-medium md:text-sm md:leading-5"
+        title={t("message")}
+      >
         {t("message")}
       </p>
       <Button

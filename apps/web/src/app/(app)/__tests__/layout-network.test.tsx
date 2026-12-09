@@ -1,13 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  APP_CONTENT_PREPROD_MD_PT_CLASS,
-  APP_MAIN_MOBILE_PT_CLASS,
-  APP_MAIN_PREPROD_CHROME_CLASS,
-  APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-  APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-} from "@/app/components/app-shell-safe-area";
 
 const getRequestNetworkMock = vi.fn();
 
@@ -107,7 +100,7 @@ describe("AppLayout server-rendered Preprod strip", () => {
     getRequestNetworkMock.mockReset();
   });
 
-  it("renders the Preprod strip inside the Suspense fallback ahead of streamed page children", async () => {
+  it("renders the Preprod strip inside the Suspense fallback ahead of page children in DOM order", async () => {
     getRequestNetworkMock.mockResolvedValue({
       network: "preprod",
       workspaceId: "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01",
@@ -137,11 +130,22 @@ describe("AppLayout server-rendered Preprod strip", () => {
 
     const content = container.querySelector("[data-app-content]");
     const main = container.querySelector("[data-app-main]");
-    expect(content?.className).toContain(APP_CONTENT_PREPROD_MD_PT_CLASS);
-    expect(main?.className).toContain(APP_MAIN_PREPROD_CHROME_CLASS);
+    expect(content?.className).toContain("[--app-strip-height:2.5rem]");
+    expect(content?.className).toContain(
+      "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
+    );
+    expect(main?.className).toContain(
+      "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
+    );
+    expect(main?.className).toContain(
+      "md:min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
+    );
+    expect(main?.className).toContain(
+      "md:max-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
+    );
   });
 
-  it("renders no strip and keeps Mainnet layout classes unchanged on Mainnet", async () => {
+  it("renders no strip and leaves --app-strip-height unset on Mainnet", async () => {
     getRequestNetworkMock.mockResolvedValue({
       network: "mainnet",
       workspaceId: null,
@@ -166,15 +170,12 @@ describe("AppLayout server-rendered Preprod strip", () => {
     expect(screen.queryByTestId("preprod-strip")).not.toBeInTheDocument();
     const content = container.querySelector("[data-app-content]");
     const main = container.querySelector("[data-app-main]");
-    expect(content?.className).toContain("md:pt-16");
-    expect(content?.className).not.toContain(APP_CONTENT_PREPROD_MD_PT_CLASS);
-    expect(main?.className).toContain(APP_MAIN_MOBILE_PT_CLASS);
-    expect(main?.className).toContain(
-      APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+    expect(content?.className).not.toContain("--app-strip-height:2.5rem");
+    expect(content?.className).toContain(
+      "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );
     expect(main?.className).toContain(
-      APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+      "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
     );
-    expect(main?.className).not.toContain(APP_MAIN_PREPROD_CHROME_CLASS);
   });
 });

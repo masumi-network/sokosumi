@@ -5,12 +5,13 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HeaderChrome } from "@/app/components/header/header-chrome.client";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { setNetworkAction } from "@/lib/actions/network/set-network-action";
 import enMessages from "../../../messages/en.json";
 import { PreprodStrip } from "./preprod-strip.client";
 
+const setNetworkActionMock = vi.fn();
+
 vi.mock("@/lib/actions/network/set-network-action", () => ({
-  setNetworkAction: vi.fn(),
+  setNetworkAction: (...args: unknown[]) => setNetworkActionMock(...args),
 }));
 
 vi.mock("sonner", () => ({
@@ -33,16 +34,24 @@ describe("PreprodStrip", () => {
     window.history.replaceState({}, "", "/agents?q=test");
   });
 
-  it("renders inverted-neutral copy and calls setNetworkAction with mainnet", async () => {
-    vi.mocked(setNetworkAction).mockResolvedValue(
-      undefined as unknown as Awaited<ReturnType<typeof setNetworkAction>>,
-    );
+  it("renders single-line inverted-neutral copy and calls setNetworkAction with mainnet", async () => {
+    setNetworkActionMock.mockResolvedValue(undefined);
 
     renderWithMessages(<PreprodStrip />);
 
     const strip = screen.getByTestId("preprod-strip");
-    expect(strip).toHaveClass("bg-foreground", "text-background");
+    expect(strip).toHaveClass(
+      "bg-foreground",
+      "text-background",
+      "h-[var(--app-strip-height,2.5rem)]",
+    );
     expect(strip.className).not.toContain("warning");
+    const copy = strip.querySelector("p");
+    expect(copy).toHaveClass("truncate");
+    expect(copy).toHaveAttribute(
+      "title",
+      "Preprod: test data, nothing is charged, may be reset",
+    );
     expect(strip).toHaveTextContent(
       "Preprod: test data, nothing is charged, may be reset",
     );
@@ -52,7 +61,7 @@ describe("PreprodStrip", () => {
     );
 
     await waitFor(() => {
-      expect(setNetworkAction).toHaveBeenCalledWith({
+      expect(setNetworkActionMock).toHaveBeenCalledWith({
         network: "mainnet",
         returnTo: "/agents?q=test",
       });
@@ -60,7 +69,7 @@ describe("PreprodStrip", () => {
   });
 
   it("shows an error toast when switching back to Mainnet fails", async () => {
-    vi.mocked(setNetworkAction).mockResolvedValue({
+    setNetworkActionMock.mockResolvedValue({
       ok: false,
       error: { code: CommonErrorCode.UNAUTHORIZED },
     });
@@ -92,7 +101,7 @@ describe("HeaderChrome Preprod strip placement", () => {
     );
 
     expect(screen.queryByTestId("preprod-strip")).not.toBeInTheDocument();
-    expect(setNetworkAction).not.toHaveBeenCalled();
+    expect(setNetworkActionMock).not.toHaveBeenCalled();
   });
 
   it("renders the strip inside the fixed banner below the safe-area underlay and above the header row on Preprod", () => {

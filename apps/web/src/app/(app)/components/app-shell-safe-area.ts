@@ -18,11 +18,11 @@ export const APP_HEADER_SAFE_AREA_UNDERLAY_CLASS =
   "pointer-events-none absolute inset-x-0 top-0 z-0 h-[env(safe-area-inset-top)] bg-background md:hidden" as const;
 
 /**
- * Main mobile top padding: former `pt-20` (5rem) plus top safe area so
- * content clears the fixed header's taller cover height.
+ * Main mobile top padding: former `pt-20` (5rem) plus optional strip and top
+ * safe area so content clears the fixed header's taller cover height.
  */
 export const APP_MAIN_MOBILE_PT_CLASS =
-  "pt-[calc(5rem+env(safe-area-inset-top))]" as const;
+  "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]" as const;
 
 /**
  * Scroll margin with the same clearance as `APP_MAIN_MOBILE_PT_CLASS`, so a
@@ -30,11 +30,11 @@ export const APP_MAIN_MOBILE_PT_CLASS =
  * under it. From `md` the header is in flow and needs no margin.
  */
 export const APP_MAIN_MOBILE_SCROLL_MT_CLASS =
-  "max-md:scroll-mt-[calc(5rem+env(safe-area-inset-top))]" as const;
+  "max-md:scroll-mt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]" as const;
 
 /**
- * Viewport height below fixed header (`h-16` / 4rem content row + top inset).
- * Replaces bare `100dvh-4rem` under cover.
+ * Viewport height below fixed header (`h-16` / 4rem content row + optional
+ * strip + top inset). Replaces bare `100dvh-4rem` under cover.
  *
  * `dvh`, not `svh`: iOS home-screen web apps report `svh` off by the
  * status-bar height, which sized the shell past the screen and let the whole
@@ -42,20 +42,22 @@ export const APP_MAIN_MOBILE_SCROLL_MT_CLASS =
  * `lib/utils/__tests__/src-walk-guards.test.ts`.
  */
 export const APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS =
-  "min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
+  "min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]" as const;
 
 /** Sticky desktop main column: same below-header calc (header is in-flow). */
 export const APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS =
-  "md:min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
+  "md:min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]" as const;
 
 export const APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS =
-  "md:max-h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
+  "md:max-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]" as const;
 
-/** Preprod-only chrome offsets (2.5rem strip on md, up to 4rem wrapped on phone). */
-export const APP_CONTENT_PREPROD_MD_PT_CLASS =
-  "md:pt-[calc(4rem+2.5rem)]" as const;
-export const APP_MAIN_PREPROD_CHROME_CLASS =
-  "pt-[calc(9rem+env(safe-area-inset-top))] md:min-h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] md:max-h-[calc(100dvh-6.5rem-env(safe-area-inset-top))]" as const;
+/** Single strip height custom property; set only when the Preprod strip mounts. */
+export const APP_PREPROD_STRIP_HEIGHT_CLASS =
+  "[--app-strip-height:2.5rem]" as const;
+
+/** Desktop content clearance below the fixed header (4rem row + optional strip). */
+export const APP_CONTENT_MD_PT_CLASS =
+  "md:pt-[calc(4rem+var(--app-strip-height,0px))]" as const;
 
 /** Auth shell: keep ≥1.5rem (p-6) while clearing all four insets. */
 export const AUTH_SHELL_SAFE_AREA_PADDING_CLASS =

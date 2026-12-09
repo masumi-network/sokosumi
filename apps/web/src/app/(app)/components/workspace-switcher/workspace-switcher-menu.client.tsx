@@ -12,6 +12,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -355,22 +357,25 @@ export default function WorkspaceSwitcherMenu({
               <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
                 {tOrganizationSwitcher("networkHeading")}
               </DropdownMenuLabel>
-              {([MAINNET, PREPROD] as const).map((option) => (
-                <DropdownMenuItem
-                  key={option}
-                  className="flex cursor-pointer items-center justify-between gap-2 py-2"
-                  disabled={isBusy}
-                  onSelect={() => selectNetwork(option)}
-                >
-                  <span>{tOrganizationSwitcher(option)}</span>
-                  <Check
-                    className={cn(
-                      "size-4",
-                      network === option ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                </DropdownMenuItem>
-              ))}
+              <DropdownMenuRadioGroup
+                value={network}
+                onValueChange={(value) => {
+                  if (value === MAINNET || value === PREPROD) {
+                    selectNetwork(value);
+                  }
+                }}
+              >
+                {([MAINNET, PREPROD] as const).map((option) => (
+                  <DropdownMenuRadioItem
+                    key={option}
+                    value={option}
+                    className="cursor-pointer py-2"
+                    disabled={isBusy}
+                  >
+                    {tOrganizationSwitcher(option)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
             </>
           ) : null}
           <DropdownMenuSeparator />

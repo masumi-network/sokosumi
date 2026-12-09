@@ -1,12 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  APP_CONTENT_PREPROD_MD_PT_CLASS,
-  APP_MAIN_MOBILE_PT_CLASS,
-  APP_MAIN_PREPROD_CHROME_CLASS,
-  APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-  APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-} from "../app-shell-safe-area";
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
@@ -254,21 +247,20 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       children,
       (el) => el.props?.["data-app-main"] === true,
     )[0];
-    expect(String(appContent?.props.className)).toContain("md:pt-16");
     expect(String(appContent?.props.className)).not.toContain(
-      APP_CONTENT_PREPROD_MD_PT_CLASS,
+      "--app-strip-height:2.5rem",
+    );
+    expect(String(appContent?.props.className)).toContain(
+      "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );
     expect(String(appMain?.props.className)).toContain(
-      APP_MAIN_MOBILE_PT_CLASS,
+      "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
     );
     expect(String(appMain?.props.className)).toContain(
-      APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+      "md:min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
     );
     expect(String(appMain?.props.className)).toContain(
-      APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-    );
-    expect(String(appMain?.props.className)).not.toContain(
-      APP_MAIN_PREPROD_CHROME_CLASS,
+      "md:max-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
     );
     expect(setNetworkActionMock).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -312,10 +304,19 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       (el) => el.props?.["data-app-main"] === true,
     )[0];
     expect(String(appContent?.props.className)).toContain(
-      APP_CONTENT_PREPROD_MD_PT_CLASS,
+      "[--app-strip-height:2.5rem]",
+    );
+    expect(String(appContent?.props.className)).toContain(
+      "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );
     expect(String(appMain?.props.className)).toContain(
-      APP_MAIN_PREPROD_CHROME_CLASS,
+      "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
+    );
+    expect(String(appMain?.props.className)).toContain(
+      "md:min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
+    );
+    expect(String(appMain?.props.className)).toContain(
+      "md:max-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
     );
   });
 });

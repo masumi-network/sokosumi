@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 import { AppHeaderFallback } from "./app-header-fallback";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import {
-  APP_CONTENT_PREPROD_MD_PT_CLASS,
+  APP_CONTENT_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
-  APP_MAIN_PREPROD_CHROME_CLASS,
+  APP_PREPROD_STRIP_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
@@ -55,7 +55,8 @@ export function AppShellLoadingFrame({
       <div
         className={cn(
           "flex min-w-0 flex-1 overflow-clip",
-          isPreprod ? APP_CONTENT_PREPROD_MD_PT_CLASS : "md:pt-16",
+          APP_CONTENT_MD_PT_CLASS,
+          isPreprod && APP_PREPROD_STRIP_HEIGHT_CLASS,
         )}
         data-app-content
       >
@@ -70,13 +71,9 @@ export function AppShellLoadingFrame({
           <main
             className={cn(
               "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] md:pt-4",
-              isPreprod
-                ? APP_MAIN_PREPROD_CHROME_CLASS
-                : [
-                    APP_MAIN_MOBILE_PT_CLASS,
-                    APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-                    APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-                  ],
+              APP_MAIN_MOBILE_PT_CLASS,
+              APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+              APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
             )}
             data-app-main
           >

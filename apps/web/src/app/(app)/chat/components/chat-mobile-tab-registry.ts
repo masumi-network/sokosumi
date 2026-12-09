@@ -79,7 +79,7 @@ export function chatMobileComposerSafeAreaPbClass(
  * Full static class strings so Tailwind JIT sees them.
  */
 export const CHAT_MOBILE_HEIGHT_SHELL_CLASS =
-  "h-[calc(100dvh-4rem-env(safe-area-inset-top))] max-md:h-full" as const;
+  "h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))] max-md:h-full" as const;
 
 /**
  * Full shell height when the mobile tab bar is hidden (room).
@@ -87,7 +87,7 @@ export const CHAT_MOBILE_HEIGHT_SHELL_CLASS =
  * Same below-header calc as `APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS`.
  */
 export const CHAT_MOBILE_HEIGHT_SHELL_NO_TAB_BAR_CLASS =
-  "h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
+  "h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]" as const;
 
 /** Height class for chat views: rooms drop tab-bar spacer offset. */
 export function chatMobileHeightShellClass(

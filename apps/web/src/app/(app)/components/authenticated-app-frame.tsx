@@ -36,9 +36,9 @@ import { AccountNoticeToast } from "./account-notice-toast.client";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import AppShellOverlays from "./app-shell-overlays";
 import {
-  APP_CONTENT_PREPROD_MD_PT_CLASS,
+  APP_CONTENT_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
-  APP_MAIN_PREPROD_CHROME_CLASS,
+  APP_PREPROD_STRIP_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
@@ -257,9 +257,8 @@ export default async function AuthenticatedAppFrame({
                             <div
                               className={cn(
                                 "flex min-w-0 flex-1 overflow-clip",
-                                isPreprod
-                                  ? APP_CONTENT_PREPROD_MD_PT_CLASS
-                                  : "md:pt-16",
+                                APP_CONTENT_MD_PT_CLASS,
+                                isPreprod && APP_PREPROD_STRIP_HEIGHT_CLASS,
                               )}
                               data-app-content
                             >
@@ -291,13 +290,9 @@ export default async function AuthenticatedAppFrame({
                                     // width out of the content box on the right only, and every
                                     // full-bleed rule stops further from the right edge than the left.
                                     "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] md:pt-4",
-                                    isPreprod
-                                      ? APP_MAIN_PREPROD_CHROME_CLASS
-                                      : [
-                                          APP_MAIN_MOBILE_PT_CLASS,
-                                          APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-                                          APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-                                        ],
+                                    APP_MAIN_MOBILE_PT_CLASS,
+                                    APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+                                    APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
                                   )}
                                   data-app-main
                                 >

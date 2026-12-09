@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
-import { setNetworkAction } from "@/lib/actions/network/set-network-action";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
 import { authClient } from "@/lib/auth/auth.client";
 import { stubLoadedImage } from "@/test/stub-pending-image-load";
@@ -17,6 +16,7 @@ import WorkspaceSwitcherMenu from "./workspace-switcher-menu.client";
 const mocks = vi.hoisted(() => ({
   showCreateOrganizationModal: vi.fn(),
   handleSelectWorkspace: vi.fn(),
+  setNetworkAction: vi.fn(),
   isPending: false,
 }));
 
@@ -48,7 +48,7 @@ vi.mock("@/lib/actions/workspace-gate/action", () => ({
 }));
 
 vi.mock("@/lib/actions/network/set-network-action", () => ({
-  setNetworkAction: vi.fn(),
+  setNetworkAction: (...args: unknown[]) => mocks.setNetworkAction(...args),
 }));
 
 vi.mock("sonner", () => ({
@@ -570,13 +570,42 @@ describe("WorkspaceSwitcherMenu", () => {
   });
 
   describe("Network switch", () => {
-    it.each(["sidebar", "rail", "drawer"] as const)(
-      "renders the Network switch in %s placement when the active Workspace has canUsePreprod and calls setNetworkAction",
-      async (placement) => {
+    it.each([
+      {
+        placement: "sidebar" as const,
+        current: "mainnet" as const,
+        next: "preprod" as const,
+      },
+      {
+        placement: "rail" as const,
+        current: "mainnet" as const,
+        next: "preprod" as const,
+      },
+      {
+        placement: "drawer" as const,
+        current: "mainnet" as const,
+        next: "preprod" as const,
+      },
+      {
+        placement: "sidebar" as const,
+        current: "preprod" as const,
+        next: "mainnet" as const,
+      },
+      {
+        placement: "rail" as const,
+        current: "preprod" as const,
+        next: "mainnet" as const,
+      },
+      {
+        placement: "drawer" as const,
+        current: "preprod" as const,
+        next: "mainnet" as const,
+      },
+    ])(
+      "marks $current as aria-checked and switches to $next in $placement placement",
+      async ({ placement, current, next }) => {
         const user = userEvent.setup();
-        vi.mocked(setNetworkAction).mockResolvedValue(
-          undefined as unknown as Awaited<ReturnType<typeof setNetworkAction>>,
-        );
+        mocks.setNetworkAction.mockResolvedValue(undefined);
         window.history.replaceState({}, "", "/tasks?tab=all");
 
         renderSwitcher({
@@ -586,34 +615,35 @@ describe("WorkspaceSwitcherMenu", () => {
           ],
           activeOrganizationId: "org-a",
           placement,
-          network: "mainnet",
+          network: current,
         });
 
         await user.click(screen.getByRole("button"));
         const menu = screen.getByRole("menu");
         expect(within(menu).getByText("networkHeading")).toBeInTheDocument();
-        const mainnetItem = within(menu).getByRole("menuitem", {
-          name: "mainnet",
+        const activeItem = within(menu).getByRole("menuitemradio", {
+          name: current,
         });
-        const preprodItem = within(menu).getByRole("menuitem", {
-          name: "preprod",
+        const inactiveItem = within(menu).getByRole("menuitemradio", {
+          name: next,
         });
+        expect(activeItem).toHaveAttribute("aria-checked", "true");
+        expect(inactiveItem).toHaveAttribute("aria-checked", "false");
 
         // Choosing the active network does not call setNetworkAction.
-        await user.click(mainnetItem);
-        expect(setNetworkAction).not.toHaveBeenCalled();
+        await user.click(activeItem);
+        expect(mocks.setNetworkAction).not.toHaveBeenCalled();
 
         await user.click(screen.getByRole("button"));
         await user.click(
-          within(screen.getByRole("menu")).getByRole("menuitem", {
-            name: "preprod",
+          within(screen.getByRole("menu")).getByRole("menuitemradio", {
+            name: next,
           }),
         );
-        expect(preprodItem).toBeDefined();
 
         await waitFor(() => {
-          expect(setNetworkAction).toHaveBeenCalledWith({
-            network: "preprod",
+          expect(mocks.setNetworkAction).toHaveBeenCalledWith({
+            network: next,
             returnTo: "/tasks?tab=all",
           });
         });
@@ -640,12 +670,12 @@ describe("WorkspaceSwitcherMenu", () => {
         const menu = screen.getByRole("menu");
         expect(within(menu).queryByText("networkHeading")).toBeNull();
         expect(
-          within(menu).queryByRole("menuitem", { name: "mainnet" }),
+          within(menu).queryByRole("menuitemradio", { name: "mainnet" }),
         ).toBeNull();
         expect(
-          within(menu).queryByRole("menuitem", { name: "preprod" }),
+          within(menu).queryByRole("menuitemradio", { name: "preprod" }),
         ).toBeNull();
-        expect(setNetworkAction).not.toHaveBeenCalled();
+        expect(mocks.setNetworkAction).not.toHaveBeenCalled();
         expect(document.cookie).toBe(initialCookie);
       },
     );
