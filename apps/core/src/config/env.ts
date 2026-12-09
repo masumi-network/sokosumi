@@ -235,7 +235,7 @@ const baseEnvSchema = z.object({
 
   // Cuso answers email (ADR 0093). Mail to `cuso@cmo.xyz` is forwarded to
   // Resend on the reply domain, which signs the `email.received` webhook.
-  // Unset, Cuso does not read or send email.
+  // The channel needs all four; unset, Cuso does not read or send email.
   RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),
   // The address Cuso sends from, without a display name.
   CUSO_EMAIL_FROM: z.email().optional(),
