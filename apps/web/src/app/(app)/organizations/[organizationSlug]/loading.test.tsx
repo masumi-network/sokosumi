@@ -1,18 +1,33 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { OrganizationLoadingStatusRegion } from "./components/organization-loading-status";
+
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) => (key: string) =>
     `${namespace}.${key}`,
 }));
 
 describe("OrganizationLoadingPage", () => {
-  it("announces that the organization settings are loading", async () => {
+  it("writes into the layout's standing status region, which starts empty", async () => {
     const { default: OrganizationLoadingPage } = await import("./loading");
-    render(await OrganizationLoadingPage());
+    const { rerender } = render(<OrganizationLoadingStatusRegion />);
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
 
-    expect(screen.getByRole("status")).toHaveTextContent(
+    const loader = await OrganizationLoadingPage();
+    rerender(
+      <>
+        <OrganizationLoadingStatusRegion />
+        {loader}
+      </>,
+    );
+    expect(status).toHaveTextContent(
       "App.Organizations.OrganizationDetail.loading",
     );
+    expect(status).not.toHaveAttribute("aria-busy");
+
+    rerender(<OrganizationLoadingStatusRegion />);
+    expect(status).toBeEmptyDOMElement();
   });
 });

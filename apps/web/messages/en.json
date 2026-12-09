@@ -10135,7 +10135,8 @@
       "editNoFileDescription": "Generate or upload one on Profile, then edit it here.",
       "editNoAccessDescription": "Only owners and admins of this organization can edit its DESIGN.md.",
       "editBackToHome": "Go home",
-      "editLoading": "Loading DESIGN.md…"
+      "editLoading": "Loading DESIGN.md…",
+      "editNoFileOtherWorkspaceDescription": "Switch to {name} in the workspace menu, then generate or upload one on Profile."
     },
     "Coworkers": {
       "DisplayForm": {

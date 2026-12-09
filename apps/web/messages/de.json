@@ -10135,7 +10135,8 @@
       "editNoFileDescription": "Erstelle oder lade eine im Profil hoch und bearbeite sie dann hier.",
       "editNoAccessDescription": "Nur Inhaber und Admins dieser Organisation können ihre DESIGN.md bearbeiten.",
       "editBackToHome": "Zur Startseite",
-      "editLoading": "DESIGN.md wird geladen…"
+      "editLoading": "DESIGN.md wird geladen…",
+      "editNoFileOtherWorkspaceDescription": "Wechsle im Arbeitsbereichsmenü zu {name} und erstelle oder lade dann eine im Profil hoch."
     },
     "Developer": {
       "title": "Entwickler",

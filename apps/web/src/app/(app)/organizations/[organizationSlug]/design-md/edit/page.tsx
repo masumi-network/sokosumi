@@ -61,6 +61,19 @@ export default async function OrganizationDesignMdEditPage({
 
   // Reached after Remove (browser Back), from an old tab or a bookmark.
   if (!designMdUrl) {
+    // Profile shows the active workspace, which may be another one.
+    if ((await userService.getActiveOrganizationId()) !== organization.id) {
+      return (
+        <DesignMdLoadError
+          backHref="/"
+          backLabel={t("editBackToHome")}
+          description={t("editNoFileOtherWorkspaceDescription", {
+            name: organization.name,
+          })}
+          title={t("editNoFileTitle")}
+        />
+      );
+    }
     return (
       <DesignMdLoadError
         backHref={returnHref}

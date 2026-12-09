@@ -1,5 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
+import { ORGANIZATION_LOADING_STATUS_ID } from "@/app/organizations/[organizationSlug]/components/organization-loading-status";
+import { LoadingStatus } from "@/components/loading-status";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** The DESIGN.md editor in outline: title, text and preview, Cancel and Save. */
@@ -13,13 +15,11 @@ export default async function OrganizationDesignMdEditLoading() {
           {t("editPageTitle")}
         </h1>
       </header>
-      <div
-        aria-busy="true"
-        aria-live="polite"
-        role="status"
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <span className="sr-only">{t("editLoading")}</span>
+      <LoadingStatus
+        regionId={ORGANIZATION_LOADING_STATUS_ID}
+        text={t("editLoading")}
+      />
+      <div className="flex min-h-0 flex-1 flex-col">
         <div
           aria-hidden
           className="grid min-h-0 flex-1 gap-4 p-4 sm:p-6 lg:grid-cols-2"

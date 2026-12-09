@@ -10135,7 +10135,8 @@
       "editNoFileDescription": "Genera o sube uno en el perfil y luego edítalo aquí.",
       "editNoAccessDescription": "Solo los propietarios y administradores de esta organización pueden editar su DESIGN.md.",
       "editBackToHome": "Ir al inicio",
-      "editLoading": "Cargando DESIGN.md…"
+      "editLoading": "Cargando DESIGN.md…",
+      "editNoFileOtherWorkspaceDescription": "Cambia a {name} en el menú del espacio de trabajo y luego genera o sube uno en el perfil."
     },
     "Developer": {
       "title": "Desarrollador",
