@@ -35,7 +35,6 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
 - **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
-- **Remembered navigation.** Record visits from the committed route and resolve saved destination keys against the current navigation visibility rules. Scope browser preferences to the user and workspace.
 - **Docs state the present.** A guide states current behaviour and status once; replace a stale line instead of appending a dated observation or correction, since git keeps the history. The change that finishes a `.scratch/` spec or ticket deletes it, after moving any decision recorded nowhere else.
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.
 - **Dead exports.** Check runtime callers before removing an export, including dynamic imports and package entry points that can escape a symbol search. Keep test-only aliases in tests and preserve assertions on production behavior. An export whose only caller is its own test is dead: delete both, plus whatever only it called, and move any assertion on a shared path to a live caller.

@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import Link from "next/link";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -17,8 +18,10 @@ import {
   SidebarPanelProvider,
   useSidebarPanel,
 } from "./sidebar-context-panel";
+import { rememberSidebarDestination } from "./sidebar-destination-memory";
 import { NAV_DESTINATIONS, NAV_GROUPS } from "./sidebar-sections";
 
+const SCOPE = { userId: "alice", organizationId: "org-a" };
 let pathname = "/chat/rooms/test";
 const { pushMock, searchRef } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -28,7 +31,10 @@ let mobile = false;
 let compact = false;
 
 beforeEach(() => {
-  pushMock.mockClear();
+  pushMock.mockImplementation((href: string) => {
+    pathname = new URL(href, window.location.origin).pathname;
+  });
+  localStorage.clear();
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
@@ -50,18 +56,25 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("next/link", () => ({
   default: ({
+    href,
     onNavigate,
     onClick,
     ...props
   }: ComponentProps<typeof import("next/link").default>) => (
     <a
       {...props}
-      href={String(props.href)}
+      href={String(href)}
       onClick={(event) => {
         onClick?.(event);
         if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
-        onNavigate?.({ preventDefault() {} });
+        let cancelled = false;
+        onNavigate?.({
+          preventDefault() {
+            cancelled = true;
+          },
+        });
+        if (!cancelled) pushMock(String(href));
       }}
     />
   ),
@@ -75,7 +88,9 @@ vi.mock("@/app/chat/components/use-chat-tab-unread-presence", () => ({
   useChatTabUnreadPresence: () => ({ showUnreadDot: false }),
 }));
 
-function Shell() {
+type RailProps = ComponentProps<typeof GlobalRail>;
+
+function Shell({ railProps }: { railProps: RailProps }) {
   const { open, openMobile, setOpenMobile } = useSidebar();
   const { section } = useSidebarPanel();
 
@@ -85,9 +100,7 @@ function Shell() {
         Open drawer
       </button>
       <output>{open || openMobile ? "open" : "closed"}</output>
-      {!mobile && (
-        <GlobalRail scope={{ userId: "alice", organizationId: "org-a" }} />
-      )}
+      {!mobile && <GlobalRail {...railProps} />}
       <Sidebar>
         {mobile && <GlobalRail mobile />}
         <SidebarContextPanel
@@ -107,7 +120,7 @@ function Shell() {
           >
             Hidden project control
           </button>
-          <a href="/social">{section} links</a>
+          <Link href="/social">{section} links</Link>
         </SidebarContextPanel>
       </Sidebar>
       <textarea aria-label="Composer" defaultValue="Unsent message" />
@@ -115,28 +128,30 @@ function Shell() {
   );
 }
 
-function Fixture() {
+function Fixture({ railProps = { scope: SCOPE } }: { railProps?: RailProps }) {
   return (
     <SidebarProvider defaultOpen={false}>
       <SidebarPanelProvider>
-        <Shell />
+        <Shell railProps={railProps} />
       </SidebarPanelProvider>
     </SidebarProvider>
   );
 }
 
-it("opens a collapsed panel and preserves the draft until the route changes", () => {
+it("opens the desktop destination and preserves the composer draft", () => {
   const { rerender } = render(<Fixture />);
   const composer = screen.getByRole("textbox", { name: "Composer" });
   const marketing = screen.getByRole("link", { name: "groups.marketing" });
   expect(screen.getByRole("status")).toHaveTextContent("closed");
 
   fireEvent.click(marketing);
+  rerender(<Fixture />);
+  expect(pathname).toBe("/studio");
   expect(screen.getByRole("status")).toHaveTextContent("open");
   expect(marketing).toHaveAttribute("data-panel-active");
-  expect(marketing).not.toHaveAttribute("aria-current");
+  expect(marketing).toHaveAttribute("aria-current", "location");
   const chats = screen.getByRole("button", { name: "chats" });
-  expect(chats).toHaveAttribute("aria-current", "location");
+  expect(chats).not.toHaveAttribute("aria-current");
   expect(chats).toHaveAttribute("aria-pressed", "false");
   expect(marketing).toHaveClass("bg-sidebar-accent");
   expect(marketing).not.toHaveClass("border-sidebar-border");
@@ -145,8 +160,6 @@ it("opens a collapsed panel and preserves the draft until the route changes", ()
   expect(screen.getByRole("textbox", { name: "Composer" })).toBe(composer);
   expect(composer).toHaveValue("Unsent message");
 
-  pathname = "/social";
-  rerender(<Fixture />);
   pathname = "/chat/rooms/test";
   rerender(<Fixture />);
   expect(marketing).not.toHaveAttribute("data-panel-active");
@@ -195,17 +208,21 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   ).toHaveAttribute("href", "/chat/rooms");
 });
 
-it("overlays the compact panel and dismisses it on second click, Escape or navigation", () => {
+it("keeps compact icon clicks on the page and closes the overlay when a row commits navigation", () => {
   compact = true;
   const { container, rerender } = render(<Fixture />);
-  const marketing = screen.getByRole("link", { name: "groups.marketing" });
+  const marketing = screen.getByLabelText("groups.marketing");
   expect(container.querySelector('[data-slot="sidebar-gap"]')).toHaveClass(
     "max-lg:w-0",
   );
 
   fireEvent.click(marketing);
+  rerender(<Fixture />);
+  expect(pathname).toBe("/chat/rooms/test");
   expect(screen.getByText("marketing links")).toBeVisible();
   fireEvent.click(marketing);
+  rerender(<Fixture />);
+  expect(pathname).toBe("/chat/rooms/test");
   expect(marketing).not.toHaveAttribute("data-panel-active");
 
   fireEvent.click(marketing);
@@ -213,8 +230,9 @@ it("overlays the compact panel and dismisses it on second click, Escape or navig
   expect(marketing).not.toHaveAttribute("data-panel-active");
 
   fireEvent.click(marketing);
-  pathname = "/social";
+  fireEvent.click(screen.getByRole("link", { name: "marketing links" }));
   rerender(<Fixture />);
+  expect(pathname).toBe("/social");
   expect(marketing).not.toHaveAttribute("data-panel-active");
 });
 
@@ -298,4 +316,23 @@ it("links Company to the last committed page even after leaving and remounting",
   render(<Fixture />);
 
   expect(company()).toHaveAttribute("href", "/company/holidays");
+});
+
+it("links Company to Overview when the stored Fundraising page is hidden", () => {
+  rememberSidebarDestination(SCOPE, "company", "company-fundraising");
+  render(<Fixture railProps={{ scope: SCOPE, companyManage: false }} />);
+
+  expect(screen.getByRole("link", { name: "groups.company" })).toHaveAttribute(
+    "href",
+    "/company",
+  );
+});
+
+it("uses panel controls until the loading shell has a workspace scope", () => {
+  const { rerender } = render(<Fixture railProps={{}} />);
+  fireEvent.click(screen.getByLabelText("groups.marketing"));
+  rerender(<Fixture railProps={{}} />);
+
+  expect(pathname).toBe("/chat/rooms/test");
+  expect(screen.getByText("marketing links")).toBeVisible();
 });

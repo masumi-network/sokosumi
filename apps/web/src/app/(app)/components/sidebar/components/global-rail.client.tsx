@@ -136,7 +136,12 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           const isActive = id === section && (mobile ? openMobile : open);
           const isCurrent = id === currentSection;
           const unread = id === "chats" && showUnreadDot;
-          const isLink = !mobile && id !== "calendar" && id !== "chats";
+          const isLink =
+            scope !== undefined &&
+            !mobile &&
+            !isCompact &&
+            id !== "calendar" &&
+            id !== "chats";
 
           function openPanel() {
             if (!mobile && isCompact && isActive) {
@@ -245,7 +250,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
 interface RailDestinationLinkProps
   extends Omit<ComponentProps<typeof RestingIntentLink>, "href"> {
   group: NavGroup;
-  scope: SidebarDestinationScope | undefined;
+  scope: SidebarDestinationScope;
   visible: readonly SidebarDestination[];
   current: SidebarDestination | undefined;
   pathname: string;
@@ -263,7 +268,7 @@ function RailDestinationLink({
 }: RailDestinationLinkProps) {
   const remembered = useSyncExternalStore(
     subscribeSidebarDestination,
-    () => (scope ? readSidebarDestination(scope, group) : null),
+    () => readSidebarDestination(scope, group),
     () => null,
   );
   const destination =
