@@ -124,7 +124,9 @@ describe("MenuItems", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the Calendar page and its connections to everyone, as their own group", () => {
+  // The phone sheet has no Calendar filters and its rail icon opens no page,
+  // so these rows are the way in there.
+  it("shows the Calendar page and its connections on the phone sheet", () => {
     pathnameRef.current = "/calendar";
     renderMenu();
 
@@ -255,13 +257,6 @@ describe("MenuItems groups", () => {
       "connections",
     ]);
     unmount();
-    pathnameRef.current = "/calendar";
-    const calendar = renderMenu(true, false);
-    expect(destinationsUnder("groups.calendar")).toEqual([
-      "calendarPage",
-      "calendarConnections",
-    ]);
-    calendar.unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
     expect(destinationsUnder("groups.records")).toEqual([
@@ -301,6 +296,22 @@ describe("MenuItems groups", () => {
       "competitors",
     ]);
   });
+
+  // The rail icon opens Calendar and the column's "Manage" opens the
+  // connections, so the desktop column starts with the page's own filters.
+  it.each(["/calendar", "/calendar/connections"])(
+    "starts the desktop Calendar column with its filters, not nav rows, on %s",
+    (path) => {
+      pathnameRef.current = path;
+      renderMenu(true, false);
+
+      const nav = screen.getByRole("navigation", { name: "groups.calendar" });
+      expect(within(nav).queryAllByRole("link")).toEqual([]);
+      expect(
+        within(nav).getByTestId("calendar-sidebar-slot"),
+      ).toBeInTheDocument();
+    },
+  );
 
   it.each([false, true])(
     "names the Company landmark without a title row (mobile: %s)",
@@ -534,9 +545,9 @@ describe("MenuItems during a navigation", () => {
     );
     expect(markedHrefs()).toEqual(["/tasks"]);
 
-    const arrive = await startNavigation("/calendar");
+    const arrive = await startNavigation("/schedules");
     try {
-      expect(markedHrefs()).toEqual(["/calendar"]);
+      expect(markedHrefs()).toEqual(["/schedules"]);
     } finally {
       await arrive();
     }
@@ -579,7 +590,6 @@ describe("MenuItems project scope", () => {
       ["schedules", "/schedules"],
       ["ads", "/ads", "/studio"],
       ["seo", "/seo", "/studio"],
-      ["calendarPage", "/calendar", "/calendar"],
       ["contacts", "/contacts", "/contacts"],
       ["contentStudio", "/studio", "/studio"],
       ["drive", "/drive", "/drive"],
@@ -596,7 +606,6 @@ describe("MenuItems project scope", () => {
     for (const [name, href, pathname = "/tasks"] of [
       ["taskManager", "/tasks?projectId=p-1"],
       ["schedules", "/schedules?projectId=p-1"],
-      ["calendarPage", "/calendar?projectId=p-1", "/calendar"],
       // Contacts belong to the workspace, not a project.
       ["contacts", "/contacts", "/contacts"],
       ["contentStudio", "/studio?projectId=p-1", "/studio"],
@@ -661,15 +670,12 @@ describe("MenuItems prefetch", () => {
     ["schedules", "/schedules"],
     ["ads", "/ads"],
     ["seo", "/seo"],
-    ["calendarPage", "/calendar"],
     ["social", "/social"],
     ["contentStudio", "/studio"],
   ])("loads the %s page content on a resting hover", (label, href) => {
     if (["ads", "seo", "social"].includes(label))
       pathnameRef.current = "/studio";
     if (label === "contentStudio") pathnameRef.current = "/social";
-    // The Calendar rows show in their own group; from the connections page the Calendar row is another page.
-    if (label === "calendarPage") pathnameRef.current = "/calendar/connections";
     renderMenu(true, false);
 
     restOn(new RegExp(`^${label}$`));
