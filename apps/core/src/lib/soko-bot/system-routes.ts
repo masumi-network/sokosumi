@@ -2,6 +2,7 @@ import {
   capabilitiesForClassification,
   isSokoBotCapability,
   isSokoBotSandboxCapability,
+  limitSokoBotWrites,
   SOKO_BOT_CAPABILITIES,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
@@ -199,6 +200,66 @@ export function systemScheduleRoute(
   const route =
     SYSTEM_TURN_ROUTES[systemKey as keyof typeof SYSTEM_TURN_ROUTES];
   return "systemKey" in route ? route : { ...route, systemKey };
+}
+
+/**
+ * The stand-up that may also pay one x402 call to research an outside
+ * guest, within `credits`. Its stored classification carries the budget,
+ * which `call_x402_resource` reads back with `storedX402Research`.
+ */
+export function standupResearchRoute(x402Research: {
+  since: string;
+  credits: number;
+}): PresetRoute {
+  const standup = SYSTEM_TURN_ROUTES.standup;
+  return {
+    ...standup,
+    systemKey: "standup",
+    x402Research,
+    capabilities: [
+      ...limitSokoBotWrites(
+        capabilitiesForClassification(
+          presetClassificationResult("", standup).classification,
+        ),
+        standup.writes,
+      ),
+      "list_x402_resources",
+      "quote_x402_resource",
+      "call_x402_resource",
+    ],
+  };
+}
+
+/** The x402 research budget a stand-up turn was started with, if any. */
+export function storedX402Research(
+  turn: StoredSystemRoute,
+): { since: Date; credits: number } | null {
+  const record = turn.classification;
+  if (
+    turn.source !== "SCHEDULE" ||
+    turn.classifierVersion !== PRESET_VERSION ||
+    !record ||
+    typeof record !== "object" ||
+    !("systemKey" in record) ||
+    record.systemKey !== "standup" ||
+    !("x402Research" in record)
+  )
+    return null;
+  const research = record.x402Research;
+  if (!research || typeof research !== "object") return null;
+  const { since, credits } = research as Record<string, unknown>;
+  if (
+    typeof since !== "string" ||
+    typeof credits !== "number" ||
+    !Number.isInteger(credits) ||
+    credits <= 0 ||
+    credits > 100
+  )
+    return null;
+  const start = new Date(since);
+  return Number.isFinite(start.getTime()) && start.toISOString() === since
+    ? { since: start, credits }
+    : null;
 }
 
 const SYSTEM_TURN_ROUTE_VALUES: ReadonlySet<PresetRoute> = new Set(

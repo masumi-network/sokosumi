@@ -31,6 +31,11 @@ import prisma from "@/lib/db/prisma";
 import { queryWords } from "@/lib/soko-bot/agent-search";
 import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
+  botX402ChargedSince,
+  X402_RESEARCH_MAX_REQUEST_CHARS,
+} from "@/lib/soko-bot/meeting-research-budget";
+import { storedX402Research } from "@/lib/soko-bot/system-routes";
+import {
   RuntimeEventLog,
   runtimeEvent,
   WEB_TAINT_EVENT,
@@ -208,6 +213,33 @@ function capRefusal(spent: bigint, cents: bigint, cap: number) {
   const used = Math.round(convertCentsToCredits(spent) * 100) / 100;
   const asked = Math.round(convertCentsToCredits(cents) * 100) / 100;
   return `This workspace's x402 budget is ${cap} credits a day; ${used} are used and this call costs ${asked}. Nothing was charged. Tell the owner, or try again tomorrow.`;
+}
+
+/** The research budget the turn was started with; null for every other turn. */
+async function turnX402Research(turnId: string) {
+  const stored = await prisma.sokoBotTurn.findUnique({
+    where: { id: turnId },
+    select: { source: true, classifierVersion: true, classification: true },
+  });
+  return stored ? storedX402Research(stored) : null;
+}
+
+/**
+ * One paid research call per brief occurrence, its price within the credits
+ * the brief had left. Any x402 Job of this bot since the occurrence started
+ * counts, refunded or not: more than the brief spent, never less.
+ */
+function researchRefusal(
+  prior: { jobs: number },
+  cents: bigint,
+  credits: number,
+) {
+  if (prior.jobs > 0) {
+    return "This brief already paid its one guest research call. Nothing was charged.";
+  }
+  if (cents <= convertCreditsToCents(credits)) return null;
+  const asked = Math.round(convertCentsToCredits(cents) * 100) / 100;
+  return `This call costs ${asked} credits; this brief's guest research has ${credits} left. Nothing was charged.`;
 }
 
 interface CallInput {
@@ -460,6 +492,30 @@ export async function callX402ResourceForBot(
   });
   if (unattended) throw refuse(unattended);
 
+  // 4b. A brief's guest research: one paid call per occurrence, within what
+  //     its budget left, with a request no longer than a name, company and
+  //     role. The binding check runs in the debit transaction.
+  const research = await turnX402Research(turn.id);
+  if (research) {
+    const request = JSON.stringify([call.query ?? null, call.body ?? null]);
+    if (request.length > X402_RESEARCH_MAX_REQUEST_CHARS) {
+      throw refuse(
+        "Guest research sends only a guest's name, company and role. Shorten the request. Nothing was charged.",
+      );
+    }
+    if (call.maxCredits > research.credits) {
+      throw refuse(
+        `This brief's guest research has ${research.credits} credits left: set maxCredits to at most ${research.credits}. Nothing was charged.`,
+      );
+    }
+    const refusal = researchRefusal(
+      await botX402ChargedSince(prisma, scope, turn.sokoBotId, research.since),
+      0n,
+      research.credits,
+    );
+    if (refusal) throw refuse(refusal);
+  }
+
   // 5. The daily cap: a fast refusal when the day is used up; the binding
   //    check on the 402's price runs in the debit transaction.
   const cap = getEnv().SOKO_BOT_X402_DAILY_CREDITS;
@@ -543,6 +599,19 @@ export async function callX402ResourceForBot(
           cap,
         );
         if (late) throw refuse(late);
+        if (research) {
+          const over = researchRefusal(
+            await botX402ChargedSince(
+              tx,
+              catalogScope,
+              turn.sokoBotId,
+              research.since,
+            ),
+            cents,
+            research.credits,
+          );
+          if (over) throw refuse(over);
+        }
         return owner;
       },
     });
