@@ -2,7 +2,7 @@ import { RehearsalError } from "../network-rehearsal/catalog.js";
 import { admitDestination } from "../network-rehearsal/destination.js";
 import { withPlacement } from "../network-rehearsal/placement-session.js";
 import { rebindPreviewCopy } from "../network-rehearsal/record.js";
-import { runDeploySupervisor } from "./supervisor.js";
+import { printDeploySummary, runDeploySupervisor } from "./supervisor.js";
 
 const parentDigestVar = "NETWORK_PREVIEW_PARENT_DIGEST";
 const digestFormat = /^[0-9a-f]{64}$/;
@@ -65,7 +65,13 @@ export async function runGuardedDeploy(
       listeners: options.listeners,
       log: options.log,
     });
-    if (code !== 0) return code;
+    if (code !== 0 && !options.signal?.aborted) return code;
+  }
+  if (options.signal?.aborted) {
+    const log = options.log ?? console.info;
+    log("deployment outcome unknown");
+    printDeploySummary(new Map(), log);
+    return 1;
   }
   return runDeploySupervisor(options);
 }
