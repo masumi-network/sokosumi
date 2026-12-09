@@ -75,11 +75,12 @@ async function probe(
 /**
  * The GA4 grant for one full audit, or undefined. GA4 is optional: this never
  * throws, and any failure only leaves the audit without Google Analytics reads.
+ * The owner's Google data choice covers Search Console totals only, so a new
+ * grant never carries includePropertyTotals: its reads stay on the audit pages.
  */
 export async function checkAuditGoogleAnalytics(
   actor: SeoActor,
   propertyId: string | undefined,
-  includePropertyTotals?: boolean,
 ): Promise<AuditGoogleAnalyticsProof | undefined> {
   if (!propertyId) return undefined;
   let integration: SeoStatisticsIntegration | null = null;
@@ -98,7 +99,6 @@ export async function checkAuditGoogleAnalytics(
     return {
       propertyId,
       connectionVersion: connectionVersion(integration),
-      ...(includePropertyTotals && { includePropertyTotals: true as const }),
     };
   } catch (error) {
     if (integration)

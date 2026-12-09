@@ -56,7 +56,7 @@ export const seoTaskGoogleAnalyticsStatusSchema = z
     }),
     includePropertyTotals: z.boolean().openapi({
       description:
-        "True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path.",
+        "True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path and names no other page dimension.",
     }),
   })
   .openapi("SeoTaskGoogleAnalyticsStatus");

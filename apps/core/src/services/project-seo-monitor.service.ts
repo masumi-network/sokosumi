@@ -137,11 +137,7 @@ export async function createProjectSeoMonitor(
   if (access && includePropertyTotals) access.includePropertyTotals = true;
   if (access && includeSitemaps) access.includeSitemaps = true;
   const analyticsAccess = access
-    ? await checkAuditGoogleAnalytics(
-        actor,
-        analyticsPropertyId,
-        includePropertyTotals,
-      )
+    ? await checkAuditGoogleAnalytics(actor, analyticsPropertyId)
     : undefined;
   const analysis = requestSeoAnalysisSchema.parse({
     ...publicAnalysis,
@@ -310,7 +306,6 @@ export async function approveManualSeoRun(
     ? await checkAuditGoogleAnalytics(
         actor,
         analyticsPropertyId ?? approval?.analyticsAccess?.propertyId,
-        access.includePropertyTotals,
       )
     : undefined;
   return {

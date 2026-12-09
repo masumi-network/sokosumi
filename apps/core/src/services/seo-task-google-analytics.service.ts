@@ -171,7 +171,7 @@ function requireApprovedReport(
     );
   if (!access.includePropertyTotals && !isGa4AuditScoped(read.report, pageUrls))
     throw unprocessableEntity(
-      "The owner approved Google Analytics data for the audited pages only. Filter on landingPage, landingPagePlusQueryString or pagePath with the audit pages' paths.",
+      "The owner approved Google Analytics data for the audited pages only. Filter on landingPage, landingPagePlusQueryString or pagePath with the audit pages' paths, and name no other page dimension.",
     );
 }
 

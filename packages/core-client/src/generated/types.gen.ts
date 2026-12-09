@@ -20325,7 +20325,7 @@ export type SeoTaskGoogleAnalyticsStatus = {
      */
     propertyId: string | null;
     /**
-     * True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path.
+     * True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path and names no other page dimension.
      */
     includePropertyTotals: boolean;
 };

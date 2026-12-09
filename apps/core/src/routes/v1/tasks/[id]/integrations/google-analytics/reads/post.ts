@@ -18,7 +18,7 @@ const route = createRoute({
   path: "/{id}/integrations/google-analytics/reads",
   tags: ["Tasks"],
   description:
-    "Run one GA4 runReport for the configured SEO worker on the audit's approved property. Core keeps the Google account and every credential. Without approved property totals, each report filters on the audit pages' paths.",
+    "Run one GA4 runReport for the configured SEO worker on the audit's approved property. Core keeps the Google account and every credential. Without approved property totals, each report filters on the audit pages' paths and names no other page dimension.",
   request: {
     params: z.object({ id: z.string().min(1).max(128) }),
     body: {

@@ -31,6 +31,24 @@ const PAGE_FIELDS = new Set([
   "pagePath",
 ]);
 
+/** GA4 matches filters case-insensitively by default, so `/About` would also return `/about`. Page paths always match exactly. */
+function caseSensitivePage(expression: Ga4TaskFilter): Ga4TaskFilter {
+  const { filter } = expression;
+  if (!PAGE_FIELDS.has(filter.fieldName)) return expression;
+  return {
+    filter:
+      "inListFilter" in filter
+        ? {
+            ...filter,
+            inListFilter: { ...filter.inListFilter, caseSensitive: true },
+          }
+        : {
+            ...filter,
+            stringFilter: { ...filter.stringFilter, caseSensitive: true },
+          },
+  };
+}
+
 /**
  * Tool arguments in GA4's own names, as the production statistics read sends
  * them. The property is always Core's frozen one. Optional fields go only when
@@ -40,12 +58,22 @@ export function ga4TaskToolArguments(
   report: Ga4TaskReport,
   propertyId: string,
 ): Record<string, unknown> {
+  const filter = report.dimensionFilter;
   return {
     property: propertyId,
     dateRanges: report.dateRanges,
     dimensions: report.dimensions,
     metrics: report.metrics,
-    ...(report.dimensionFilter && { dimensionFilter: report.dimensionFilter }),
+    ...(filter && {
+      dimensionFilter:
+        "andGroup" in filter
+          ? {
+              andGroup: {
+                expressions: filter.andGroup.expressions.map(caseSensitivePage),
+              },
+            }
+          : caseSensitivePage(filter),
+    }),
     ...(report.orderBys?.length && { orderBys: report.orderBys }),
     limit: report.limit,
     ...(report.offset && { offset: report.offset }),
@@ -91,7 +119,9 @@ function limitsToAuditPages(
 
 /**
  * A report limited to audit pages. Expressions of an andGroup are joined with
- * AND, so one page filter among them limits every row.
+ * AND, so one page filter among them limits every row. A second page
+ * dimension would list other pages of the same sessions, so every page
+ * dimension the report names must be one the filter limits.
  */
 export function isGa4AuditScoped(
   report: Ga4TaskReport,
@@ -101,8 +131,20 @@ export function isGa4AuditScoped(
   if (!filter) return false;
   const expressions =
     "andGroup" in filter ? filter.andGroup.expressions : [filter];
-  return expressions.some((expression) =>
-    limitsToAuditPages(expression, pageUrls),
+  const limited = new Set(
+    expressions
+      .filter((expression) => limitsToAuditPages(expression, pageUrls))
+      .map(({ filter }) => filter.fieldName),
+  );
+  const named = [
+    ...report.dimensions.map(({ name }) => name),
+    ...(report.orderBys ?? []).flatMap((order) =>
+      "dimension" in order ? [order.dimension.dimensionName] : [],
+    ),
+  ];
+  return (
+    limited.size > 0 &&
+    named.every((name) => !PAGE_FIELDS.has(name) || limited.has(name))
   );
 }
 

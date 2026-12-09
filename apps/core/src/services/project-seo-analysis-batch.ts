@@ -282,11 +282,7 @@ export async function requestProjectSeoAnalysisBatch(
   // One optional GA4 check for the batch. Every full audit in it gets the same grant or none.
   const analyticsAccess = limited
     ? undefined
-    : await checkAuditGoogleAnalytics(
-        actor,
-        input.analyticsPropertyId,
-        input.includePropertyTotals,
-      );
+    : await checkAuditGoogleAnalytics(actor, input.analyticsPropertyId);
   return serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     await hooks.authorize?.(tx);

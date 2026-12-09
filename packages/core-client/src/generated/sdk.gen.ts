@@ -9491,7 +9491,7 @@ export const getTasksByIdIntegrationsGoogleAnalytics = <ThrowOnError extends boo
 });
 
 /**
- * Run one GA4 runReport for the configured SEO worker on the audit's approved property. Core keeps the Google account and every credential. Without approved property totals, each report filters on the audit pages' paths.
+ * Run one GA4 runReport for the configured SEO worker on the audit's approved property. Core keeps the Google account and every credential. Without approved property totals, each report filters on the audit pages' paths and names no other page dimension.
  */
 export const postTasksByIdIntegrationsGoogleAnalyticsReads = <ThrowOnError extends boolean = false>(options: Options<PostTasksByIdIntegrationsGoogleAnalyticsReadsData, ThrowOnError>): RequestResult<PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses, PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors, ThrowOnError> => (options.client ?? client).post<PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses, PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors, ThrowOnError>({
     responseTransformer: postTasksByIdIntegrationsGoogleAnalyticsReadsResponseTransformer,

@@ -230,7 +230,6 @@ export async function requestProjectSeoAnalysis(
   const analyticsAccess = await checkAuditGoogleAnalytics(
     actor,
     input.analyticsPropertyId,
-    input.includePropertyTotals,
   );
   return serializableTransaction(
     (tx) =>

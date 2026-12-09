@@ -397,7 +397,13 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
       dateRanges: [{ startDate: day(-30), endDate: day(-1) }],
       dimensions: [{ name: "landingPage" }],
       metrics: [{ name: "sessions" }],
-      dimensionFilter: report().dimensionFilter,
+      // GA4 matches case-insensitively by default; Core pins audit paths to their exact case.
+      dimensionFilter: {
+        filter: {
+          fieldName: "landingPage",
+          inListFilter: { values: ["/a", "/b"], caseSensitive: true },
+        },
+      },
       limit: 100,
     });
     const budget = await budgetRow();
@@ -472,6 +478,9 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
           },
         },
       }),
+      // A second page dimension lists every other page the audit page's sessions reached.
+      report({ dimensions: [{ name: "landingPage" }, { name: "pagePath" }] }),
+      report({ orderBys: [{ dimension: { dimensionName: "pagePath" } }] }),
     ];
     for (const scoped of outside) {
       const response = await read({ ...body(), report: scoped });
@@ -479,6 +488,7 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
     }
     const paired = await read(
       body({
+        dimensions: [{ name: "pagePath" }],
         dimensionFilter: {
           andGroup: {
             expressions: [
@@ -580,22 +590,15 @@ describe.skipIf(!enabled)("Task-scoped Google Analytics reads", () => {
 
   describe("grant at full-audit approval", () => {
     it("freezes the property and account after one probe report", async () => {
-      expect(await checkAuditGoogleAnalytics(seoActor, PROPERTY, true)).toEqual(
-        {
-          propertyId: PROPERTY,
-          connectionVersion: version,
-          includePropertyTotals: true,
-        },
-      );
+      expect(await checkAuditGoogleAnalytics(seoActor, PROPERTY)).toEqual({
+        propertyId: PROPERTY,
+        connectionVersion: version,
+      });
       expect(reads.map((entry) => entry.slug)).toEqual([LIST_TOOL, RUN_TOOL]);
       expect(reads[1]!.input.arguments).toMatchObject({
         property: PROPERTY,
         metrics: [{ name: "sessions" }],
         limit: 1,
-      });
-      expect(await checkAuditGoogleAnalytics(seoActor, PROPERTY)).toEqual({
-        propertyId: PROPERTY,
-        connectionVersion: version,
       });
     });
 
