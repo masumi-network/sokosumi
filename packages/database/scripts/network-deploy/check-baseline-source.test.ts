@@ -64,6 +64,18 @@ beforeEach(async () => {
 
 afterEach(() => rm(root, { recursive: true, force: true }));
 
+it("records every input that shapes the baseline SQL", () => {
+  expect(sourceInputs).toEqual([
+    "packages/database/prisma/migrations",
+    "packages/database/prisma/network-layout",
+    "packages/database/prisma/network-tables.json",
+    "packages/database/scripts/split-network-layout.sh",
+    "packages/database/scripts/network-deploy/baseline-generator.ts",
+    "packages/database/scripts/network-rehearsal/catalog.ts",
+    "packages/database/scripts/network-rehearsal/checks.ts",
+  ]);
+});
+
 it("passes when every recorded input matches the ref", async () => {
   await record(generated);
   expect(check()).toEqual({
@@ -100,6 +112,14 @@ it("names an input the source does not record", async () => {
 });
 
 it("passes with nothing to check while no baselines are committed", () => {
+  expect(check()).toEqual({
+    code: 0,
+    lines: ["no Network baselines committed"],
+  });
+});
+
+it("passes with nothing to check when the target has no recorded source", async () => {
+  await mkdir(join(root, baselineDirectory), { recursive: true });
   expect(check()).toEqual({
     code: 0,
     lines: ["no Network baselines committed"],

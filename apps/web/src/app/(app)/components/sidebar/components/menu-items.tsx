@@ -21,7 +21,6 @@ import {
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
 import { cn } from "@/lib/utils";
-import { isPathActive } from "@/lib/utils/is-path-active";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
 import { useSidebarPanel } from "./sidebar-context-panel";
@@ -30,9 +29,11 @@ import {
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
 import {
+  destinationIsActive,
+  destinationTarget,
   documentOpenFromFiles,
-  NAV_DESTINATIONS,
   type SidebarDestination,
+  visibleSidebarDestinations,
 } from "./sidebar-sections";
 
 /**
@@ -59,8 +60,6 @@ export default function MenuItems({
   );
 }
 
-const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
-
 function ScopedMenuItems({
   newsletterEnabled,
   companyManage,
@@ -79,44 +78,13 @@ function ScopedMenuItems({
   const { section: group } = useSidebarPanel();
   if (group === "chats") return null;
 
-  function renderItem({
-    key,
-    href,
-    labelKey,
-    Icon,
-    feature,
-    prefetchContent,
-    exact,
-    query,
-    defaultForHref,
-    alsoActiveOn,
-    hash,
-  }: SidebarDestination) {
+  function renderItem(destination: SidebarDestination) {
+    const { key, href, labelKey, Icon, feature, prefetchContent } = destination;
     const label = t(labelKey);
-    // A query row is one view of its page, so a child path is another row.
-    const onPath =
-      exact || query
-        ? navPathname === href
-        : isPathActive(navPathname, href) ||
-          (href === "/drive" && documentOpenFromFiles(navPathname));
-    const viaOtherPath =
-      alsoActiveOn?.some((path) => isPathActive(navPathname, path)) ?? false;
-    // A row with a query is one view of a shared page: current only for its view.
     const isActive =
-      viaOtherPath ||
-      (onPath &&
-        (!query ||
-          Object.entries(query).every(
-            ([key, value]) =>
-              searchParams.get(key) === value ||
-              (defaultForHref === true && searchParams.get(key) === null),
-          )));
-    const scoped = hrefFor(href);
-    const target = `${
-      query
-        ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
-        : scoped
-    }${hash ? `#${hash}` : ""}`;
+      destinationIsActive(destination, navPathname, searchParams) ||
+      (href === "/drive" && documentOpenFromFiles(navPathname));
+    const target = destinationTarget(destination, hrefFor);
 
     return (
       <SidebarMenuItem key={key}>
@@ -164,14 +132,11 @@ function ScopedMenuItems({
       <SidebarGroup>
         <SidebarGroupContent>
           <SidebarMenu className="gap-0">
-            {destinations
-              .filter(
-                (destination) =>
-                  destination.group === group &&
-                  !(isMobile && destination.desktopOnly) &&
-                  (newsletterEnabled || !destination.requiresNewsletter) &&
-                  (companyManage || !destination.requiresCompanyManage),
-              )
+            {visibleSidebarDestinations(
+              { newsletterEnabled, companyManage },
+              isMobile,
+            )
+              .filter((destination) => destination.group === group)
               .map(renderItem)}
           </SidebarMenu>
           {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
