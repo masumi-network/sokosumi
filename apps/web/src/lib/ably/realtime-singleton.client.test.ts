@@ -58,7 +58,7 @@ import { expectConsole } from "@sokosumi/utils/test-console";
 import { getNotificationServiceWorkerUrl } from "@/lib/utils/notification-service-worker";
 import {
   getAblyConnectionHealthy,
-  hasAblyClientConnectedOrDropped,
+  recordAblyConnectionState,
   reportAblyConnectionConnected,
   setAblyConnectionHealthy,
 } from "./ably-connection-health-store";
@@ -651,16 +651,20 @@ describe("getAblyRealtimeClient", () => {
     expect(getAblyConnectionHealthy()).toBe(true);
   });
 
-  it("tracks per-client recovery history from birth so a pre-subscribe drop is remembered", () => {
+  it("tracks per-client recovery history from birth so first connect stays at epoch 0 and post-drop recovery increments", () => {
     const client = getAblyRealtimeClient();
     const constructed = getConstructedRealtimeClient();
 
-    expect(hasAblyClientConnectedOrDropped(client)).toBe(false);
+    expect(recordAblyConnectionState(client, "initialized")).toBe(0);
     constructed.connection.emitState("connecting");
-    expect(hasAblyClientConnectedOrDropped(client)).toBe(false);
+    constructed.connection.emitState("connected");
+    expect(recordAblyConnectionState(client, "connected")).toBe(0);
 
     constructed.connection.emitState("disconnected");
     constructed.connection.emitState("connecting");
-    expect(hasAblyClientConnectedOrDropped(client)).toBe(true);
+    expect(recordAblyConnectionState(client, "connecting")).toBe(0);
+
+    constructed.connection.emitState("connected");
+    expect(recordAblyConnectionState(client, "connected")).toBe(1);
   });
 });

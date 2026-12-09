@@ -11,10 +11,7 @@ import { useAbly } from "ably/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { z } from "zod";
-import {
-  hasAblyClientConnectedOrDropped,
-  recordAblyConnectionState,
-} from "@/lib/ably/ably-connection-health-store";
+import { recordAblyConnectionState } from "@/lib/ably/ably-connection-health-store";
 import { authorizeAbly } from "@/lib/ably/authorize.client";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import {
@@ -91,9 +88,7 @@ export function useCalendarRealtime({
     onInvalidated();
   });
   const lifecycleRef = useRef<{
-    renderSeq: number;
-    mountedRenderSeq: number;
-    lastScope: {
+    scope: {
       ably: Ably.Realtime;
       currentUserId: string;
       workspaceId: string;
@@ -101,34 +96,28 @@ export function useCalendarRealtime({
     replayPending: boolean;
     needsResync: boolean;
   }>({
-    renderSeq: 0,
-    mountedRenderSeq: 0,
-    lastScope: null,
+    scope: null,
     replayPending: false,
     needsResync: false,
   });
-  lifecycleRef.current.renderSeq += 1;
 
   useEffect(() => {
     const lifecycle = lifecycleRef.current;
     const sameScope =
-      lifecycle.lastScope !== null &&
-      lifecycle.lastScope.ably === ably &&
-      lifecycle.lastScope.currentUserId === currentUserId &&
-      lifecycle.lastScope.workspaceId === workspaceId;
-    // StrictMode's mount replay runs cleanup and setup synchronously back-to-back
-    // with the same scope and render sequence; an Activity hide either outlives
-    // the mount microtask or re-renders on reveal, even if hidden before attach.
-    const isStrictReplay =
-      lifecycle.replayPending &&
-      sameScope &&
-      lifecycle.renderSeq === lifecycle.mountedRenderSeq;
+      lifecycle.scope !== null &&
+      lifecycle.scope.ably === ably &&
+      lifecycle.scope.currentUserId === currentUserId &&
+      lifecycle.scope.workspaceId === workspaceId;
+    // StrictMode's mount replay runs cleanup and setup back-to-back in the
+    // same synchronous turn with the same scope. Any Activity hide (even
+    // before initial attach resolves) outlives that microtask, so reveal
+    // refreshes once.
+    const isStrictReplay = lifecycle.replayPending && sameScope;
     lifecycle.replayPending = false;
-    if (lifecycle.lastScope !== null && !isStrictReplay) {
+    if (lifecycle.scope !== null && !isStrictReplay) {
       lifecycle.needsResync = true;
     }
-    lifecycle.lastScope = { ably, currentUserId, workspaceId };
-    lifecycle.mountedRenderSeq = lifecycle.renderSeq;
+    lifecycle.scope = { ably, currentUserId, workspaceId };
 
     let cancelled = false;
     let settled = false;
@@ -345,21 +334,20 @@ export function useCalendarRealtime({
       void syncAccess(true);
     };
     // Keep recovery history per Ably client so a drop that began before this
-    // hook subscribed still refreshes once on recovery; ignore same-state
-    // updates such as token reauthorization (`connected -> connected`).
-    recordAblyConnectionState(ably, ably.connection.state);
+    // hook subscribed still refreshes once on recovery; classify each change
+    // once (ignoring same-state updates such as token reauthorization).
+    let lastRecoveryEpoch = recordAblyConnectionState(
+      ably,
+      ably.connection.state,
+    );
     const handleConnectionState = (change: Ably.ConnectionStateChange) => {
-      if (change.current === change.previous) {
-        return;
-      }
-      recordAblyConnectionState(ably, change.previous);
-      if (change.current !== "connected") {
-        recordAblyConnectionState(ably, change.current);
-        return;
-      }
-      const recovered = hasAblyClientConnectedOrDropped(ably);
-      recordAblyConnectionState(ably, change.current);
-      if (recovered) {
+      const recoveryEpoch = recordAblyConnectionState(
+        ably,
+        ably.connection.state,
+        change,
+      );
+      if (recoveryEpoch > lastRecoveryEpoch) {
+        lastRecoveryEpoch = recoveryEpoch;
         handleRecovery();
       }
     };

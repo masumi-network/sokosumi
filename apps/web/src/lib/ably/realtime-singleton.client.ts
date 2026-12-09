@@ -246,12 +246,7 @@ export function getAblyRealtimeClient(): Ably.Realtime {
       if (getGlobalAblyRealtimeClient() !== realtimeClient) {
         return;
       }
-      if (change) {
-        recordAblyConnectionState(realtimeClient, change.previous);
-        recordAblyConnectionState(realtimeClient, change.current);
-      } else {
-        recordAblyConnectionState(realtimeClient, connection.state);
-      }
+      recordAblyConnectionState(realtimeClient, connection.state, change);
       reportAblyConnectionConnected(connection.state === "connected");
     };
     connection.on(publishConnectionConnected);
