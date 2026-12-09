@@ -1,14 +1,14 @@
 {
-  "commit": "fdf8d1dc010cbb431400a019dbf8278ddc3360cf",
+  "commit": "7f06a5de2f15eb59548f4ca2ddbde2c41cfecb1c",
   "inputs": {
-    "packages/database/prisma/migrations": "31d7aa4fd8ecb303dac584710e70b44fecb2cf43",
+    "packages/database/prisma/migrations": "76696bc3072ff523b2d0f82ed46ff30e52785495",
     "packages/database/prisma/network-layout": "9537ca78817f7cd3b1d13ebe63d65f8907eb66f4",
-    "packages/database/prisma/network-tables.json": "32d447d38a2debd39f11eceaa0d194dae9b30b12",
+    "packages/database/prisma/network-tables.json": "0655a05fea054b37495259bba08f54ab61c49453",
     "packages/database/scripts/split-network-layout.sh": "82ae0c83fea31c59ab24034296ae6e9eb6a5f2aa",
     "packages/database/scripts/network-deploy/baseline-generator.ts": "4e7a2c63ab11c6f090f7ef1f9623aedb43aecc9e",
     "packages/database/scripts/network-rehearsal/catalog.ts": "5ff70f7ac93ed885121bacc0bb24d733d8cc5cfa",
     "packages/database/scripts/network-rehearsal/checks.ts": "7914a67b4e17a7a53f5641cbd25194a86c03ecdf"
   },
-  "legacyCount": 643,
+  "legacyCount": 644,
   "postgres": "17.12 (Homebrew)"
 }

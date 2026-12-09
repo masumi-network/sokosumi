@@ -139,6 +139,14 @@ CREATE TABLE "AgentPricing" (
   "agentFixedPricingId" text
 );
 
+CREATE TABLE "AgentRegistrySpec" (
+  "agentId" text NOT NULL,
+  "spec" jsonb,
+  "specFormat" character varying(32),
+  "specValidatedAt" timestamp(3) without time zone,
+  "syncedAt" timestamp(3) without time zone NOT NULL
+);
+
 CREATE TABLE "Category" (
   "id" text NOT NULL,
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -1152,6 +1160,8 @@ ALTER TABLE "AgentPaymentSourceAmount" ADD CONSTRAINT "AgentPaymentSourceAmount_
 
 ALTER TABLE "AgentPricing" ADD CONSTRAINT "AgentPricing_pkey" PRIMARY KEY (id);
 
+ALTER TABLE "AgentRegistrySpec" ADD CONSTRAINT "AgentRegistrySpec_pkey" PRIMARY KEY ("agentId");
+
 ALTER TABLE "Category" ADD CONSTRAINT "Category_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "CreditCost" ADD CONSTRAINT "CreditCost_pkey" PRIMARY KEY (id);
@@ -1255,6 +1265,8 @@ CREATE UNIQUE INDEX "AgentPaymentSource_agentId_sourceIndex_key" ON "AgentPaymen
 CREATE INDEX "AgentPaymentSourceAmount_paymentSourceId_idx" ON "AgentPaymentSourceAmount" USING btree ("paymentSourceId");
 
 CREATE UNIQUE INDEX "AgentPricing_agentFixedPricingId_key" ON "AgentPricing" USING btree ("agentFixedPricingId");
+
+CREATE INDEX "AgentRegistrySpec_syncedAt_idx" ON "AgentRegistrySpec" USING btree ("syncedAt");
 
 CREATE INDEX "Category_name_idx" ON "Category" USING btree (name);
 
@@ -1447,6 +1459,8 @@ ALTER TABLE "AgentPaymentSource" ADD CONSTRAINT "AgentPaymentSource_agentId_fkey
 ALTER TABLE "AgentPaymentSourceAmount" ADD CONSTRAINT "AgentPaymentSourceAmount_paymentSourceId_fkey" FOREIGN KEY ("paymentSourceId") REFERENCES "AgentPaymentSource"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "AgentPricing" ADD CONSTRAINT "AgentPricing_agentFixedPricingId_fkey" FOREIGN KEY ("agentFixedPricingId") REFERENCES "AgentFixedPricing"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE "AgentRegistrySpec" ADD CONSTRAINT "AgentRegistrySpec_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "ExampleOutput" ADD CONSTRAINT "ExampleOutput_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
