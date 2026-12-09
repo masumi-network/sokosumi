@@ -204,7 +204,9 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
                 mobile ? "w-auto min-w-11 flex-auto" : "w-16",
                 isCurrent &&
                   "after:bg-current after:absolute after:rounded-full md:after:inset-s-0 md:after:h-4 md:after:w-0.5 max-md:after:bottom-0 max-md:after:h-0.5 max-md:after:w-4",
-                isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                isActive
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  : "hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
               )}
               aria-label={unread ? `${label}, ${nav("chatsUnread")}` : label}
               aria-controls="app-sidebar-panel"
@@ -236,7 +238,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           <Button
             variant="ghost"
             size="icon"
-            className="size-11 shrink-0"
+            className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
             aria-label={sidebar("hide")}
           >
             <X aria-hidden />
