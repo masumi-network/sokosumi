@@ -292,9 +292,7 @@ function deployToolingFixture(files: Record<string, string>) {
 // Every import crossing from live code into the deploy tooling, reviewed one
 // by one, sorted. The importer -> target pairs and package scripts must equal these
 // lists exactly, so an unlisted crossing and an entry nothing uses both fail.
-const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [
-  "packages/database/scripts/baseline-reference/replay-fixture.ts -> packages/database/scripts/network-deploy/apply-baselines.ts",
-];
+const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [];
 const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [
   "packages/database/package.json#prisma:apply-baselines",
   "packages/database/package.json#prisma:deploy:network",
