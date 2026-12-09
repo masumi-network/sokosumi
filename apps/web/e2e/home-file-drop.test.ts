@@ -65,19 +65,35 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await card.getByRole("heading", { name: "Bring a file" }).waitFor();
       await shot(page, size, "1-home");
 
-      await card.locator('input[type="file"]').setInputFiles({
+      const chooser = page.waitForEvent("filechooser");
+      await card.getByRole("button", { name: "Choose a file" }).click();
+      await (await chooser).setFiles({
         name: "shops.csv",
         mimeType: "text/csv",
         buffer: Buffer.from(CSV),
       });
-      await card.getByText("Saved in Files").waitFor();
+      const saved = card.getByTestId("home-file-saved");
+      await saved.getByText("Saved in Files").waitFor();
+      // Choose a file is gone; keyboard focus moves to the saved file.
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("data-testid") ===
+          "home-file-saved",
+      );
       await shot(page, size, "2-saved");
 
-      await card.getByRole("button", { name: "Open as table" }).click();
+      await saved.getByRole("button", { name: "Open as table" }).click();
       const create = page.getByRole("dialog", { name: "New table" });
       await create.getByRole("cell", { name: "Harbour Deli" }).waitFor();
       assert.equal(await create.getByLabel("Title").inputValue(), "shops");
       await shot(page, size, "3-table");
+      await page.keyboard.press("Escape");
+      await create.waitFor({ state: "hidden" });
+
+      await saved.getByRole("button", { name: "Bring another file" }).click();
+      await page.waitForFunction(() =>
+        document.activeElement?.textContent?.includes("Choose a file"),
+      );
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

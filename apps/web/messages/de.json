@@ -1833,14 +1833,16 @@
             "table": "Mach daraus eine Tabelle, die du sortieren, filtern und mit deinem Team teilen kannst.",
             "document": "Öffne sie als Dokument, um sie hier zu lesen und zu bearbeiten.",
             "image": "Öffne es, um es für Instagram, TikTok, LinkedIn und andere Netzwerke zuzuschneiden.",
-            "recording": "Öffne sie und wähle Transkribieren, um das Gesagte als Text zu erhalten.",
+            "recording": "Transkribiere sie, um das Gesagte als Text zu erhalten, gespeichert direkt daneben.",
             "file": "Öffne sie hier oder finde sie jederzeit in Dateien."
           },
           "open": "Öffnen",
           "showInFiles": "In Dateien zeigen",
           "another": "Weitere Datei mitbringen",
           "duplicate": "In Dateien gibt es schon eine Datei mit diesem Namen. Benenne deine um und versuch es noch einmal.",
-          "failed": "Diese Datei konnte nicht gespeichert werden. Dateien nimmt gängige Dateitypen bis 100 MB."
+          "failed": "Diese Datei konnte nicht gespeichert werden. Dateien nimmt gängige Dateitypen bis 100 MB.",
+          "indexing": "Dateien nimmt diese Datei noch auf. Prüf es gleich noch einmal, um zu sehen, was du damit machen kannst.",
+          "checkAgain": "Erneut prüfen"
         },
         "SokoBotSetup": {
           "title": "Hol dir deinen Soko Bot",

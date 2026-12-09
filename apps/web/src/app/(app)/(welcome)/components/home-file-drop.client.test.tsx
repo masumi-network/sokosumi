@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TestQueryProvider } from "@/test/query-provider";
 
 const uploadDriveFile = vi.fn();
+const listDriveItems = vi.fn();
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -17,6 +18,15 @@ vi.mock("@/lib/utils/drive-file-upload.client", () => ({
   uploadDriveFile: (...args: unknown[]) => uploadDriveFile(...args),
   isDriveFileUploadDuplicate: (error: unknown) =>
     error instanceof Error && error.message === "duplicate",
+}));
+vi.mock("@/lib/utils/drive-file-list.client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  listDriveItems: (...args: unknown[]) => listDriveItems(...args),
+}));
+vi.mock("@/app/drive/components/drive-make-transcript", () => ({
+  DriveMakeTranscript: ({ pathname }: { pathname: string }) => (
+    <button type="button">transcribe {pathname}</button>
+  ),
 }));
 vi.mock("@/app/drive/tables/table-create-dialog", () => ({
   TableCreateDialog: ({
@@ -92,7 +102,7 @@ describe("HomeFileDrop", () => {
     expect(screen.getByText("can.table")).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "showInFiles" }).getAttribute("href"),
-    ).toBe("/drive?view=workspace");
+    ).toBe("/drive/files/r1");
   });
 
   it("opens a Markdown file as its Document", async () => {
@@ -136,5 +146,78 @@ describe("HomeFileDrop", () => {
     drop(new File(["x"], "deck2.pdf", { type: "application/pdf" }));
     fireEvent.click(await screen.findByRole("button", { name: "another" }));
     await waitFor(() => expect(screen.getByText("hint")).toBeTruthy());
+  });
+
+  it("offers Transcribe on the card for a recording", async () => {
+    uploadDriveFile.mockResolvedValue({
+      pathname: "me/call.m4a",
+      fileUrl: null,
+      resourceId: "a1",
+    });
+    renderDrop();
+    drop(new File(["x"], "call.m4a", { type: "audio/mp4" }));
+
+    await screen.findByRole("button", { name: "transcribe me/call.m4a" });
+    expect(screen.queryByRole("button", { name: "open" })).toBeNull();
+  });
+
+  it("moves focus to the saved file, and back to Choose a file on Bring another file", async () => {
+    uploadDriveFile.mockResolvedValue({
+      pathname: "p",
+      fileUrl: null,
+      resourceId: "f1",
+    });
+    renderDrop();
+    drop(new File(["x"], "deck.pdf", { type: "application/pdf" }));
+
+    const saved = await screen.findByTestId("home-file-saved");
+    await waitFor(() => expect(document.activeElement).toBe(saved));
+    fireEvent.click(screen.getByRole("button", { name: "another" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "choose" }),
+      ),
+    );
+  });
+
+  it("finds the catalog id in Files when the upload did not return one", async () => {
+    uploadDriveFile.mockResolvedValue({
+      pathname: "me/deck.pdf",
+      fileUrl: null,
+    });
+    listDriveItems.mockResolvedValue([
+      { type: "file", pathname: "me/other.pdf", resourceId: "x" },
+      { type: "file", pathname: "me/deck.pdf", resourceId: "f9" },
+    ]);
+    renderDrop();
+    drop(new File(["x"], "deck.pdf", { type: "application/pdf" }));
+
+    await screen.findByRole("button", { name: "open" });
+    expect(listDriveItems.mock.calls[0]?.[0]).toMatchObject({
+      scope: "me",
+      q: "deck.pdf",
+      includeCatalogMetadata: true,
+    });
+    expect(
+      screen.getByRole("link", { name: "showInFiles" }).getAttribute("href"),
+    ).toBe("/drive/files/f9");
+  });
+
+  it("says the file is still being indexed, and checks again on request", async () => {
+    uploadDriveFile.mockResolvedValue({
+      pathname: "me/deck.pdf",
+      fileUrl: null,
+    });
+    listDriveItems.mockResolvedValueOnce([]);
+    renderDrop();
+    drop(new File(["x"], "deck.pdf", { type: "application/pdf" }));
+
+    await screen.findByText("indexing");
+    expect(screen.queryByRole("button", { name: "open" })).toBeNull();
+    listDriveItems.mockResolvedValueOnce([
+      { type: "file", pathname: "me/deck.pdf", resourceId: "f9" },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "checkAgain" }));
+    await screen.findByRole("button", { name: "open" });
   });
 });

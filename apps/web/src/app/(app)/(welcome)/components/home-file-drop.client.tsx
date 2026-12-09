@@ -5,18 +5,24 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type DragEvent, useId, useRef, useState } from "react";
+import { type DragEvent, type Ref, useId, useRef, useState } from "react";
 import {
   contentUrl,
   effectiveType,
 } from "@/app/drive/components/drive-file-preview";
 import { DriveFileViewer } from "@/app/drive/components/drive-file-viewer";
+import { DriveMakeTranscript } from "@/app/drive/components/drive-make-transcript";
 import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
 import { Button } from "@/components/ui/button";
 import { FileTypeIcon } from "@/components/ui/file-icon";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { spreadsheetKind } from "@/lib/spreadsheet-file";
 import { cn } from "@/lib/utils";
-import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
+import {
+  type DriveWorkspaceStore,
+  driveStoreForActiveWorkspace,
+  listDriveItems,
+} from "@/lib/utils/drive-file-list.client";
 import {
   isDriveFileUploadDuplicate,
   uploadDriveFile,
@@ -29,8 +35,28 @@ interface DroppedFile {
   mimeType: string | null;
   sizeBytes: number;
   pathname: string;
-  /** Missing when Core could not catalog the upload yet. */
+  /** Missing while Core has not cataloged the upload yet. */
   resourceId: string | null;
+}
+
+/**
+ * The upload's catalog id from the Files list, for when finalizing it did not
+ * answer with one: indexing adopts the file on the next read.
+ */
+async function findResourceId(
+  store: DriveWorkspaceStore,
+  name: string,
+  pathname: string,
+): Promise<string | null> {
+  const items = await listDriveItems({
+    ...store,
+    q: name,
+    includeCatalogMetadata: true,
+  }).catch(() => []);
+  const match = items.find(
+    (item) => item.type === "file" && item.pathname === pathname,
+  );
+  return match?.type === "file" ? (match.resourceId ?? null) : null;
 }
 
 /**
@@ -47,14 +73,20 @@ export function HomeFileDrop({
   const queryClient = useQueryClient();
   const headingId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
+  const savedRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [file, setFile] = useState<DroppedFile | null>(null);
+  // The control that replaced the focused one, so keyboard focus follows.
+  const [focus, setFocus] = useState<"saved" | "choose" | null>(null);
+  const store = driveStoreForActiveWorkspace(organizationId);
+  useFocusWhen(savedRef, focus === "saved");
+  useFocusWhen(chooseRef, focus === "choose");
 
   async function bring(picked: File | undefined) {
     if (!picked || uploading) return;
-    const store = driveStoreForActiveWorkspace(organizationId);
     setUploading(true);
     setError(null);
     try {
@@ -65,13 +97,21 @@ export function HomeFileDrop({
         mimeType: picked.type || null,
         sizeBytes: picked.size,
         pathname: result.pathname,
-        resourceId: result.resourceId ?? null,
+        resourceId:
+          result.resourceId ??
+          (await findResourceId(store, picked.name, result.pathname)),
       });
+      setFocus("saved");
     } catch (err) {
       setError(isDriveFileUploadDuplicate(err) ? t("duplicate") : t("failed"));
     } finally {
       setUploading(false);
     }
+  }
+
+  async function checkAgain(saved: DroppedFile) {
+    const resourceId = await findResourceId(store, saved.name, saved.pathname);
+    if (resourceId) setFile({ ...saved, resourceId });
   }
 
   function handleDrop(event: DragEvent) {
@@ -90,9 +130,15 @@ export function HomeFileDrop({
       </h2>
       {file ? (
         <SavedFile
+          ref={savedRef}
           file={file}
+          store={store}
           organizationId={organizationId}
-          onAnother={() => setFile(null)}
+          onCheckAgain={() => checkAgain(file)}
+          onAnother={() => {
+            setFile(null);
+            setFocus("choose");
+          }}
         />
       ) : (
         <div
@@ -111,6 +157,7 @@ export function HomeFileDrop({
             {t("hint")}
           </p>
           <Button
+            ref={chooseRef}
             variant="outline"
             size="sm"
             className="gap-1.5"
@@ -140,18 +187,24 @@ export function HomeFileDrop({
 
 /** The saved file, what Sokosumi can do with it, and the action that does. */
 function SavedFile({
+  ref,
   file,
+  store,
   organizationId,
+  onCheckAgain,
   onAnother,
 }: {
+  ref: Ref<HTMLDivElement>;
   file: DroppedFile;
+  store: DriveWorkspaceStore;
   organizationId: string | null;
+  onCheckAgain: () => Promise<void>;
   onAnother: () => void;
 }) {
   const t = useTranslations("App.Chat.Landing.FileDrop");
   const tDocuments = useTranslations("App.Documents");
   const [viewing, setViewing] = useState(false);
-  const store = driveStoreForActiveWorkspace(organizationId);
+  const [checking, setChecking] = useState(false);
   const kind = homeFileKind(file.name, file.mimeType);
   const sheet = spreadsheetKind(
     effectiveType(file.mimeType, file.name),
@@ -160,7 +213,24 @@ function SavedFile({
   const { resourceId } = file;
 
   function action() {
-    if (!resourceId) return null;
+    // Transcribe reads the stored path and shows its own panel below.
+    if (kind === "recording") return null;
+    if (!resourceId) {
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          loading={checking}
+          onClick={async () => {
+            setChecking(true);
+            await onCheckAgain();
+            setChecking(false);
+          }}
+        >
+          {t("checkAgain")}
+        </Button>
+      );
+    }
     if (sheet) {
       return (
         <TableCreateDialog
@@ -190,7 +260,13 @@ function SavedFile({
   }
 
   return (
-    <div className="border-border flex flex-col gap-3 rounded-lg border p-4">
+    <div
+      ref={ref}
+      tabIndex={-1}
+      data-testid="home-file-saved"
+      aria-label={t("savedNamed", { name: file.name })}
+      className="border-border focus-visible:ring-ring flex flex-col gap-3 rounded-lg border p-4 outline-none focus-visible:ring-2"
+    >
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden className="size-8 shrink-0">
           <FileTypeIcon extension={getExtensionFromUrl(file.name) ?? ""} />
@@ -202,11 +278,30 @@ function SavedFile({
           <span className="text-muted-foreground text-sm">{t("saved")}</span>
         </span>
       </div>
-      <p className="text-sm text-pretty">{t(`can.${kind}`)}</p>
+      <p className="text-sm text-pretty">
+        {resourceId || kind === "recording" ? t(`can.${kind}`) : t("indexing")}
+      </p>
+      {kind === "recording" ? (
+        <DriveMakeTranscript
+          pathname={file.pathname}
+          name={file.name}
+          mimeType={file.mimeType}
+          sizeBytes={file.sizeBytes}
+          store={store}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {action()}
         <Button asChild variant="outline" size="sm">
-          <Link href="/drive?view=workspace">{t("showInFiles")}</Link>
+          <Link
+            href={
+              resourceId
+                ? `/drive/files/${resourceId}`
+                : "/drive?view=workspace"
+            }
+          >
+            {t("showInFiles")}
+          </Link>
         </Button>
         <Button variant="ghost" size="sm" onClick={onAnother}>
           {t("another")}
