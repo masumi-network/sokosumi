@@ -1,9 +1,15 @@
 import type { ChatRoomCoworkerParticipant } from "@sokosumi/core-client";
-import { render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { REGRESSION } from "@/components/mermaid/__tests__/regression";
 import { RoomMessageMarkdown } from "./room-mention-markdown";
 
@@ -160,5 +166,98 @@ describe("RoomMessageMarkdown headings", () => {
     // Same elements, so the prose heading sizes still apply.
     expect(container.querySelector("h1")).toHaveTextContent("Weekly report");
     expect(container.querySelector("h3")).toHaveTextContent("Next steps");
+  });
+});
+
+describe("RoomMessageMarkdown image and GIF links", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const emptyMaps = {
+    coworkersById: new Map<string, ChatRoomCoworkerParticipant>(),
+    coworkersBySlug: new Map<string, ChatRoomCoworkerParticipant>(),
+  };
+
+  it("renders markdown ![alt](external gif url) as an image", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    render(
+      <RoomMessageMarkdown
+        content={`![celebrate](${gifUrl})`}
+        {...emptyMaps}
+      />,
+    );
+
+    const img = screen.getByRole("img", { name: "celebrate" });
+    expect(img).toHaveAttribute("src", gifUrl);
+  });
+
+  it("renders a bare image or GIF link as an image that opens the link", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif?cid=123";
+    render(<RoomMessageMarkdown content={gifUrl} {...emptyMaps} />);
+
+    const link = screen.getByRole("link");
+    expect(link).toHaveAttribute("href", gifUrl);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+    const img = within(link).getByRole("img");
+    expect(img).toHaveAttribute("src", gifUrl);
+  });
+
+  it("keeps markdown links with their own label as links", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    render(
+      <RoomMessageMarkdown
+        content={`[see the gif](${gifUrl})`}
+        {...emptyMaps}
+      />,
+    );
+
+    expect(screen.queryByRole("img")).toBeNull();
+    const link = screen.getByRole("link", { name: "see the gif" });
+    expect(link).toHaveAttribute("href", gifUrl);
+  });
+
+  it("keeps bare image links inside code as text", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    render(
+      <RoomMessageMarkdown
+        content={`Inline \`${gifUrl}\`\n\n\`\`\`\n${gifUrl}\n\`\`\``}
+        {...emptyMaps}
+      />,
+    );
+
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getAllByText(gifUrl)).toHaveLength(2);
+  });
+
+  it("keeps the link usable when the bare link image fails to load", () => {
+    const pngUrl = "https://cdn.example.com/chart.png?v=2";
+    render(<RoomMessageMarkdown content={pngUrl} {...emptyMaps} />);
+
+    const img = screen.getByRole("img");
+    fireEvent.error(img);
+
+    expect(screen.queryByRole("img")).toBeNull();
+    const link = screen.getByRole("link", { name: pngUrl });
+    expect(link).toHaveAttribute("href", pngUrl);
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("keeps bare image links as plain text when not interactive", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    render(
+      <RoomMessageMarkdown
+        content={gifUrl}
+        {...emptyMaps}
+        hoverInteractive={false}
+      />,
+    );
+
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(gifUrl)).toBeInTheDocument();
   });
 });

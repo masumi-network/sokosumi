@@ -1,10 +1,11 @@
-import { linkifyBareDomainsInMarkdown } from "@sokosumi/utils";
+import { getUrlBasename, linkifyBareDomainsInMarkdown } from "@sokosumi/utils";
 import Link from "next/link";
 import {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
   type ReactNode,
   useMemo,
+  useState,
 } from "react";
 import ReactMarkdown, {
   type Components,
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { normalizeLooseInlineMarkdown } from "@/lib/utils/composer-markdown-dom";
 import {
   isAudioUrl,
+  isInlineImageUrl,
   isVideoUrl,
   stripForcedDownloadParam,
 } from "@/lib/utils/file-preview";
@@ -179,6 +181,55 @@ function MarkdownImage({
   );
 }
 
+function isBareLinkText(
+  href: string | undefined,
+  children: ReactNode,
+): href is string {
+  if (!href) return false;
+  if (typeof children === "string") return children === href;
+  if (
+    Array.isArray(children) &&
+    children.length === 1 &&
+    typeof children[0] === "string"
+  ) {
+    return children[0] === href;
+  }
+  return false;
+}
+
+function BareImageLink({
+  href,
+  children,
+  className,
+  sameTab,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"a">, "href"> & {
+  href: string;
+  sameTab: boolean;
+}) {
+  const [failedHref, setFailedHref] = useState<string | null>(null);
+  const failed = failedHref === href;
+
+  return (
+    <a
+      href={href}
+      {...props}
+      className={cn(className, !failed && "inline-block")}
+      {...(sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+    >
+      {failed ? (
+        children
+      ) : (
+        <MarkdownImage
+          src={href}
+          alt={getUrlBasename(href) ?? href}
+          onError={() => setFailedHref(href)}
+        />
+      )}
+    </a>
+  );
+}
+
 /** A Markdown table that scrolls sideways inside its own frame. A replacement `table` component reuses it. */
 export function MarkdownTable({
   children,
@@ -239,6 +290,18 @@ export default function Markdown({
           );
         }
         const sameTab = isSokosumiLink(href);
+        if (isBareLinkText(href, children) && isInlineImageUrl(href)) {
+          return (
+            <BareImageLink
+              href={href}
+              className={classNames}
+              sameTab={sameTab}
+              {...props}
+            >
+              {children}
+            </BareImageLink>
+          );
+        }
         const link = isInternalAppPath(href) ? (
           <Link href={href} className={classNames} {...props}>
             {children}

@@ -16647,7 +16647,7 @@ export const CreateChatRoomMessageRequestSchema = {
         content: {
             type: 'string',
             maxLength: 10000,
-            description: 'Message body. May be empty only when `quote` is set: a quote can be the whole message.',
+            description: 'Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images. May be empty only when `quote` is set: a quote can be the whole message.',
             example: '@coworker:elena Can you summarize this launch risk?'
         },
         mentionedCoworkerIds: {
@@ -16741,6 +16741,7 @@ export const UpdateChatRoomMessageRequestSchema = {
             type: 'string',
             minLength: 1,
             maxLength: 10000,
+            description: 'Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images.',
             example: 'Fixed typo in the launch summary'
         }
     },

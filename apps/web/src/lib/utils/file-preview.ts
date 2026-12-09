@@ -1,4 +1,4 @@
-import { getExtensionFromUrl, isImageUrl } from "@sokosumi/utils";
+import { getExtensionFromUrl, isHttpUrl, isImageUrl } from "@sokosumi/utils";
 
 // Office files need the Microsoft viewer to embed; PDFs embed natively.
 const OFFICE_EXTENSIONS = new Set([
@@ -36,6 +36,7 @@ const AUDIO_EXTENSIONS = new Set([
   "oga",
   "weba",
 ]);
+const INLINE_IMAGE_EXTENSIONS = new Set(["gif", "png", "jpg", "jpeg", "webp"]);
 
 /** Strip parameters (`text/plain; charset=utf-8` → `text/plain`) for allowlist checks. */
 function normalizeMediaType(mediaType?: string | null): string | null {
@@ -88,6 +89,12 @@ export function isVideoMediaType(mediaType?: string | null): boolean {
 
 export function isAudioUrl(url: string): boolean {
   return AUDIO_EXTENSIONS.has(getExtensionFromUrl(url));
+}
+
+export function isInlineImageUrl(url: string): boolean {
+  return (
+    isHttpUrl(url) && INLINE_IMAGE_EXTENSIONS.has(getExtensionFromUrl(url))
+  );
 }
 
 export function isAudioMediaType(mediaType?: string | null): boolean {

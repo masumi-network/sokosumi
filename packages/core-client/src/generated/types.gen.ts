@@ -4392,7 +4392,7 @@ export type ChatRoomMessageResults = {
 
 export type CreateChatRoomMessageRequest = {
     /**
-     * Message body. May be empty only when `quote` is set: a quote can be the whole message.
+     * Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images. May be empty only when `quote` is set: a quote can be the whole message.
      */
     content: string;
     mentionedCoworkerIds?: Array<string>;
@@ -4429,6 +4429,9 @@ export type CreateChatRoomMessageRequest = {
 };
 
 export type UpdateChatRoomMessageRequest = {
+    /**
+     * Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images.
+     */
     content: string;
 };
 
