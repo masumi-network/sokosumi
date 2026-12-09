@@ -38,10 +38,12 @@ it("joins historical country rows to the audited task and pages; excludes domest
     },
   };
   data.auditSearchConsole = [owner];
-  expect(seoMarketEvidence(data).foreign.map((row) => row.key)).toEqual([
-    "GB",
-    "DE",
-  ]);
+  const result = seoMarketEvidence(data);
+  expect(result.foreign.map((row) => row.key)).toEqual(["GB", "DE"]);
+  expect(result.primaryCountryCode).toBe("US");
+  expect(result.primaryShare).toBeCloseTo(12 / 22, 5);
+  expect(result.internationalShare).toBeCloseTo(10 / 22, 5);
+  expect(result.foreign[0]?.share).toBeCloseTo(6 / 22, 5);
   data.auditSearchConsole = [
     { ...owner, pageUrls: [data.pages[0].url, "https://elsewhere.example/"] },
   ];

@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import messages from "../../../../../messages/en.json";
 import { SeoMarkets } from "./seo-markets";
 import { seoTestCheckedAudit, seoTestStrategy } from "./seo-test-fixture";
@@ -35,7 +36,8 @@ it("explains a skipped comparison when the audit has no keyword rows", () => {
   expect(screen.getByText(/local business/i)).toBeDefined();
 });
 
-it("shows competitor estimates, the qualifying set and next check for a candidate", () => {
+it("shows competitor estimates, the qualifying set, ask CTA, and keeps non-candidates folded", async () => {
+  const onAsk = vi.fn();
   const data = seoTestCheckedAudit();
   data.strategy = {
     ...seoTestStrategy(),
@@ -90,51 +92,43 @@ it("shows competitor estimates, the qualifying set and next check for a candidat
   };
   render(
     <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoMarkets data={data} />
+      <SeoMarkets data={data} onAsk={onAsk} />
     </NextIntlClientProvider>,
   );
   const candidate = screen.getByRole("table", {
-    name: "Markets to investigate",
+    name: "Markets and countries",
   });
   for (const value of ["Germany · German", "1%", "15%", "2 of 3", "125"]) {
     expect(within(candidate).getByRole("cell", { name: value })).toBeVisible();
   }
+  expect(screen.getByText("1 expansion market")).toBeVisible();
   expect(screen.getByText(/Check local queries/).textContent).toContain(
     "Germany · German",
   );
   expect(
     screen.getByText("United States · English").closest("details")?.open,
   ).toBe(false);
-  expect(
-    screen.getByText(/DataForSEO estimates/i).closest("details")?.open,
-  ).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Ask agent" }));
+  expect(onAsk).toHaveBeenCalledWith(
+    expect.stringContaining("Germany · German"),
+  );
 });
 
-it("leads with foreign country exposure before caveats and tucks methodology and empty notes into sources", () => {
+it("shows primary vs international split share and expandable country table", async () => {
   const data = seoTestCheckedAudit();
   data.observations[0] = {
     ...data.observations[0],
     kind: "audit_full",
+    countryCode: "US",
     sourceTaskId: "audit-1",
-    pageMarketEvidence: { regionalVersions: [] },
   };
-  data.strategy = {
-    ...seoTestStrategy(),
-    markets: {
-      rows: [],
-      hosts: [
-        {
-          host: "example.com",
-          role: "site",
-          etv: null,
-          fetchedAt: new Date("2026-01-02T10:00:00Z"),
-          unavailable: true,
-        },
-      ],
-      siteVisits: false,
-      outside: 0.4,
-    },
-  };
+  const countryRow = (key: string, impressions: number, clicks: number) => ({
+    key,
+    impressions,
+    clicks,
+    averagePosition: 5,
+    ctr: impressions ? clicks / impressions : 0,
+  });
   data.auditSearchConsole = [
     {
       taskId: "audit-1",
@@ -146,30 +140,23 @@ it("leads with foreign country exposure before caveats and tucks methodology and
       opportunities: [],
       previous: null,
       queries: null,
-      coverage: "partial",
-      impressions: 50,
-      clicks: 3,
-      ctr: 0.06,
+      coverage: "complete",
+      impressions: 100,
+      clicks: 10,
+      ctr: 0.1,
       averagePosition: 5,
       countries: {
         rows: [
-          {
-            key: "US",
-            impressions: 20,
-            clicks: 1,
-            averagePosition: 4,
-            ctr: 0.05,
-          },
-          {
-            key: "DE",
-            impressions: 30,
-            clicks: 2,
-            averagePosition: 6,
-            ctr: 0.067,
-          },
+          countryRow("US", 60, 6),
+          countryRow("DE", 20, 2),
+          countryRow("GB", 8, 1),
+          countryRow("CA", 5, 1),
+          countryRow("FR", 3, 0),
+          countryRow("JP", 2, 0),
+          countryRow("AU", 2, 0),
         ],
         truncated: false,
-        rowLimit: 10,
+        rowLimit: 50,
       },
     },
   ];
@@ -178,63 +165,14 @@ it("leads with foreign country exposure before caveats and tucks methodology and
       <SeoMarkets data={data} />
     </NextIntlClientProvider>,
   );
-
-  const countryCell = screen.getByText("Germany");
-  const partialNote = screen.getByText(/partial coverage/i);
-  const measuredPages = screen.getByText("Audited pages in these totals");
-  expect(
-    countryCell.compareDocumentPosition(partialNote) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    countryCell.compareDocumentPosition(measuredPages) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-
-  for (const text of [
-    /DataForSEO estimates/i,
-    /no usable traffic estimate/i,
-    /No regional versions in this audit/i,
-  ]) {
-    const fold = screen.getByText(text).closest("details");
-    expect(fold?.open).toBe(false);
-    expect(fold?.querySelector("summary")?.textContent).toContain(
-      "Source domains, estimated monthly visits and read dates",
-    );
-  }
-});
-
-it("shows empty comparison explanation inline when no actionable market data exists", () => {
-  const data = seoTestCheckedAudit();
-  data.strategy = {
-    ...seoTestStrategy(),
-    markets: {
-      rows: [],
-      hosts: [
-        {
-          host: "example.com",
-          role: "site",
-          etv: null,
-          fetchedAt: new Date("2026-01-02T10:00:00Z"),
-          unavailable: true,
-        },
-      ],
-      siteVisits: false,
-      outside: 0.4,
-    },
-  };
-  render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoMarkets data={data} />
-    </NextIntlClientProvider>,
+  expect(screen.getByText("40% outside United States")).toBeVisible();
+  expect(screen.getByTestId("seo-markets-split")).toHaveTextContent(
+    "United States · 60%",
   );
-
-  const noSiteNote = screen.getByText(/no usable traffic estimate/i);
-  const enclosingSummary =
-    noSiteNote.closest("details")?.querySelector("summary")?.textContent ?? "";
-  expect(enclosingSummary).toContain("Markets to investigate");
-  expect(enclosingSummary).not.toContain("Source domains");
-  expect(
-    screen.getByText(/DataForSEO estimates/i).closest("details")?.open,
-  ).toBe(false);
+  expect(screen.getByText("Germany")).toBeVisible();
+  expect(screen.queryByText("Australia")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Show 1 more country" }),
+  );
+  expect(screen.getByText("Australia")).toBeVisible();
 });

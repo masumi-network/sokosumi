@@ -12,7 +12,6 @@ import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoActionsUnified } from "./seo-actions-unified";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
-import { SeoMarkets } from "./seo-markets";
 import {
   seoActionLever,
   seoEvidenceLever,
@@ -211,10 +210,7 @@ export function SeoActions({
       ) : null}
 
       {activeSection === "promotion" ? (
-        <div className="space-y-5">
-          <SeoPromotionPlaces model={model} />
-          <SeoMarkets data={model.data} pageId={model.filters.pageId} />
-        </div>
+        <SeoPromotionPlaces model={model} />
       ) : null}
     </div>
   );

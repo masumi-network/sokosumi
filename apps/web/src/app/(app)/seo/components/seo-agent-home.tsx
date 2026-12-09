@@ -36,6 +36,7 @@ import {
 import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { useSeoChatIdentity } from "./seo-chat-panel";
 import { SeoGettingStarted } from "./seo-getting-started";
+import { SeoMarketOpportunityCard } from "./seo-markets";
 import { SeoAutomation } from "./seo-monitors";
 import { seoOverviewModel } from "./seo-overview-model";
 import { seoRarelyShown } from "./seo-performance-model";
@@ -463,7 +464,10 @@ function SeoAgentPanel({
         )}
         {setup ? (
           <SeoSetupCard model={model} setup={setup} />
-        ) : message ? null : (
+        ) : (
+          <SeoMarketOpportunityCard model={model} />
+        )}
+        {setup ? null : message ? null : (
           <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
             <h3
               lang="en"
