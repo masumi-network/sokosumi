@@ -224,7 +224,14 @@ export default async function AuthenticatedAppFrame({
                                 />
                               </Suspense>
                             </SidebarAccountRow>
-                            <GlobalRail />
+                            <GlobalRail
+                              scope={{
+                                userId: session.user.id,
+                                organizationId: activeOrganizationId,
+                              }}
+                              newsletterEnabled={newsletterEnabled}
+                              companyManage={companyManage}
+                            />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
                               activeOrganizationId={activeOrganizationId}
