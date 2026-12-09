@@ -195,7 +195,6 @@ describe("GitHub OIDC remote cache wiring", () => {
     const files = [
       "scripts/network-deploy/child.postgres.test.ts",
       "scripts/network-deploy/legacy.postgres.test.ts",
-      "scripts/migrate-deploy.postgres.test.ts",
       "scripts/network-deploy/ledger.postgres.test.ts",
       "scripts/network-deploy/supervisor.postgres.test.ts",
       "scripts/network-deploy/recovery.postgres.test.ts",

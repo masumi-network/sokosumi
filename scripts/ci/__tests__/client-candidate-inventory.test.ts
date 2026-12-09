@@ -311,13 +311,7 @@ it("pins deploy tooling imports and package scripts to their exact lists", () =>
       .split("\0")
       .filter(Boolean),
   );
-  const requiredEntrypoints = [
-    "packages/database/scripts/migrate-deploy.ts",
-    "packages/database/prisma.config.ts",
-  ];
-  for (const entry of requiredEntrypoints) {
-    expect(inventory.roots).toContain(entry);
-  }
+  expect(inventory.roots).toContain("packages/database/prisma.config.ts");
   expect(inventory.roots.some((file) => file.startsWith("apps/"))).toBe(true);
   expect(findDeployToolingCrossings(inventory)).toEqual(
     ALLOWED_DEPLOY_TOOLING_CROSSINGS,
