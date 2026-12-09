@@ -695,8 +695,7 @@ export async function getCmoOverview(
     // Connecting an account is a human OAuth step in Sokosumi's Social page.
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
     tiktokEnabled:
-      socialProviderWorkspace(organizationSlug, cuso.workspaceId)
-        .tiktokEnabled === true,
+      socialProviderWorkspace(organizationSlug).tiktokEnabled === true,
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
     measurement,
     production: production.status,

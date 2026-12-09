@@ -160,25 +160,10 @@ describe("contentDispositionFor", () => {
 });
 
 describe("contentSecurityPolicyFor", () => {
-  it.each([
-    "text/markdown",
-    "text/html",
-    "image/svg+xml",
-    "application/octet-stream",
+  it("gives served bytes an opaque origin and nothing else", () => {
     // PDF included: the relaxation it once had is gone, because it never
     // made the sandboxed frame render.
-    "application/pdf",
-    "application/pdf; charset=binary",
-  ])("gives %s an opaque origin and nothing else", (type) => {
-    expect(contentSecurityPolicyFor(type)).toBe("sandbox; default-src 'none'");
-  });
-
-  it("never grants scripting or a same origin to served bytes", () => {
-    for (const type of ["application/pdf", "text/html", "text/markdown"]) {
-      const policy = contentSecurityPolicyFor(type);
-      expect(policy).not.toContain("allow-scripts");
-      expect(policy).not.toContain("allow-same-origin");
-    }
+    expect(contentSecurityPolicyFor()).toBe("sandbox; default-src 'none'");
   });
 });
 
