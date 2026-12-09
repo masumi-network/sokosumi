@@ -35,6 +35,7 @@ import { childEnvironment, runDeployChild } from "./child.js";
 import { inspectLedger } from "./ledger.js";
 
 type Options = {
+  signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   listeners?: readonly string[];
   artifact?: DeployArtifact | null;
@@ -128,7 +129,7 @@ export async function runHeldRoleStep(
   { db, step, artifact }: StepContext,
   before: string,
   child: () => ReturnType<typeof runDeployChild>,
-  retryOptions: Pick<Options, "delaysMs" | "wait" | "log"> = {},
+  retryOptions: Pick<Options, "delaysMs" | "wait" | "log" | "signal"> = {},
   ledgerOptions: { allowUnbound?: true } = {},
 ) {
   const { role, destination } = step;
@@ -170,6 +171,7 @@ export async function runHeldRoleStep(
   let retry = false;
   return migrateDeployWithRetry({
     run: async () => {
+      retryOptions.signal?.throwIfAborted();
       if (retry && !(await unchanged()))
         return { code: 1, output: "", retryable: false };
       return holdSchemas(db, step, child);
@@ -179,7 +181,13 @@ export async function runHeldRoleStep(
       return retry;
     },
     delaysMs: retryOptions.delaysMs,
-    wait: retryOptions.wait ?? wait,
+    wait: (ms) => {
+      retryOptions.signal?.throwIfAborted();
+      return (
+        retryOptions.wait?.(ms) ??
+        wait(ms, undefined, { signal: retryOptions.signal })
+      );
+    },
     log: retryOptions.log ?? console.info,
   });
 }
@@ -291,6 +299,7 @@ async function supervise(
   let latest = initial.record;
   let childRan = false;
   for (const role of roles) {
+    options.signal?.throwIfAborted();
     const step = { destination, runId, role };
     const context = { db, step, artifact };
     let foreign = 0;
@@ -392,6 +401,14 @@ export async function prepareDeployment(options: Options = {}) {
   return { destination, runId, artifact: verified };
 }
 
+export function printDeploySummary(
+  summary: Map<Role, string>,
+  log: (line: string) => void,
+) {
+  for (const role of roles)
+    log(`step=${role} status=${summary.get(role) ?? "not-run"}`);
+}
+
 export async function runDeploySupervisor(options: Options = {}) {
   const {
     artifact = releaseArtifact,
@@ -401,6 +418,7 @@ export async function runDeploySupervisor(options: Options = {}) {
   const summary = new Map<Role, string>();
   let reason = "no release artifact";
   try {
+    options.signal?.throwIfAborted();
     if (!artifact) return 2;
     reason = roles.every(
       (role) => env[`DATABASE_SCHEMA_${role.toUpperCase()}`] === "public",
@@ -427,15 +445,17 @@ export async function runDeploySupervisor(options: Options = {}) {
     reason = result.outcome === "busy" ? "placement busy" : "placement refused";
     return result.outcome === "busy" ? 75 : 2;
   } catch {
-    if (summary.size) log("deployment outcome unknown");
+    if (summary.size && !options.signal?.aborted)
+      log("deployment outcome unknown");
     return reason === "outcome unknown" ? 1 : 2;
   } finally {
-    if (!summary.size)
+    if (!summary.size && !options.signal?.aborted)
       summary.set(
         "shared",
         (reason === "outcome unknown" ? "failed " : "refused ") + reason,
       );
-    for (const role of roles)
-      log(`step=${role} status=${summary.get(role) ?? "not-run"}`);
+    if (options.signal?.aborted) log("deployment outcome unknown");
+    printDeploySummary(summary, log);
+    if (options.signal?.aborted) return 1;
   }
 }

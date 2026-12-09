@@ -16,5 +16,17 @@ else if (command !== undefined) {
   // The build host injects PG* names that pg would read; the deploy uses only its explicit URLs.
   for (const key of Object.keys(process.env))
     if (key.startsWith("PG")) delete process.env[key];
-  process.exitCode = await runGuardedDeploy();
+  const stop = new AbortController();
+  const handleSignal = () => {
+    if (stop.signal.aborted) process.exit(1);
+    stop.abort();
+  };
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.on(signal, handleSignal);
+  try {
+    process.exitCode = await runGuardedDeploy({ signal: stop.signal });
+  } finally {
+    for (const signal of ["SIGTERM", "SIGINT"] as const)
+      process.off(signal, handleSignal);
+  }
 }
