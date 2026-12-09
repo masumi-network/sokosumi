@@ -124,3 +124,24 @@ it("redacts connection refusals and unknown placement outcomes", async () => {
   expect(lines.join("\n")).toContain("outcome unknown");
   expect(lines.join("\n")).not.toContain(canary);
 });
+
+it("reports every role as not-run and exits 1 when stopped before admission", async () => {
+  const stop = new AbortController();
+  stop.abort();
+  const lines: string[] = [];
+  const connected = vi.spyOn(session, "withPlacement");
+  expect(
+    await runDeploySupervisor({
+      artifact: null,
+      signal: stop.signal,
+      log: (line) => lines.push(line),
+    }),
+  ).toBe(1);
+  expect(connected).not.toHaveBeenCalled();
+  expect(lines).toEqual([
+    "deployment outcome unknown",
+    "step=shared status=not-run",
+    "step=mainnet status=not-run",
+    "step=preprod status=not-run",
+  ]);
+});
