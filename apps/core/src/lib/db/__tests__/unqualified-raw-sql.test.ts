@@ -49,6 +49,8 @@ const KEYWORDS = "FROM|JOIN|INTO|UPDATE|USING|TABLE|TRUNCATE|ONLY|REFERENCES";
 const EXCLUDED: Record<string, string> = {
   "packages/database/prisma/migrations/":
     "applied migrations are fixed text; ticket 19 rewrites the trigger and function bodies",
+  "packages/database/network-migrations/":
+    "generated baselines; Prisma's per-schema search_path resolves their bare names",
   "packages/database/scripts/split-network-layout.sh":
     "moves the tables out of public by name, for the test layout only",
   "packages/database/prisma/tests/task-schedule-cutover-report.sql":

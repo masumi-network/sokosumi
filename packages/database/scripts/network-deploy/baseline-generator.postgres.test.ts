@@ -550,6 +550,30 @@ describe.skipIf(!source)("Network baselines", () => {
     }, 30_000);
   });
 
+  // B1 to B10 check this server's output; the committed bytes must be that output.
+  it("the committed baselines are the PostgreSQL 17 output of this tree", async (context) => {
+    const reference17 = major === 17 ? ref : opposite && new URL(opposite);
+    if (!reference17) return context.skip();
+    const committed = join(packageRoot, "network-migrations");
+    const [name, ...others] = (
+      await readdir(join(committed, "shared", "migrations"))
+    ).filter((entry) => entry !== "migration_lock.toml");
+    assert.deepEqual(others, []);
+    const generated = join(work, "committed-name");
+    await withClient(reference17, async (db) => {
+      assert.equal(await serverMajor(db), 17);
+      await generateBaselines(db, generated, name);
+    });
+    const paths = (await files(committed)).filter(
+      (path) => path !== "source.json",
+    );
+    assert.deepEqual(await files(generated), paths);
+    for (const path of paths) {
+      const expected = await readFile(join(committed, path));
+      assert(expected.equals(await readFile(join(generated, path))), path);
+    }
+  }, 30_000);
+
   // The freeze requires B10 on the exact output. It catches attributes absent from readCatalog.
   it("B10 matches the complete per-schema dumps", () => {
     const [program, ...prefix] = (process.env.PG_DUMP ?? "pg_dump").split(

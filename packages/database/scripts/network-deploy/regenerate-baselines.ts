@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readdir,
@@ -14,7 +15,6 @@ import {
   ReplayFixture,
   run,
 } from "../baseline-reference/replay-fixture.js";
-import { deployConfigText } from "./artifact.js";
 import { generateBaselines } from "./baseline-generator.js";
 import {
   baselineDirectory,
@@ -92,7 +92,11 @@ export async function regenerateBaselines(
     );
     execFileSync("tar", ["-xf", join(work, "source.tar"), "-C", source]);
     const prisma = join(source, "packages/database/prisma");
-    await writeFile(join(prisma, "prisma.config.ts"), deployConfigText);
+    // The pinned deploy config; artifact.ts would refuse to load beside stale baselines.
+    await copyFile(
+      new URL("./__fixtures__/shared/prisma.config.ts", import.meta.url),
+      join(prisma, "prisma.config.ts"),
+    );
     await writeFile(
       join(prisma, "schema.prisma"),
       'datasource db {\n  provider = "postgresql"\n}\n',
