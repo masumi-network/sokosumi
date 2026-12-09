@@ -1,4 +1,4 @@
-import { type Prisma, SocialPostStatus } from "@sokosumi/database";
+import type { SocialPostStatus } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
@@ -55,41 +55,26 @@ export const readSocial: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query, options } = ctx;
   const { cursor, from, to } = query;
   const maxCandidates = query.limit + 1;
-  const socialBaseWhere: Prisma.SocialPostWhereInput = {
-    workspaceId,
-    ...(options.projectId ? { projectId: options.projectId } : {}),
-    ...(query.scope === "owned" ? { scheduledByUserId: userId } : {}),
-    // The agenda view shows only what is still to come: a scheduled,
-    // needs-approval, or publishing post whose `scheduledAt` is today or later
-    // (the `from` bound below). Everything else is history the agenda would
-    // filter out anyway.
-    ...(query.agendaOnly
-      ? {
-          status: {
-            in: [
-              SocialPostStatus.NEEDS_APPROVAL,
-              SocialPostStatus.SCHEDULED,
-              SocialPostStatus.PUBLISHING,
-            ],
-          },
-        }
-      : { status: { not: "DRAFT" } }),
-    scheduledAt: { gte: from, lt: to },
-  };
-  const projectFilter = options.projectId
-    ? PrismaRaw.sql`AND sp."projectId" = ${options.projectId}::uuid`
-    : PrismaRaw.empty;
-  const ownerFilter =
-    query.scope === "owned"
-      ? PrismaRaw.sql`AND sp."scheduledByUserId" = ${userId}`
-      : PrismaRaw.empty;
-  const statusFilter = query.agendaOnly
-    ? PrismaRaw.sql`AND sp.status IN (
-        'NEEDS_APPROVAL'::${sharedType("SocialPostStatus")},
-        'SCHEDULED'::${sharedType("SocialPostStatus")},
-        'PUBLISHING'::${sharedType("SocialPostStatus")}
-      )`
-    : PrismaRaw.sql`AND sp.status != 'DRAFT'::${sharedType("SocialPostStatus")}`;
+  // The agenda view shows only what is still to come: a scheduled,
+  // needs-approval, or publishing post whose `scheduledAt` is today or later
+  // (the `from` bound below). Everything else is history the agenda would
+  // filter out anyway.
+  const baseWhereSql = PrismaRaw.sql`
+    sp."workspaceId" = ${workspaceId}::uuid
+    ${options.projectId ? PrismaRaw.sql`AND sp."projectId" = ${options.projectId}::uuid` : PrismaRaw.empty}
+    ${query.scope === "owned" ? PrismaRaw.sql`AND sp."scheduledByUserId" = ${userId}` : PrismaRaw.empty}
+    ${
+      query.agendaOnly
+        ? PrismaRaw.sql`AND sp.status IN (
+            'NEEDS_APPROVAL'::${sharedType("SocialPostStatus")},
+            'SCHEDULED'::${sharedType("SocialPostStatus")},
+            'PUBLISHING'::${sharedType("SocialPostStatus")}
+          )`
+        : PrismaRaw.sql`AND sp.status != 'DRAFT'::${sharedType("SocialPostStatus")}`
+    }
+    AND sp."scheduledAt" >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    AND sp."scheduledAt" < (${to.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+  `;
   const atCursorTime = cursor && idFilterAtCursorTime("social:", cursor);
   const cursorAt = cursor
     ? PrismaRaw.sql`(${cursor.scheduledAt}::timestamptz AT TIME ZONE 'UTC')`
@@ -123,12 +108,7 @@ export const readSocial: CalendarReader = async (ctx) => {
           sp."scheduledByUserId",
           CASE WHEN sp.media = '[]'::jsonb THEN NULL ELSE sp.media END AS media
         FROM ${sharedTable("social_post")} sp
-        WHERE sp."workspaceId" = ${workspaceId}::uuid
-          ${projectFilter}
-          ${ownerFilter}
-          ${statusFilter}
-          AND sp."scheduledAt" >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-          AND sp."scheduledAt" < (${to.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        WHERE ${baseWhereSql}
           ${cursorSql}
         ORDER BY sp."scheduledAt" ASC, sp.id ASC
         LIMIT ${maxCandidates}
@@ -196,7 +176,14 @@ export const readSocial: CalendarReader = async (ctx) => {
       ) tp ON tp."postId" = page.id
       ORDER BY page."scheduledAt" ASC, page.id ASC
     `,
-    () => prisma.socialPost.count({ where: socialBaseWhere }),
+    async () => {
+      const [row] = await prisma.$queryRaw<{ count: number }[]>`
+        SELECT COUNT(*)::int AS count
+        FROM ${sharedTable("social_post")} sp
+        WHERE ${baseWhereSql}
+      `;
+      return row?.count ?? 0;
+    },
     ctx,
   );
   const now = new Date();

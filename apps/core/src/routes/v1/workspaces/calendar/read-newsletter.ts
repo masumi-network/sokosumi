@@ -1,16 +1,16 @@
 import type { NewsletterIssueStatus } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
-import { NEWSLETTER_BETA_ORGANIZATION_SLUG } from "@sokosumi/utils";
 
 import prisma from "@/lib/db/prisma";
-import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { isNewsletterWorkspaceEnabled } from "@/lib/newsletter/feature";
 import { newsletterIssueCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
 
 import {
   type CalendarReader,
   calendarEntrySource,
   calendarPerson,
+  NO_ENTRIES,
   pageInMemory,
 } from "./read-shared.js";
 
@@ -31,14 +31,9 @@ interface NewsletterIssueCalendarRow {
 /** Newsletter issues at their scheduled time, else their sent time. */
 export const readNewsletter: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query, options } = ctx;
-  const evalWorkspace = await isEvalWorkspace(workspaceId);
-  const accessJoin = evalWorkspace
-    ? PrismaRaw.empty
-    : PrismaRaw.sql`
-      JOIN ${sharedTable("workspace")} w ON w.id = ni."workspaceId"
-      JOIN ${sharedTable("organization")} o ON o.id = w."organizationId"
-        AND o.slug = ${NEWSLETTER_BETA_ORGANIZATION_SLUG}
-    `;
+  if (!(await isNewsletterWorkspaceEnabled(workspaceId))) {
+    return NO_ENTRIES;
+  }
   const projectFilter = options.projectId
     ? PrismaRaw.sql`AND ni."projectId" = ${options.projectId}::uuid`
     : PrismaRaw.empty;
@@ -72,7 +67,6 @@ export const readNewsletter: CalendarReader = async (ctx) => {
       u.name AS "creatorName",
       u.image AS "creatorImage"
     FROM ${sharedTable("newsletter_issue")} ni
-    ${accessJoin}
     JOIN ${sharedTable("project")} p ON p.id = ni."projectId"
     LEFT JOIN ${sharedTable("user")} u ON u.id = ni."creatorUserId"
     WHERE ni."workspaceId" = ${workspaceId}::uuid

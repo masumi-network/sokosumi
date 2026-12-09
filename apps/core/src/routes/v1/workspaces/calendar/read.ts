@@ -62,18 +62,18 @@ import {
 } from "./social-post-range.js";
 
 /** Max Calendar layers read at once per request, to keep pool.max=10 uncrowded under concurrent opens. */
-export const CALENDAR_LAYER_CONCURRENCY = 4;
+const CALENDAR_LAYER_CONCURRENCY = 4;
 
 /** Longest-pole layers start first so smaller 1-query layers fill freed slots behind them. */
 const LAYER_PRIORITY: Record<CalendarType, number> = {
   social: 0,
-  sokoBot: 1,
-  tasks: 2,
+  marketing: 1,
+  sokoBot: 2,
   meetings: 3,
-  marketing: 4,
+  tasks: 4,
   newsletter: 5,
-  contacts: 6,
-  leave: 7,
+  leave: 6,
+  contacts: 7,
 };
 
 const READERS: Record<CalendarType, CalendarReader> = {

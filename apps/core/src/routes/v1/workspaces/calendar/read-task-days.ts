@@ -32,7 +32,7 @@ function after(position: CalendarCursor | null | undefined) {
   return PrismaRaw.sql`AND r."effectiveScheduledAt" > ${at}`;
 }
 
-export interface HydratedFoldedRun {
+interface HydratedFoldedRun {
   id: string;
   count: number;
   originalScheduledAt: Date;
@@ -253,7 +253,6 @@ export async function readTaskDays(ctx: CalendarReadContext) {
         (r.state = 'RELEASED' AND EXISTS (
           SELECT 1 FROM ${sharedTable("task")} t
           WHERE t.id = r."releasedTaskId"
-            AND t."workspaceId" = ${workspaceId}::uuid
             AND t."archivedAt" IS NULL
           ${options.access?.taskSql ?? PrismaRaw.empty} ${assignee} ${status}
         ))

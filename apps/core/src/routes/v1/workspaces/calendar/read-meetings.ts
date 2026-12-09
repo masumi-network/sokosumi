@@ -37,6 +37,8 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 /** Google and Outlook both page; one page of this size covers a 90-day range for most calendars. */
 const EVENTS_PER_READ = 250;
 const REDIS_KEY_PREFIX = "calendar:meetings:v1:";
+/** Cap shared Redis cache ops so a hung connection cannot stall a calendar read slot. */
+const REDIS_CACHE_TIMEOUT_MS = 150;
 
 const eventCache = new Map<
   string,
@@ -54,13 +56,32 @@ export function clearMeetingsCache(connectionId?: string) {
   }
 }
 
+async function withRedisTimeout<T>(
+  operation: Promise<T>,
+  fallback: T,
+): Promise<T> {
+  // Attach catch before racing so a rejection after timeout never surfaces unhandled.
+  const settled = operation.catch(() => fallback);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      settled,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), REDIS_CACHE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function readCachedEventsFromRedis(
   redisKey: string,
 ): Promise<SokoBotCalendarEvent[] | null> {
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return null;
   try {
-    const raw = await redis.get(redisKey);
+    const raw = await withRedisTimeout(redis.get(redisKey), null);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as SokoBotCalendarEvent[]) : null;
@@ -76,7 +97,10 @@ async function writeCachedEventsToRedis(
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return;
   try {
-    await redis.set(redisKey, JSON.stringify(events), "PX", CACHE_TTL_MS);
+    await withRedisTimeout(
+      redis.set(redisKey, JSON.stringify(events), "PX", CACHE_TTL_MS),
+      null,
+    );
   } catch {
     // Shared cache write is best-effort; L1 still serves this instance.
   }

@@ -309,6 +309,25 @@ describe("readMeetings", () => {
     expect(fetchEvents).toHaveBeenCalledTimes(1);
   });
 
+  it("times out hung Redis cache reads and writes instead of stalling", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = () => new Promise(() => {});
+      getRedisClientMock.mockReturnValue({
+        status: "ready",
+        get: vi.fn(never),
+        set: vi.fn(never),
+      });
+      const pending = readMeetings(ctx(OWNER.id));
+      await vi.advanceTimersByTimeAsync(500);
+      const res = await pending;
+      expect(res.items).toHaveLength(1);
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not read a private calendar for a teammate at all", async () => {
     connectionRows = [
       { ...defaultConnectionRow, calendarVisibility: "PRIVATE" },

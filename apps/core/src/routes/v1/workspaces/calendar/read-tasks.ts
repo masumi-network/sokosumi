@@ -51,18 +51,18 @@ function hasUuidId(cursor: CalendarCursor): boolean {
 }
 
 /** Run at Tasks have a Project or the workspace as source. */
-function getRunAtTaskSourceFilter(
+function getRunAtTaskSourceSql(
   workspaceId: string,
   options: WorkspaceCalendarReadOptions,
-): Prisma.TaskWhereInput | null {
+): PrismaRaw.Sql | null {
   if (options.projectId) {
-    return { projectId: options.projectId };
+    return PrismaRaw.sql`AND t."projectId" = ${options.projectId}::uuid`;
   }
   if (!options.sourceId) {
-    return {};
+    return PrismaRaw.empty;
   }
   return options.sourceId === `workspace:${workspaceId}`
-    ? { projectId: null }
+    ? PrismaRaw.sql`AND t."projectId" IS NULL`
     : null;
 }
 
@@ -151,32 +151,27 @@ export const readTasks: CalendarReader = async (ctx) => {
     effectiveScheduledAt: { gte: from, lt: to },
     AND: [runVisibility],
   };
-  const runAtSourceFilter = getRunAtTaskSourceFilter(workspaceId, options);
-  const runAtTaskWhere: Prisma.TaskWhereInput | null =
-    runAtSourceFilter && (!query.status || query.status === TaskStatus.QUEUED)
-      ? {
-          workspaceId,
-          status: TaskStatus.QUEUED,
-          runAt: { gte: from, lt: to },
-          ...runAtSourceFilter,
-          AND: taskFilters,
-        }
+  const runAtSourceSql = getRunAtTaskSourceSql(workspaceId, options);
+  const runAtBaseWhereSql =
+    runAtSourceSql && (!query.status || query.status === TaskStatus.QUEUED)
+      ? PrismaRaw.sql`
+          t."workspaceId" = ${workspaceId}::uuid
+          AND t.status = 'QUEUED'::${sharedType("TaskStatus")}
+          AND t."archivedAt" IS NULL
+          AND t."runAt" >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+          AND t."runAt" < (${to.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+          ${runAtSourceSql}
+          ${options.access?.taskSql ?? PrismaRaw.empty}
+          ${query.scope === "owned" ? PrismaRaw.sql`AND t."ownerId" = ${userId}` : PrismaRaw.empty}
+          ${query.assigneeId ? PrismaRaw.sql`AND t."assigneeId" = ${query.assigneeId}` : PrismaRaw.empty}
+          ${query.assigneeUserId ? PrismaRaw.sql`AND t."assigneeUserId" = ${query.assigneeUserId}` : PrismaRaw.empty}
+        `
       : null;
-  const runAtSourceSql = options.projectId
-    ? PrismaRaw.sql`AND t."projectId" = ${options.projectId}::uuid`
-    : options.sourceId === `workspace:${workspaceId}`
-      ? PrismaRaw.sql`AND t."projectId" IS NULL`
-      : PrismaRaw.empty;
-  const runAtAssigneeSql = PrismaRaw.sql`
-    ${query.scope === "owned" ? PrismaRaw.sql`AND t."ownerId" = ${userId}` : PrismaRaw.empty}
-    ${query.assigneeId ? PrismaRaw.sql`AND t."assigneeId" = ${query.assigneeId}` : PrismaRaw.empty}
-    ${query.assigneeUserId ? PrismaRaw.sql`AND t."assigneeUserId" = ${query.assigneeUserId}` : PrismaRaw.empty}
-  `;
   const runAtCursorSql = cursor
     ? PrismaRaw.sql`AND (t."runAt", t.id) > ((${cursor.scheduledAt}::timestamptz AT TIME ZONE 'UTC'), ${cursor.id})`
     : PrismaRaw.empty;
   const runAtTasksRead: Promise<RunAtTaskSqlRow[]> | RunAtTaskSqlRow[] =
-    runAtTaskWhere
+    runAtBaseWhereSql
       ? prisma.$queryRaw<RunAtTaskSqlRow[]>`
           SELECT
             t.id,
@@ -197,14 +192,7 @@ export const readTasks: CalendarReader = async (ctx) => {
           FROM ${sharedTable("task")} t
           LEFT JOIN ${sharedTable("user")} ou ON ou.id = t."ownerId"
           LEFT JOIN ${sharedTable("user")} au ON au.id = t."assigneeUserId"
-          WHERE t."workspaceId" = ${workspaceId}::uuid
-            AND t.status = 'QUEUED'::${sharedType("TaskStatus")}
-            AND t."archivedAt" IS NULL
-            AND t."runAt" >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-            AND t."runAt" < (${to.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-            ${runAtSourceSql}
-            ${options.access?.taskSql ?? PrismaRaw.empty}
-            ${runAtAssigneeSql}
+          WHERE ${runAtBaseWhereSql}
             ${runAtCursorSql}
           ORDER BY t."runAt" ASC, t.id ASC
           LIMIT ${maxCandidates}
@@ -269,8 +257,15 @@ export const readTasks: CalendarReader = async (ctx) => {
           ),
       readWithCalendarTotal(
         runAtTasksRead,
-        () =>
-          runAtTaskWhere ? prisma.task.count({ where: runAtTaskWhere }) : 0,
+        async () => {
+          if (!runAtBaseWhereSql) return 0;
+          const [row] = await prisma.$queryRaw<{ count: number }[]>`
+            SELECT COUNT(*)::int AS count
+            FROM ${sharedTable("task")} t
+            WHERE ${runAtBaseWhereSql}
+          `;
+          return row?.count ?? 0;
+        },
         ctx,
       ),
     ]);
