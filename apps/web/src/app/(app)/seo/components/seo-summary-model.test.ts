@@ -318,9 +318,28 @@ describe("seoKeywordDemand", () => {
     expect(seoKeywordDemand(workspace, 5)).toEqual({
       rows: [
         // The page with the better position leads its keyword.
-        { keyword: "Macbook  Battery", ...market, volume: 720, best: 4 },
-        { keyword: "battery widget", ...market, volume: 320, best: null },
-        { keyword: "battery app", ...market, volume: 50, best: null },
+        {
+          keyword: "Macbook  Battery",
+          ...market,
+          volume: 720,
+          best: 4,
+          checkedDepth: null,
+        },
+        // A missed read says how deep the check looked for the page.
+        {
+          keyword: "battery widget",
+          ...market,
+          volume: 320,
+          best: null,
+          checkedDepth: 16,
+        },
+        {
+          keyword: "battery app",
+          ...market,
+          volume: 50,
+          best: null,
+          checkedDepth: 16,
+        },
       ],
       max: 720,
       manyMarkets: false,

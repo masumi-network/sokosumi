@@ -10432,12 +10432,12 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(stepButton).toHaveFocus();
-  // Search overview is a section of the plan, before its steps: the reader sees the numbers the
-  // plan acts on first. It is the one way to Traffic on the tab.
+  // Search overview is a section of the plan, after its steps: what to do next is the focus,
+  // the numbers behind it follow. It is the one way to Traffic on the tab.
   const search = card.getByRole("region", { name: "Search overview" });
   expect(
     search.compareDocumentPosition(screen.getByTestId("seo-plan-remaining")) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
+      Node.DOCUMENT_POSITION_PRECEDING,
   ).toBeTruthy();
   expect(
     screen.getAllByRole("button", { name: "Open traffic trends" }),

@@ -16402,12 +16402,13 @@
           "competitors": "{count, plural, one {# sitio en resultados} other {# sitios en resultados}}"
         },
         "demand": {
-          "title": "Dónde está la demanda de búsqueda",
+          "title": "Demanda de búsqueda",
+          "context": "Las {count} palabras clave seguidas con más búsquedas mensuales y dónde aparece tu sitio para cada una.",
           "volumePerMonth": "{volume}/mes",
           "rank": "Puesto #{rank}",
-          "notRanked": "Sin posición",
-          "contextRanked": "Tus {count} palabras clave principales por búsquedas mensuales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
-          "contextUnranked": "Tus {count} palabras clave principales por búsquedas mensuales · ninguna de ellas posiciona todavía"
+          "searchConsole": "Posición media {position} en Search Console",
+          "pageNotInTop": "{depth, plural, one {La página auditada no es el primer resultado} other {La página auditada no está entre los # primeros resultados}}",
+          "pageNotFound": "La página auditada no está en los resultados revisados"
         },
         "posture": {
           "label": "Enfoque estratégico",
