@@ -349,7 +349,7 @@ export default function WorkspaceSwitcherMenu({
           <DropdownMenuItem
             className="flex cursor-pointer items-center gap-2 py-2"
             disabled={isBusy}
-            onClick={openCreateWorkspace}
+            onClick={() => openCreateWorkspace()}
           >
             <Avatar className="bg-muted flex size-6 items-center justify-center gap-2">
               <Plus className="text-foreground size-4" />

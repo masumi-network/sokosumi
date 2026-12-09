@@ -25,7 +25,10 @@ export function PersonalWorkspaceEmptyState() {
   let action = null;
   if (!organization) {
     action = (
-      <Button onClick={openCreateWorkspace} disabled={isBusy}>
+      <Button
+        onClick={(event) => openCreateWorkspace(event.currentTarget)}
+        disabled={isBusy}
+      >
         {t("createOrganization")}
       </Button>
     );

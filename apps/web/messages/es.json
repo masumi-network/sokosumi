@@ -14230,7 +14230,7 @@
     },
     "Company": {
       "title": "Empresa",
-      "description": "El perfil, el equipo, las ausencias y la ronda de tu empresa en un solo lugar.",
+      "description": "El perfil, el equipo, las ausencias y la financiación de tu empresa en un solo lugar.",
       "loading": "Cargando la empresa",
       "personalWorkspaceTitle": "Empresa vive en un espacio de organización",
       "personalWorkspace": "Cambia al espacio de trabajo de tu organización para llevar aquí su perfil, equipo, ausencias y financiación.",

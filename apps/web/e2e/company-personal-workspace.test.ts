@@ -58,11 +58,18 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .getByText("Create an organization workspace to keep", { exact: false })
         .waitFor();
       await page.screenshot({ path: `${RESULTS_DIR}company-${name}.png` });
-      await main
-        .getByRole("button", { name: "Create organization workspace" })
-        .click();
-      await page.getByRole("dialog", { name: "Create organization" }).waitFor();
+      const create = main.getByRole("button", {
+        name: "Create organization workspace",
+      });
+      await create.click();
+      const wizard = page.getByRole("dialog", { name: "Create organization" });
+      await wizard.waitFor();
       await page.keyboard.press("Escape");
+      await wizard.waitFor({ state: "hidden" });
+      assert.ok(
+        await create.evaluate((button) => button === document.activeElement),
+        "closing the wizard did not return focus to its button",
+      );
       await context.close();
       assert.deepEqual(errors, []);
     });

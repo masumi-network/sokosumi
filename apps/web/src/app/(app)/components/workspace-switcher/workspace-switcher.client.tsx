@@ -58,7 +58,8 @@ interface WorkspaceSwitcherState {
   openPlacement: WorkspaceSwitcherPlacement | null;
   setMenuOpen: (placement: WorkspaceSwitcherPlacement, open: boolean) => void;
   selectWorkspace: (workspaceId: string | null) => void;
-  openCreateWorkspace: () => void;
+  /** `opener` gets focus back when the organization wizard closes. */
+  openCreateWorkspace: (opener?: HTMLElement) => void;
   /** Opens the invite dialog for the active organization. */
   openInviteMembers: () => void;
 }
@@ -125,10 +126,11 @@ export function WorkspaceSwitcherProvider({
   const { data: clientSession } = useSession();
   const { isPending, handleSelectWorkspace, whenSettled } =
     useWorkspaceSwitcher();
+  const [wizardOpener, setWizardOpener] = useState<HTMLElement | null>(null);
   const {
     Component: CreateOrganizationModal,
     showModal: showCreateOrganizationModal,
-  } = useModal(CreateOrganizationWizard);
+  } = useModal(CreateOrganizationWizard, { returnFocusTo: wizardOpener });
   const [openPlacement, setOpenPlacement] =
     useState<WorkspaceSwitcherPlacement | null>(null);
   const [isChoiceDialogOpen, setIsChoiceDialogOpen] = useState(false);
@@ -251,8 +253,9 @@ export function WorkspaceSwitcherProvider({
     }
   }
 
-  function openCreateWorkspace() {
+  function openCreateWorkspace(opener?: HTMLElement) {
     setOpenPlacement(null);
+    setWizardOpener(opener ?? null);
     if (personalWorkspace) {
       showCreateOrganizationModal();
       return;

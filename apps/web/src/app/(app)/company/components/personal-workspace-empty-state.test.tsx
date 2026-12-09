@@ -36,7 +36,10 @@ describe("PersonalWorkspaceEmptyState", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "App.Company.createOrganization" }),
     );
-    expect(switcher.openCreateWorkspace).toHaveBeenCalledOnce();
+    // The button is handed over so the wizard can return focus to it.
+    expect(switcher.openCreateWorkspace).toHaveBeenCalledWith(
+      screen.getByRole("button", { name: "App.Company.createOrganization" }),
+    );
   });
 
   it("switches to the one organization there is", () => {
