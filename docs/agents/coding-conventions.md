@@ -111,6 +111,7 @@ function handler(_req, res) {
 
 - **Verify bundled native dependencies.** For a security bump, check the native component version in the parent package’s release metadata and verify that the affected bundle is gone from the lockfile across platforms. Exercise the application path that uses the native library.
 - **Redirect targets keep the host.** Never build a redirect as `new URL(requestPath, base)`: a path like `//evil.example/x` is protocol-relative, so only the scheme survives and the target leaves the site. Strip leading `/` and `\` from the path, assign it to `target.pathname`, and assert `new URL(location).host` in the test.
+- **Rendering that fetches a message's URLs is opt-in.** Shared renderers (`Markdown`) never load a URL by default; the caller turns it on only for settled content, never for a streaming reply whose URL may be partial. Decide link kind from the parsed source syntax, not by comparing label and href. An inline embed and the unfurl card must share one predicate (`isInlineImageUrl` builds on `isFileLikeUrl`), so one URL never shows twice.
 - **Redact a caught error without assigning to a read-only `message`.** A `DOMException`'s `message` is a getter, so assigning to it throws a `TypeError` that replaces the original error. When the error has no writable own `message`, throw a new `Error` with the redacted text and the same `name` (`apps/cmo-cli/src/mcp/client.ts`).
 
 ## Testing Guidelines

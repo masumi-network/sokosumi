@@ -179,12 +179,83 @@ describe("RoomMessageMarkdown image and GIF links", () => {
     coworkersBySlug: new Map<string, ChatRoomCoworkerParticipant>(),
   };
 
+  it("leaves bare image links as links unless the caller opts in", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    render(<RoomMessageMarkdown content={gifUrl} {...emptyMaps} />);
+
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("link", { name: gifUrl })).toHaveAttribute(
+      "href",
+      gifUrl,
+    );
+  });
+
+  it("keeps a link whose label repeats its URL as a link", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    render(
+      <RoomMessageMarkdown
+        content={`see [${gifUrl}](${gifUrl}) here`}
+        {...emptyMaps}
+        embedImageLinks
+      />,
+    );
+
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("link", { name: gifUrl })).toBeInTheDocument();
+  });
+
+  it("embeds a bare image link written with raw Unicode", () => {
+    render(
+      <RoomMessageMarkdown
+        content="https://cdn.example/café.gif"
+        {...emptyMaps}
+        embedImageLinks
+      />,
+    );
+
+    expect(
+      within(screen.getByRole("link")).getByRole("img"),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves a link with a #fragment to its unfurl card", () => {
+    const url = "https://media.giphy.com/media/abc123/giphy.gif#t=2";
+    render(
+      <RoomMessageMarkdown content={url} {...emptyMaps} embedImageLinks />,
+    );
+
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("link", { name: url })).toHaveAttribute(
+      "href",
+      url,
+    );
+  });
+
+  it("follows an edit that relabels the link", () => {
+    const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+    const { rerender } = render(
+      <RoomMessageMarkdown content={gifUrl} {...emptyMaps} embedImageLinks />,
+    );
+    expect(within(screen.getByRole("link")).getByRole("img")).toBeVisible();
+
+    rerender(
+      <RoomMessageMarkdown
+        content={`[the gif](${gifUrl})`}
+        {...emptyMaps}
+        embedImageLinks
+      />,
+    );
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("link", { name: "the gif" })).toBeInTheDocument();
+  });
+
   it("renders markdown ![alt](external gif url) as an image", () => {
     const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
     render(
       <RoomMessageMarkdown
         content={`![celebrate](${gifUrl})`}
         {...emptyMaps}
+        embedImageLinks
       />,
     );
 
@@ -194,7 +265,9 @@ describe("RoomMessageMarkdown image and GIF links", () => {
 
   it("renders a bare image or GIF link as an image that opens the link", () => {
     const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif?cid=123";
-    render(<RoomMessageMarkdown content={gifUrl} {...emptyMaps} />);
+    render(
+      <RoomMessageMarkdown content={gifUrl} {...emptyMaps} embedImageLinks />,
+    );
 
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("href", gifUrl);
@@ -211,6 +284,7 @@ describe("RoomMessageMarkdown image and GIF links", () => {
       <RoomMessageMarkdown
         content={`[see the gif](${gifUrl})`}
         {...emptyMaps}
+        embedImageLinks
       />,
     );
 
@@ -225,6 +299,7 @@ describe("RoomMessageMarkdown image and GIF links", () => {
       <RoomMessageMarkdown
         content={`Inline \`${gifUrl}\`\n\n\`\`\`\n${gifUrl}\n\`\`\``}
         {...emptyMaps}
+        embedImageLinks
       />,
     );
 
@@ -235,7 +310,9 @@ describe("RoomMessageMarkdown image and GIF links", () => {
 
   it("keeps the link usable when the bare link image fails to load", () => {
     const pngUrl = "https://cdn.example.com/chart.png?v=2";
-    render(<RoomMessageMarkdown content={pngUrl} {...emptyMaps} />);
+    render(
+      <RoomMessageMarkdown content={pngUrl} {...emptyMaps} embedImageLinks />,
+    );
 
     const img = screen.getByRole("img");
     fireEvent.error(img);
@@ -252,6 +329,7 @@ describe("RoomMessageMarkdown image and GIF links", () => {
       <RoomMessageMarkdown
         content={gifUrl}
         {...emptyMaps}
+        embedImageLinks
         hoverInteractive={false}
       />,
     );

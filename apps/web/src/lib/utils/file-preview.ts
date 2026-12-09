@@ -1,4 +1,8 @@
-import { getExtensionFromUrl, isHttpUrl, isImageUrl } from "@sokosumi/utils";
+import {
+  getExtensionFromUrl,
+  isFileLikeUrl,
+  isImageUrl,
+} from "@sokosumi/utils";
 
 // Office files need the Microsoft viewer to embed; PDFs embed natively.
 const OFFICE_EXTENSIONS = new Set([
@@ -91,9 +95,10 @@ export function isAudioUrl(url: string): boolean {
   return AUDIO_EXTENSIONS.has(getExtensionFromUrl(url));
 }
 
+/** `isFileLikeUrl` keeps it out of unfurl selection, so it never shows twice. */
 export function isInlineImageUrl(url: string): boolean {
   return (
-    isHttpUrl(url) && INLINE_IMAGE_EXTENSIONS.has(getExtensionFromUrl(url))
+    isFileLikeUrl(url) && INLINE_IMAGE_EXTENSIONS.has(getExtensionFromUrl(url))
   );
 }
 
