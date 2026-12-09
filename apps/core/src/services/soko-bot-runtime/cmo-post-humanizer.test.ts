@@ -238,4 +238,37 @@ describe("cmo-post-humanizer", () => {
     expect(result.pieces).toEqual(orig);
     expect(result.humanizedCount).toBe(0);
   });
+
+  it("includes compact productContext in the humanizer prompt when supplied", async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Tightened opening.",
+            draft:
+              "Jev grades every piece against our Brand Brain before approval.",
+            script: null,
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [piece({ id: "p1", draft: "Original draft." })],
+      contexts: [
+        ctx({
+          productContext:
+            "/features: Jev checks every draft against writing rules and Brand Brain facts.",
+        }),
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).toContain("product page reference");
+    expect(prompt).toContain("/features: Jev checks every draft");
+  });
 });

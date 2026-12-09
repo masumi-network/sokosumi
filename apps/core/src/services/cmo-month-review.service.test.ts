@@ -1912,4 +1912,224 @@ describe("advanceCmoMonthReview", () => {
       'slide 1 headline leaks a prompt label ("Hook:", "CTA:", "Caption:", "Slide 1:") into the post text',
     ]);
   });
+
+  it("attaches productReference and pagePaths to Jev state and extends facts instruction only when excerpts are present", async () => {
+    evaluateWithJev.mockResolvedValue({
+      answers: new Map([
+        ["pillar0", { type: "choice", choice: "p0", probability: 0.95 }],
+        ["facts0", { type: "boolean", value: true, probability: 0.95 }],
+        ["voice0", { type: "boolean", value: true, probability: 0.95 }],
+      ]),
+      costUsd: 0.001,
+    });
+
+    await readCmoMonth({
+      pillars: [{ name: "Lead routing", share: 100 }],
+      voice: null,
+      facts: {
+        summary: "Routes leads",
+        products: [],
+        offers: [],
+        customerQuotes: [],
+        planOffer: undefined,
+      },
+      productContext: {
+        pathsByPieceId: new Map([["p1", ["/features"]]]),
+        noteTextByPath: new Map([
+          [
+            "/features",
+            "## The page's words\n\nRouting assigns inbound leads by territory in under 15 seconds.",
+          ],
+        ]),
+      },
+      pieces: [
+        {
+          id: "p1",
+          channel: "x",
+          format: "post",
+          title: "Territory routing",
+          text: "Inbound leads assign by territory in under 15 seconds.",
+          brief: "Show territory routing speed.",
+          problems: [],
+        },
+      ],
+    });
+
+    const withContextCall = evaluateWithJev.mock.calls[0]?.[0] as {
+      state: {
+        productReference?: Record<string, string>;
+        pieces: { pagePaths?: string[] }[];
+      };
+      questions: { facts0: { instructions: string } };
+    };
+    expect(withContextCall.state.productReference?.["/features"]).toContain(
+      "under 15 seconds",
+    );
+    expect(withContextCall.state.pieces[0]?.pagePaths).toEqual(["/features"]);
+    expect(withContextCall.questions.facts0.instructions).toContain(
+      "productReference",
+    );
+
+    evaluateWithJev.mockClear();
+    await readCmoMonth({
+      pillars: [{ name: "Lead routing", share: 100 }],
+      voice: null,
+      facts: {
+        summary: "Routes leads",
+        products: [],
+        offers: [],
+        customerQuotes: [],
+        planOffer: undefined,
+      },
+      pieces: [
+        {
+          id: "p1",
+          channel: "x",
+          format: "post",
+          title: "Territory routing",
+          text: "Route leads fast.",
+          problems: [],
+        },
+      ],
+    });
+    const withoutContextCall = evaluateWithJev.mock.calls[0]?.[0] as {
+      state: { productReference?: Record<string, string> };
+      questions: { facts0: { instructions: string } };
+    };
+    expect(withoutContextCall.state.productReference).toBeUndefined();
+    expect(withoutContextCall.questions.facts0.instructions).not.toContain(
+      "productReference",
+    );
+  });
+
+  it("gates product-page context on versionId in advanceCmoMonthReview and loads > 6 pages for cmo-v32 months", async () => {
+    const brandMediaMod = await import("@/services/cmo-brand-media.service");
+    const jsonSpy = vi
+      .spyOn(brandMediaMod, "readCmoResearchJson")
+      .mockResolvedValue(null);
+    const textsSpy = vi
+      .spyOn(brandMediaMod, "readCmoResearchTextsByFileIds")
+      .mockImplementation(async (_projectId, _within, fileIds) => {
+        const out = new Map<string, string>();
+        for (const id of fileIds) {
+          out.set(
+            id,
+            `## The page's words\n\nDetailed verified product mechanics for ${id} so Jev can verify concrete claims.`,
+          );
+        }
+        return out;
+      });
+
+    try {
+      const sitePages = Array.from({ length: 8 }, (_, i) => ({
+        name: `page-${i}`,
+        url: `https://acme.io/page-${i}`,
+        title: `Page ${i}`,
+        summary: `Overview of page ${i}`,
+        facts: [`Page ${i} handles step ${i}`],
+        desktopFileId: null,
+        phoneFileId: null,
+        noteFileId: `note-file-${i}`,
+        readAt: "2026-11-01T00:00:00Z",
+      }));
+      const facts = cmoBrandFacts(
+        {
+          summary: "Acme software",
+          products: [],
+          offers: [],
+        } as unknown as BrandBrain,
+        undefined,
+        { sitePages },
+      );
+      const calendar = sitePages.map((_, i) =>
+        entry(`e${i}`, {
+          channel: "x",
+          format: "post",
+          pillar: "Lead routing",
+          title: `Feature ${i}`,
+          brief: `Explain how /page-${i} works in practice.`,
+          draft: `Detailed verified product mechanics for note-file-${i} work cleanly.`,
+        }),
+      );
+
+      evaluateWithJev.mockImplementation(
+        async (input: { questions: Record<string, { type: string }> }) => {
+          const answers = new Map();
+          for (const [key, q] of Object.entries(input.questions)) {
+            answers.set(
+              key,
+              q.type === "choice"
+                ? { type: "choice", choice: "p0", probability: 0.95 }
+                : { type: "boolean", value: true, probability: 0.95 },
+            );
+          }
+          return { answers, costUsd: 0.001 };
+        },
+      );
+
+      // cmo-v31 stays strictly unchanged: no Drive reads, no productReference, original facts0 prompt.
+      await advanceCmoMonthReview({
+        sokoBotId: "bot-1",
+        projectId: "proj-1",
+        versionId: "cmo-v31",
+        businessName: "Acme",
+        version: { id: "v-31", monthReview: null },
+        strategy: { pillars: PILLARS, calendar: calendar.slice(0, 2) },
+        voice: null,
+        facts,
+        runs: [],
+        runIdPrefix: "run:",
+        ready: 2,
+        now: NOW,
+        startRewrite: vi.fn(),
+      });
+      expect(textsSpy).not.toHaveBeenCalled();
+      const v31Call = evaluateWithJev.mock.calls[0]?.[0] as {
+        state: { productReference?: Record<string, string> };
+        questions: { facts0: { instructions: string } };
+      };
+      expect(v31Call.state.productReference).toBeUndefined();
+      expect(v31Call.questions.facts0.instructions).not.toContain(
+        "productReference",
+      );
+
+      // cmo-v32 loads all 8 distinct pages across the month (> 6) and grounds Jev batches on them.
+      evaluateWithJev.mockClear();
+      await advanceCmoMonthReview({
+        sokoBotId: "bot-1",
+        projectId: "proj-1",
+        versionId: "cmo-v32",
+        businessName: "Acme",
+        version: { id: "v-32", monthReview: null },
+        strategy: { pillars: PILLARS, calendar },
+        voice: null,
+        facts,
+        runs: [],
+        runIdPrefix: "run:",
+        ready: 8,
+        now: NOW,
+        startRewrite: vi.fn(),
+      });
+      expect(textsSpy).toHaveBeenCalledTimes(1);
+      const requestedIds = textsSpy.mock.calls[0]?.[2] as string[];
+      expect(requestedIds).toHaveLength(8);
+      const seenPaths = new Set<string>();
+      for (const [call] of evaluateWithJev.mock.calls) {
+        const typed = call as {
+          state: { productReference?: Record<string, string> };
+          questions: { facts0: { instructions: string } };
+        };
+        expect(typed.questions.facts0.instructions).toContain(
+          "productReference",
+        );
+        for (const path of Object.keys(typed.state.productReference ?? {})) {
+          seenPaths.add(path);
+        }
+      }
+      expect(seenPaths.size).toBe(8);
+    } finally {
+      jsonSpy.mockRestore();
+      textsSpy.mockRestore();
+    }
+  });
 });

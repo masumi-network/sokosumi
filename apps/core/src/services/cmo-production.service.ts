@@ -785,11 +785,13 @@ async function cmoBotVersionFlags(sokoBotId: string) {
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  const { skills } = getSokoBotVersion(bot?.versionId);
+  const versionId = bot?.versionId ?? null;
+  const { skills } = getSokoBotVersion(versionId);
   return {
+    versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
-    picksPictures: cmoPicksPictures(bot?.versionId),
+    picksPictures: cmoPicksPictures(versionId),
   };
 }
 
@@ -1615,9 +1617,11 @@ export async function advanceCmoProduction(
             readCmoIndustry(cuso.projectId).catch(() => null),
           ])
         : [null, null];
+    const reviewVersionId = (await loadVersionFlags()).versionId;
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
+      versionId: reviewVersionId,
       businessName: cuso.businessName,
       version,
       strategy,

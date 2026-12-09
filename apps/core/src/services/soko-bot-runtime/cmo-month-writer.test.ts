@@ -67,6 +67,8 @@ vi.mock("@/services/brand-brain.service", () => ({
 }));
 vi.mock("@/services/cmo-brand-media.service", () => ({
   listCmoBrandPictures: async () => [{ fileId: "file-home", alt: "Home" }],
+  readCmoResearchJson: async () => null,
+  readCmoResearchTextsByFileIds: async () => new Map(),
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   startCmoProduction: m.startCmoProduction,
@@ -118,6 +120,8 @@ import {
   cmoWriterModelTimeoutMs,
   cmoWriterSystem,
   cmoWrittenChunkSchema,
+  compactSystemSitePageLines,
+  selectWriterIndustryItems,
   writeCmoMonthPieces,
 } from "./cmo-month-writer";
 import { type RuntimeOperations } from "./operations";
@@ -3949,5 +3953,98 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(prompt).toContain(
       "Proven formats working right now on tiktok: split_screen + before_after",
     );
+  });
+
+  it("places ChunkExtras.productContext after skill/GTM/trend, preserves shot IDs when compacting sitePages, and keeps cited industry items beyond 30", () => {
+    const prompt = cmoChunkPrompt(
+      [piece("p1", { channel: "linkedin", format: "post" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        skill: "SKILL_BLOCK",
+        gtmGuidance: "GTM_BLOCK",
+        trendGuidance: "TREND_BLOCK",
+        productContext: "PRODUCT_EXCERPT_BLOCK",
+      },
+    );
+    expect(prompt.indexOf("SKILL_BLOCK")).toBeLessThan(
+      prompt.indexOf("TREND_BLOCK"),
+    );
+    expect(prompt.indexOf("TREND_BLOCK")).toBeLessThan(
+      prompt.indexOf("PRODUCT_EXCERPT_BLOCK"),
+    );
+
+    const verboseSitePages = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `/page-${i}: Summary for page ${i}. Facts: ${"detail ".repeat(45)}. (shot shot-file-${i})`,
+    );
+    const compacted = compactSystemSitePageLines(verboseSitePages, 6_000);
+    // Every page keeps its path, summary, and (shot ...) ID; later pages strip Facts: ...
+    expect(compacted).toHaveLength(40);
+    expect(compacted[0]).toContain("Facts:");
+    expect(compacted[0]).toContain("(shot shot-file-0)");
+    expect(compacted[39]).toContain("/page-39: Summary for page 39.");
+    expect(compacted[39]).toContain("(shot shot-file-39)");
+    expect(compacted[39]).not.toContain("Facts:");
+
+    // cmo-v32 (editorial craft) compacts Facts: beyond 6,000 chars while keeping every shot ID.
+    const v32System = cmoWriterSystem({
+      businessName: "CMO.xyz",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain: null,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      versionSkills: getSokoBotVersion("cmo-v32").skills,
+      sitePages: verboseSitePages,
+    });
+    expect(v32System).toContain("(shot shot-file-39)");
+    expect(v32System).toContain("/page-0: Summary for page 0. Facts:");
+    expect(v32System).not.toContain("/page-39: Summary for page 39. Facts:");
+
+    // cmo-v31 (no editorial craft) leaves sitePages lines untouched.
+    const v31System = cmoWriterSystem({
+      businessName: "CMO.xyz",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain: null,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      versionSkills: getSokoBotVersion("cmo-v31").skills,
+      sitePages: verboseSitePages,
+    });
+    expect(v31System).toContain("/page-39: Summary for page 39. Facts:");
+
+    // Industry item i112 beyond index 30 is always kept when cited in batch sourceIds.
+    const industryItems = Array.from({ length: 120 }, (_, i) => ({
+      id: `i${i + 1}`,
+      point: `Finding ${i + 1}`,
+    }));
+    const selected = selectWriterIndustryItems(industryItems, [
+      piece("p1", { sourceIds: ["i112"] }),
+    ]);
+    expect(selected.map((item) => item.id)).toContain("i112");
+    expect(selected.map((item) => item.id)).toContain("i1");
+    expect(selected.map((item) => item.id)).not.toContain("i111");
+    expect(selected).toHaveLength(31);
   });
 });
