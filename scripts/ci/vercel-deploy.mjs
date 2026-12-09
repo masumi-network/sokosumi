@@ -815,6 +815,17 @@ export async function runPullRequestCommand(options, command) {
     return parsed;
   }
 
+  const windowUntil = process.env.NETWORK_SWITCH_WINDOW_UNTIL;
+  if (windowUntil) {
+    const until = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(windowUntil)
+      ? `until about ${windowUntil.slice(11, 16)} UTC`
+      : "until the switch is finished";
+    await comment(
+      `Previews are paused while the Sokosumi Network switch is in progress, ${until}. Nothing was created or changed for this pull request. Comment \`/deploy\` again after that time.`,
+    );
+    return { kind: "paused" };
+  }
+
   // The old Preprod is frozen: answer, deploy nothing there, and keep any
   // Mainnet part of the command (`mainnet preprod`).
   if (parsed.networks.includes("preprod")) {
@@ -1077,7 +1088,10 @@ function readGithubEvent(env) {
 
 /** The event, tokens, and repository fields every Actions entry point needs. */
 export async function readActionsContext(env = process.env) {
-  requireVercelToken(env);
+  const paused =
+    env.GITHUB_EVENT_NAME === "issue_comment" &&
+    Boolean(env.NETWORK_SWITCH_WINDOW_UNTIL);
+  if (!paused) requireVercelToken(env);
   if (!env.GITHUB_REPOSITORY) {
     throw new Error("GitHub Actions event context is required");
   }
@@ -1088,7 +1102,7 @@ export async function readActionsContext(env = process.env) {
     repoOwner,
     repoName,
     repoId: event.repository.id,
-    vercelToken: env.VERCEL_TOKEN,
+    vercelToken: paused ? undefined : env.VERCEL_TOKEN,
     githubToken: env.GITHUB_TOKEN,
     teamId: env.VERCEL_ORG_ID ?? VERCEL_TEAM_ID,
   };

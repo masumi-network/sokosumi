@@ -14,6 +14,7 @@ export type {
   X402Wallet,
   X402WalletBalance,
 } from "./masumi-payment-x402.js";
+export type { X402OutboundAttempt } from "./masumi-payment-x402-attempts.js";
 export {
   createRegistryClient,
   type RegistryEntry,

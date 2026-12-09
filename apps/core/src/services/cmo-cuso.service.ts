@@ -652,7 +652,13 @@ export const CMO_PAUSED = "Cuso is paused until a CMO plan is paid";
 export async function startCmoTurn(
   cuso: Pick<Cuso, "workspaceId" | "sokoBotId">,
   userId: string,
-  input: { clientTurnId: string; message: string; route: PresetRoute },
+  input: {
+    clientTurnId: string;
+    message: string;
+    route: PresetRoute;
+    /** False for scheduled/automated runs (SEO report, competitor watch, sync finish). */
+    personStarted?: boolean;
+  },
 ): Promise<{ turnId: string }> {
   // The founder pressed the button and sees the refusal there, so the
   // control plane's out-of-credits chat notice would only repeat it.
@@ -684,7 +690,7 @@ export async function startCmoTurn(
     // EVENT delivers the answer to Cuso's shared room.
     source: "EVENT",
     presetRoute: input.route,
-    personStarted: true,
+    personStarted: input.personStarted ?? true,
   });
   return { turnId: started.turnId };
 }

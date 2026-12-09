@@ -1032,7 +1032,7 @@ export const postAgentsByIdJobs = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Hire a listed x402 agent as a Job. User API keys and sessions only; coworkers use POST /tasks/{id}/x402-jobs. Core calls the resource, verifies its 402 against the agent's registered x402 payment source, signs the payment, charges the key owner or the X-Organization-Slug organization, replays the call, and stores the answer on the Job. Nothing is charged when a step before the charge fails. After the charge, the charge stands: a failed paid call is a FAILED Job. Repeating the idempotencyKey returns the same Job.
+ * Hire a listed x402 agent as a Job. User API keys and sessions only; coworkers use POST /tasks/{id}/x402-jobs. Core calls the resource, verifies its 402 against the agent's registered x402 payment source, signs the payment, charges the key owner or the X-Organization-Slug organization, replays the call, and stores the answer on the Job. Nothing is charged when a step before the charge fails. After the charge, the charge stands: a failed paid call is a FAILED Job. Only when the seller never settles the payment is the charge refunded, after the payment authorization expires. Repeating the idempotencyKey returns the same Job.
  */
 export const postAgentsByIdX402Jobs = <ThrowOnError extends boolean = false>(options: Options<PostAgentsByIdX402JobsData, ThrowOnError>): RequestResult<PostAgentsByIdX402JobsResponses, PostAgentsByIdX402JobsErrors, ThrowOnError> => (options.client ?? client).post<PostAgentsByIdX402JobsResponses, PostAgentsByIdX402JobsErrors, ThrowOnError>({
     url: '/agents/{id}/x402-jobs',
@@ -9727,7 +9727,7 @@ export const postTasksByIdX402Payments = <ThrowOnError extends boolean = false>(
 });
 
 /**
- * Hire a listed x402 agent as a Job on this Task. Requires a direct coworker API key or a personal Soko Bot that collaborates on the Task, without X-Context-* headers. Project and workspace Soko Bots are refused. Core calls the resource, verifies its 402 against the agent's registered x402 payment source, signs the payment, charges the Task owner or the Task organization, replays the call, and stores the answer on the Job. Nothing is charged when a step before the charge fails. After the charge, the charge stands: a failed paid call is a FAILED Job. Repeating the idempotencyKey on this Task returns the same Job.
+ * Hire a listed x402 agent as a Job on this Task. Requires a direct coworker API key or a personal Soko Bot that collaborates on the Task, without X-Context-* headers. Project and workspace Soko Bots are refused. Core calls the resource, verifies its 402 against the agent's registered x402 payment source, signs the payment, charges the Task owner or the Task organization, replays the call, and stores the answer on the Job. Nothing is charged when a step before the charge fails. After the charge, the charge stands: a failed paid call is a FAILED Job. Only when the seller never settles the payment is the charge refunded, after the payment authorization expires. Repeating the idempotencyKey on this Task returns the same Job.
  */
 export const postTasksByIdX402Jobs = <ThrowOnError extends boolean = false>(options: Options<PostTasksByIdX402JobsData, ThrowOnError>): RequestResult<PostTasksByIdX402JobsResponses, PostTasksByIdX402JobsErrors, ThrowOnError> => (options.client ?? client).post<PostTasksByIdX402JobsResponses, PostTasksByIdX402JobsErrors, ThrowOnError>({
     url: '/tasks/{id}/x402-jobs',

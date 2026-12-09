@@ -186,7 +186,7 @@ it("production modules resolve without reaching restricted client candidates", (
 
 const DEPLOY_TOOLING_PREFIX = "packages/database/scripts/network-deploy/";
 
-function findReachedDeployTooling(
+function findDeployToolingCrossings(
   inventory: Pick<
     ReturnType<typeof inventoryCandidateImports>,
     "roots" | "edges"
@@ -216,8 +216,14 @@ function findReachedDeployTooling(
     }
   }
 
-  return [...reached]
-    .filter((file) => file.startsWith(DEPLOY_TOOLING_PREFIX))
+  return inventory.edges
+    .filter(
+      ({ from, to }) =>
+        reached.has(from) &&
+        !from.startsWith(DEPLOY_TOOLING_PREFIX) &&
+        to.startsWith(DEPLOY_TOOLING_PREFIX),
+    )
+    .map(({ from, to }) => `${from} -> ${to}`)
     .sort();
 }
 
@@ -283,13 +289,13 @@ function deployToolingFixture(files: Record<string, string>) {
   return dir;
 }
 
-// Test R: every crossing from live code into the deploy tooling, reviewed one
-// by one, sorted. The reached files and the package scripts must equal these
+// Every import crossing from live code into the deploy tooling, reviewed one
+// by one, sorted. The importer -> target pairs and package scripts must equal these
 // lists exactly, so an unlisted crossing and an entry nothing uses both fail.
-const ALLOWED_REACHED_DEPLOY_TOOLING: string[] = [];
+const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [];
 const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [];
 
-it("live code reaches the deploy tooling only through the listed crossings", () => {
+it("pins deploy tooling imports and package scripts to their exact lists", () => {
   const inventory = inventoryCandidateImports(
     ROOT,
     execFileSync("git", ["ls-files", "-z"], {
@@ -308,8 +314,8 @@ it("live code reaches the deploy tooling only through the listed crossings", () 
     expect(inventory.roots).toContain(entry);
   }
   expect(inventory.roots.some((file) => file.startsWith("apps/"))).toBe(true);
-  expect(findReachedDeployTooling(inventory)).toEqual(
-    ALLOWED_REACHED_DEPLOY_TOOLING,
+  expect(findDeployToolingCrossings(inventory)).toEqual(
+    ALLOWED_DEPLOY_TOOLING_CROSSINGS,
   );
 
   const { packageJsonCount, refs } = findDeployToolingScripts(ROOT);
@@ -319,9 +325,9 @@ it("live code reaches the deploy tooling only through the listed crossings", () 
 
 it("flags imports, re-exports, literal dynamic imports, and package scripts targeting deploy tooling", () => {
   const cleanDir = deployToolingFixture({});
-  expect(findReachedDeployTooling(inventoryCandidateImports(cleanDir))).toEqual(
-    [],
-  );
+  expect(
+    findDeployToolingCrossings(inventoryCandidateImports(cleanDir)),
+  ).toEqual([]);
   expect(findDeployToolingScripts(cleanDir).refs).toEqual([]);
 
   for (const source of [
@@ -332,9 +338,30 @@ it("flags imports, re-exports, literal dynamic imports, and package scripts targ
     const dir = deployToolingFixture({
       "packages/database/scripts/generate-client-candidates.ts": source,
     });
-    expect(findReachedDeployTooling(inventoryCandidateImports(dir))).toEqual([
-      "packages/database/scripts/network-deploy/legacy.ts",
+    expect(findDeployToolingCrossings(inventoryCandidateImports(dir))).toEqual([
+      "packages/database/scripts/generate-client-candidates.ts -> packages/database/scripts/network-deploy/legacy.ts",
     ]);
+  }
+
+  const firstImporter = "packages/database/scripts/migrate-deploy.ts";
+  const secondImporter = "apps/core/src/index.ts";
+  const target = "packages/database/scripts/network-deploy/child.ts";
+  for (const second of [false, true]) {
+    const dir = deployToolingFixture({
+      [firstImporter]: 'import "./network-deploy/child.js";\n',
+      ...(second
+        ? {
+            [secondImporter]:
+              'import "../../../packages/database/scripts/network-deploy/child.js";\n',
+          }
+        : {}),
+    });
+    expect(findDeployToolingCrossings(inventoryCandidateImports(dir))).toEqual(
+      [
+        `${firstImporter} -> ${target}`,
+        ...(second ? [`${secondImporter} -> ${target}`] : []),
+      ].sort(),
+    );
   }
 
   const scriptDir = deployToolingFixture({

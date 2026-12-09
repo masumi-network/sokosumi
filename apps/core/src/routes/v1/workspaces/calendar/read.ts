@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { TaskStatus } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedType } from "@sokosumi/database/sql-tables";
+import pLimit from "p-limit";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { badRequest, notFound } from "@/helpers/error";
@@ -59,6 +60,21 @@ import {
   scheduledNewsletterIssueWhere,
   scheduledSocialPostWhere,
 } from "./social-post-range.js";
+
+/** Max Calendar layers read at once per request, to keep pool.max=10 uncrowded under concurrent opens. */
+const CALENDAR_LAYER_CONCURRENCY = 4;
+
+/** Longest-pole layers start first so smaller 1-query layers fill freed slots behind them. */
+const LAYER_PRIORITY: Record<CalendarType, number> = {
+  social: 0,
+  marketing: 1,
+  sokoBot: 2,
+  meetings: 3,
+  tasks: 4,
+  newsletter: 5,
+  leave: 6,
+  contacts: 7,
+};
 
 const READERS: Record<CalendarType, CalendarReader> = {
   tasks: readTasks,
@@ -336,18 +352,25 @@ export async function readWorkspaceCalendar(
     throw notFound("Calendar source not found");
   }
 
-  const results = await Promise.all(
-    types.flatMap((type) => {
+  const limitLayer = pLimit(CALENDAR_LAYER_CONCURRENCY);
+  const activeTypes = types
+    .flatMap((type) => {
       const position = cursor ? cursor.positions[type] : null;
-      if (position === undefined) return [];
-      return READERS[type]({
-        workspaceId,
-        userId,
-        query: { ...query, cursor: position },
-        options,
-        countTotal: !cursor,
-      }).then((result) => ({ type, position, ...result }));
-    }),
+      return position === undefined ? [] : [{ type, position }];
+    })
+    .sort((a, b) => LAYER_PRIORITY[a.type] - LAYER_PRIORITY[b.type]);
+  const results = await Promise.all(
+    activeTypes.map(({ type, position }) =>
+      limitLayer(() =>
+        READERS[type]({
+          workspaceId,
+          userId,
+          query: { ...query, cursor: position },
+          options,
+          countTotal: !cursor,
+        }).then((result) => ({ type, position, ...result })),
+      ),
+    ),
   );
   const merged = results
     .flatMap(({ type, items }) => items.map((item) => ({ type, item })))
@@ -367,8 +390,11 @@ export async function readWorkspaceCalendar(
       last: { id: item.id, scheduledAt: item.scheduledAt },
     });
   }
+  const resultsByType = new Map(results.map((result) => [result.type, result]));
   const positions: CalendarRangeCursor["positions"] = {};
-  for (const result of results) {
+  for (const type of types) {
+    const result = resultsByType.get(type);
+    if (!result) continue;
     const read = consumed.get(result.type);
     if (result.hasMore || result.items.length > (read?.count ?? 0)) {
       positions[result.type] = read?.last ?? result.position;

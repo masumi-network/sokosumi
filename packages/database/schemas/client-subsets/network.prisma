@@ -505,7 +505,15 @@ model Job {
 
   /// The caller's idempotency key of an X402 hire, scoped to its payer:
   /// `task:<taskId>:<key>`, `org:<orgId>:<key>` or `user:<userId>:<key>`.
-  x402IdempotencyKey String? @unique @db.VarChar(300)
+  x402IdempotencyKey   String?  @unique @db.VarChar(300)
+  /// The payment node's attempt id of an X402 hire's signed payment.
+  x402AttemptId        String?  @unique @db.VarChar(100)
+  /// When the node reported that payment as never settled (its
+  /// authorization expired unused); the Job's debit was refunded then.
+  x402UnsettledAt      DateTime?
+  /// The tx hash the seller reported in its `payment-response` header. A
+  /// hint for support only: it never triggers or blocks a refund.
+  x402SettlementTxHash String?  @db.VarChar(66)
 
   name String?
 

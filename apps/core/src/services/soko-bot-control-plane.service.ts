@@ -3676,6 +3676,7 @@ export class SokoBotControlPlane {
     const isLabRun = clientTurnId.startsWith("lab:");
     const unpromptedWork =
       !isLabRun &&
+      !input.personStarted &&
       (input.chat?.askedByBot === true ||
         input.source === "SCHEDULE" ||
         input.source === "EVENT" ||

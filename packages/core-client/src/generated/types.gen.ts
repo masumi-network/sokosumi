@@ -3654,7 +3654,7 @@ export type X402JobHire = {
      */
     quotedCredits: number;
     /**
-     * The credits this hire charged. 0 where no credits apply.
+     * The credits this hire charged. 0 where no credits apply. On a repeat: 0 once the charge was refunded.
      */
     chargedCredits: number;
     /**
@@ -32776,7 +32776,7 @@ export type PostAgentsByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;
@@ -125837,7 +125837,7 @@ export type PostTasksByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;

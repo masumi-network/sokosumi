@@ -2634,4 +2634,43 @@ describe("connected-only production and parked placeholders", () => {
       "brief: Show how fragile off-chain hosts break NFT artwork after minting.",
     );
   });
+
+  it("treats NEEDS_APPROVAL, FAILED, and MISSED connected posts as ready instead of launching doomed cron runs", () => {
+    const connected = new Set(["linkedin"]);
+    for (const socialPostStatus of [
+      "NEEDS_APPROVAL",
+      "FAILED",
+      "MISSED",
+    ] as const) {
+      expect(
+        cmoPieceReady(
+          {
+            ...piece({
+              channel: "linkedin",
+              format: "post",
+              status: "draft",
+              draft: "Written caption.",
+            }),
+            socialPostStatus,
+          },
+          connected,
+        ),
+      ).toBe(true);
+    }
+    // Plain unscheduled DRAFT on a connected network still waits to be scheduled.
+    expect(
+      cmoPieceReady(
+        {
+          ...piece({
+            channel: "linkedin",
+            format: "post",
+            status: "draft",
+            draft: "Written caption.",
+          }),
+          socialPostStatus: "DRAFT",
+        },
+        connected,
+      ),
+    ).toBe(false);
+  });
 });

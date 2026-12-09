@@ -22,7 +22,10 @@ import {
 } from "./__tests__/__fixtures__/cursor-keys.js";
 import {
   interruptionCauses,
+  lockTableRows,
   pidOf,
+  type RecordedLockObservation,
+  samplerPolled,
   until,
 } from "./__tests__/__fixtures__/interruptions.js";
 import {
@@ -1946,6 +1949,7 @@ describe.skipIf(!databaseUrl)(
           "rollback-report.md",
           "catalog.rollback.json",
           "metrics.rollback.json",
+          "locks.rollback.json",
         ])
           await rm(join(output, database, file), { force: true });
       }
@@ -2478,7 +2482,20 @@ describe.skipIf(!databaseUrl)(
       expect(await report(database, "rollback-report.2.md")).toContain(
         "## Way back: PASS",
       );
+      expect(await report(database, "rollback-report.2.md")).toContain(
+        "`locks.rollback.2.json`",
+      );
       expect(await report(database)).toBe(text);
+      expect(
+        Array.isArray(
+          JSON.parse(await report(database, "locks.rollback.json")),
+        ),
+      ).toBe(true);
+      expect(
+        Array.isArray(
+          JSON.parse(await report(database, "locks.rollback.2.json")),
+        ),
+      ).toBe(true);
     }, 30_000);
 
     it.each(["gate enforced", "gate skipped"] as const)(
@@ -3019,5 +3036,31 @@ describe.skipIf(!databaseUrl)(
         ).toMatchObject({ state: "pending", record: { runId } });
       },
     );
+
+    it("writes all rollback lock observations to locks.rollback.json and names it in the report", async () => {
+      const { database } = await moved("lock_evidence");
+      const run = before("Commit", () => samplerPolled(admin, database));
+      expect(await execute("rollback", database, run.runMove)).toBe(0);
+      const text = await report(database);
+      expect(text).toMatch(
+        /Lock window \(Lock split layout to Commit\): [\d.]+ s\./,
+      );
+      const lockSection = text
+        .split("## Longest observed locks")[1]
+        ?.split("\n## ")[0];
+      expect(lockSection).toContain("`locks.rollback.json`");
+      const tableRows = lockTableRows(text);
+      expect(tableRows).toHaveLength(10);
+      expect(tableRows.some(([, mode]) => mode === "AccessExclusiveLock")).toBe(
+        true,
+      );
+      const rawLocks = await report(database, "locks.rollback.json");
+      expect(rawLocks).not.toContain(ownerPassword);
+      expect(rawLocks).not.toContain(base.password);
+      expect(rawLocks).not.toContain("fixture@example.invalid");
+      const locks = JSON.parse(rawLocks) as RecordedLockObservation[];
+      expect(Array.isArray(locks)).toBe(true);
+      expect(locks.length).toBeGreaterThan(tableRows.length);
+    });
   },
 );
