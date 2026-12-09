@@ -2665,6 +2665,7 @@ model SokoBot {
   eventInbox           SokoBotEventInbox[]      @relation("EventInboxBot")
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
+  cusoEmailThreads     CusoEmailThread[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
@@ -4695,6 +4696,7 @@ model ChatRoom {
   sharedSokoBot    SokoBot?                  @relation("SokoBotSharedRoom")
   messageSignals   ChatMessageSignal[]
   teamStandups     TeamStandup[]
+  cusoEmailThreads CusoEmailThread[]
 
   // The Channel/Direct slug and directKey CHECKs live in SQL migrations only:
   // Prisma cannot express CHECK constraints.
@@ -4867,6 +4869,8 @@ model ChatRoomMessage {
   saves                ChatRoomSavedMessage[]
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
+  cusoEmailThreadRoots CusoEmailThread[]         @relation("CusoEmailThreadRoot")
+  cusoEmailMessages    CusoEmailMessage[]        @relation("CusoEmailMessageChat")
   signal               ChatMessageSignal?
 
   // DB uniqueness is the safety net for concurrent stream POSTs (Redis lock is
