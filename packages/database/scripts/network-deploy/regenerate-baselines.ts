@@ -6,6 +6,7 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -177,6 +178,7 @@ export async function regenerateBaselines(
       `${legacyCount} legacy migrations became 2 histories named ${name} in ${baselineDirectory}`,
     );
   } finally {
+    await rmdir(target).catch(() => {});
     if (!keepWork) await rm(work, { recursive: true, force: true });
     await fixture?.close();
   }
