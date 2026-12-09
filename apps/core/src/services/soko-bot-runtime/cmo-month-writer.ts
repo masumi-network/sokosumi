@@ -198,15 +198,17 @@ const VOLUME_CHANNEL_ROLES = new Set(["supporting", "syndicated", "side"]);
 
 /**
  * Resolves the model, reasoning effort, and per-chunk timeout for
- * `write_month_pieces`. Frozen shipped versions keep `version.model` at `low`;
- * versions opted into `strongPostWriter: true` (with `strongModel`) run
+ * `write_month_pieces`. Versions with a dedicated `postWriterModel` (e.g.
+ * `deepseek/deepseek-v4.1-flash` on `cmo-v32+`) use it across all channels;
+ * frozen shipped versions keep `version.model` at `low`; versions opted into
+ * `strongPostWriter: true` (with `strongModel`) without `postWriterModel` run
  * primary/unspecified channel chunks on `version.strongModel` at `medium` and
  * route supporting/syndicated volume channels to `version.model` at `low`.
  */
 export function cmoWriterModelConfig(
   version: Pick<
     SokoBotVersion,
-    "model" | "strongModel" | "profile" | "strongPostWriter"
+    "model" | "strongModel" | "profile" | "strongPostWriter" | "postWriterModel"
   >,
   channelRole?: string | null,
 ): {
@@ -214,6 +216,13 @@ export function cmoWriterModelConfig(
   reasoningEffort: "low" | "medium";
   chunkTimeoutMs: number;
 } {
+  if (version.profile === "cmo" && version.postWriterModel) {
+    return {
+      modelId: version.postWriterModel,
+      reasoningEffort: "low",
+      chunkTimeoutMs: STRONG_MODEL_TIMEOUT_MS,
+    };
+  }
   const normalizedRole = channelRole?.trim().toLowerCase() ?? "";
   if (
     version.profile === "cmo" &&
@@ -869,6 +878,9 @@ async function writeChunk(
     ...request,
     // Frozen versions run low (3-piece chunks reasoned up to 10,500 tokens at
     // default on Luna); opted-in strongPostWriter versions run medium on Sol.
+    // Kept unconditional so `evals:local --plan`'s Luna stand-in for non-OpenAI
+    // postWriterModel still receives `low`; non-OpenAI Gateway providers ignore
+    // `providerOptions.openai`.
     providerOptions: {
       ...request.providerOptions,
       openai: { reasoningEffort: options.reasoningEffort },
