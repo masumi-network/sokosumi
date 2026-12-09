@@ -42,6 +42,18 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 
 - Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → `prisma migrate deploy` after a successful app build). Ensure pending migrations are committed before deploying Core.
 
+**Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md)). All optional; while any is unset, Cuso neither reads nor sends email.
+
+- `RESEND_INBOUND_WEBHOOK_SECRET` — signing secret (`whsec_…`) of the Resend `email.received` webhook. Separate from `RESEND_NEWSLETTER_WEBHOOK_SECRET`.
+- `CUSO_EMAIL_FROM` — the bare address Cuso sends from: `cuso@cmo.xyz` in production. Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
+- `CUSO_EMAIL_REPLY_DOMAIN` — the Resend receiving domain for replies: `reply.cmo.xyz` in production. Outbound mail sets `Reply-To: cuso+<threadId>.<hmac>@<this domain>`.
+- `CUSO_EMAIL_REPLY_SECRET` — HMAC key for that Reply-To token, at least 32 characters (`openssl rand -hex 32`).
+
+**Operations:**
+
+- Production DNS: Google Workspace stays the MX of `cmo.xyz`; `reply.cmo.xyz` has Resend's MX, and a Workspace routing rule forwards `cuso@cmo.xyz` to `cuso@reply.cmo.xyz`. Outbound mail passes DMARC through Resend's DKIM on `cmo.xyz` (`resend._domainkey.cmo.xyz`), not SPF.
+- Previews and local Core never use the production pair. Give them their own receiving address or domain, webhook and secrets, or leave the variables unset.
+
 ## App-Specific Commands
 
 | Command                                                 | Purpose                                                                                                                                                                      |
