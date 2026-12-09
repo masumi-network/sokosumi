@@ -9,7 +9,6 @@ import type { PrismaRaw } from "@sokosumi/database/client";
 
 import { getCalendarSourceId } from "@/helpers/calendar-source";
 import { toLocalDateKey } from "@/helpers/task-schedule";
-import prisma from "@/lib/db/prisma";
 import type {
   CalendarType,
   calendarPersonSchema,
@@ -74,19 +73,6 @@ export function calendarPerson(
   return user
     ? { id: user.id, name: user.name, image: user.image ?? null }
     : null;
-}
-
-/** The users behind ids a row keeps without a relation, in one query. */
-export async function usersById(
-  ids: readonly (string | null | undefined)[],
-): Promise<Map<string, CalendarPerson>> {
-  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  if (wanted.length === 0) return new Map();
-  const users = await prisma.user.findMany({
-    where: { id: { in: wanted } },
-    select: { id: true, name: true, image: true },
-  });
-  return new Map(users.map((user) => [user.id, calendarPerson(user)!]));
 }
 
 /**
