@@ -18,6 +18,7 @@ export type { X402OutboundAttempt } from "./masumi-payment-x402-attempts.js";
 export {
   createRegistryClient,
   type RegistryEntry,
+  type RegistryEntrySpec,
 } from "./masumi-registry.client.js";
 export type { PostPurchaseResponses } from "./openapi/generated/payment/index.js";
 export type { PostRegistryDiffResponse } from "./openapi/generated/registry/index.js";
