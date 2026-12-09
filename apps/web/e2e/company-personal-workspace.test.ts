@@ -42,10 +42,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         bot: "Pip",
         lastName: `company ${name}`,
       });
-      const back = page.getByRole("link", { name: "Back to chats" });
-      if (await back.isVisible()) await back.click();
-      const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-      if (await showSidebar.isVisible()) await showSidebar.click();
+      if (name === "phone") {
+        // A phone's chat room hides the tab bar and the sidebar; the
+        // sidebar opens from the Chats list's header.
+        await page.getByRole("link", { name: "Back to chats" }).click();
+        await page.getByRole("button", { name: "Show sidebar" }).click();
+      }
       await page
         .getByRole("navigation", { name: "Main navigation" })
         .getByRole("button", { name: "Company" })
