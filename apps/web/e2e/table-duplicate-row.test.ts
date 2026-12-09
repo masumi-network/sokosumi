@@ -135,6 +135,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
             (cell) => cell.textContent?.trim() === "Wool scarf",
           ).length === 2,
       );
+      // Keys go to the grid: click the copy first, as a person would.
+      await page.getByText("Wool scarf", { exact: true }).nth(1).click();
       await page.keyboard.press("ControlOrMeta+Z");
       await page.waitForFunction(
         () =>
