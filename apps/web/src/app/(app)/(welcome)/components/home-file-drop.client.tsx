@@ -82,7 +82,8 @@ export function HomeFileDrop({
   // The control that replaced the focused one, so keyboard focus follows.
   const [focus, setFocus] = useState<"saved" | "choose" | null>(null);
   const store = driveStoreForActiveWorkspace(organizationId);
-  useFocusWhen(savedRef, focus === "saved");
+  // Again when Check again finds the file: its focused button is replaced.
+  useFocusWhen(savedRef, focus === "saved", { resetKey: file?.resourceId });
   useFocusWhen(chooseRef, focus === "choose");
 
   async function bring(picked: File | undefined) {
@@ -111,7 +112,11 @@ export function HomeFileDrop({
 
   async function checkAgain(saved: DroppedFile) {
     const resourceId = await findResourceId(store, saved.name, saved.pathname);
-    if (resourceId) setFile({ ...saved, resourceId });
+    // Only onto the same card: it may have been dismissed or replaced since.
+    if (resourceId)
+      setFile((current) =>
+        current === saved ? { ...saved, resourceId } : current,
+      );
   }
 
   function handleDrop(event: DragEvent) {
@@ -124,7 +129,7 @@ export function HomeFileDrop({
     <section aria-labelledby={headingId} data-testid="home-file-drop">
       <h2
         id={headingId}
-        className="text-foreground px-3 pb-2 text-sm font-medium"
+        className="text-muted-foreground px-4 pb-2 text-xs font-medium"
       >
         {t("title")}
       </h2>
@@ -149,7 +154,7 @@ export function HomeFileDrop({
           onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
           className={cn(
-            "border-border flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 transition-colors sm:flex-row sm:items-center",
+            "border-border bg-background flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 transition-colors sm:flex-row sm:items-center",
             dragging && "bg-muted",
           )}
         >
@@ -178,7 +183,7 @@ export function HomeFileDrop({
           />
         </div>
       )}
-      <p role="status" className={cn("px-3 pt-2 text-sm", !error && "sr-only")}>
+      <p role="status" className={cn("px-4 pt-2 text-sm", !error && "sr-only")}>
         {error ?? (file ? t("savedNamed", { name: file.name }) : "")}
       </p>
     </section>
@@ -235,7 +240,7 @@ function SavedFile({
       return (
         <TableCreateDialog
           // Labelled on phones too: it is the card's main action.
-          attachment
+          labelled
           workspaceId={organizationId}
           sourceFile={{
             url: contentUrl({ resourceId, store }),
@@ -267,7 +272,7 @@ function SavedFile({
       tabIndex={-1}
       data-testid="home-file-saved"
       aria-label={t("savedNamed", { name: file.name })}
-      className="border-border focus-visible:ring-ring flex flex-col gap-3 rounded-lg border p-4 outline-none focus-visible:ring-2"
+      className="border-border bg-background focus-visible:ring-ring flex flex-col gap-3 rounded-lg border p-4 outline-none focus-visible:ring-2"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden className="size-8 shrink-0">
@@ -280,9 +285,7 @@ function SavedFile({
           <span className="text-muted-foreground text-sm">{t("saved")}</span>
         </span>
       </div>
-      <p className="text-sm text-pretty">
-        {resourceId || kind === "recording" ? t(`can.${kind}`) : t("indexing")}
-      </p>
+      {/* A recording's Transcript panel says what Transcribe does itself. */}
       {kind === "recording" ? (
         <DriveMakeTranscript
           pathname={file.pathname}
@@ -291,7 +294,11 @@ function SavedFile({
           sizeBytes={file.sizeBytes}
           store={store}
         />
-      ) : null}
+      ) : (
+        <p className="text-sm text-pretty">
+          {resourceId ? t(`can.${kind}`) : t("indexing")}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {action()}
         <Button asChild variant="outline" size="sm">

@@ -113,13 +113,27 @@ interface CsvFileCopy {
  * The file viewer's trigger, shaped like its other header buttons: icon on
  * phones, label from sm. Beside a chat attachment it is a quiet labelled
  * action instead: no border or fill until hovered, so the file stays the
- * subject. Radix passes the trigger's props and ref through.
+ * subject. Where it is the surface's main action (Home's Bring a file card),
+ * it is the bordered default button, labelled at every width. Radix passes
+ * the trigger's props and ref through.
  */
 function OpenAsTableButton({
   label,
   attachment,
+  labelled,
   ...props
-}: ComponentProps<typeof Button> & { label: string; attachment?: boolean }) {
+}: ComponentProps<typeof Button> & {
+  label: string;
+  attachment?: boolean;
+  labelled?: boolean;
+}) {
+  if (labelled)
+    return (
+      <Button size="sm" {...props}>
+        <Table className="size-3.5" aria-hidden />
+        {label}
+      </Button>
+    );
   if (attachment)
     return (
       <Button
@@ -190,6 +204,7 @@ export function TableCreateDialog({
   workspaceId,
   sourceFile,
   attachment,
+  labelled,
 }: {
   workspaceId: string | null;
   /**
@@ -200,6 +215,8 @@ export function TableCreateDialog({
   sourceFile?: { url: string; name: string; kind?: "csv" | "xlsx" };
   /** The trigger sits beside a chat attachment: quiet, and labelled on phones too. */
   attachment?: boolean;
+  /** The trigger is its surface's main action: bordered, and labelled on phones too. */
+  labelled?: boolean;
 }) {
   const t = useTranslations("App.Tables");
   const router = useRouter();
@@ -401,7 +418,11 @@ export function TableCreateDialog({
     <Dialog open={open} onOpenChange={(value) => void handleOpenChange(value)}>
       <DialogTrigger asChild>
         {sourceFile ? (
-          <OpenAsTableButton label={t("openAsTable")} attachment={attachment} />
+          <OpenAsTableButton
+            label={t("openAsTable")}
+            attachment={attachment}
+            labelled={labelled}
+          />
         ) : (
           /* The Files toolbar states the house rule for this row: 32px
         controls, and the view's own create action is the solid one. */

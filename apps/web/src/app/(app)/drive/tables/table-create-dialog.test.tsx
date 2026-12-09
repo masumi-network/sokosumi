@@ -68,6 +68,24 @@ describe("TableCreateDialog from a Files CSV", () => {
     vi.clearAllMocks();
   });
 
+  it("shows a bordered, labelled trigger where it is the main action", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TableCreateDialog
+          labelled
+          workspaceId={null}
+          sourceFile={{ url: URL, name: "shops.csv", kind: "csv" }}
+        />
+      </QueryClientProvider>,
+    );
+    const trigger = screen.getByRole("button", { name: "openAsTable" });
+    // Its label is text at every width, not an icon with an aria-label.
+    expect(trigger.getAttribute("aria-label")).toBeNull();
+    expect(trigger.textContent).toBe("openAsTable");
+    expect(trigger.className).toContain("border-border");
+    expect(trigger.className).not.toContain("text-muted-foreground");
+  });
+
   it("opens with the file's columns, preview and name, then creates the Table", async () => {
     const fetch = openFromFiles(new Response("Name,Zip\nAda,007\n"));
 

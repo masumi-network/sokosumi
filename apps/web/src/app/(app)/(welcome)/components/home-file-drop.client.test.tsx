@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -32,17 +33,17 @@ vi.mock("@/app/drive/tables/table-create-dialog", () => ({
   TableCreateDialog: ({
     sourceFile,
     workspaceId,
-    attachment,
+    labelled,
   }: {
     sourceFile: { url: string; name: string; kind: string };
     workspaceId: string | null;
-    attachment?: boolean;
+    labelled?: boolean;
   }) => (
     <button
       type="button"
       data-url={sourceFile.url}
       data-ws={workspaceId}
-      data-labelled={String(Boolean(attachment))}
+      data-labelled={String(Boolean(labelled))}
     >
       table {sourceFile.kind}
     </button>
@@ -168,6 +169,8 @@ describe("HomeFileDrop", () => {
 
     await screen.findByRole("button", { name: "transcribe me/call.m4a" });
     expect(screen.queryByRole("button", { name: "open" })).toBeNull();
+    // The Transcript panel says what Transcribe does; the card does not repeat it.
+    expect(screen.queryByText("can.recording")).toBeNull();
   });
 
   it("moves focus to the saved file, and back to Choose a file on Bring another file", async () => {
@@ -228,5 +231,54 @@ describe("HomeFileDrop", () => {
     ]);
     fireEvent.click(screen.getByRole("button", { name: "checkAgain" }));
     await screen.findByRole("button", { name: "open" });
+  });
+
+  it("drops a late Check again answer once the card was dismissed", async () => {
+    uploadDriveFile.mockResolvedValue({
+      pathname: "me/deck.pdf",
+      fileUrl: null,
+    });
+    listDriveItems.mockResolvedValueOnce([]);
+    renderDrop();
+    drop(new File(["x"], "deck.pdf", { type: "application/pdf" }));
+    await screen.findByText("indexing");
+
+    let answer: (items: unknown[]) => void = () => {};
+    listDriveItems.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "checkAgain" }));
+    fireEvent.click(screen.getByRole("button", { name: "another" }));
+    await act(async () => {
+      answer([{ type: "file", pathname: "me/deck.pdf", resourceId: "f9" }]);
+    });
+
+    expect(screen.getByText("hint")).toBeTruthy();
+    expect(screen.queryByText("deck.pdf")).toBeNull();
+  });
+
+  it("keeps keyboard focus on the saved file when Check again finds it", async () => {
+    uploadDriveFile.mockResolvedValue({
+      pathname: "me/deck.pdf",
+      fileUrl: null,
+    });
+    listDriveItems.mockResolvedValueOnce([]);
+    renderDrop();
+    drop(new File(["x"], "deck.pdf", { type: "application/pdf" }));
+    const check = await screen.findByRole("button", { name: "checkAgain" });
+    check.focus();
+
+    listDriveItems.mockResolvedValueOnce([
+      { type: "file", pathname: "me/deck.pdf", resourceId: "f9" },
+    ]);
+    fireEvent.click(check);
+    await screen.findByRole("button", { name: "open" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("home-file-saved"),
+      ),
+    );
   });
 });
