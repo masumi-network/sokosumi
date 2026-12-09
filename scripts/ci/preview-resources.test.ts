@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { format } from "node:util";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { admitDestination } from "../../packages/database/scripts/network-rehearsal/destination.ts";
 import {
@@ -19,6 +20,7 @@ import {
 import {
   PLACED_PREVIEW_CORE_FAILURE_HINT,
   preparePreviewResources,
+  previewNeonConfigs,
   vercelRequest,
 } from "./preview-resources.ts";
 import { deployTargets, runPreviewDeployComment } from "./vercel-deploy.mjs";
@@ -1231,6 +1233,21 @@ describe("placed preview copies", () => {
       .map(({ url, method, body }) => [method, String(url), body]);
   }
 
+  function captureConsole() {
+    const output: string[] = [];
+    const spies = (["log", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        output.push(format(...args));
+      }),
+    );
+    return {
+      output,
+      restore() {
+        for (const spy of spies) spy.mockRestore();
+      },
+    };
+  }
+
   for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
     test(`unplaced: every request the placement step adds is the read and none is a write (${command})`, async () => {
       const unplaced = deployRun(command, { placed: false });
@@ -1550,30 +1567,68 @@ describe("placed preview copies", () => {
     assert.match(run.posted[0], /Preview deploy failed: Placement read failed/);
   });
 
-  test("the placement read sets a 30-second timeout, refuses redirects, sends only the four headers, and fails closed on timeout", async () => {
+  test("the placement read sets a 30-second timeout on direct and job paths, refuses redirects, sends only the four headers, and fails closed on timeout", async () => {
+    const expectedHeaders = {
+      "content-type": "application/json",
+      "neon-array-mode": "false",
+      "neon-connection-string": PREVIEW_DIRECT_URL,
+      "neon-raw-text-output": "false",
+    };
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
-    let capturedInit: RequestInit | undefined;
-    const placed = await branchPlaced(PREVIEW_DIRECT_URL, {
-      fetchImpl: async (_input, init) => {
-        capturedInit = init;
-        return Response.json({ rows: [{ placed: true }] });
-      },
-    });
-    assert.equal(placed, true);
-    assert.ok(timeoutSpy.mock.calls.length > 0);
-    assert.equal(timeoutSpy.mock.calls[0][0], 30_000);
-    assert.equal(capturedInit?.signal, timeoutSpy.mock.results[0].value);
-    assert.equal(capturedInit?.redirect, "error");
-    assert.deepEqual(
-      Object.fromEntries(new Headers(capturedInit?.headers).entries()),
-      {
-        "content-type": "application/json",
-        "neon-array-mode": "false",
-        "neon-connection-string": PREVIEW_DIRECT_URL,
-        "neon-raw-text-output": "false",
-      },
-    );
-    timeoutSpy.mockRestore();
+    try {
+      let directInit: RequestInit | undefined;
+      const directPlaced = await branchPlaced(PREVIEW_DIRECT_URL, {
+        fetchImpl: async (_input, init) => {
+          directInit = init;
+          return Response.json({ rows: [{ placed: true }] });
+        },
+      });
+      assert.equal(directPlaced, true);
+      assert.ok(directInit?.signal instanceof AbortSignal);
+      const directSignalIndex = timeoutSpy.mock.results.findIndex(
+        (result) =>
+          result.type === "return" && result.value === directInit?.signal,
+      );
+      assert.ok(directSignalIndex >= 0);
+      assert.equal(timeoutSpy.mock.calls[directSignalIndex][0], 30_000);
+      assert.equal(directInit?.redirect, "error");
+      assert.deepEqual(
+        Object.fromEntries(new Headers(directInit?.headers).entries()),
+        expectedHeaders,
+      );
+
+      timeoutSpy.mockClear();
+      let jobInit: RequestInit | undefined;
+      const [{ config }] = previewNeonConfigs(
+        {
+          neonEnv: {
+            NEON_API_KEY: "neon-key",
+            NEON_PREVIEW_PROJECT_ID_MAINNET: "neon-mainnet",
+          },
+          neonFetchImpl: async (_input, init) => {
+            jobInit = init;
+            return Response.json({ rows: [{ placed: true }] });
+          },
+        },
+        ["mainnet"],
+      );
+      const jobPlaced = await branchPlaced(PREVIEW_DIRECT_URL, config);
+      assert.equal(jobPlaced, true);
+      assert.ok(jobInit?.signal instanceof AbortSignal);
+      const jobSignalIndex = timeoutSpy.mock.results.findIndex(
+        (result) =>
+          result.type === "return" && result.value === jobInit?.signal,
+      );
+      assert.ok(jobSignalIndex >= 0);
+      assert.equal(timeoutSpy.mock.calls[jobSignalIndex][0], 30_000);
+      assert.equal(jobInit?.redirect, "error");
+      assert.deepEqual(
+        Object.fromEntries(new Headers(jobInit?.headers).entries()),
+        expectedHeaders,
+      );
+    } finally {
+      timeoutSpy.mockRestore();
+    }
 
     const timedOut = deployRun("/deploy", {
       sqlHandler: (_url, init) => {
@@ -1696,7 +1751,7 @@ describe("placed preview copies", () => {
   });
 
   for (const command of ["/deploy", "/reset-db"]) {
-    test(`parent endpoint lookup failure uses a fixed value-free message in thrown errors and PR replies (${command})`, async () => {
+    test(`parent endpoint lookup failure uses a fixed value-free message in job output, thrown errors, and PR replies (${command})`, async () => {
       const sensitive = [
         PARENT_HOST,
         PREVIEW_HOST,
@@ -1719,20 +1774,28 @@ describe("placed preview copies", () => {
           ),
         () => Response.json({ endpoints: [] }),
       ]) {
-        const lines: string[] = [];
-        const run = deployRun(command, { placed: true, parentEndpointHandler });
+        const consoleCapture = captureConsole();
+        let run: ReturnType<typeof deployRun>;
         let thrown: unknown;
         try {
-          await run.run();
-        } catch (error) {
-          thrown = error;
+          run = deployRun(command, { placed: true, parentEndpointHandler });
+          try {
+            await run.run();
+          } catch (error) {
+            thrown = error;
+          }
+        } finally {
+          consoleCapture.restore();
         }
         assert.ok(thrown instanceof Error);
         assert.match(thrown.message, /Preview parent endpoint lookup failed/);
         assert.equal(run.posted.length, 1);
         assert.match(run.posted[0], /Preview parent endpoint lookup failed/);
-        lines.push(thrown.message, ...run.posted);
-        const combined = lines.join("\n");
+        const combined = [
+          thrown.message,
+          ...run.posted,
+          ...consoleCapture.output,
+        ].join("\n");
         for (const token of sensitive) {
           assert.ok(!combined.includes(token), `output leaked ${token}`);
         }
@@ -1741,7 +1804,7 @@ describe("placed preview copies", () => {
       }
     });
 
-    test(`failed writes of the five schema variables use a fixed value-free message in thrown errors and PR replies (${command})`, async () => {
+    test(`failed writes of the five schema variables use a fixed value-free message in job output, thrown errors, and PR replies (${command})`, async () => {
       const sensitive = [
         PINNED_PARENT_DIGEST,
         PARENT_HOST,
@@ -1750,36 +1813,59 @@ describe("placed preview copies", () => {
         "secret",
         "UPSTREAM_ECHO",
       ];
-      for (const [failingKey, envPostHandler] of [
-        [
-          "NETWORK_PREVIEW_PARENT_DIGEST",
-          (body: Record<string, string>) =>
-            body.key === "NETWORK_PREVIEW_PARENT_DIGEST"
-              ? Response.json(
-                  {
-                    error: {
-                      code: "UPSTREAM_ECHO",
-                      message: `bad value ${body.value} ${PARENT_HOST} ${PREVIEW_DIRECT_URL}`,
+      const cases: [
+        string,
+        (
+          body: Record<string, string>,
+        ) => Promise<Response> | Response | undefined,
+      ][] = [
+        ...PLACED_KEYS.map(
+          (
+            key,
+          ): [
+            string,
+            (
+              body: Record<string, string>,
+            ) => Promise<Response> | Response | undefined,
+          ] => [
+            `${key} (HTTP 400)`,
+            (body) =>
+              body.key === key
+                ? Response.json(
+                    {
+                      error: {
+                        code: "UPSTREAM_ECHO",
+                        message: `bad value ${body.value} ${PARENT_HOST} ${PREVIEW_DIRECT_URL}`,
+                      },
                     },
-                  },
-                  { status: 400 },
-                )
-              : undefined,
-        ],
+                    { status: 400 },
+                  )
+                : undefined,
+          ],
+        ),
+        ...PLACED_KEYS.map(
+          (
+            key,
+          ): [
+            string,
+            (
+              body: Record<string, string>,
+            ) => Promise<Response> | Response | undefined,
+          ] => [
+            `${key} (rejected)`,
+            (body) =>
+              body.key === key
+                ? Promise.reject(
+                    new Error(
+                      `UPSTREAM_ECHO ${PINNED_PARENT_DIGEST} ${PARENT_HOST}`,
+                    ),
+                  )
+                : undefined,
+          ],
+        ),
         [
-          "DATABASE_SCHEMA_SHARED",
-          (body: Record<string, string>) =>
-            body.key === "DATABASE_SCHEMA_SHARED"
-              ? Promise.reject(
-                  new Error(
-                    `UPSTREAM_ECHO ${PINNED_PARENT_DIGEST} ${PARENT_HOST}`,
-                  ),
-                )
-              : undefined,
-        ],
-        [
-          "NETWORK_PREVIEW_PARENT_DIGEST",
-          (body: Record<string, string>) =>
+          "NETWORK_PREVIEW_PARENT_DIGEST (failed array)",
+          (body) =>
             body.key === "NETWORK_PREVIEW_PARENT_DIGEST"
               ? Response.json({
                   failed: [
@@ -1788,15 +1874,22 @@ describe("placed preview copies", () => {
                 })
               : undefined,
         ],
-      ] as const) {
-        const run = deployRun(command, { placed: true, envPostHandler });
+      ];
+      for (const [failingCase, envPostHandler] of cases) {
+        const consoleCapture = captureConsole();
+        let run: ReturnType<typeof deployRun>;
         let thrown: unknown;
         try {
-          await run.run();
-        } catch (error) {
-          thrown = error;
+          run = deployRun(command, { placed: true, envPostHandler });
+          try {
+            await run.run();
+          } catch (error) {
+            thrown = error;
+          }
+        } finally {
+          consoleCapture.restore();
         }
-        assert.ok(thrown instanceof Error, failingKey);
+        assert.ok(thrown instanceof Error, failingCase);
         assert.match(
           thrown.message,
           /Vercel failed to write preview schema environment variables/,
@@ -1806,7 +1899,11 @@ describe("placed preview copies", () => {
           run.posted[0],
           /Vercel failed to write preview schema environment variables/,
         );
-        const combined = [thrown.message, ...run.posted].join("\n");
+        const combined = [
+          thrown.message,
+          ...run.posted,
+          ...consoleCapture.output,
+        ].join("\n");
         for (const token of sensitive) {
           assert.ok(!combined.includes(token), `output leaked ${token}`);
         }
@@ -1917,12 +2014,8 @@ describe("placed preview copies", () => {
   });
 
   test("no output, comment, or error line holds a URL, host, password, or digest", async () => {
+    const consoleCapture = captureConsole();
     const lines: string[] = [];
-    for (const level of ["log", "info", "warn", "error"] as const) {
-      vi.spyOn(console, level).mockImplementation((...args) => {
-        lines.push(args.map(String).join(" "));
-      });
-    }
     const sensitive = [
       PREVIEW_DIRECT_URL,
       PREVIEW_POOLED_URL,
@@ -1931,38 +2024,44 @@ describe("placed preview copies", () => {
       "secret",
       PINNED_PARENT_DIGEST,
     ];
+    try {
+      for (const placed of [false, true]) {
+        const ok = deployRun("/deploy", { placed });
+        await ok.run();
+        lines.push(...ok.posted);
+      }
 
-    for (const placed of [false, true]) {
-      const ok = deployRun("/deploy", { placed });
-      await ok.run();
-      lines.push(...ok.posted);
-    }
+      const coreFail = deployRun("/deploy", {
+        placed: true,
+        failedApp: "core",
+      });
+      await coreFail.run().catch((error: Error) => lines.push(error.message));
+      lines.push(...coreFail.posted);
 
-    const coreFail = deployRun("/deploy", { placed: true, failedApp: "core" });
-    await coreFail.run().catch((error: Error) => lines.push(error.message));
-    lines.push(...coreFail.posted);
-
-    for (const sqlHandler of [
-      () =>
-        Response.json(
-          {
-            error: `${PREVIEW_DIRECT_URL} ${PARENT_HOST} ${PINNED_PARENT_DIGEST}`,
-          },
-          { status: 500 },
-        ),
-      () =>
-        Promise.reject(
-          new Error(
-            `${PREVIEW_DIRECT_URL} ${PARENT_HOST} ${PINNED_PARENT_DIGEST}`,
+      for (const sqlHandler of [
+        () =>
+          Response.json(
+            {
+              error: `${PREVIEW_DIRECT_URL} ${PARENT_HOST} ${PINNED_PARENT_DIGEST}`,
+            },
+            { status: 500 },
           ),
-        ),
-    ]) {
-      const fail = deployRun("/deploy", { sqlHandler });
-      await fail.run().catch((error: Error) => lines.push(error.message));
-      lines.push(...fail.posted);
+        () =>
+          Promise.reject(
+            new Error(
+              `${PREVIEW_DIRECT_URL} ${PARENT_HOST} ${PINNED_PARENT_DIGEST}`,
+            ),
+          ),
+      ]) {
+        const fail = deployRun("/deploy", { sqlHandler });
+        await fail.run().catch((error: Error) => lines.push(error.message));
+        lines.push(...fail.posted);
+      }
+    } finally {
+      consoleCapture.restore();
     }
 
-    const combined = lines.join("\n");
+    const combined = [...lines, ...consoleCapture.output].join("\n");
     for (const token of sensitive) {
       assert.ok(!combined.includes(token), `output leaked ${token}`);
     }
