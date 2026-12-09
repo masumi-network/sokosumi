@@ -1360,6 +1360,25 @@ enum AgentEntryType {
   UNKNOWN
 }
 
+/// Core's copy of the registry's last validated spec of an X402 agent
+/// (`GET /registry-entry-spec`). Soko Bot lists and pays only resources it
+/// names. Kept off `Agent` so the up to 256 KiB document never rides along on
+/// Agent reads. A row with a null `spec` means the registry had none.
+model AgentRegistrySpec {
+  agentId String @id
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  spec            Json?
+  /// The registry's format name: X402Manifest or X402Discovery.
+  specFormat      String?   @db.VarChar(32)
+  /// When the registry last proved `spec` valid.
+  specValidatedAt DateTime?
+  /// When Core last read the spec from the registry, success or not.
+  syncedAt        DateTime
+
+  @@index([syncedAt])
+}
+
 model AgentPaymentSource {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -1464,6 +1483,8 @@ model Agent {
   type             AgentEntryType @default(STANDARD)
   openApiSpecUrl   String?
   x402ResourcesUrl String?
+  /// The registry's validated spec copy (X402 agents only, Mainnet only).
+  registrySpec     AgentRegistrySpec?
 
   // Registry-provided link from the current revision to its successor. This is
   // retained for diagnostics; registryIdentity/registryVersion determine which

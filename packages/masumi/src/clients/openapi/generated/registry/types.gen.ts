@@ -70,6 +70,10 @@ export type PaymentInformation = {
     apiBaseUrl: string | null;
     openApiSpecUrl: string | null;
     x402ResourcesUrl: string | null;
+    /**
+     * Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation.
+     */
+    specFormat: 'OpenApi' | 'X402Manifest' | 'X402Discovery' | 'A2AAgentCard' | null;
     A2A: {
         agentCardUrl: string;
         protocolVersions: Array<string>;
@@ -106,6 +110,10 @@ export type RegistryEntry = {
     apiBaseUrl: string | null;
     openApiSpecUrl: string | null;
     x402ResourcesUrl: string | null;
+    /**
+     * Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation.
+     */
+    specFormat: 'OpenApi' | 'X402Manifest' | 'X402Discovery' | 'A2AAgentCard' | null;
     authorName: string | null;
     authorOrganization: string | null;
     authorContactEmail: string | null;
@@ -296,6 +304,7 @@ export type RegistryEntrySpec = {
     type: 'Standard' | 'OpenApi' | 'X402' | 'A2A';
     status: 'Online' | 'Offline' | 'Deregistered' | 'Invalid';
     specValidatedAt: Date | null;
+    specFormat: 'OpenApi' | 'X402Manifest' | 'X402Discovery' | 'A2AAgentCard' | null;
     spec?: unknown;
 };
 

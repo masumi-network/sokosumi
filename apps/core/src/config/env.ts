@@ -502,6 +502,22 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
+  /**
+   * Most credits Soko Bot x402 calls may charge one workspace in any 24 hours,
+   * member-asked turns included. 500 credits is $5 at 100 credits per USD.
+   */
+  SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
+  /**
+   * Workspaces whose Soko Bot may find and pay x402 resources, comma
+   * separated. Empty (the default) turns x402 off for every bot.
+   */
+  SOKO_BOT_X402_WORKSPACE_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) =>
+      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
+    )
+    .pipe(z.array(z.string().min(1))),
   /** Most credits one hire may commit on a turn no owner asked for. */
   SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS: z.coerce
     .number()

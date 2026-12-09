@@ -241,6 +241,12 @@ export function externalActionReceipt(capability: string, result: unknown) {
       })
       .safeParse(result);
     if (acknowledged.success) targetId = acknowledged.data.resultingEntityId;
+  } else if (capability === "call_x402_resource") {
+    // A paid (or reused) x402 call is its Job; a refusal throws instead.
+    const acknowledged = z
+      .object({ jobId: z.string().min(1).max(2048) })
+      .safeParse(result);
+    if (acknowledged.success) targetId = acknowledged.data.jobId;
   } else if (capability === "publish_social_post") {
     const acknowledged = z
       .object({

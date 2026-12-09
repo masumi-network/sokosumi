@@ -1,4 +1,5 @@
 import { searchForBot } from "@/lib/agent-catalog/bot";
+import { searchX402ForBot, x402EnabledFor } from "@/lib/agent-catalog/bot-x402";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import {
   agentWordScore,
@@ -8,6 +9,18 @@ import {
   rateAgentFit,
 } from "@/lib/soko-bot/agent-search";
 
+/**
+ * An X402 agent is paid per call, at the price its 402 names; the bot reads
+ * its resources with `list_x402_resources` and pays one with
+ * `call_x402_resource`, never `hire_agent`.
+ */
+const X402_PRICE = {
+  pricingType: "X402_PER_CALL",
+  credits: null,
+  maxCreditsRequired: true,
+  minimumMaxCredits: null,
+} as const;
+
 /** Near misses shown when no Agent fits, so "none fits" still informs. */
 export const CLOSEST_AGENTS = 3;
 
@@ -15,8 +28,23 @@ export const CLOSEST_AGENTS = 3;
 export async function findHireableAgents(
   scope: NetworkScope,
   query: string | undefined,
+  workspaceId: string,
 ) {
-  const { agents: rows } = await searchForBot(scope, 500);
+  const [{ agents: masumiRows }, x402Rows] = await Promise.all([
+    searchForBot(scope, 500),
+    x402EnabledFor(workspaceId) ? searchX402ForBot(scope, 200) : [],
+  ]);
+  const rows = [
+    ...masumiRows.map(({ pricing: _, ...row }) => ({
+      ...row,
+      kind: "agent" as const,
+    })),
+    ...x402Rows.map((row) => ({
+      ...row,
+      kind: "x402" as const,
+      price: X402_PRICE,
+    })),
+  ];
   const words = query ? queryWords(query) : [];
   const matched = rows
     .map((row) => ({ row, score: agentWordScore(words, row) }))
@@ -38,6 +66,7 @@ export async function findHireableAgents(
     : (matched.length ? matched : candidates).slice(0, 10);
   const describe = (row: (typeof rows)[number]) => ({
     id: row.id,
+    kind: row.kind,
     name: row.name,
     summary: (row.summary ?? row.description)?.slice(0, 300) ?? null,
     capability: row.capabilityName,
