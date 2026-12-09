@@ -12128,6 +12128,18 @@
         "manage": "Gestionar",
         "manageInConnections": "Gestionar en Conexiones"
       },
+      "Meetings": {
+        "title": "Reuniones",
+        "description": "Cómo te prepara Soko Bot para las reuniones.",
+        "brief": "Preparación en el resumen diario",
+        "briefDesc": "El stand-up de las 08:00 en días laborables incluye una sección de preparación para cada reunión con invitados externos.",
+        "research": "Investigar a invitados externos",
+        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos y crea Contactos para los nuevos. Puede usar búsqueda web y servicios x402 de pago, que consumen créditos.",
+        "budget": "Créditos por resumen",
+        "budgetOption": "Hasta {credits} créditos por resumen",
+        "budgetHint": "Como máximo esto por resumen. 100 créditos = 1 $.",
+        "error": "No se pudo actualizar la configuración de reuniones"
+      },
       "Schedules": {
         "builtIn": "Integrado",
         "title": "Programaciones",

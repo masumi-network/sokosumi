@@ -392,6 +392,11 @@ const proactiveSchema = z
     dailyLimit: z.number().int().min(1).max(200).optional(),
     timezone: z.string().trim().min(1).max(64).optional(),
     mailAutoRead: z.boolean().optional(),
+    meetingPrepInBrief: z.boolean().optional(),
+    meetingGuestResearch: z.boolean().optional(),
+    meetingResearchCredits: z
+      .union([z.literal(20), z.literal(50), z.literal(100)])
+      .optional(),
   })
   .strict();
 
