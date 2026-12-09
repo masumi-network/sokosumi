@@ -32,6 +32,7 @@ import {
   stoppedNote,
   withoutPictureLine,
 } from "../../lib/production";
+import { withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
@@ -386,26 +387,43 @@ export function CmoApp({
       if (wanted.current === next) show();
     });
   }, []);
+  // Another page fades in over the old one inside the main column only, so
+  // the sidebar stays live; staying on the same page changes nothing. Once a
+  // page has turned, pages arrive whole: their own entrance is for the first
+  // load only, or it plays on after the fade.
+  const mainRef = useRef<HTMLElement>(null);
+  const turnPage = useCallback(
+    (next: View, update: () => void) => {
+      if (next === view) return update();
+      mainRef.current?.setAttribute("data-turned", "");
+      withPageTurn(mainRef.current, update);
+    },
+    [view],
+  );
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
   const go = useCallback(
     (next: View, entryId: string | null = null) =>
       whenReady(next, () => {
-        setFocusEntry(entryId);
-        selectView(next);
+        turnPage(next, () => {
+          setFocusEntry(entryId);
+          selectView(next);
+        });
         const target = cusoPath(next, overview.projectId);
         if (`${window.location.pathname}${window.location.search}` !== target) {
           window.history.pushState(null, "", target);
         }
       }),
-    [overview.projectId, selectView, whenReady],
+    [overview.projectId, selectView, turnPage, whenReady],
   );
   useEventListener("window", "popstate", () => {
     const next = viewFromPath(window.location.pathname) ?? "today";
-    whenReady(next, () => {
-      setFocusEntry(null);
-      selectView(next);
-    });
+    whenReady(next, () =>
+      turnPage(next, () => {
+        setFocusEntry(null);
+        selectView(next);
+      }),
+    );
   });
   const openOnCalendar = useCallback(
     (entryId: string) => go("calendar", entryId),
@@ -660,7 +678,10 @@ export function CmoApp({
           onShare={openShare}
         />
 
-        <main className={view === "chat" ? "main main-chat" : "main"}>
+        <main
+          ref={mainRef}
+          className={view === "chat" ? "main main-chat" : "main"}
+        >
           {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
           <header className="phonebar">
             <BrandMenu overview={overview} view={view} onSelect={go} />
@@ -800,6 +821,7 @@ export function CmoApp({
                       firstName={name.trim().split(/\s+/)[0] ?? ""}
                       open={go}
                       openEntry={openOnCalendar}
+                      loadText={actions.loadPieceText}
                       onConnectChannel={async (channel) => {
                         const key = channel.toLowerCase();
                         if (isSocialProvider(key)) {

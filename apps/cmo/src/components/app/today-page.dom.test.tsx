@@ -131,26 +131,57 @@ it("keeps a full week short: per network counts, three posts a day, the rest on 
     expect(day.querySelectorAll(".week-post").length).toBeLessThanOrEqual(3);
   }
 
-  await act(async () => more?.click());
-  expect(wednesday.querySelectorAll(".week-post")).toHaveLength(6);
-  expect(wednesday.querySelector(".week-more")).toBeNull();
+  const panel = container.querySelector(".week-panel");
+  // Today stands open from the start.
+  expect(panel?.hasAttribute("data-picked")).toBe(true);
   expect(
-    wednesday.querySelector(".week-date")?.getAttribute("aria-expanded"),
+    container
+      .querySelector(".week-today .week-date")
+      ?.getAttribute("aria-expanded"),
   ).toBe("true");
+
+  await act(async () => more?.click());
+  // The day opens in the panel under the week; its column keeps three.
+  expect(wednesday.querySelectorAll(".week-post")).toHaveLength(3);
+  expect(wednesday.querySelector(".week-more")).toBeNull();
+  expect(panel?.hasAttribute("data-picked")).toBe(true);
+  expect(panel?.querySelectorAll(".week-post")).toHaveLength(6);
+  const date = wednesday.querySelector<HTMLButtonElement>(".week-date");
+  expect(date?.getAttribute("aria-expanded")).toBe("true");
+  expect(date?.getAttribute("aria-controls")).toBe(panel?.id);
   // The phone shows the day picked, today until then.
   expect(wednesday.hasAttribute("data-shown")).toBe(true);
   expect(
     container.querySelector(".week-today")?.hasAttribute("data-shown"),
   ).toBe(false);
+
+  await act(async () =>
+    panel
+      ?.querySelector<HTMLButtonElement>('[aria-label="Close day"]')
+      ?.click(),
+  );
+  expect(panel?.hasAttribute("data-picked")).toBe(false);
+  expect(date?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(date);
 });
 
-it("opens a post of the week on the Calendar in one tap", async () => {
+it("previews a post of the week on Today, and hands it on to the Calendar", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   const post = container.querySelector<HTMLButtonElement>(
     ".week-today .week-post",
   );
   expect(post).not.toBeNull();
   await act(async () => post?.click());
+  // The sheet opens over Today; the page stays.
+  expect(container.querySelector(".nav a.active")?.textContent).toContain(
+    "Today",
+  );
+  const sheet = container.querySelector("[role=dialog]");
+  expect(sheet).not.toBeNull();
+  const onward = sheet?.querySelector<HTMLButtonElement>(
+    '[aria-label="Open in Calendar"]',
+  );
+  await act(async () => onward?.click());
   expect(container.querySelector(".nav a.active")?.textContent).toBe(
     "Calendar",
   );
