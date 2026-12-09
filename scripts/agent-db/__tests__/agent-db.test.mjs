@@ -1876,7 +1876,7 @@ describe("agent database migration placement", () => {
   it("guarded migration failure fails the provision", async (t) => {
     const result = await provision(t, { placed: true, migrationStatus: 2 });
     assert.deepEqual(result.errors, [
-      "[agent-db] error: prisma migrate deploy exited with code 2",
+      "[agent-db] error: the guarded deploy (prisma:deploy:network) exited with code 2",
     ]);
     assert.equal(process.exitCode, 1);
   });

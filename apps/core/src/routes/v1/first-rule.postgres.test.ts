@@ -1518,7 +1518,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           `first-rule ${client}: ${operations.length} operations, ${operations.length - missing.length} swept, no longer served: ${JSON.stringify(missing)}\n`,
         );
         expect(operations.length).toBeGreaterThan(0);
-        expect(operations.length - missing.length).toBeGreaterThan(0);
+        expect([client, missing]).toEqual([client, []]);
       }
     });
 

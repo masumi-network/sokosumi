@@ -179,7 +179,9 @@ export function runMigrations(urls, spawn = spawnSync, parentDigest) {
     shell: false,
   });
   if (result.status !== 0) {
-    throw new Error(`prisma migrate deploy exited with code ${result.status}`);
+    throw new Error(
+      `the guarded deploy (prisma:deploy:network) exited with code ${result.status}`,
+    );
   }
 }
 
