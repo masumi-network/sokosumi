@@ -283,7 +283,7 @@ function deployToolingFixture(files: Record<string, string>) {
   return dir;
 }
 
-it("only the legacy deploy entry reaches the legacy deploy refusal", () => {
+it("nothing live imports or runs the deploy tooling", () => {
   const inventory = inventoryCandidateImports(
     ROOT,
     execFileSync("git", ["ls-files", "-z"], {
@@ -302,21 +302,7 @@ it("only the legacy deploy entry reaches the legacy deploy refusal", () => {
     expect(inventory.roots).toContain(entry);
   }
   expect(inventory.roots.some((file) => file.startsWith("apps/"))).toBe(true);
-  expect(findReachedDeployTooling(inventory)).toEqual([
-    "packages/database/scripts/network-deploy/legacy.ts",
-  ]);
-  expect(
-    inventory.edges
-      .filter(
-        ({ from, to }) =>
-          !from.startsWith(DEPLOY_TOOLING_PREFIX) &&
-          to.startsWith(DEPLOY_TOOLING_PREFIX),
-      )
-      .map(({ from, to }) => `${from} -> ${to}`)
-      .sort(),
-  ).toEqual([
-    "packages/database/scripts/migrate-deploy.ts -> packages/database/scripts/network-deploy/legacy.ts",
-  ]);
+  expect(findReachedDeployTooling(inventory)).toEqual([]);
 
   const { packageJsonCount, refs } = findDeployToolingScripts(ROOT);
   expect(packageJsonCount).toBeGreaterThan(0);

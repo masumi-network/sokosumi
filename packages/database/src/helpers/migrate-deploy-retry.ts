@@ -9,7 +9,7 @@ import { stripVTControlCharacters } from "node:util";
 /** Prisma: "Can't reach database server". */
 const DATABASE_UNREACHABLE_CODE = "P1001";
 /** How the CLI prints it; a migration name or SQL text does not match. */
-const DATABASE_UNREACHABLE_LINE = `Error: ${DATABASE_UNREACHABLE_CODE}:`;
+const DATABASE_UNREACHABLE_LINE = /^Error: P1001(?::|\r?$)/m;
 
 /** Wait before each further attempt. Its length is the number of retries. */
 export const MIGRATE_DEPLOY_RETRY_DELAYS_MS: readonly number[] = [
@@ -21,7 +21,6 @@ export interface MigrateDeployRun {
   code: number;
   /** Its stdout and stderr, joined. */
   output: string;
-  retryable?: boolean;
 }
 
 export interface MigrateDeployRetryOptions<
@@ -41,9 +40,8 @@ export async function migrateDeployWithRetry<Run extends MigrateDeployRun>({
   log,
   delaysMs = MIGRATE_DEPLOY_RETRY_DELAYS_MS,
   // With FORCE_COLOR or a TTY the CLI puts colour codes inside the line.
-  isRetryable = ({ output, retryable }) =>
-    retryable ??
-    stripVTControlCharacters(output).includes(DATABASE_UNREACHABLE_LINE),
+  isRetryable = ({ output }) =>
+    DATABASE_UNREACHABLE_LINE.test(stripVTControlCharacters(output)),
 }: MigrateDeployRetryOptions<Run>): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
     const result = await run();

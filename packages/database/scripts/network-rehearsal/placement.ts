@@ -22,8 +22,6 @@ import {
 // foreign key, a trigger, or a new table in the schema: a read under it is
 // true at its own statement and no later. A writer proves again, in its own
 // transaction, under ACCESS EXCLUSIVE; its witness is built with the writer.
-const RECORD_NAME = "sokosumi_network_placement";
-export const placementRecord = { schema: "public", name: RECORD_NAME } as const;
 export const placementSchemas = [
   "public",
   "shared",

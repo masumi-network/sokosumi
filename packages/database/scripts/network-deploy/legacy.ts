@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { placementRecord } from "../network-rehearsal/placement.js";
+import { placementRecord } from "../network-rehearsal/record.js";
 
 const PLACEMENT_EXISTS = `
   SELECT EXISTS (

@@ -19,14 +19,13 @@ import {
   lockSchemas,
   MEMBERS,
   type Namespaces,
-  placementRecord,
   placementSchemas,
   settled,
 } from "./placement.js";
 
-export { placementRecord };
-
-const table = qualified(placementRecord.schema, placementRecord.name);
+const name = "sokosumi_network_placement";
+export const placementRecord = { schema: "public", name } as const;
+const table = qualified(placementRecord.schema, name);
 const roles = placementSchemas.filter((schema) => schema !== "public");
 export type Role = (typeof roles)[number];
 type Receipt = "pending" | "resolved on move" | "applied on empty";
@@ -282,7 +281,7 @@ function snapshotSQL(readRows: boolean) {
 
 const args = (target: Target) => [
   placementSchemas,
-  placementRecord.name,
+  name,
   target.endpointDigest,
 ];
 async function snapshot(db: Client, target: Target, readRows: boolean) {

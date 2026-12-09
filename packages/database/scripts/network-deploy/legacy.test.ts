@@ -1,4 +1,4 @@
-import pg, { Client } from "pg";
+import { Client } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MIGRATE_DEPLOY_RETRY_DELAYS_MS,
@@ -43,288 +43,230 @@ it.each([
   );
 });
 
-interface RuntimePgClient extends pg.Client {
-  enableChannelBinding: boolean;
-  connectionParameters: {
-    statement_timeout?: number;
-    query_timeout?: number;
-    connect_timeout?: number;
-  };
-}
+const PLACED_LINES = [
+  "legacy deploy refused: placed database",
+  "This database already uses the Network layout. Merge main into this branch after the Network switch has merged, then deploy again.",
+].join("\n");
 
 describe("legacy migrate deploy entry", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllEnvs();
   });
 
-  function stubPgClient(handlers: {
-    connect?: (client: RuntimePgClient) => Promise<void>;
-    query?: (client: RuntimePgClient) => Promise<unknown>;
-    end?: () => Promise<void>;
-  }) {
-    const seen: RuntimePgClient[] = [];
-    const closed: pg.Client[] = [];
-    vi.spyOn(pg.Client.prototype, "connect").mockImplementation(async function (
-      this: pg.Client,
-    ) {
-      const client = this as RuntimePgClient;
-      seen.push(client);
-      await handlers.connect?.(client);
-    });
-    vi.spyOn(pg.Client.prototype, "query").mockImplementation(async function (
-      this: pg.Client,
-    ) {
-      const client = this as RuntimePgClient;
-      return handlers.query
-        ? handlers.query(client)
-        : { rows: [{ placed: false }] };
-    } as never);
-    vi.spyOn(pg.Client.prototype, "end").mockImplementation(async function (
-      this: pg.Client,
-    ) {
-      closed.push(this);
-      await handlers.end?.();
-    });
-    return { seen, closed };
-  }
-
-  it("closes the client and runs Prisma when no placement record exists", async () => {
-    vi.stubEnv(
-      "DATABASE_URL_UNPOOLED",
-      "postgresql://owner:secret@ep-direct.example.neon.tech/appdb?sslmode=require&channel_binding=require",
-    );
-    vi.stubEnv(
-      "DATABASE_URL",
-      "postgresql://other:secret@ep-pooler.example.neon.tech/otherdb?sslmode=require",
-    );
-    vi.stubEnv("PGHOST", "wrong-host");
-    vi.stubEnv("PGPORT", "9999");
-    vi.stubEnv("PGDATABASE", "wrong-db");
-    vi.stubEnv("PGUSER", "wrong-user");
-    vi.stubEnv("PGPASSWORD", "wrong-pw");
-    vi.stubEnv("PGSSLMODE", "disable");
-    const warnings = vi.spyOn(process, "emitWarning");
+  it("runs migrate deploy with zero added output when the placement check succeeds", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { seen, closed } = stubPgClient({});
-
-    let closedBeforePrisma = false;
-    const runPrisma = vi.fn(async () => {
-      closedBeforePrisma = closed.length > 0;
-      return { code: 0, output: "No pending migrations to apply." };
+    let checkSettled = false;
+    let checkSettledBeforeDeploy = false;
+    const runCheck = vi.fn(async () => {
+      await Promise.resolve();
+      checkSettled = true;
+      return {
+        code: 0,
+        stdout: "Script executed successfully.\n",
+        stderr: "Loaded Prisma config from prisma.config.ts.\n",
+        output:
+          "Script executed successfully.\n\nLoaded Prisma config from prisma.config.ts.\n",
+      };
+    });
+    const runDeploy = vi.fn(async () => {
+      checkSettledBeforeDeploy = checkSettled;
+      return {
+        code: 0,
+        output: "No pending migrations to apply.\n",
+      };
     });
 
-    const result = await runDeployAttempt(runPrisma);
+    const result = await runDeployAttempt(runCheck, runDeploy);
 
     expect(result).toEqual({
       code: 0,
-      output: "No pending migrations to apply.",
+      output: "No pending migrations to apply.\n",
     });
-    expect(closedBeforePrisma).toBe(true);
-    expect(closed).toEqual(seen);
+    expect(checkSettledBeforeDeploy).toBe(true);
+    expect(runDeploy).toHaveBeenCalledTimes(1);
+    expect(stdout).not.toHaveBeenCalled();
+    expect(stderr).not.toHaveBeenCalled();
     expect(errors).not.toHaveBeenCalled();
-    expect(warnings).not.toHaveBeenCalled();
-    expect(result.output).not.toContain(
-      "legacy deploy refused: placed database",
-    );
-    expect(result.output).not.toContain(
-      "This database already uses the Network layout.",
-    );
-    const [client] = seen;
-    expect(client.host).toBe("ep-direct.example.neon.tech");
-    expect(client.port).toBe(5432);
-    expect(client.database).toBe("appdb");
-    expect(client.user).toBe("owner");
-    expect(client.ssl).toEqual({});
-    expect(client.enableChannelBinding).toBe(true);
-    expect(client.connectionParameters.statement_timeout).toBe(5_000);
-    expect(client.connectionParameters.query_timeout).toBe(10_000);
-    expect(client.connectionParameters.connect_timeout).toBe(5);
-  });
-
-  it("falls back to DATABASE_URL and ignores PGSSLMODE when unpooled is empty", async () => {
-    vi.stubEnv("DATABASE_URL_UNPOOLED", "");
-    vi.stubEnv(
-      "DATABASE_URL",
-      "postgresql://user:pw@localhost:5432/sokosumi?schema=public",
-    );
-    vi.stubEnv("PGSSLMODE", "require");
-    const { seen, closed } = stubPgClient({});
-    const runPrisma = vi.fn(async () => ({ code: 0, output: "" }));
-
-    const result = await runDeployAttempt(runPrisma);
-
-    expect(result.code).toBe(0);
-    expect(closed).toEqual(seen);
-    expect(seen[0].host).toBe("localhost");
-    expect(seen[0].ssl).toBe(false);
-    expect(seen[0].enableChannelBinding).toBe(false);
   });
 
   it.each([
-    ["placed database", { rows: [{ placed: true }] }],
-    ["malformed catalog response", { rows: [] }],
-  ])(
-    "exits non-zero without starting Prisma or retrying on a %s",
-    async (_label, response) => {
-      vi.stubEnv(
-        "DATABASE_URL_UNPOOLED",
-        "postgresql://user:secret@localhost:5432/sokosumi",
-      );
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { seen, closed } = stubPgClient({ query: async () => response });
-      const runPrisma = vi.fn(async () => ({ code: 0, output: "" }));
-      const wait = vi.fn(async () => {});
-      const log = vi.fn();
-
-      const code = await migrateDeployWithRetry({
-        run: () => runDeployAttempt(runPrisma),
-        wait,
-        log,
-        delaysMs: [1, 2],
-      });
-
-      expect(code).toBe(1);
-      expect(runPrisma).not.toHaveBeenCalled();
-      expect(wait).not.toHaveBeenCalled();
-      expect(closed).toEqual(seen);
-      expect(errors).toHaveBeenCalledWith(
-        "legacy deploy refused: placed database\nThis database already uses the Network layout. Merge main into this branch after the Network switch has merged, then deploy again.",
-      );
-    },
-  );
-
-  it.each([
     [
-      "ECONNREFUSED",
-      Object.assign(new Error("connect ECONNREFUSED"), {
-        code: "ECONNREFUSED",
-      }),
+      "plain marker",
+      "Loaded Prisma config from prisma.config.ts.\n\nError: ERROR: SOKOSUMI_LEGACY_DEPLOY_PLACED_DATABASE\n",
     ],
     [
-      "AggregateError ECONNREFUSED",
-      new AggregateError(
-        [Object.assign(new Error("refused"), { code: "ECONNREFUSED" })],
-        "",
-      ),
-    ],
-    ["connect timeout", new Error("timeout expired")],
-    ["query timeout", new Error("Query read timeout")],
-    [
-      "statement timeout",
-      Object.assign(new Error("canceling statement"), { code: "57014" }),
-    ],
-    [
-      "server starting up",
-      Object.assign(new Error("not ready"), { code: "57P03" }),
+      "ANSI-coloured marker",
+      "\u001b[1m\u001b[31mError: \u001b[39m\u001b[22mERROR: SOKOSUMI_LEGACY_DEPLOY_PLACED_DATABASE\n",
     ],
   ])(
-    "starts no Prisma child and retries on %s, then runs Prisma once reachable",
-    async (_label, failure) => {
-      vi.stubEnv(
-        "DATABASE_URL_UNPOOLED",
-        "postgresql://user:secret@localhost:5432/sokosumi",
-      );
+    "exits 1 without starting migrate deploy or retrying when placed (%s)",
+    async (_label, checkStderr) => {
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      let failedOnce = false;
-      const { seen, closed } = stubPgClient({
-        connect: async () => {
-          if (!failedOnce) {
-            failedOnce = true;
-            throw failure;
-          }
-        },
-        end: async () => {
-          if (seen.length === 1) throw new Error("already closed");
-        },
-      });
-      const runPrisma = vi.fn(async () => ({ code: 0, output: "applied" }));
-      const wait = vi.fn(async (_ms: number) => {});
-      const log = vi.fn();
-
-      const code = await migrateDeployWithRetry({
-        run: () => runDeployAttempt(runPrisma),
-        wait,
-        log,
-      });
-
-      expect(code).toBe(0);
-      expect(runPrisma).toHaveBeenCalled();
-      expect(wait.mock.calls.map(([ms]) => ms)).toEqual(
-        MIGRATE_DEPLOY_RETRY_DELAYS_MS.slice(0, 1),
-      );
-      expect(closed).toEqual(seen);
-      for (const [message] of errors.mock.calls) {
-        expect(String(message)).not.toContain("secret");
-      }
-    },
-  );
-
-  it.each([
-    [
-      "authentication failure",
-      Object.assign(new Error("password failed"), { code: "28P01" }),
-    ],
-    [
-      "missing database",
-      Object.assign(new Error("database missing"), { code: "3D000" }),
-    ],
-    [
-      "TLS certificate mismatch",
-      Object.assign(new Error("cert mismatch"), {
-        code: "ERR_TLS_CERT_ALTNAME_INVALID",
-      }),
-    ],
-  ])(
-    "fails closed without starting Prisma or retrying on %s",
-    async (_label, failure) => {
-      vi.stubEnv(
-        "DATABASE_URL_UNPOOLED",
-        "postgresql://user:secret@localhost:5432/sokosumi",
-      );
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { seen, closed } = stubPgClient({
-        connect: async () => {
-          throw failure;
-        },
-      });
-      const runPrisma = vi.fn(async () => ({ code: 0, output: "" }));
+      const runCheck = vi.fn(async () => ({
+        code: 1,
+        stdout: "",
+        stderr: checkStderr,
+        output: `\n${checkStderr}`,
+      }));
+      const runDeploy = vi.fn(async () => ({ code: 0, output: "" }));
       const wait = vi.fn(async () => {});
 
       const code = await migrateDeployWithRetry({
-        run: () => runDeployAttempt(runPrisma),
+        run: () => runDeployAttempt(runCheck, runDeploy),
         wait,
         log: vi.fn(),
         delaysMs: [1, 2],
       });
 
       expect(code).toBe(1);
-      expect(runPrisma).not.toHaveBeenCalled();
+      expect(runDeploy).not.toHaveBeenCalled();
       expect(wait).not.toHaveBeenCalled();
-      expect(closed).toEqual(seen);
-      for (const [message] of errors.mock.calls) {
-        expect(String(message)).not.toContain("secret");
-      }
+      expect(stdout).not.toHaveBeenCalled();
+      expect(stderr).not.toHaveBeenCalled();
+      expect(errors).toHaveBeenCalledWith(PLACED_LINES);
     },
   );
 
-  it("fails closed without starting Prisma or retrying when no URL is set", async () => {
-    vi.stubEnv("DATABASE_URL_UNPOOLED", "");
-    vi.stubEnv("DATABASE_URL", "");
+  it.each([
+    [
+      "plain P1003",
+      "Loaded Prisma config from prisma.config.ts.\n\nError: P1003\n\nDatabase `fresh_db` does not exist\n",
+    ],
+    [
+      "ANSI-coloured P1003",
+      "\u001b[1m\u001b[31mError: \u001b[39m\u001b[22mP1003\n\nDatabase `fresh_db` does not exist\n",
+    ],
+  ])(
+    "starts migrate deploy with zero added output when the database does not exist (%s)",
+    async (_label, checkStderr) => {
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const runCheck = vi.fn(async () => ({
+        code: 1,
+        stdout: "",
+        stderr: checkStderr,
+        output: `\n${checkStderr}`,
+      }));
+      const runDeploy = vi.fn(async () => ({
+        code: 0,
+        output: "PostgreSQL database fresh_db created\n",
+      }));
+
+      const result = await runDeployAttempt(runCheck, runDeploy);
+
+      expect(result).toEqual({
+        code: 0,
+        output: "PostgreSQL database fresh_db created\n",
+      });
+      expect(runDeploy).toHaveBeenCalledTimes(1);
+      expect(stdout).not.toHaveBeenCalled();
+      expect(stderr).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["authentication failure (P1000)", "Error: P1000\n\nAuth failed\n"],
+    ["TLS error (P1011)", "Error: P1011\n\nTLS handshake failed\n"],
+    ["invalid URL (P1013)", "Error: P1013\n\nInvalid database string\n"],
+    ["similar code prefix (P10030)", "Error: P10030\n"],
+    ["SQL error", "Error: ERROR: division by zero\n"],
+    ["empty output failure", ""],
+  ])(
+    "starts no migrate deploy and passes through output on %s",
+    async (_label, checkStderr) => {
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const runCheck = vi.fn(async () => ({
+        code: 2,
+        stdout: "",
+        stderr: checkStderr,
+        output: `\n${checkStderr}`,
+      }));
+      const runDeploy = vi.fn(async () => ({ code: 0, output: "" }));
+      const wait = vi.fn(async () => {});
+
+      const code = await migrateDeployWithRetry({
+        run: () => runDeployAttempt(runCheck, runDeploy),
+        wait,
+        log: vi.fn(),
+        delaysMs: [1, 2],
+      });
+
+      expect(code).toBe(2);
+      expect(runDeploy).not.toHaveBeenCalled();
+      expect(wait).not.toHaveBeenCalled();
+      expect(stdout).not.toHaveBeenCalled();
+      if (checkStderr) expect(stderr).toHaveBeenCalledWith(checkStderr);
+      else expect(stderr).not.toHaveBeenCalled();
+    },
+  );
+
+  it("retries on P1001, runs deploy once unplaced, and still refuses once placed", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const runPrisma = vi.fn(async () => ({ code: 0, output: "" }));
-    const wait = vi.fn(async () => {});
+    const unreachable = {
+      code: 1,
+      stdout: "",
+      stderr:
+        "Loaded Prisma config from prisma.config.ts.\n\nError: P1001\n\nCan't reach database server\n",
+      output:
+        "\nLoaded Prisma config from prisma.config.ts.\n\nError: P1001\n\nCan't reach database server\n",
+    };
 
-    const code = await migrateDeployWithRetry({
-      run: () => runDeployAttempt(runPrisma),
-      wait,
+    // Unreachable -> unplaced -> deploy runs.
+    let attempt = 0;
+    const runDeployOk = vi.fn(async () => ({ code: 0, output: "applied" }));
+    const okWaits: number[] = [];
+    const okCode = await migrateDeployWithRetry({
+      run: () =>
+        runDeployAttempt(async () => {
+          attempt += 1;
+          return attempt === 1
+            ? unreachable
+            : { code: 0, stdout: "", stderr: "", output: "" };
+        }, runDeployOk),
+      wait: async (ms) => {
+        okWaits.push(ms);
+      },
       log: vi.fn(),
-      delaysMs: [1, 2],
     });
+    expect(okCode).toBe(0);
+    expect(runDeployOk).toHaveBeenCalledTimes(1);
+    expect(okWaits).toEqual(MIGRATE_DEPLOY_RETRY_DELAYS_MS.slice(0, 1));
 
-    expect(code).toBe(1);
-    expect(runPrisma).not.toHaveBeenCalled();
-    expect(wait).not.toHaveBeenCalled();
-    expect(errors).toHaveBeenCalledWith("[prisma] placement check failed");
+    // Unreachable -> placed -> refused, no deploy child.
+    attempt = 0;
+    const runDeployPlaced = vi.fn(async () => ({ code: 0, output: "" }));
+    const placedWaits: number[] = [];
+    const placedCode = await migrateDeployWithRetry({
+      run: () =>
+        runDeployAttempt(async () => {
+          attempt += 1;
+          return attempt === 1
+            ? unreachable
+            : {
+                code: 1,
+                stdout: "",
+                stderr:
+                  "Error: ERROR: SOKOSUMI_LEGACY_DEPLOY_PLACED_DATABASE\n",
+                output:
+                  "\nError: ERROR: SOKOSUMI_LEGACY_DEPLOY_PLACED_DATABASE\n",
+              };
+        }, runDeployPlaced),
+      wait: async (ms) => {
+        placedWaits.push(ms);
+      },
+      log: vi.fn(),
+    });
+    expect(placedCode).toBe(1);
+    expect(runDeployPlaced).not.toHaveBeenCalled();
+    expect(placedWaits).toEqual(MIGRATE_DEPLOY_RETRY_DELAYS_MS.slice(0, 1));
+    expect(errors).toHaveBeenCalledWith(PLACED_LINES);
   });
 });
