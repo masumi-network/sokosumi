@@ -283,7 +283,13 @@ function deployToolingFixture(files: Record<string, string>) {
   return dir;
 }
 
-it("nothing live imports or runs the deploy tooling", () => {
+// Test R: every crossing from live code into the deploy tooling, reviewed one
+// by one, sorted. The reached files and the package scripts must equal these
+// lists exactly, so an unlisted crossing and an entry nothing uses both fail.
+const ALLOWED_REACHED_DEPLOY_TOOLING: string[] = [];
+const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [];
+
+it("live code reaches the deploy tooling only through the listed crossings", () => {
   const inventory = inventoryCandidateImports(
     ROOT,
     execFileSync("git", ["ls-files", "-z"], {
@@ -302,11 +308,13 @@ it("nothing live imports or runs the deploy tooling", () => {
     expect(inventory.roots).toContain(entry);
   }
   expect(inventory.roots.some((file) => file.startsWith("apps/"))).toBe(true);
-  expect(findReachedDeployTooling(inventory)).toEqual([]);
+  expect(findReachedDeployTooling(inventory)).toEqual(
+    ALLOWED_REACHED_DEPLOY_TOOLING,
+  );
 
   const { packageJsonCount, refs } = findDeployToolingScripts(ROOT);
   expect(packageJsonCount).toBeGreaterThan(0);
-  expect(refs).toEqual([]);
+  expect(refs).toEqual(ALLOWED_DEPLOY_TOOLING_SCRIPTS);
 }, 120_000);
 
 it("flags imports, re-exports, literal dynamic imports, and package scripts targeting deploy tooling", () => {
