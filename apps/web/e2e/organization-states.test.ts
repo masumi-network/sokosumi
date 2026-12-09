@@ -38,7 +38,11 @@ async function assertNoOverflow(page: Page) {
 /** Opens a DESIGN.md `…` menu item; a page refresh can close the menu. */
 async function chooseDesignMdAction(page: Page, item: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.getByRole("button", { name: "Open DESIGN.md actions" }).click();
+    await page
+      .getByRole("button", { name: "Open DESIGN.md actions" })
+      .filter({ visible: true })
+      .first()
+      .click();
     try {
       await page
         .getByRole("menuitem", { name: item })
@@ -74,7 +78,11 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page.goto(`${BASE_URL}/company/profile`);
 
       // Setup generates the DESIGN.md in the background.
-      const attached = page.getByText("DESIGN.md attached to this profile");
+      // Profile renders the DESIGN.md row twice (one hidden per layout).
+      const attached = page
+        .getByText("DESIGN.md attached to this profile")
+        .filter({ visible: true })
+        .first();
       for (let attempt = 1; !(await attached.isVisible()); attempt++) {
         assert.ok(attempt <= 36, "DESIGN.md was not generated in 3 minutes");
         await page.waitForTimeout(5_000);
@@ -88,7 +96,11 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
 
       await chooseDesignMdAction(page, "Remove");
       await page.getByRole("button", { name: "Remove DESIGN.md" }).click();
-      await page.getByRole("button", { name: "Generate" }).waitFor();
+      await page
+        .getByRole("button", { name: "Generate" })
+        .filter({ visible: true })
+        .first()
+        .waitFor();
 
       await page.goBack();
       await page.waitForURL(/\/organizations\/[^/]+\/design-md\/edit$/);
@@ -104,7 +116,11 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
 
       await page.getByRole("link", { name: "Back to profile" }).click();
       await page.waitForURL(/\/company\/profile$/);
-      await page.getByRole("button", { name: "Generate" }).waitFor();
+      await page
+        .getByRole("button", { name: "Generate" })
+        .filter({ visible: true })
+        .first()
+        .waitFor();
 
       await page.goto(`${BASE_URL}/account`);
       await page.getByRole("button", { name: "Delete account" }).click();
