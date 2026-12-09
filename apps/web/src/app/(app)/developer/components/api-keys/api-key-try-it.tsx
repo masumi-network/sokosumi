@@ -28,9 +28,14 @@ export function ApiKeyTryIt({
   const [isTesting, startTesting] = useTransition();
 
   const steps = [
-    { key: "readKey", command: API_KEY_READ_COMMAND },
-    { key: "curl", command: apiKeyCurlCommand(getBrowserCoreApiBaseUrl()) },
-    { key: "cli", command: "sokosumi auth whoami" },
+    // `tool` names the copy button: "Copy curl command".
+    { key: "readKey", tool: "read", command: API_KEY_READ_COMMAND },
+    {
+      key: "curl",
+      tool: "curl",
+      command: apiKeyCurlCommand(getBrowserCoreApiBaseUrl()),
+    },
+    { key: "cli", tool: "sokosumi", command: "sokosumi auth whoami" },
   ] as const;
 
   const handleTest = () => {
@@ -66,10 +71,7 @@ export function ApiKeyTryIt({
             <p className="text-muted-foreground text-xs">
               {t(`steps.${step.key}`)}
             </p>
-            <CliCommandBlock
-              command={step.command}
-              label={t(`steps.${step.key}`)}
-            />
+            <CliCommandBlock command={step.command} label={step.tool} />
           </li>
         ))}
       </ol>

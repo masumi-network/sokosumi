@@ -39,7 +39,8 @@ export function ApiKeySuccessDisplay({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="space-y-4">
+      {/* min-w-0: the dialog is a grid, and long commands must scroll inside their row, not widen it. */}
+      <div className="min-w-0 space-y-4">
         <div className="rounded-md py-4">
           <button
             onClick={handleCopy}

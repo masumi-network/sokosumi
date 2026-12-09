@@ -33,6 +33,9 @@ describe("ApiKeyTryIt", () => {
     expect(screen.getByRole("heading", { name: "Try it" })).toBeInTheDocument();
     expect(screen.getByText(/read -rs SOKOSUMI_API_KEY/)).toBeInTheDocument();
     expect(screen.getByText("sokosumi auth whoami")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy curl command" }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(KEY))).toBeNull();
   });
 
