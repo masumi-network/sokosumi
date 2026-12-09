@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
-
+import { admitDestination } from "../../packages/database/scripts/network-rehearsal/destination.ts";
+import {
+  branchPlaced,
+  previewParentDigest,
+  readWriteEndpointHost,
+} from "../agent-db/neon-api.mjs";
 import { runResetDbJobComment } from "./preview-db-reset.mjs";
 
 import {
@@ -9,7 +16,11 @@ import {
   renewOpenPreview,
   resolvePreviewPullNumber,
 } from "./preview-lifecycle.ts";
-import { preparePreviewResources, vercelRequest } from "./preview-resources.ts";
+import {
+  PLACED_PREVIEW_CORE_FAILURE_HINT,
+  preparePreviewResources,
+  vercelRequest,
+} from "./preview-resources.ts";
 import { deployTargets, runPreviewDeployComment } from "./vercel-deploy.mjs";
 
 interface Branch {
@@ -21,13 +32,26 @@ interface Branch {
   expires_at?: string;
 }
 
+const PARENT_HOST = "ep-parent.c-5.us-east-2.aws.neon.tech";
 const PREVIEW_HOST = "ep-preview.c-5.us-east-2.aws.neon.tech";
 const PREVIEW_POOLED_URL = `postgresql://role:secret@ep-preview-pooler.c-5.us-east-2.aws.neon.tech/db`;
 const PREVIEW_DIRECT_URL = `postgresql://role:secret@${PREVIEW_HOST}/db`;
 
-function setup() {
-  const calls: { url: URL; method: string; body: Record<string, string> }[] =
-    [];
+function setup({
+  placed = false,
+  parentHost = PARENT_HOST,
+  sqlHandler,
+}: {
+  placed?: boolean;
+  parentHost?: string;
+  sqlHandler?: (url: URL, init: RequestInit) => Promise<Response> | Response;
+} = {}) {
+  const calls: {
+    url: URL;
+    method: string;
+    body: Record<string, string>;
+    headers: Record<string, string>;
+  }[] = [];
   const branches: Branch[] = [
     { id: "br-production", name: "main", default: true, protected: true },
   ];
@@ -44,8 +68,13 @@ function setup() {
     const url = new URL(String(input));
     const method = init.method ?? "GET";
     const body = JSON.parse(String(init.body ?? "{}"));
-    calls.push({ url, method, body });
+    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    calls.push({ url, method, body, headers });
     const json = (value: unknown) => Response.json(value);
+    if (url.host === PREVIEW_HOST && url.pathname === "/sql") {
+      if (sqlHandler) return sqlHandler(url, init);
+      return json({ rows: [{ placed }] });
+    }
     if (url.host === "api.github.com")
       return json(
         url.pathname.includes("/git/matching-refs/") ? gitRefs : pull,
@@ -84,6 +113,17 @@ function setup() {
         return json({
           endpoints: [
             { branch_id: "br-preview", type: "read_write", host: PREVIEW_HOST },
+          ],
+        });
+      }
+      if (url.pathname.endsWith("/branches/br-production/endpoints")) {
+        return json({
+          endpoints: [
+            {
+              branch_id: "br-production",
+              type: "read_write",
+              host: parentHost,
+            },
           ],
         });
       }
@@ -1057,6 +1097,654 @@ describe("preview commands during the Network switch window", () => {
       const [unsetCalls, setCalls] = recordings;
       assert.deepEqual(recordedCalls(setCalls), recordedCalls(unsetCalls));
       for (const calls of recordings) assert.ok(calls.length > 0);
+    });
+  }
+});
+
+describe("placed preview copies", () => {
+  const PLACED_KEYS = [
+    "DATABASE_SCHEMA_SHARED",
+    "DATABASE_SCHEMA_MAINNET",
+    "DATABASE_SCHEMA_PREPROD",
+    "NETWORK_PREPROD_ENABLED",
+    "NETWORK_PREVIEW_PARENT_DIGEST",
+  ];
+  const PINNED_PARENT_DIGEST =
+    "beee51f18f5b9efd1e6b52f29c30735d7e7ff84a3d3aa4abcff0863e27012fb4";
+  const OWNER_COMMENT = "GitHub-managed preview/gh-99-pr-7";
+  const FORK_SHA = "a".repeat(40);
+
+  beforeEach(() => {
+    vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", undefined);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T08:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function deployRun(
+    commentBody: string,
+    config: Parameters<typeof setup>[0] & {
+      fork?: boolean;
+      failedApp?: string;
+    } = {},
+  ) {
+    const fixture = setup(config);
+    const posted: string[] = [];
+    if (
+      commentBody !== "/deploy" &&
+      !commentBody.startsWith(`/deploy ${FORK_SHA}`)
+    ) {
+      fixture.branches.push({
+        id: "br-preview",
+        name: "preview/gh-99-pr-7",
+        parent_id: "br-production",
+        default: false,
+        protected: false,
+      });
+    }
+    if (config.fork) {
+      fixture.pull.head = {
+        ref: "fork-branch",
+        sha: FORK_SHA,
+        repo: { id: 100 },
+      };
+    }
+    const baseFetch = fixture.options.fetchImpl;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (
+        config.failedApp &&
+        url.pathname === "/v13/deployments" &&
+        (init?.method ?? "GET") === "POST"
+      ) {
+        const res = await baseFetch(input, init);
+        const deployment = await res.json();
+        const isFailed =
+          (config.failedApp === "core" &&
+            deployment.name === "sokosumi-core-mainnet") ||
+          (config.failedApp === "web" &&
+            deployment.name === "sokosumi-app-mainnet");
+        return Response.json({
+          ...deployment,
+          readyState: isFailed ? "ERROR" : "READY",
+        });
+      }
+      return baseFetch(input, init);
+    };
+    const options = {
+      ...fixture.options,
+      fetchImpl,
+      commentBody,
+      isPullRequest: true,
+      issueNumber: 7,
+      readPermission: async () => "write",
+      readPullRequest: async () => fixture.pull,
+      listFiles: async () => [{ filename: "apps/core/src/index.ts" }],
+      pointBranch: async () => {},
+      upsertPreviewComment: async () => {},
+      postComment: async (body: string) => {
+        posted.push(body);
+      },
+      addReaction: async () => {},
+    };
+    return {
+      ...fixture,
+      posted,
+      run: () =>
+        commentBody.startsWith("/reset-db") ||
+        commentBody.includes("--reset-db")
+          ? runResetDbJobComment(options)
+          : runPreviewDeployComment(options),
+    };
+  }
+
+  function recordWire(calls: ReturnType<typeof setup>["calls"]) {
+    return calls
+      .filter(({ url }) => url.host !== "api.github.com")
+      .map(({ url, method, body }) => [method, String(url), body]);
+  }
+
+  for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
+    test(`unplaced ${command} matches its non-schema calls side by side, writes none of the five names, and makes one placement read`, async () => {
+      const unplaced = deployRun(command, { placed: false });
+      await unplaced.run();
+      const placed = deployRun(command, { placed: true });
+      await placed.run();
+
+      const sqlReads = unplaced.calls.filter(
+        ({ url }) => url.host === PREVIEW_HOST && url.pathname === "/sql",
+      );
+      assert.equal(sqlReads.length, 1);
+      assert.equal(sqlReads[0].method, "POST");
+      assert.equal(
+        sqlReads[0].headers["neon-connection-string"],
+        PREVIEW_DIRECT_URL,
+      );
+      assert.equal(sqlReads[0].headers["neon-raw-text-output"], "false");
+      assert.equal(sqlReads[0].headers["neon-array-mode"], "false");
+      assert.equal(sqlReads[0].headers["content-type"], "application/json");
+      assert.deepEqual(sqlReads[0].body.params, [
+        "public",
+        "sokosumi_network_placement",
+      ]);
+      assert.match(
+        String(sqlReads[0].body.query),
+        /pg_catalog\.pg_class.*pg_catalog\.pg_namespace/s,
+      );
+
+      for (const key of PLACED_KEYS) {
+        assert.equal(
+          unplaced.envs.some((env) => env.key === key),
+          false,
+          key,
+        );
+      }
+      assert.ok(
+        !unplaced.calls.some(({ url }) =>
+          url.pathname.endsWith("/branches/br-production/endpoints"),
+        ),
+      );
+
+      const placedWithoutExtras = placed.calls.filter(
+        ({ url, method, body }) =>
+          !url.pathname.endsWith("/branches/br-production/endpoints") &&
+          !(
+            method === "POST" &&
+            url.pathname.endsWith("/env") &&
+            PLACED_KEYS.includes(body.key)
+          ),
+      );
+      assert.deepEqual(
+        recordWire(placedWithoutExtras),
+        recordWire(unplaced.calls),
+      );
+    });
+  }
+
+  test("unplaced provisioning deletes stale owned copies of the five names and leaves unowned ones alone", async () => {
+    const { options, calls, envs } = setup({ placed: false });
+    envs.push(
+      ...PLACED_KEYS.map((key) => ({
+        id: `owned-${key}`,
+        key,
+        target: ["preview"],
+        gitBranch: "feat/old",
+        comment: OWNER_COMMENT,
+      })),
+      {
+        id: "prod-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["production"],
+        comment: OWNER_COMMENT,
+      },
+      {
+        id: "other-pr-digest",
+        key: "NETWORK_PREVIEW_PARENT_DIGEST",
+        target: ["preview"],
+        gitBranch: "feat/other",
+        comment: "GitHub-managed preview/gh-99-pr-8",
+      },
+    );
+    await preparePreviewResources(
+      options,
+      deployTargets(["mainnet"], ["core"]),
+    );
+    const deleted = calls
+      .filter((call) => call.method === "DELETE")
+      .map((call) => call.url.pathname);
+    for (const key of PLACED_KEYS) {
+      assert.ok(
+        deleted.some((pathname) => pathname.endsWith(`/env/owned-${key}`)),
+      );
+    }
+    assert.ok(
+      !deleted.some((pathname) => /prod-shared|other-pr-digest/.test(pathname)),
+    );
+  });
+
+  for (const [label, commandBody, fork, expectedRef] of [
+    ["same-repo PR", "/deploy", false, "feat/x"],
+    ["fork PR", `/deploy ${FORK_SHA}`, true, "preview-fork/pr-7"],
+  ] as const) {
+    test(`placed ${label} writes the five names scoped to the git branch with the owner comment before deployment`, async () => {
+      const run = deployRun(commandBody, { placed: true, fork });
+      await run.run();
+
+      const expectedValues: Record<string, string> = {
+        DATABASE_SCHEMA_SHARED: "shared",
+        DATABASE_SCHEMA_MAINNET: "mainnet",
+        DATABASE_SCHEMA_PREPROD: "preprod",
+        NETWORK_PREPROD_ENABLED: "false",
+        NETWORK_PREVIEW_PARENT_DIGEST: PINNED_PARENT_DIGEST,
+      };
+      const firstDeploy = run.calls.findIndex(
+        ({ url, method }) =>
+          url.pathname === "/v13/deployments" && method === "POST",
+      );
+      assert.ok(firstDeploy > 0);
+
+      for (const [key, value] of Object.entries(expectedValues)) {
+        const writeIndex = run.calls.findIndex(
+          ({ url, method, body }) =>
+            method === "POST" &&
+            url.pathname.endsWith("/env") &&
+            body.key === key,
+        );
+        assert.ok(
+          writeIndex >= 0 && writeIndex < firstDeploy,
+          `${key} must be written before deployment`,
+        );
+        assert.deepEqual(run.calls[writeIndex].body, {
+          key,
+          value,
+          type: "encrypted",
+          target: ["preview"],
+          gitBranch: expectedRef,
+          comment: OWNER_COMMENT,
+        });
+      }
+    });
+  }
+
+  for (const key of PLACED_KEYS) {
+    test(`refuses provisioning when another workflow owns ${key} on the branch`, async () => {
+      const { options, calls, envs } = setup({ placed: true });
+      envs.push({
+        id: `foreign-${key}`,
+        key,
+        target: ["preview"],
+        gitBranch: "feat/x",
+        comment: "manual",
+      });
+      await assert.rejects(
+        preparePreviewResources(options, deployTargets(["mainnet"], ["core"])),
+        /owned by another workflow/,
+      );
+      assert.ok(
+        calls.every(
+          (call) => call.method === "GET" && call.url.host === "api.vercel.com",
+        ),
+      );
+    });
+  }
+
+  test("refuses a placed branch whose parent reports the same endpoint host", async () => {
+    const run = deployRun("/deploy", {
+      placed: true,
+      parentHost: PREVIEW_HOST,
+    });
+    await assert.rejects(run.run(), /shares its parent endpoint/);
+    assert.deepEqual(run.envs, []);
+    assert.deepEqual(run.deployments, []);
+  });
+
+  for (const [label, sqlHandler] of [
+    [
+      "network error",
+      () =>
+        Promise.reject(
+          new Error(`connect ${PREVIEW_DIRECT_URL} ${PARENT_HOST}`),
+        ),
+    ],
+    [
+      "HTTP 201",
+      () => Response.json({ rows: [{ placed: false }] }, { status: 201 }),
+    ],
+    ["HTTP 204", () => new Response(null, { status: 204 })],
+    [
+      "HTTP 400",
+      () => Response.json({ message: PREVIEW_DIRECT_URL }, { status: 400 }),
+    ],
+    [
+      "HTTP 401",
+      () => Response.json({ message: "unauthorized" }, { status: 401 }),
+    ],
+    [
+      "HTTP 500",
+      () => Response.json({ message: PREVIEW_DIRECT_URL }, { status: 500 }),
+    ],
+    ["invalid JSON", () => new Response("not-json", { status: 200 })],
+    ["null JSON body", () => Response.json(null)],
+    ["missing rows", () => Response.json({})],
+    ["no row", () => Response.json({ rows: [] })],
+    [
+      "two rows",
+      () => Response.json({ rows: [{ placed: false }, { placed: false }] }),
+    ],
+    ["null row", () => Response.json({ rows: [null] })],
+    ["empty row", () => Response.json({ rows: [{}] })],
+    ["string false", () => Response.json({ rows: [{ placed: "false" }] })],
+    ["string true", () => Response.json({ rows: [{ placed: "true" }] })],
+    ["number zero", () => Response.json({ rows: [{ placed: 0 }] })],
+    ["null placed", () => Response.json({ rows: [{ placed: null }] })],
+    ["array row", () => Response.json({ rows: [[false]] })],
+  ] as [string, NonNullable<Parameters<typeof setup>[0]>["sqlHandler"]][]) {
+    test(`a failed or malformed placement read (${label}) creates no deployment and writes no variables`, async () => {
+      const run = deployRun("/deploy", { sqlHandler });
+      await assert.rejects(run.run(), /Placement read/);
+      assert.deepEqual(run.envs, []);
+      assert.deepEqual(run.deployments, []);
+      assert.equal(run.posted.length, 1);
+      assert.match(run.posted[0], /Preview deploy failed: Placement read/);
+    });
+  }
+
+  test("branchPlaced rejects pooled or non-Neon URLs without calling fetch", async () => {
+    const called: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      called.push(String(input));
+      throw new Error("should not fetch");
+    };
+    for (const badUrl of [
+      PREVIEW_POOLED_URL,
+      "postgresql://role:secret@localhost:5432/db",
+      "not-a-url",
+    ]) {
+      await assert.rejects(
+        branchPlaced(badUrl, { fetchImpl }),
+        /direct Neon database URL/,
+      );
+    }
+    assert.deepEqual(called, []);
+  });
+
+  test("previewParentDigest matches destination.ts for the same host and rejects invalid endpoints", () => {
+    const upperHost = PARENT_HOST.toUpperCase();
+    const expected = admitDestination("deploy", "shared", {
+      DATABASE_SCHEMA_SHARED: "shared",
+      DATABASE_SCHEMA_MAINNET: "mainnet",
+      DATABASE_SCHEMA_PREPROD: "preprod",
+      DATABASE_URL_UNPOOLED: `postgresql://role:secret@${upperHost}/db`,
+    }).endpointDigest;
+    assert.equal(expected, PINNED_PARENT_DIGEST);
+    assert.equal(previewParentDigest(PARENT_HOST), PINNED_PARENT_DIGEST);
+    assert.equal(previewParentDigest(upperHost), PINNED_PARENT_DIGEST);
+    assert.equal(previewParentDigest(PARENT_HOST, 5432), PINNED_PARENT_DIGEST);
+    assert.notEqual(
+      previewParentDigest(PARENT_HOST, 5433),
+      PINNED_PARENT_DIGEST,
+    );
+
+    for (const bad of [
+      "",
+      "ep-parent-pooler.c-5.us-east-2.aws.neon.tech",
+      "pgbouncer.example.com",
+      "bad/host.neon.tech",
+      "host with space",
+    ]) {
+      assert.throws(
+        () => previewParentDigest(bad),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message === "Invalid preview parent endpoint" &&
+          (!bad || !error.message.includes(bad)),
+      );
+    }
+    for (const badPort of [0, "0", "65536", "abc", ""]) {
+      assert.throws(
+        () => previewParentDigest(PARENT_HOST, badPort),
+        /Invalid preview parent endpoint/,
+      );
+    }
+  });
+
+  test("readWriteEndpointHost returns the branch read-write host and fails when missing", async () => {
+    const { options } = setup();
+    const config = {
+      apiKey: "neon-key",
+      projectId: "neon-mainnet",
+      fetchImpl: options.neonFetchImpl,
+    };
+    assert.equal(
+      await readWriteEndpointHost(config, {
+        id: "br-production",
+        name: "main",
+      }),
+      PARENT_HOST,
+    );
+    await assert.rejects(
+      readWriteEndpointHost(
+        {
+          ...config,
+          fetchImpl: async () => Response.json({ endpoints: [] }),
+        },
+        { id: "br-production", name: "main" },
+      ),
+      /has no read-write endpoint host/,
+    );
+  });
+
+  test("close cleanup deletes the five owned preview names and leaves all others untouched", async () => {
+    const { options, calls, envs, pull } = setup({ placed: true });
+    envs.push(
+      ...PLACED_KEYS.map((key) => ({
+        id: `owned-${key}`,
+        key,
+        target: ["preview"],
+        gitBranch: "feat/renamed",
+        comment: OWNER_COMMENT,
+      })),
+      ...PLACED_KEYS.map((key) => ({
+        id: `other-comment-${key}`,
+        key,
+        target: ["preview"],
+        gitBranch: "feat/x",
+        comment: "GitHub-managed preview/gh-99-pr-8",
+      })),
+      {
+        id: "no-comment-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["preview"],
+        gitBranch: "feat/x",
+      },
+      {
+        id: "prod-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["production"],
+        comment: OWNER_COMMENT,
+      },
+      {
+        id: "multi-target-digest",
+        key: "NETWORK_PREVIEW_PARENT_DIGEST",
+        target: ["preview", "production"],
+        comment: OWNER_COMMENT,
+      },
+      {
+        id: "integration-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["preview"],
+        configurationId: "neon-integration",
+        comment: OWNER_COMMENT,
+      },
+      {
+        id: "unrelated-owned",
+        key: "UNRELATED_VAR",
+        target: ["preview"],
+        comment: OWNER_COMMENT,
+      },
+    );
+    pull.state = "closed";
+    await cleanupClosedPreview(options);
+    const deleted = calls
+      .filter((call) => call.method === "DELETE")
+      .map((call) => call.url.pathname);
+    for (const key of PLACED_KEYS) {
+      assert.ok(
+        deleted.some((pathname) => pathname.endsWith(`/env/owned-${key}`)),
+        `expected owned-${key} to be deleted`,
+      );
+      assert.ok(
+        !deleted.some((pathname) =>
+          pathname.endsWith(`/env/other-comment-${key}`),
+        ),
+        `expected other-comment-${key} to remain`,
+      );
+    }
+    assert.ok(
+      !deleted.some((pathname) =>
+        /no-comment-shared|prod-shared|multi-target-digest|integration-shared|unrelated-owned/.test(
+          pathname,
+        ),
+      ),
+    );
+  });
+
+  test("no output, comment, or error line holds a URL, host, password, or digest", async () => {
+    const lines: string[] = [];
+    for (const level of ["log", "info", "warn", "error"] as const) {
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        lines.push(args.map(String).join(" "));
+      });
+    }
+    const sensitive = [
+      PREVIEW_DIRECT_URL,
+      PREVIEW_POOLED_URL,
+      PREVIEW_HOST,
+      PARENT_HOST,
+      "secret",
+      PINNED_PARENT_DIGEST,
+    ];
+
+    for (const placed of [false, true]) {
+      const ok = deployRun("/deploy", { placed });
+      await ok.run();
+      lines.push(...ok.posted);
+    }
+
+    const coreFail = deployRun("/deploy", { placed: true, failedApp: "core" });
+    await coreFail.run().catch((error: Error) => lines.push(error.message));
+    lines.push(...coreFail.posted);
+
+    for (const sqlHandler of [
+      () =>
+        Response.json(
+          {
+            error: `${PREVIEW_DIRECT_URL} ${PARENT_HOST} ${PINNED_PARENT_DIGEST}`,
+          },
+          { status: 500 },
+        ),
+      () =>
+        Promise.reject(
+          new Error(
+            `${PREVIEW_DIRECT_URL} ${PARENT_HOST} ${PINNED_PARENT_DIGEST}`,
+          ),
+        ),
+    ]) {
+      const fail = deployRun("/deploy", { sqlHandler });
+      await fail.run().catch((error: Error) => lines.push(error.message));
+      lines.push(...fail.posted);
+    }
+
+    const combined = lines.join("\n");
+    for (const token of sensitive) {
+      assert.ok(!combined.includes(token), `output leaked ${token}`);
+    }
+  });
+
+  test("preview entry scripts import only Node built-ins and repo-local modules, never pg", async () => {
+    const root = path.resolve(import.meta.dirname, "../..");
+    const queue = [
+      path.join(root, "scripts/ci/vercel-deploy.mjs"),
+      path.join(root, "scripts/ci/preview-db-reset.mjs"),
+    ];
+    const visited = new Set<string>();
+    while (queue.length > 0) {
+      const file = queue.pop()!;
+      if (visited.has(file)) continue;
+      visited.add(file);
+      const source = await readFile(file, "utf8");
+      for (const [, specifier] of source.matchAll(
+        /\b(?:import|export)\b[^'"]*?\bfrom\s+["']([^"']+)["']/g,
+      )) {
+        if (specifier.startsWith("node:")) continue;
+        assert.ok(
+          specifier.startsWith("."),
+          `${path.relative(root, file)} imports non-builtin package "${specifier}"`,
+        );
+        const resolved = path.resolve(path.dirname(file), specifier);
+        assert.ok(
+          resolved.startsWith(`${root}${path.sep}`),
+          `${specifier} escapes repository root`,
+        );
+        queue.push(resolved);
+      }
+    }
+    assert.ok(visited.has(path.join(root, "scripts/agent-db/neon-api.mjs")));
+    assert.ok(visited.has(path.join(root, "scripts/ci/preview-resources.ts")));
+  });
+
+  for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
+    test(`${command} on a placed copy still pauses before any read when NETWORK_SWITCH_WINDOW_UNTIL is set`, async () => {
+      vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", "2026-12-09T11:42Z");
+      const run = deployRun(command, { placed: true });
+      assert.equal((await run.run()).kind, "paused");
+      assert.deepEqual(run.calls, []);
+      assert.match(run.posted[0], /until about 11:42 UTC/);
+    });
+  }
+
+  for (const action of ["closed", "renew", "cleanup"] as const) {
+    test(`${action} on a placed preview makes identical calls with NETWORK_SWITCH_WINDOW_UNTIL set or unset`, async () => {
+      const recordings: ReturnType<typeof setup>["calls"][] = [];
+      for (const value of [undefined, "2026-12-09T11:42Z"]) {
+        vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", value);
+        const fixture = setup({ placed: true });
+        await preparePreviewResources(
+          fixture.options,
+          deployTargets(["mainnet"], ["core"]),
+        );
+        fixture.calls.length = 0;
+        if (action === "renew") await renewOpenPreview(fixture.options);
+        else {
+          fixture.pull.state = "closed";
+          if (action === "closed") await cleanupClosedPreview(fixture.options);
+          else await previewCleanupInventory(fixture.options);
+        }
+        recordings.push(fixture.calls);
+      }
+      assert.deepEqual(recordWire(recordings[1]), recordWire(recordings[0]));
+      assert.ok(recordings[0].length > 0);
+    });
+  }
+
+  for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
+    test(`${command} appends the merge-main hint only when the branch is placed and Core fails`, async () => {
+      const placedCoreFail = deployRun(command, {
+        placed: true,
+        failedApp: "core",
+      });
+      await assert.rejects(placedCoreFail.run());
+      assert.equal(placedCoreFail.posted.length, 1);
+      assert.ok(
+        placedCoreFail.posted[0].includes(PLACED_PREVIEW_CORE_FAILURE_HINT),
+        placedCoreFail.posted[0],
+      );
+
+      const unplacedCoreFail = deployRun(command, {
+        placed: false,
+        failedApp: "core",
+      });
+      await assert.rejects(unplacedCoreFail.run());
+      assert.equal(unplacedCoreFail.posted.length, 1);
+      assert.ok(
+        !unplacedCoreFail.posted[0].includes(PLACED_PREVIEW_CORE_FAILURE_HINT),
+        unplacedCoreFail.posted[0],
+      );
+
+      if (command !== "/reset-db") {
+        const placedWebFail = deployRun(command, {
+          placed: true,
+          failedApp: "web",
+        });
+        await assert.rejects(placedWebFail.run());
+        assert.equal(placedWebFail.posted.length, 1);
+        assert.ok(
+          !placedWebFail.posted[0].includes(PLACED_PREVIEW_CORE_FAILURE_HINT),
+          placedWebFail.posted[0],
+        );
+      }
     });
   }
 });

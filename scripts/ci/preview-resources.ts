@@ -1,18 +1,35 @@
 import {
   assertBranchConnectionUrls,
   assertPreviewBranchResettable,
+  branchPlaced,
   createBranch,
   deleteBranch,
   findBranchByName,
   getBranchConnectionUrls,
   listBranches,
   neonErrorReason,
+  previewParentDigest,
+  readWriteEndpointHost,
   refreshBranchExpiration,
   waitForOperations,
 } from "../agent-db/neon-api.mjs";
 
 export const NEON_API_KEY_VARIABLE = "NEON_API_KEY";
 export const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000;
+export const PLACED_PREVIEW_CORE_FAILURE_HINT =
+  "This preview database is a copy of production after the Network switch. If this pull request has not merged main since the switch, merge main, then comment `/deploy`.";
+
+const PLACED_PREVIEW_ENVS = {
+  DATABASE_SCHEMA_SHARED: "shared",
+  DATABASE_SCHEMA_MAINNET: "mainnet",
+  DATABASE_SCHEMA_PREPROD: "preprod",
+  NETWORK_PREPROD_ENABLED: "false",
+};
+const PLACED_KEYS = [
+  ...Object.keys(PLACED_PREVIEW_ENVS),
+  "NETWORK_PREVIEW_PARENT_DIGEST",
+];
+const MANAGED_KEYS = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", ...PLACED_KEYS];
 
 export interface PreviewIdentity {
   repoId: number;
@@ -80,6 +97,32 @@ export function previewMetadata(identity: PreviewIdentity) {
 
 function envComment(identity: PreviewIdentity) {
   return `GitHub-managed ${previewBranchName(identity)}`;
+}
+
+async function deleteOwnedPreviewEnvs(
+  options: PreviewOptions,
+  projectId: string,
+  envs: Record<string, unknown>[],
+  keys: readonly string[],
+) {
+  // Comment is the ownership mark. gitBranch is not: a rename leaves the old name.
+  for (const env of envs) {
+    if (
+      env.comment === envComment(options) &&
+      Array.isArray(env.target) &&
+      env.target.length === 1 &&
+      env.target[0] === "preview" &&
+      !env.configurationId &&
+      typeof env.key === "string" &&
+      keys.includes(env.key)
+    ) {
+      await vercelRequest(
+        options,
+        `/v9/projects/${projectId}/env/${encodeURIComponent(String(env.id))}`,
+        { method: "DELETE" },
+      );
+    }
+  }
 }
 
 export function previewNeonConfigs(
@@ -165,7 +208,7 @@ export async function preparePreviewResources(
   targets: Target[],
 ) {
   try {
-    await provisionPreviewResources(options, targets);
+    return await provisionPreviewResources(options, targets);
   } catch (error) {
     throw publicError(error);
   }
@@ -181,10 +224,12 @@ async function provisionPreviewResources(
     cores.map((target) => target.network),
   );
   const name = previewBranchName(options);
+  const envsByProject = new Map<string, Record<string, unknown>[]>();
   // Validate every project before creating a branch. The integration must stop
   // owning preview credentials before Actions takes over; production is untouched.
   for (const core of cores) {
     const envs = await projectEnvs(options, core.projectId);
+    envsByProject.set(core.projectId, envs);
     for (const env of envs) {
       if (!env.target?.includes("preview")) continue;
       if (
@@ -197,7 +242,7 @@ async function provisionPreviewResources(
         );
       }
       if (
-        ["DATABASE_URL", "DATABASE_URL_UNPOOLED"].includes(env.key) &&
+        MANAGED_KEYS.includes(env.key) &&
         env.gitBranch === options.ref &&
         env.comment !== envComment(options)
       ) {
@@ -207,6 +252,7 @@ async function provisionPreviewResources(
       }
     }
   }
+  let anyPlaced = false;
   for (const { network, config } of configs) {
     const core = cores.find((target) => target.network === network);
     if (!core) throw new Error("Core preview target is missing");
@@ -254,11 +300,21 @@ async function provisionPreviewResources(
       throw new Error("Preview branch has an unexpected parent");
     await refreshBranchExpiration(config, branch.id, { expiresAt });
     const urls = await getBranchConnectionUrls(config, branch.id);
-    await assertBranchConnectionUrls(config, branch, urls);
-    const values = {
+    const branchHost = await assertBranchConnectionUrls(config, branch, urls);
+    const placed = await branchPlaced(urls.databaseUrlUnpooled, config);
+    const values: Record<string, string> = {
       DATABASE_URL: urls.databaseUrl,
       DATABASE_URL_UNPOOLED: urls.databaseUrlUnpooled,
     };
+    if (placed) {
+      const parentHost = await readWriteEndpointHost(config, parent);
+      if (parentHost === branchHost)
+        throw new Error("Preview branch shares its parent endpoint");
+      Object.assign(values, PLACED_PREVIEW_ENVS, {
+        NETWORK_PREVIEW_PARENT_DIGEST: previewParentDigest(parentHost),
+      });
+      anyPlaced = true;
+    }
     for (const [key, value] of Object.entries(values)) {
       const result = await vercelRequest(
         options,
@@ -280,7 +336,16 @@ async function provisionPreviewResources(
           "Vercel rejected preview database environment variables",
         );
     }
+    if (!placed) {
+      await deleteOwnedPreviewEnvs(
+        options,
+        core.projectId,
+        envsByProject.get(core.projectId) ?? [],
+        PLACED_KEYS,
+      );
+    }
   }
+  return { placed: anyPlaced };
 }
 
 export async function cleanupPreviewResources(
@@ -335,22 +400,12 @@ export async function cleanupPreviewResources(
     });
   }
   for (const target of targets.filter((target) => target.app === "core")) {
-    for (const env of await projectEnvs(options, target.projectId)) {
-      // Comment is the ownership mark. gitBranch is not: a rename leaves the old name.
-      if (
-        env.comment === envComment(options) &&
-        env.target?.length === 1 &&
-        env.target[0] === "preview" &&
-        !env.configurationId &&
-        ["DATABASE_URL", "DATABASE_URL_UNPOOLED"].includes(env.key)
-      ) {
-        await vercelRequest(
-          options,
-          `/v9/projects/${target.projectId}/env/${encodeURIComponent(env.id)}`,
-          { method: "DELETE" },
-        );
-      }
-    }
+    await deleteOwnedPreviewEnvs(
+      options,
+      target.projectId,
+      await projectEnvs(options, target.projectId),
+      MANAGED_KEYS,
+    );
   }
   for (const { config, branch } of branches) {
     try {
