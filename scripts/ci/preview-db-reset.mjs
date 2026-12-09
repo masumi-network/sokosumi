@@ -311,7 +311,7 @@ async function runResetCommand(options, command, usage) {
         const next =
           error?.apps?.includes("core") === false
             ? `Core ran the migrations. Comment \`${DEPLOY_EXAMPLES.run}\` to deploy again.`
-            : `If \`prisma migrate deploy\` failed in the build log, fix the migration first. Then comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`;
+            : `If the migration step failed in the build log, fix the migration first. Then comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`;
         throw new Error(
           `\`${branchName}\` was reset on ${networks.join(", ")}, but the ${command.redeploy} failed: ${errorSentence(error)} ${next}`,
         );
@@ -321,7 +321,7 @@ async function runResetCommand(options, command, usage) {
       // "failed" reply that invites a second reset.
       try {
         await comment(
-          `Reset \`${branchName}\` to its parent on ${networks.join(", ")} and ${command.deployed}. The Core build ran \`prisma migrate deploy\` on the clean branch.`,
+          `Reset \`${branchName}\` to its parent on ${networks.join(", ")} and ${command.deployed}. If the migration step failed in the build log, fix the migration first.`,
         );
       } catch (error) {
         console.warn(`Success reply failed: ${errorSentence(error)}`);

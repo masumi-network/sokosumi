@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
@@ -818,11 +819,14 @@ export async function fetchCalendarEvents(
   const { events } = await fetchCalendarPage(integration, options);
   // A calendar is read inside the stand-up, meeting prep and briefings, not
   // by the hourly mail ingest, so the read itself records that it worked.
+  // Raw SQL leaves `updatedAt` untouched so read-meetings' cache key only
+  // invalidates on real connection or event writes.
   try {
-    await prisma.sokoBotIntegration.update({
-      where: { id: integration.id },
-      data: { lastIngestAt: new Date() },
-    });
+    await prisma.$executeRaw`
+      UPDATE ${sharedTable("soko_bot_integration")}
+      SET "lastIngestAt" = NOW()
+      WHERE id = ${integration.id}::uuid
+    `;
   } catch {
     // A missed stamp only affects the console tile, never the read itself.
   }

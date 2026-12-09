@@ -336,6 +336,8 @@ export type NewJobStart =
       /** The Job's id, taken before signing; also its `agentJobId`. */
       jobId: string;
       idempotencyKey: string;
+      /** The payment node's attempt id of the signed payment. */
+      attemptId: string;
     };
 
 /**
@@ -448,15 +450,18 @@ export async function writeJobOnNetwork(
     taskId: input.taskId || null,
     projectId: input.projectId || null,
     x402IdempotencyKey: x402?.idempotencyKey ?? null,
+    x402AttemptId: x402?.attemptId ?? null,
+    x402UnsettledAt: null,
+    x402SettlementTxHash: null,
   } satisfies Record<
     Exclude<keyof typeof Prisma.JobScalarFieldEnum, "refundedTransactionId">,
     unknown
   >;
   // Literal column lists, so CI's prepare step can check this statement.
   const [job] = await tx.$queryRaw<Job[]>`
-    INSERT INTO ${networkTable("Job")} ("id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey")
-    VALUES (${row.id}, ${row.createdAt}, ${row.updatedAt}, ${row.ownerId}, ${row.creatorUserId}, ${row.creatorCoworkerId}, ${row.creatorSokoBotId}, ${row.organizationId}, ${row.agentId}, ${row.agentJobId}, ${row.jobType}::text::${netType(network, "JobType")}, ${row.blockchainIdentifier}, ${row.agentBlockchainIdentifier}, ${row.agentApiBaseUrl}, ${row.paymentSourceType}, ${row.supportedPaymentSourceIndex}, ${row.purchaseAmounts}::jsonb, ${row.purchaseAmountMatchRequired}, ${row.identifierFromPurchaser}, ${row.payByTime}, ${row.submitResultTime}, ${row.unlockTime}, ${row.externalDisputeUnlockTime}, ${row.sellerVkey}, ${row.transactionId}, ${row.name}, ${row.workspaceId}, ${row.taskId}, ${row.projectId}, ${row.x402IdempotencyKey})
-    RETURNING "id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "refundedTransactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey"
+    INSERT INTO ${networkTable("Job")} ("id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey", "x402AttemptId")
+    VALUES (${row.id}, ${row.createdAt}, ${row.updatedAt}, ${row.ownerId}, ${row.creatorUserId}, ${row.creatorCoworkerId}, ${row.creatorSokoBotId}, ${row.organizationId}, ${row.agentId}, ${row.agentJobId}, ${row.jobType}::text::${netType(network, "JobType")}, ${row.blockchainIdentifier}, ${row.agentBlockchainIdentifier}, ${row.agentApiBaseUrl}, ${row.paymentSourceType}, ${row.supportedPaymentSourceIndex}, ${row.purchaseAmounts}::jsonb, ${row.purchaseAmountMatchRequired}, ${row.identifierFromPurchaser}, ${row.payByTime}, ${row.submitResultTime}, ${row.unlockTime}, ${row.externalDisputeUnlockTime}, ${row.sellerVkey}, ${row.transactionId}, ${row.name}, ${row.workspaceId}, ${row.taskId}, ${row.projectId}, ${row.x402IdempotencyKey}, ${row.x402AttemptId})
+    RETURNING "id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "refundedTransactionId", "name", "workspaceId", "taskId", "projectId", "x402IdempotencyKey", "x402AttemptId", "x402UnsettledAt", "x402SettlementTxHash"
   `;
   if (!job) throw internalServerError("The Job insert returned no row");
   const [event] = await tx.$queryRaw<
@@ -538,6 +543,7 @@ export async function createX402Job(
       agentJobId: start.jobId,
       jobType: JobType.X402,
       x402IdempotencyKey: start.idempotencyKey,
+      x402AttemptId: start.attemptId,
       agent: { connect: { id: input.agentId } },
       ...(input.ownerId && { owner: { connect: { id: input.ownerId } } }),
       ...creatorConnect(input.creator),
