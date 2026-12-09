@@ -126,7 +126,6 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const pathname = getRequestPathname(input);
           if (
-            !matchedCreate &&
             pathname === "/auth/api-key/create" &&
             init?.method === "POST" &&
             init?.credentials === "include" &&
@@ -152,6 +151,10 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
 
       expect(matchedCreate).toBe(true);
       expect(unexpectedRequest).toBeNull();
+      expect(
+        fetchMock.mock.calls.map(([input]) => getRequestPathname(input)),
+      ).not.toContain("/auth/api-key/list");
+      expect(result.current.apiKeys).toEqual([]);
       expect(result.current.error).toBeNull();
       expect(createResult).toEqual({
         ok: false,

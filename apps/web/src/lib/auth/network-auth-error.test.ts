@@ -151,6 +151,7 @@ describe("real authClient Network refusal parsing", () => {
         invoke: () => authClient.apiKey.create({ name: "Key 1" }),
         expectedMethod: "POST",
         expectedPath: "/auth/api-key/create",
+        expectedBody: JSON.stringify({ name: "Key 1" }),
       },
       {
         status: 403,
@@ -163,6 +164,7 @@ describe("real authClient Network refusal parsing", () => {
           authClient.apiKey.update({ keyId: "key-1", enabled: false }),
         expectedMethod: "POST",
         expectedPath: "/auth/api-key/update",
+        expectedBody: JSON.stringify({ keyId: "key-1", enabled: false }),
       },
       {
         status: 400,
@@ -174,6 +176,7 @@ describe("real authClient Network refusal parsing", () => {
         invoke: () => authClient.apiKey.delete({ keyId: "key-1" }),
         expectedMethod: "POST",
         expectedPath: "/auth/api-key/delete",
+        expectedBody: JSON.stringify({ keyId: "key-1" }),
       },
       {
         status: 403,
@@ -185,6 +188,7 @@ describe("real authClient Network refusal parsing", () => {
         invoke: () => authClient.apiKey.list(),
         expectedMethod: "GET",
         expectedPath: "/auth/api-key/list",
+        expectedBody: null,
       },
     ] as const;
 
@@ -199,10 +203,10 @@ describe("real authClient Network refusal parsing", () => {
               : input.url;
         const pathname = new URL(requestUrl).pathname;
         if (
-          !matchedRequest &&
           pathname === testCase.expectedPath &&
           init?.method === testCase.expectedMethod &&
-          init?.credentials === "include"
+          init?.credentials === "include" &&
+          init?.body === testCase.expectedBody
         ) {
           matchedRequest = true;
           return new Response(JSON.stringify(testCase.body), {
