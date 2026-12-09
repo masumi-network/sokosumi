@@ -2029,72 +2029,138 @@ describe("segmented controls", () => {
 // sidebar hover
 // ---------------------------------------------------------------------------
 
+/** Sidebar controls on `--sidebar` (excluding portaled dialogs). */
 const SIDEBAR_HOVER_FILES = (rel: string): boolean =>
   rel.startsWith("app/(app)/components/sidebar/") ||
   rel === "app/(app)/calendar/components/calendar-rail.tsx" ||
   rel === "components/ui/sidebar.tsx" ||
   rel === "components/ui/sidebar-classes.ts" ||
-  rel === "app/(app)/chat/components/browse-channels-dialog.tsx" ||
   /^components\/chat\/(?:chat-(?:archived|elsewhere|external|pinned|room|unread)|organization-chat-list|sidebar-section-show-more)/.test(
     rel,
   );
 
+const UNREADS_CHIP_FILE = "components/chat/chat-unread-nav-rows.tsx";
+
+const COMMENT_OR_LITERAL =
+  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
+
+const HOVER_VARIANT = /(?:^|:)(?:(?:group|peer)-)?hover(?:\/[^:]+)?(?::|$)/;
+
+const ACTIVE_OR_OPEN_VARIANT =
+  /(?:^|:)data-\[(?:active=true|state=open)\](?:\/[^:]+)?:/;
+
 /**
  * On `--sidebar`, `hover:bg-quinary` equals the light selected fill
- * (`--sidebar-accent`) and the dark sidebar surface, so hover looks either
- * selected or invisible. The only legal `hover:bg-quinary` in a sidebar file
- * is the active Unreads filter chip holding its `bg-quinary` mode tint on
- * hover (`chat-unread-nav-rows-filter-hover.test.tsx`).
+ * (`--sidebar-accent`) and the dark sidebar surface, and a non-active
+ * `hover:bg-sidebar-accent` merges hover with the selected row. Only the
+ * active Unreads filter chip holding its `bg-quinary` mode tint on hover and
+ * already-active/open controls preserving `bg-sidebar-accent` are allowed.
  */
-const SIDEBAR_QUINARY_HOVER_ALLOWLIST = new Set([
-  "components/chat/chat-unread-nav-rows.tsx",
-]);
+function sidebarHoverViolations(relSrc: string, text: string): string[] {
+  if (!SIDEBAR_HOVER_FILES(relSrc)) return [];
+  const violations: string[] = [];
+
+  for (const match of text.matchAll(COMMENT_OR_LITERAL)) {
+    const raw = match[0];
+    if (raw.startsWith("//") || raw.startsWith("/*")) continue;
+    const tokens = raw.slice(1, -1).split(/\s+/).filter(Boolean);
+    const line = text.slice(0, match.index).split("\n").length;
+
+    for (const token of tokens) {
+      const colon = token.lastIndexOf(":");
+      if (colon === -1) continue;
+      const variants = token.slice(0, colon);
+      const utility = token.slice(colon + 1).replace(/^!|!$/g, "");
+      if (!HOVER_VARIANT.test(variants)) continue;
+
+      if (utility === "bg-quinary") {
+        const isActiveUnreadsChip =
+          relSrc === UNREADS_CHIP_FILE && tokens.includes("bg-quinary");
+        if (!isActiveUnreadsChip) {
+          violations.push(`${relSrc}:${line}: ${token}`);
+        }
+      } else if (utility === "bg-sidebar-accent") {
+        const preservesSelectedOrOpen =
+          ACTIVE_OR_OPEN_VARIANT.test(`${variants}:`) ||
+          tokens.includes("bg-sidebar-accent");
+        if (!preservesSelectedOrOpen) {
+          violations.push(`${relSrc}:${line}: ${token}`);
+        }
+      }
+    }
+  }
+
+  return violations;
+}
 
 describe("sidebar hover", () => {
-  it("uses --sidebar-hover instead of hover:bg-quinary in sidebar files", () => {
-    const violations: string[] = [];
-
-    for (const file of SRC_FILES) {
-      if (file.ext !== ".ts" && file.ext !== ".tsx") continue;
-      if (file.relSrc.includes(".test.")) continue;
-      if (!SIDEBAR_HOVER_FILES(file.relSrc)) continue;
-      if (SIDEBAR_QUINARY_HOVER_ALLOWLIST.has(file.relSrc)) continue;
-
-      file.lines.forEach((line, index) => {
-        if (/(?<![\w-])hover:bg-quinary(?![\w-])/.test(line)) {
-          violations.push(`${file.relSrc}:${index + 1}: ${line.trim()}`);
-        }
-      });
-    }
+  it("uses --sidebar-hover instead of hover:bg-quinary or non-active hover:bg-sidebar-accent in sidebar controls", () => {
+    const violations = SRC_FILES.filter(
+      (file) =>
+        (file.ext === ".ts" || file.ext === ".tsx") &&
+        !file.relSrc.includes(".test."),
+    ).flatMap((file) => sidebarHoverViolations(file.relSrc, file.text));
 
     expect(violations, violations.join("\n")).toEqual([]);
   });
 
-  it("never leaves a bare hover:bg-sidebar-accent in sidebar files", () => {
-    // Only an already-active or open control keeps `bg-sidebar-accent` on
-    // hover (`data-[active=true]:hover:bg-sidebar-accent`,
-    // `data-[state=open]:hover:bg-sidebar-accent`, or an active branch that
-    // also sets `bg-sidebar-accent` on the same line).
-    const violations: string[] = [];
-
-    for (const file of SRC_FILES) {
-      if (file.ext !== ".ts" && file.ext !== ".tsx") continue;
-      if (file.relSrc.includes(".test.")) continue;
-      if (!SIDEBAR_HOVER_FILES(file.relSrc)) continue;
-
-      file.lines.forEach((line, index) => {
-        const hasBareHover = /(?<![\w:-])hover:bg-sidebar-accent(?![\w-])/.test(
-          line,
-        );
-        const keepsActiveFill = /(?<![\w:-])bg-sidebar-accent(?![\w-])/.test(
-          line,
-        );
-        if (hasBareHover && !keepsActiveFill) {
-          violations.push(`${file.relSrc}:${index + 1}: ${line.trim()}`);
-        }
-      });
+  it("catches the hover fills it exists to block and allows legitimate exceptions", () => {
+    const flagged: [string, string][] = [
+      [
+        UNREADS_CHIP_FILE,
+        'const UNREADS_CHIP_CLASS = "text-muted-foreground hover:bg-quinary";',
+      ],
+      [
+        UNREADS_CHIP_FILE,
+        'const boot = "chat-unreads-boot:bg-quinary hover:bg-quinary";',
+      ],
+      [
+        "app/(app)/calendar/components/calendar-rail.tsx",
+        '<div className="md:hover:bg-sidebar-accent" />',
+      ],
+      [
+        "app/(app)/calendar/components/calendar-rail.tsx",
+        '<div className="dark:hover:bg-quinary" />',
+      ],
+      [
+        "components/chat/chat-room-sidebar-row.tsx",
+        '<div className="group-hover/row:bg-sidebar-accent" />',
+      ],
+    ];
+    for (const [rel, snippet] of flagged) {
+      expect(
+        sidebarHoverViolations(rel, snippet),
+        `${rel}: ${snippet}`,
+      ).not.toEqual([]);
     }
 
-    expect(violations, violations.join("\n")).toEqual([]);
+    const allowed: [string, string][] = [
+      [
+        "app/(app)/chat/components/browse-channels-dialog.tsx",
+        '<div className="hover:bg-quinary" />',
+      ],
+      [
+        UNREADS_CHIP_FILE,
+        'unreadOnly ? "bg-quinary text-foreground hover:bg-quinary active:bg-quinary" : ""',
+      ],
+      [
+        "components/ui/sidebar.tsx",
+        "`hover:bg-sidebar-hover data-[active=true]:bg-sidebar-accent data-[active=true]:hover:bg-sidebar-accent`",
+      ],
+      [
+        "components/ui/sidebar-classes.ts",
+        '"hover:bg-sidebar-hover data-[state=open]:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent"',
+      ],
+      [
+        "app/(app)/components/sidebar/components/global-rail.client.tsx",
+        '"bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent"',
+      ],
+    ];
+    for (const [rel, snippet] of allowed) {
+      expect(
+        sidebarHoverViolations(rel, snippet),
+        `${rel}: ${snippet}`,
+      ).toEqual([]);
+    }
   });
 });
