@@ -234,6 +234,8 @@ describe("seoSummary", () => {
       read: 5,
       found: 2,
       depth: { min: 16, max: 16 },
+      // The Keywords tab title's pair: the keyword whose read failed is tracked too.
+      tracked: { found: 2, of: 6 },
     });
     // The counts are the rows of the keyword figure; only the sum counts the repeated keyword once.
     expect(summary.searches).toEqual({ total: 810, keywords: 3, of: 5 });

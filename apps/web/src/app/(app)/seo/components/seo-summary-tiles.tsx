@@ -9,7 +9,7 @@ import {
 import { cn } from "@/lib/utils";
 import { SeoChecklistDetails } from "./seo-audit-coverage";
 import { seoRunsDateCheck } from "./seo-runs-model";
-import { SEO_SEVERITY_MARK_CLASS, SeoDate, SeoSource } from "./seo-shared";
+import { SeoDate, SeoSource } from "./seo-shared";
 import { seoSummary } from "./seo-summary-model";
 
 /**
@@ -85,8 +85,8 @@ function Tile({
 }
 
 /**
- * The page check as two numbers with their parts: issues and tests, on the Actions tab. The Agent tab names
- * its keyword numbers in the figures under its verdict.
+ * The checklist verdicts of the page check: the tests that ran and their parts, on the Pages sub tab of Advanced.
+ * The issue counts are on the Agent tab and in the Actions headline, so no tile repeats them here.
  */
 export function SeoSummaryTiles({
   workspace,
@@ -99,52 +99,22 @@ export function SeoSummaryTiles({
   const result = useSeoResultTranslations("App.Seo");
   const format = useSeoResultFormatter();
   const summary = seoSummary(workspace);
-  const { issues, tests } = summary;
+  const { tests } = summary;
   const testsDated = !(
     tests &&
     filters &&
     seoRunsDateCheck(workspace, filters, tests.observationId)
   );
-  if (!issues && !tests) return null;
+  if (!tests) return null;
   const check =
     tests &&
     workspace.observations.find((row) => row.id === tests.observationId);
   const breakdown = check?.checklistBreakdown;
   return (
     <dl
-      className="stagger grid grid-cols-2 gap-2"
+      className="stagger grid gap-2 sm:grid-cols-2"
       data-testid="seo-summary-tiles"
     >
-      {issues ? (
-        <Tile
-          label={result("summary.issues")}
-          value={format.number(issues.total)}
-          testId="seo-summary-issues"
-        >
-          {/* No bar: the two counts under the number and the issue rows of the tab already show the split. */}
-          {issues.parts.length ? (
-            <ul className="flex flex-wrap gap-x-3 gap-y-0.5">
-              {issues.parts.map((part) => (
-                <li
-                  key={part.severity}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-2 rounded-full",
-                      SEO_SEVERITY_MARK_CLASS[part.severity],
-                    )}
-                  />
-                  {result("summary.severityCount", part)}
-                </li>
-              ))}
-            </ul>
-          ) : issues.total === 0 ? (
-            result("summary.issuesNone")
-          ) : null}
-        </Tile>
-      ) : null}
       {tests ? (
         <Tile
           label={result("summary.tests")}
@@ -156,7 +126,6 @@ export function SeoSummaryTiles({
               ? result("summary.testsNoResult", { count: tests.undecided })
               : undefined
           }
-          // The issue count beside it is the message of the tab; this count asks for no action.
           quiet
           testId="seo-summary-tests"
         >

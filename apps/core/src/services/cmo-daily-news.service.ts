@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BrandBrain } from "@sokosumi/soko-bot";
 import { generateText, Output } from "ai";
 import { z } from "zod";
@@ -33,9 +34,11 @@ export const CMO_DAILY_NEWS_GROUNDING_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 /** Look back 72 hours so weekend/timezone stories are still caught on Monday mornings. */
 const DAILY_NEWS_LOOKBACK_DAYS = 3;
 const DAILY_NEWS_MAX_ITEMS = 5;
+/** Rolling 7-day grounding window cap stored in daily-news.json. */
+const DAILY_NEWS_SNAPSHOT_MAX_ITEMS = 25;
 const DAILY_NEWS_PACKET_MAX_CHARS = 1_800;
-const DAILY_NEWS_MODEL = "openai/gpt-6-luna";
-const DAILY_NEWS_LLM_TIMEOUT_MS = 15_000;
+const DAILY_NEWS_MODEL = "deepseek/deepseek-v4.1-flash";
+const DAILY_NEWS_LLM_TIMEOUT_MS = 20_000;
 
 export const cmoDailyNewsItemSchema = z.object({
   id: z.string().min(1),
@@ -79,6 +82,64 @@ const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}/;
 const DASH_RE = /\s*[—–]\s*/g;
 const NAV_NOISE_RE =
   /\b(?:skip to (?:main )?content|accept all cookies|cookie policy|sign in to read|subscribe now)\b/i;
+
+function dailyNewsId(url: string): string {
+  const normalized = canonicalUrl(url) ?? url.trim();
+  const digest = createHash("sha256")
+    .update(normalized)
+    .digest("hex")
+    .slice(0, 8);
+  return `dn-${digest}`;
+}
+
+function isWithinGroundingWindow(
+  item: Pick<CmoDailyNewsItem, "date">,
+  now: Date,
+  fallbackMs: number,
+): boolean {
+  const parsed = Date.parse(item.date);
+  const ts = Number.isFinite(parsed) ? parsed : fallbackMs;
+  if (!Number.isFinite(ts)) return false;
+  return now.getTime() - ts <= CMO_DAILY_NEWS_GROUNDING_MAX_AGE_MS;
+}
+
+function mergeRollingDailyNews(
+  fresh: readonly CmoDailyNewsItem[],
+  prior: CmoDailyNewsSnapshot | null,
+  now: Date,
+): CmoDailyNewsItem[] {
+  const merged: CmoDailyNewsItem[] = [];
+  const seen = new Set<string>();
+  const add = (item: CmoDailyNewsItem) => {
+    const key = canonicalUrl(item.sourceUrl) ?? item.sourceUrl;
+    if (seen.has(key)) return;
+    seen.add(key);
+    merged.push(item);
+  };
+  for (const item of fresh) add(item);
+  if (prior) {
+    const priorFetchedMs = Date.parse(prior.fetchedAt);
+    for (const item of prior.items) {
+      if (isWithinGroundingWindow(item, now, priorFetchedMs)) {
+        add(item);
+      }
+    }
+  }
+  return merged.slice(0, DAILY_NEWS_SNAPSHOT_MAX_ITEMS);
+}
+
+function recentPacketItems(
+  items: readonly CmoDailyNewsItem[],
+  now: Date,
+): CmoDailyNewsItem[] {
+  const maxAgeMs = (DAILY_NEWS_LOOKBACK_DAYS + 1) * DAY_MS;
+  return items
+    .filter((item) => {
+      const parsed = Date.parse(item.date);
+      return !Number.isFinite(parsed) || now.getTime() - parsed <= maxAgeMs;
+    })
+    .slice(0, DAILY_NEWS_MAX_ITEMS);
+}
 
 function cleanLine(text: string, max: number): string {
   return text.replace(DASH_RE, ", ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -249,8 +310,8 @@ async function distillDailyNewsCandidates(input: {
   );
 
   const fallback = (): CmoDailyNewsItem[] =>
-    input.candidates.slice(0, DAILY_NEWS_MAX_ITEMS).map((candidate, idx) => ({
-      id: `dn${idx + 1}`,
+    input.candidates.slice(0, DAILY_NEWS_MAX_ITEMS).map((candidate) => ({
+      id: dailyNewsId(candidate.url),
       headline: cleanLine(candidate.title, 120),
       date: candidate.date,
       fact: cleanLine(candidate.snippet, 220),
@@ -286,7 +347,7 @@ async function distillDailyNewsCandidates(input: {
         )
         .join("\n\n"),
       output: Output.object({ schema: distilledNewsSchema }),
-      maxOutputTokens: 1_500,
+      maxOutputTokens: 2_500,
       abortSignal: AbortSignal.timeout(DAILY_NEWS_LLM_TIMEOUT_MS),
     });
 
@@ -300,7 +361,7 @@ async function distillDailyNewsCandidates(input: {
       if (!source) continue;
       usedUrls.add(normalized);
       verified.push({
-        id: `dn${verified.length + 1}`,
+        id: dailyNewsId(source.url),
         headline: cleanLine(item.headline, 120) || source.title,
         date: source.date,
         fact: cleanLine(item.fact, 220) || source.snippet,
@@ -430,9 +491,10 @@ export async function buildDailyNewsPacket(
       Number.isFinite(fetchedMs) &&
       now.getTime() - fetchedMs < CMO_DAILY_NEWS_TTL_MS
     ) {
+      const currentItems = recentPacketItems(cached.items, now);
       return {
-        markdown: formatDailyNewsPacket(cached.items),
-        itemCount: cached.items.length,
+        markdown: formatDailyNewsPacket(currentItems),
+        itemCount: currentItems.length,
         refreshed: false,
       };
     }
@@ -458,7 +520,7 @@ export async function buildDailyNewsPacket(
     .toISOString()
     .slice(0, 10);
   const runSearch = options.search ?? searchExa;
-  let exaUnavailable = false;
+  let failedQueries = 0;
   const searchResults = await Promise.all(
     queries.map((query) =>
       runSearch({
@@ -467,8 +529,8 @@ export async function buildDailyNewsPacket(
         numResults: 6,
         startPublishedDate,
       }).catch((error) => {
+        failedQueries += 1;
         if (error instanceof ExaUnavailableError) {
-          exaUnavailable = true;
           return { results: [], costUsd: 0 };
         }
         emitCoreWarning(
@@ -484,7 +546,9 @@ export async function buildDailyNewsPacket(
       }),
     ),
   );
-  if (exaUnavailable && searchResults.every((r) => r.results.length === 0)) {
+  // If every query threw (outage, timeout, 5xx, or ExaUnavailableError),
+  // preserve the prior 7-day snapshot instead of caching an empty result for 18h.
+  if (failedQueries === queries.length) {
     return { markdown: "", itemCount: 0, refreshed: false };
   }
 
@@ -504,10 +568,11 @@ export async function buildDailyNewsPacket(
     distill: options.distill,
   });
 
+  const mergedItems = mergeRollingDailyNews(items, cached, now);
   const snapshot: CmoDailyNewsSnapshot = {
     version: 1,
     fetchedAt: now.toISOString(),
-    items,
+    items: mergedItems,
   };
 
   try {

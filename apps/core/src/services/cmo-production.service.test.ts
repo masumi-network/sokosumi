@@ -938,7 +938,7 @@ describe("advanceCmoProduction", () => {
       userId: "user-1",
       sokoBotId: "bot-1",
       source: "EVENT",
-      clientTurnId: `${RUN}:1:0`,
+      clientTurnId: `${RUN}:1:0w0`,
       background: { parentTurnId: "turn-0", destinationRoomId: "room-1" },
       presetRoute: { sandbox: false },
     });
@@ -1375,7 +1375,7 @@ describe("advanceCmoProduction", () => {
       NOW,
     );
     const started = startTurn.mock.calls[0]?.[0];
-    expect(started.clientTurnId).toBe(`${RUN}:2:1`);
+    expect(started.clientTurnId).toBe(`${RUN}:2:1w1`);
     expect(started.message).toContain("The month is made.");
     expect(started.message).toContain("- news ·");
     expect(started.message).not.toContain("- e1 ·");
@@ -1539,7 +1539,7 @@ describe("advanceCmoProduction", () => {
     }));
     const status = await advanceCmoProduction(cuso(posts, runs), NOW);
     expect(status.state).toBe("running");
-    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:5:3`);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:5:3w3`);
   });
 
   it("starts an attempt once when a run's end and the sync race", async () => {
@@ -1580,7 +1580,7 @@ describe("advanceCmoProduction", () => {
     pgClock.now = later;
     await advanceCmoProduction(cuso(posts, runs), later);
     expect(startTurn).toHaveBeenCalledTimes(1);
-    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:2:1`);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:2:1w2`);
     expect(alerts[0]?.event).toMatchObject({
       alert: "cmo_month_unfinished",
       attempt: 2,
@@ -1597,6 +1597,74 @@ describe("advanceCmoProduction", () => {
     expect(startTurn).toHaveBeenCalledTimes(1);
   });
 
+  it("does not stall for three hours when a run wrote visual posts whose media is still rendering", async () => {
+    pgClock.now = NOW;
+    const posts = [
+      post({ id: "img-1", format: "image", draft: "Words 1" }),
+      post({ id: "img-2", format: "image", draft: "Words 2" }),
+      post({ id: "img-3", format: "image" }),
+    ];
+    // Run 1 started at 0 ready, 0 written and wrote 2 visual posts (ready still 0).
+    const runs = [
+      {
+        clientTurnId: `${RUN}:1:0w0`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(0.2),
+        completedAt: hoursAgo(0.05),
+      },
+    ];
+    const status = await advanceCmoProduction(cuso(posts, runs), NOW);
+    expect(status.state).toBe("running");
+    expect(status.retryAt).toBeNull();
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:2:0w2`);
+
+    // A run that neither increased ready nor wrote any new piece still stalls for 3 hours.
+    startTurn.mockClear();
+    const stagnant = await advanceCmoProduction(
+      cuso(posts, [
+        {
+          clientTurnId: `${RUN}:2:0w2`,
+          status: "COMPLETED",
+          createdAt: hoursAgo(0.1),
+          completedAt: NOW,
+        },
+      ]),
+      NOW,
+    );
+    expect(stagnant.state).toBe("stuck");
+    expect(stagnant.retryAt).toBe(hoursAgo(-3).toISOString());
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("does not count visual-only writing runs toward the four-run idle cap", async () => {
+    pgClock.now = NOW;
+    const posts = [
+      post({ id: "v1", format: "image", draft: "One" }),
+      post({ id: "v2", format: "image", draft: "Two" }),
+      post({ id: "v3", format: "image", draft: "Three" }),
+      post({ id: "v4", format: "image", draft: "Four" }),
+      post({ id: "v5", format: "image" }),
+    ];
+    // Each of the 4 runs wrote 1 visual post (0w0 -> 0w1 -> 0w2 -> 0w3 -> 0w4) with ready still 0.
+    const runs = [
+      [4, 0, 3],
+      [3, 0, 2],
+      [2, 0, 1],
+      [1, 0, 0],
+    ].map(([attempt, ready, written], index) => ({
+      clientTurnId: `${RUN}:${attempt}:${ready}w${written}`,
+      status: "COMPLETED",
+      createdAt: new Date(NOW.getTime() - (index + 2) * 60_000),
+      completedAt: new Date(NOW.getTime() - (index + 1) * 60_000),
+    }));
+    const status = await advanceCmoProduction(cuso(posts, runs), NOW);
+    expect(status.state).toBe("running");
+    expect(status.retryAt).toBeNull();
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:5:0w4`);
+  });
+
   it("starts afresh for a newly approved version", async () => {
     await advanceCmoProduction(
       cuso(
@@ -1611,7 +1679,7 @@ describe("advanceCmoProduction", () => {
       ),
       NOW,
     );
-    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0w0`);
   });
 
   it("starts a newly approved version even when the version before used today's runs", async () => {
@@ -1625,7 +1693,7 @@ describe("advanceCmoProduction", () => {
     }));
     const status = await advanceCmoProduction(cuso([post({})], earlier), NOW);
     expect(status.state).toBe("running");
-    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0w0`);
   });
 
   it("has Core write the social pieces on cmo-v6 and lists only Cuso's own", async () => {
@@ -1773,7 +1841,7 @@ describe("advanceCmoProduction", () => {
     });
     expect(pendingStatus.state).toBe("running");
     expect(startTurn).toHaveBeenCalledTimes(1);
-    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0w0`);
   });
 
   it("with onlyForEntryIds ignores untouched pre-existing unmaterialized entries, scopes new runs strictly to patch entries, and keeps first-time approval unscoped", async () => {
@@ -2633,5 +2701,44 @@ describe("connected-only production and parked placeholders", () => {
     expect(line).toContain(
       "brief: Show how fragile off-chain hosts break NFT artwork after minting.",
     );
+  });
+
+  it("treats NEEDS_APPROVAL, FAILED, and MISSED connected posts as ready instead of launching doomed cron runs", () => {
+    const connected = new Set(["linkedin"]);
+    for (const socialPostStatus of [
+      "NEEDS_APPROVAL",
+      "FAILED",
+      "MISSED",
+    ] as const) {
+      expect(
+        cmoPieceReady(
+          {
+            ...piece({
+              channel: "linkedin",
+              format: "post",
+              status: "draft",
+              draft: "Written caption.",
+            }),
+            socialPostStatus,
+          },
+          connected,
+        ),
+      ).toBe(true);
+    }
+    // Plain unscheduled DRAFT on a connected network still waits to be scheduled.
+    expect(
+      cmoPieceReady(
+        {
+          ...piece({
+            channel: "linkedin",
+            format: "post",
+            status: "draft",
+            draft: "Written caption.",
+          }),
+          socialPostStatus: "DRAFT",
+        },
+        connected,
+      ),
+    ).toBe(false);
   });
 });

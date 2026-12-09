@@ -2968,6 +2968,71 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     }
   });
 
+  it("does not re-save visual/entry metadata during a caption-only repair pass", async () => {
+    const first = piece("p1", {
+      draft: "Stop guessing your prices on every launch.",
+    });
+    const target = piece("p2", { format: "image" });
+    const bad = "Stop guessing your prices before shipping.";
+    const fixed = "Publish fixed pricing before launch day.";
+    const view = (caption: string | null) => ({
+      strategy: {
+        ...strategy,
+        calendar: [first, { ...target, draft: caption }],
+      },
+      pending: caption ? [] : [target],
+      failedMedia: new Set<string>(),
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce(view(null))
+      .mockResolvedValueOnce(view(bad))
+      .mockResolvedValue(view(fixed));
+    m.draftProblems
+      .mockResolvedValueOnce({
+        problems: ["p2 opens like p1; give it its own first line."],
+        costUsd: 0,
+      })
+      .mockResolvedValueOnce({ problems: [], costUsd: 0 });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p2", {
+              draft: bad,
+              visual: "Founder pointing at a clear price card on a clean desk",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p2", {
+              draft: fixed,
+              visual: "Completely different visual that must not overwrite",
+            }),
+          ],
+        },
+      });
+    const tools = runtime(() => null);
+
+    await writeCmoMonthPieces(tools as never, input, authorized);
+
+    const strategyPieceSaves = tools.executeTool.mock.calls.filter(
+      ([call]) =>
+        call.capability === "save_strategy" &&
+        (call.input as { part?: string }).part === "pieces",
+    );
+    // Pass 1 saved the visual once; the caption-only repair pass did NOT overwrite it.
+    expect(strategyPieceSaves).toHaveLength(1);
+    expect(
+      tools.executeTool.mock.calls.some(
+        ([call]) =>
+          call.capability === "update_social_post" && call.input.text === fixed,
+      ),
+    ).toBe(true);
+  });
+
   it.each([
     { alreadyDrafted: false, returnedVisual: null },
     {
@@ -3343,6 +3408,93 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
       );
       expect(m.modelRequest).toHaveBeenCalledWith(
         expect.objectContaining({ role: "agent", model: "openai/gpt-6-luna" }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("prefers postWriterModel across all channel roles and keeps low reasoningEffort for plan stand-ins", async () => {
+    const version = {
+      profile: "cmo" as const,
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true as const,
+      postWriterModel: "deepseek/deepseek-v4.1-flash",
+    };
+
+    for (const role of ["primary", "supporting", "syndicated", "side", null]) {
+      expect(cmoWriterModelConfig(version, role)).toEqual({
+        modelId: "deepseek/deepseek-v4.1-flash",
+        reasoningEffort: "low",
+        chunkTimeoutMs: 85_000,
+      });
+    }
+
+    // Non-CMO versions ignore postWriterModel.
+    expect(
+      cmoWriterModelConfig({
+        model: "openai/gpt-6-luna",
+        postWriterModel: "deepseek/deepseek-v4.1-flash",
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+
+    const sokoBot = await import("@sokosumi/soko-bot");
+    const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");
+    const spy = vi.spyOn(sokoBot, "getSokoBotVersion").mockReturnValue({
+      ...baseVersion,
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+      postWriterModel: "deepseek/deepseek-v4.1-flash",
+    });
+    try {
+      m.referenceFindMany.mockResolvedValue([]);
+      const p1 = piece("ds-1", { claim: "Unique industry angle." });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [p1] },
+          pending: [p1],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...strategy,
+            calendar: [{ ...p1, draft: "DeepSeek draft." }],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: { pieces: [written("ds-1", { draft: "DeepSeek draft." })] },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+
+      await writeCmoMonthPieces(runtime() as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v25",
+        },
+      } as never);
+
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "agent",
+          model: "deepseek/deepseek-v4.1-flash",
+        }),
+      );
+      const chunkCall = m.generateText.mock.calls.at(-1)?.[0];
+      expect(chunkCall?.providerOptions?.openai).toEqual({
+        reasoningEffort: "low",
+      });
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({
+            modelId: "deepseek/deepseek-v4.1-flash",
+          }),
+        }),
       );
     } finally {
       spy.mockRestore();

@@ -15,6 +15,8 @@ import {
 /** These effects cannot be repeated safely after an ambiguous transport failure. */
 export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "hire_agent",
+  // Pays a seller; the idempotency key covers a retry, a blind repeat does not.
+  "call_x402_resource",
   "provide_job_input",
   "run_integration_tool",
   "run_mcp_tool",

@@ -418,7 +418,7 @@ it("keeps a property covering both a tracked and a discovered page in a mixed se
 });
 
 describe("SEO Traffic search type", () => {
-  it("keeps an unfinished or failed connection check distinct from a disconnected account", async () => {
+  it("shows saved measurements directly with a quiet snapshot banner when the connection check fails", async () => {
     const response = Promise.withResolvers<Response>();
     const workspace = seoTestWorkspace();
     workspace.metrics = [
@@ -437,13 +437,23 @@ describe("SEO Traffic search type", () => {
     const queries = within(section);
     expect(queries.queryByText("Search Console is not connected")).toBeNull();
     response.resolve(new Response(null, { status: 503 }));
+    const banner = await screen.findByTestId("seo-traffic-saved-banner");
+    expect(banner).toHaveAttribute("role", "alert");
+    expect(banner).toHaveTextContent(messages.App.Seo.siteTraffic.savedBanner);
+    // Saved data covers tracked pages whatever the scope, so no "Whole site" pick sits above it.
     expect(
-      await screen.findByText("Could not read traffic for this selection."),
+      screen.queryByRole("combobox", { name: "Traffic filter" }),
+    ).toBeNull();
+    // Saved measurements render directly as the primary view without a duplicate disclosure wrapper.
+    expect(
+      screen.queryByText(messages.App.Seo.siteTraffic.savedReports),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Traffic for tracked pages" }),
     ).toBeVisible();
-    await userEvent.click(screen.getByText("Saved reports for tracked pages"));
     const failed = await screen.findByText("Could not check this connection.");
     expect(failed).toBeVisible();
-    // One owner for the one failed read: the Traffic report's button, not a second one here.
+    // One owner for the one failed read: the Traffic banner's retry button, not a second one here.
     expect(within(failed.closest("section")!).queryByRole("button")).toBeNull();
     const connectionReads = () =>
       vi
@@ -452,14 +462,73 @@ describe("SEO Traffic search type", () => {
           String(url).endsWith("/connections/search_console"),
         ).length;
     const before = connectionReads();
+    await userEvent.click(
+      within(banner).getByRole("button", {
+        name: messages.App.Seo.siteTraffic.retryLive,
+      }),
+    );
+    await waitFor(() => expect(connectionReads()).toBe(before + 1));
+  });
+
+  it("keeps the alert error card with Try again when live traffic fails and no saved data exists", async () => {
+    const response = Promise.withResolvers<Response>();
+    renderTraffic(seoTestWorkspace(), "", false, response.promise);
+    response.resolve(new Response(null, { status: 503 }));
+    expect(
+      await screen.findByText(messages.App.Seo.siteTraffic.failed),
+    ).toBeVisible();
+    expect(screen.queryByTestId("seo-traffic-saved-banner")).toBeNull();
+    const connectionReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).endsWith("/connections/search_console"),
+        ).length;
+    const before = connectionReads();
     const report = screen
-      .getByText("Could not read traffic for this selection.")
+      .getByText(messages.App.Seo.siteTraffic.failed)
       .closest<HTMLElement>("[role='alert']");
     if (!report) throw new Error("Missing failed traffic report");
     await userEvent.click(
-      within(report).getByRole("button", { name: "Try again" }),
+      within(report).getByRole("button", { name: messages.App.Seo.retry }),
     );
     await waitFor(() => expect(connectionReads()).toBe(before + 1));
+  });
+
+  it("shows live traffic as primary with queries below and keeps saved metrics collapsed when live succeeds", async () => {
+    const workspace = twoPageWorkspace();
+    renderTraffic(workspace, "", true);
+    expect(
+      await screen.findByRole("heading", { name: "Daily search traffic" }),
+    ).toBeVisible();
+    expect(screen.queryByTestId("seo-traffic-saved-banner")).toBeNull();
+    // Saved queries stay visible directly below the live report, as the Overview's top rows.
+    expect(screen.getByRole("heading", { name: "Top queries" })).toBeVisible();
+    // Saved per-page metrics stay collapsed inside a single disclosure so two Search Console charts never stack open.
+    const summary = screen.getByText(messages.App.Seo.siteTraffic.savedReports);
+    const details = summary.closest("details");
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+  });
+
+  it("keeps saved measurements visible with a subtle loading bar while live traffic loads", async () => {
+    const report = Promise.withResolvers<void>();
+    beforeTraffic = () => report.promise;
+    const workspace = twoPageWorkspace();
+    renderTraffic(workspace, "", true);
+    const loading = await screen.findByTestId("seo-site-traffic-loading");
+    expect(loading).toHaveTextContent(messages.App.Seo.siteTraffic.loading);
+    // Saved measurements remain visible instead of blanking the view with a full skeleton.
+    expect(
+      screen.getByRole("heading", { name: "Traffic for tracked pages" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(messages.App.Seo.siteTraffic.savedReports),
+    ).toBeNull();
+    report.resolve();
+    expect(
+      await screen.findByRole("heading", { name: "Daily search traffic" }),
+    ).toBeVisible();
   });
 
   it("shows the queries as loading, not as a setup prompt, while the connection is read", async () => {
@@ -636,7 +705,7 @@ describe("SEO Traffic search type", () => {
       ];
       renderTraffic(workspace);
       const section = screen
-        .getByRole("heading", { name: "Traffic for selected pages" })
+        .getByRole("heading", { name: "Traffic for tracked pages" })
         .closest("section");
       if (!section) throw new Error("Measurements section missing");
       expect(within(section).getByText(/Jan 1.*2, 2026/)).toBeVisible();
@@ -718,7 +787,7 @@ describe("SEO Traffic search type", () => {
       }),
     );
     renderTraffic(workspace, "&searchType=discover");
-    await user.click(screen.getByRole("tab", { name: "Rankings" }));
+    await user.click(screen.getByRole("tab", { name: "Keywords" }));
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.at(-1)?.[0]).not.toContain(
         "searchType",
@@ -730,7 +799,7 @@ describe("SEO Traffic search type", () => {
     ).toHaveTextContent("Web");
   });
 
-  it("shows a Discover split by device beside the no query data note", () => {
+  it("shows a Discover split by device beside the no query data note", async () => {
     const workspace = seoTestWorkspace();
     workspace.metrics = [{ ...seoTestMetric(), searchType: "discover" }];
     workspace.searchBreakdown = {
@@ -757,9 +826,15 @@ describe("SEO Traffic search type", () => {
     expect(
       screen.getByText("This search type has no query data"),
     ).toBeVisible();
-    const section = screen
-      .getByRole("heading", { name: "Countries and devices" })
-      .closest("section");
+    expect(screen.getByText("Clicks by device: Mobile 100%")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "View all: Countries and devices" }),
+    );
+    const heading = screen.getByRole("heading", {
+      name: "Countries and devices",
+    });
+    await userEvent.click(heading);
+    const section = heading.closest("details");
     if (!section) throw new Error("Breakdown section missing");
     const mobile = within(section).getByRole("row", { name: /Mobile/ });
     expect(within(mobile).getAllByRole("cell").at(-1)).toHaveTextContent(
@@ -857,13 +932,58 @@ function topPagesTable() {
   return section;
 }
 
+describe("SEO Traffic sub tabs", () => {
+  it("opens the sub tab the URL names, and Overview for one without data", () => {
+    renderTraffic(twoPageWorkspace(), "&trafficView=queries");
+    expect(screen.getByRole("tab", { name: "Queries" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Search Console queries" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Top queries" })).toBeNull();
+    cleanup();
+    // No AI Assistant read: that sub tab is not offered, so the link lands on Overview.
+    renderTraffic(twoPageWorkspace(), "&trafficView=ai");
+    expect(screen.queryByRole("tab", { name: "AI assistants" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("heading", { name: "Top queries" })).toBeVisible();
+  });
+
+  it("opens the whole section from its View all, and moves between sub tabs with the arrow keys", async () => {
+    const user = userEvent.setup();
+    renderTraffic(twoPageWorkspace());
+    await user.click(screen.getByRole("button", { name: "View all: Pages" }));
+    const pages = screen.getByRole("tab", { name: "Pages" });
+    expect(pages).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(pages).toHaveFocus());
+    expect(within(topPagesTable()).getAllByRole("row").length).toBeGreaterThan(
+      1,
+    );
+    expect(screen.queryByRole("heading", { name: "Top queries" })).toBeNull();
+    // Manual activation: the arrow moves the focus, Enter opens the sub tab.
+    await user.keyboard("{ArrowLeft}");
+    const queries = screen.getByRole("tab", { name: "Queries" });
+    expect(queries).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(queries).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("heading", { name: "Search Console queries" }),
+    ).toBeVisible();
+  });
+});
+
 describe("SEO Traffic key events", () => {
   it("shows organic key events per page beside the clicks", () => {
     const workspace = twoPageWorkspace();
     workspace.landingPages = landingPages([
       { pageUrl: "https://example.com/shop", keyEvents: 3 },
     ]);
-    renderTraffic(workspace);
+    renderTraffic(workspace, "&trafficView=pages");
     const table = within(topPagesTable());
     expect(
       table.getByRole("columnheader", { name: "Key events (organic)" }),
@@ -885,7 +1005,7 @@ describe("SEO Traffic key events", () => {
       [{ pageUrl: "https://www.example.com/shop/", keyEvents: 3 }],
       ["https://www.example.com/shop/"],
     );
-    renderTraffic(workspace);
+    renderTraffic(workspace, "&trafficView=pages");
     const table = within(topPagesTable());
     const shop = table.getByRole("row", { name: /example\.com\/shop/ });
     expect(within(shop).getAllByRole("cell").at(-2)).toHaveTextContent("3");
@@ -902,7 +1022,7 @@ describe("SEO Traffic key events", () => {
       ...landingPages([{ pageUrl: "https://example.com/shop", keyEvents: 3 }]),
       skippedUrls: ["https://example.com/"],
     };
-    renderTraffic(workspace);
+    renderTraffic(workspace, "&trafficView=pages");
     const table = within(topPagesTable());
     const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
     expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(
@@ -958,12 +1078,12 @@ describe("SEO Traffic key events", () => {
     workspace.landingPages = landingPages([
       { pageUrl: "https://example.com/shop", keyEvents: 0 },
     ]);
-    renderTraffic(workspace);
+    renderTraffic(workspace, "&trafficView=pages");
     expect(topPagesTable()).toHaveTextContent(
       "Google Analytics recorded no key events for these pages.",
     );
     cleanup();
-    renderTraffic(twoPageWorkspace());
+    renderTraffic(twoPageWorkspace(), "&trafficView=pages");
     expect(
       within(topPagesTable()).queryByRole("columnheader", {
         name: "Key events (organic)",
@@ -1004,7 +1124,7 @@ describe("SEO Traffic AI assistant channel", () => {
 });
 
 describe("SEO Traffic AI assistants", () => {
-  it("names each assistant per landing page, or says the channel had no data", () => {
+  it("names each assistant per landing page, or says the channel had no data", async () => {
     const workspace = seoTestWorkspace();
     workspace.metrics = [
       { ...seoTestMetric(), source: "ga4", channel: "ai_assistant" },
@@ -1029,10 +1149,10 @@ describe("SEO Traffic AI assistants", () => {
       truncated: false,
     };
     workspace.aiAssistantPages = assistants;
-    renderTraffic(workspace, "&channel=ai_assistant");
-    const section = screen
-      .getByRole("heading", { name: "AI assistants" })
-      .closest("section");
+    renderTraffic(workspace, "&channel=ai_assistant&trafficView=ai");
+    const heading = screen.getByRole("heading", { name: "AI assistants" });
+    await userEvent.click(heading);
+    const section = heading.closest("details");
     if (!section) throw new Error("AI assistants section missing");
     const chatgpt = within(section).getByRole("row", { name: /chatgpt\.com/ });
     expect(chatgpt).toHaveTextContent("5");
@@ -1041,7 +1161,7 @@ describe("SEO Traffic AI assistants", () => {
     ).toBeVisible();
     cleanup();
     workspace.aiAssistantPages = { ...assistants, rows: [], sources: [] };
-    renderTraffic(workspace, "&channel=ai_assistant");
+    renderTraffic(workspace, "&channel=ai_assistant&trafficView=ai");
     expect(screen.getByText("No AI Assistant channel data")).toBeVisible();
     // An empty read is no key events claim either.
     expect(screen.queryByText(/recorded no key events/)).toBeNull();
@@ -1083,7 +1203,7 @@ describe("SEO Traffic branded split", () => {
 
   it("lists branded or non-branded queries and gives the clicks on each side", async () => {
     const user = userEvent.setup();
-    renderTraffic(brandWorkspace(["acme"]));
+    renderTraffic(brandWorkspace(["acme"]), "&trafficView=queries");
     expect(screen.getByTestId("seo-brand-totals")).toHaveTextContent(
       "Listed queries: 9 clicks branded (60%), 6 clicks non-branded (40%)",
     );
@@ -1202,7 +1322,7 @@ describe("SEO Traffic branded split", () => {
   it("shows no share when the listed queries have no click", async () => {
     const workspace = brandWorkspace(["acme"]);
     for (const row of workspace.searchQueries?.rows ?? []) row.clicks = 0;
-    renderTraffic(workspace);
+    renderTraffic(workspace, "&trafficView=queries");
     expect(await screen.findByTestId("seo-brand-totals")).toHaveTextContent(
       "Listed queries: 0 clicks branded, 0 clicks non-branded",
     );
@@ -1252,7 +1372,7 @@ describe("SEO Traffic branded split", () => {
         ctr: 0.2,
         averagePosition: 9,
       });
-    renderTraffic(workspace);
+    renderTraffic(workspace, "&trafficView=queries");
     await user.type(await screen.findByRole("searchbox"), "acm");
     expect(screen.getByTestId("seo-brand-totals")).toHaveTextContent(
       "Listed queries: 9 clicks branded (100%), 0 clicks non-branded (0%)",
@@ -1262,7 +1382,7 @@ describe("SEO Traffic branded split", () => {
   it("saves the brand terms the owner types, one per line", async () => {
     const user = userEvent.setup();
     mutate.mockResolvedValue({ ok: true, value: null });
-    renderTraffic(brandWorkspace());
+    renderTraffic(brandWorkspace(), "&trafficView=queries");
     expect(screen.queryByRole("group", { name: "Brand split" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add brand terms" }));
     await user.type(

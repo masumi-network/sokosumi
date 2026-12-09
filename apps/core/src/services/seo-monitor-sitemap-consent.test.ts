@@ -16,7 +16,7 @@ vi.mock("./project-seo-store", async (importOriginal) => ({
 }));
 vi.mock("./seo-monitor-search-console", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./seo-monitor-search-console")>()),
-  readMonitorSearchConsoleApproval: boundary.approval,
+  readMonitorApproval: boundary.approval,
 }));
 vi.mock("./seo-audit-search-console", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./seo-audit-search-console")>()),
@@ -72,13 +72,15 @@ describe("manual SEO monitor sitemap consent", () => {
       boundary.owner.mockResolvedValue({ projectId: schedule.projectId });
       boundary.pages.mockResolvedValue({ pages: [page] });
       boundary.approval.mockResolvedValue({
-        propertyId: "sc-domain:example.test",
-        connectionVersion: "a".repeat(64),
-        ...(consent && {
-          includeSitemaps: true,
-          includePropertyTotals: true,
-          includePageDiscovery: true,
-        }),
+        searchConsoleAccess: {
+          propertyId: "sc-domain:example.test",
+          connectionVersion: "a".repeat(64),
+          ...(consent && {
+            includeSitemaps: true,
+            includePropertyTotals: true,
+            includePageDiscovery: true,
+          }),
+        },
       });
       boundary.google.mockResolvedValue({
         propertyId,

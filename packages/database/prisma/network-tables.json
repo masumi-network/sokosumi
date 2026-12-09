@@ -6,6 +6,7 @@
     "AgentFixedPricing": "AgentFixedPricing",
     "UnitValue": "UnitValue",
     "AgentPaymentSource": "AgentPaymentSource",
+    "AgentRegistrySpec": "AgentRegistrySpec",
     "AgentPaymentSourceAmount": "AgentPaymentSourceAmount",
     "AgentMetadataOverride": "AgentMetadataOverride",
     "ExampleOutput": "ExampleOutput",

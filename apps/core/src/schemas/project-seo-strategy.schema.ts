@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoMarketNote, seoMarkets } from "./project-seo-markets.schema";
+import { seoStrategyBusinessSchema } from "./project-seo-product-competitors.schema";
 
 /** The longest text field of a stored strategy. */
 export const SEO_STRATEGY_TEXT_MAX_LENGTH = 20_000;
@@ -179,6 +180,7 @@ const strategyGroupsMax = 1000;
 const seoStrategyFields = z.object({
   markets: seoMarkets.optional(),
   marketNote: seoMarketNote.optional(),
+  business: seoStrategyBusinessSchema.optional(),
   verdict: label,
   why: text,
   purpose: seoStrategyPurpose.optional(),
@@ -237,6 +239,7 @@ const {
 export const seoStrategyPayloadSchema = seoStrategyFields.extend({
   markets: seoStrategyFields.shape.markets.catch(undefined),
   marketNote: seoStrategyFields.shape.marketNote.catch(undefined),
+  business: seoStrategyFields.shape.business.catch(undefined),
   purpose: purpose.catch(undefined),
   purposeSource: purposeSource.catch(undefined),
   purposeOpportunity: purposeOpportunity.catch(undefined),

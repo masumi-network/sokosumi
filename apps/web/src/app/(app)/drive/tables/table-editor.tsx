@@ -421,11 +421,24 @@ function TableWorkspace({
       (previous) => {
         if (!previous) return previous;
         const byId = new Map(changed.map((row) => [row.id, row]));
+        // A row just inserted shows at the end of the last loaded page, so
+        // it is there with its toast; the next read puts it in order.
+        const loaded = new Set(
+          previous.pages.flatMap((page) => page.rows.map((row) => row.id)),
+        );
+        const inserted = rows.hasNextPage
+          ? []
+          : changed.filter(
+              (row) => !loaded.has(row.id) && archivedRows === !!row.archivedAt,
+            );
         return {
           ...previous,
-          pages: previous.pages.map((page) => ({
+          pages: previous.pages.map((page, index, pages) => ({
             ...page,
-            rows: page.rows.flatMap((row) => {
+            rows: [
+              ...page.rows,
+              ...(index === pages.length - 1 ? inserted : []),
+            ].flatMap((row) => {
               const saved = byId.get(row.id);
               if (saved)
                 return archivedRows === !!saved.archivedAt ? [saved] : [];
@@ -456,6 +469,7 @@ function TableWorkspace({
       frozen: Math.min(prefs.frozen, columns.length),
     }),
     columns,
+    storedColumnIds: writableColumns.map((column) => column.id),
     readOnly: !!table.archivedAt || archivedRows,
     canMoveRows: !definition.sort && !definition.filters?.length,
     hasMore: !!rows.hasNextPage,
@@ -1317,6 +1331,13 @@ function TableWorkspace({
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => sheet.actions.insertRow("below")}>
             {t("sheet.insertBelow")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!!table.archivedAt || archivedRows}
+            onSelect={sheet.actions.duplicateRow}
+          >
+            {t("sheet.duplicateRow")}
+            <ContextMenuShortcut>⌥⇧D</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem
             disabled={!!sort || filters.length > 0}

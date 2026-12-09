@@ -45,7 +45,7 @@ import {
   SeoAuditOnboarding,
 } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
-import { SeoDate } from "./seo-shared";
+import { SeoDate, SeoTooltip } from "./seo-shared";
 import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";
@@ -372,29 +372,51 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
   // Waits for the reader: a still badge, not the pulse of work.
   if (state === "attention")
     return (
-      <StatusBadge tone="warning" className={AUDIT_BADGE_CLASS}>
-        {t("setup.checkAttentionBadge")}
-      </StatusBadge>
+      <SeoTooltip content={t("tooltips.auditAttention")}>
+        <span className="inline-flex">
+          <StatusBadge tone="warning" className={AUDIT_BADGE_CLASS}>
+            {t("setup.checkAttentionBadge")}
+          </StatusBadge>
+        </span>
+      </SeoTooltip>
     );
   if (state === "queued" || state === "running") {
     return (
-      <StatusBadge
-        tone={state === "queued" ? "neutral" : "working"}
-        live={state === "running"}
-        className={AUDIT_BADGE_CLASS}
+      <SeoTooltip
+        content={t(
+          state === "queued"
+            ? "tooltips.auditWaiting"
+            : "tooltips.auditRunning",
+        )}
       >
-        {t(state === "queued" ? "runs.queued" : "setup.checkRunningBadge")}
-      </StatusBadge>
+        <span className="inline-flex">
+          <StatusBadge
+            tone={state === "queued" ? "neutral" : "working"}
+            live={state === "running"}
+            className={AUDIT_BADGE_CLASS}
+          >
+            {t(state === "queued" ? "runs.queued" : "setup.checkRunningBadge")}
+          </StatusBadge>
+        </span>
+      </SeoTooltip>
     );
   }
   if (state === "failed" || state === "late") {
     return (
-      <StatusBadge
-        tone={state === "failed" ? "danger" : "warning"}
-        className={AUDIT_BADGE_CLASS}
+      <SeoTooltip
+        content={t(
+          state === "failed" ? "tooltips.auditFailed" : "tooltips.auditLate",
+        )}
       >
-        {t(state === "failed" ? "audits.checkFailed" : "audits.checkLate")}
-      </StatusBadge>
+        <span className="inline-flex">
+          <StatusBadge
+            tone={state === "failed" ? "danger" : "warning"}
+            className={AUDIT_BADGE_CLASS}
+          >
+            {t(state === "failed" ? "audits.checkFailed" : "audits.checkLate")}
+          </StatusBadge>
+        </span>
+      </SeoTooltip>
     );
   }
   if (!check) return null;

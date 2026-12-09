@@ -65,4 +65,30 @@ describe("useOnboardingReturnNotice (CMO)", () => {
       "<p>none</p>",
     );
   });
+
+  it("strips connect query params while preserving ?project= when projectId is provided", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?connect=cancelled&project=project-2",
+    );
+
+    function Probe({
+      returnedFromCheckout,
+      projectId,
+    }: {
+      returnedFromCheckout: boolean;
+      projectId: string;
+    }) {
+      const notice = useOnboardingReturnNotice(returnedFromCheckout, projectId);
+      return <p>{notice ?? "none"}</p>;
+    }
+
+    await act(async () =>
+      root.render(<Probe returnedFromCheckout={false} projectId="project-2" />),
+    );
+    expect(container.textContent).not.toBe("none");
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?project=project-2");
+  });
 });

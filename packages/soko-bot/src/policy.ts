@@ -37,6 +37,8 @@ export const SOKO_BOT_CAPABILITIES = [
   "find_agents",
   "get_agent_input_schema",
   "hire_agent",
+  "list_x402_resources",
+  "call_x402_resource",
   "get_job_status",
   "provide_job_input",
   "read_memory",
@@ -462,6 +464,8 @@ export const SOKO_BOT_DIRECT_READ_CAPABILITIES = [
   // could this cost?" is answerable below the hire route's bar. The input
   // schema stays on the hire route: fetching it calls the seller's server.
   "find_agents",
+  // Reads the registry-validated spec copy Core holds; calls no seller.
+  "list_x402_resources",
 ] as const satisfies readonly SokoBotCapability[];
 
 const DIRECT_READ_CAPABILITIES = SOKO_BOT_DIRECT_READ_CAPABILITIES;
@@ -717,6 +721,8 @@ export const SOKO_BOT_ROUTE_CAPABILITIES = {
     "update_memory",
     "get_agent_input_schema",
     "hire_agent",
+    "list_x402_resources",
+    "call_x402_resource",
     "provide_job_input",
   ],
   MANAGE_WORK: [

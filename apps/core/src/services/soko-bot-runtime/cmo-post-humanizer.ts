@@ -18,12 +18,12 @@ import {
 } from "@/lib/social-post-writing";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 
-/** Fast, low-cost model used for the bounded post-humanizer editorial pass. */
-export const CMO_POST_HUMANIZER_MODEL = "openai/gpt-6-luna";
+/** Model used for the bounded post-humanizer editorial pass. */
+export const CMO_POST_HUMANIZER_MODEL = "deepseek/deepseek-v4.1-flash";
 /** Skip humanizer pass when less than 45s remains in the writer's wall-clock budget. */
 export const CMO_POST_HUMANIZER_MIN_REMAINING_MS = 45_000;
 /** Hard timeout for a single chunk humanizer call. */
-export const CMO_POST_HUMANIZER_TIMEOUT_MS = 35_000;
+export const CMO_POST_HUMANIZER_TIMEOUT_MS = 45_000;
 
 const DASH_RE = /[\u2014\u2013]/;
 const URL_RE = /https?:\/\/\S+/i;
@@ -148,12 +148,17 @@ export function validateHumanizedPiece(input: {
   }
 
   if (original.script?.trim() && rewritten.script !== null) {
+    const origScript = original.script.trim();
     const nextScript = rewritten.script.trim();
     if (!nextScript) return "empty_script";
     if (DASH_RE.test(nextScript)) return "dash_in_script";
     if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
+    const enforcesSpokenBounds =
+      context.isTalkingVideo ||
+      (origScript.length >= TALKING_VIDEO_SCRIPT_MIN_LENGTH &&
+        origScript.length <= TALKING_VIDEO_SCRIPT_MAX_LENGTH);
     if (
-      context.isTalkingVideo &&
+      enforcesSpokenBounds &&
       (nextScript.length < TALKING_VIDEO_SCRIPT_MIN_LENGTH ||
         nextScript.length > TALKING_VIDEO_SCRIPT_MAX_LENGTH)
     ) {
@@ -265,7 +270,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
         promptBlocks.join("\n\n---\n\n"),
       ].join("\n"),
       output: Output.object({ schema: cmoHumanizedBatchSchema }),
-      maxOutputTokens: 6_000,
+      maxOutputTokens: 8_000,
       abortSignal: AbortSignal.timeout(timeoutMs),
     }).catch(rethrowAiGatewayFailure);
 

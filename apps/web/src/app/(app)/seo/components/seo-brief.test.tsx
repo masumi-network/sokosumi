@@ -2,6 +2,7 @@ import type { SeoAuditBrief } from "@sokosumi/core-client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import messages from "../../../../../messages/en.json";
 import { SeoActions } from "./seo-actions";
@@ -9,6 +10,7 @@ import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { selectedBriefPages } from "./seo-brief-model";
 import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
+import { SeoSiteHealthTab } from "./seo-site-health-tab";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -239,7 +241,7 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
   expect(body).not.toHaveProperty("sharedBrief");
 });
 
-it("shows the ranked sales or support page on Actions and its advice in the matching action", async () => {
+it("ranks the brief's pages on the Pages sub tab of Advanced, and shows the advice for the page of an action in its detail", async () => {
   const user = userEvent.setup();
   const price = {
     ...page,
@@ -297,12 +299,25 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
         ],
       }),
       data: workspace,
-      filters: { ...model(fixture).filters, pageId: null },
+      filters: {
+        ...model(fixture).filters,
+        pageId: null,
+        tab: "health" as const,
+      },
     };
   }
-  const { rerender } = render(
-    <SeoActions model={withGoal("sales", [sales, help])} openPage={vi.fn()} />,
-    { wrapper },
+  // The ranked list lives on Advanced > Pages: a page with a priority and no open action shows it only there.
+  const onPages = ({ children }: { children: React.ReactNode }) => (
+    <NuqsTestingAdapter searchParams="?advancedView=pages">
+      {wrapper({ children })}
+    </NuqsTestingAdapter>
+  );
+  const { rerender, unmount } = render(
+    <SeoSiteHealthTab
+      model={withGoal("sales", [sales, help])}
+      openPage={vi.fn()}
+    />,
+    { wrapper: onPages },
   );
   const recommendation = () =>
     within(screen.getByRole("region", { name: "Priority from your brief" }));
@@ -311,17 +326,30 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
   ).toHaveAttribute("href", price.url);
   expect(recommendation().getByText(sales.nextStep)).toBeVisible();
   rerender(
-    <SeoActions
+    <SeoSiteHealthTab
       model={withGoal("support", [help, sales])}
       openPage={vi.fn()}
     />,
   );
-  expect(recommendation().getByRole("link", { name: "Help" })).toHaveAttribute(
-    "href",
-    support.url,
+  expect(recommendation().getAllByRole("listitem")[0]).toHaveTextContent(
+    help.nextStep,
   );
   expect(recommendation().getByText(help.why[0])).toBeVisible();
-  expect(recommendation().queryByText(fixture.audience!)).toBeNull();
+  unmount();
+  // The sales page ranks first; the action on the help page still shows the help page's advice.
+  render(
+    <SeoActions
+      model={{
+        ...withGoal("sales", [sales, help]),
+        filters: {
+          ...withGoal("sales", [sales, help]).filters,
+          actions: "fixes" as const,
+        },
+      }}
+      openPage={vi.fn()}
+    />,
+    { wrapper },
+  );
   await user.click(screen.getByRole("button", { name: action.title }));
   const detail = within(
     await screen.findByRole("dialog", { name: action.title }),
@@ -329,6 +357,7 @@ it("shows the ranked sales or support page on Actions and its advice in the matc
   expect(
     detail.getByRole("region", { name: "Priority from your brief" }),
   ).toHaveTextContent(help.nextStep);
+  expect(detail.queryByText(sales.nextStep)).toBeNull();
   const priority = within(
     detail.getByRole("region", { name: "Priority from your brief" }),
   );

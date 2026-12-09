@@ -3654,7 +3654,7 @@ export type X402JobHire = {
      */
     quotedCredits: number;
     /**
-     * The credits this hire charged. 0 where no credits apply.
+     * The credits this hire charged. 0 where no credits apply. On a repeat: 0 once the charge was refunded.
      */
     chargedCredits: number;
     /**
@@ -13739,6 +13739,7 @@ export type ProjectSeoWorkspace = {
     };
     keywords: Array<ProjectSeoKeyword>;
     competitors: Array<ProjectSeoCompetitor>;
+    productCompetitors?: Array<ProjectSeoProductCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
     reviewDismissals?: Array<ProjectSeoReviewDismissal>;
@@ -14475,6 +14476,26 @@ export type ProjectSeoCompetitor = {
     version: number;
     canConfirm: boolean;
     exclusionReason: string | null;
+    keywords?: Array<{
+        keyword: string;
+        position: number | null;
+    }>;
+    scopePageUrls?: Array<string>;
+};
+
+export type ProjectSeoProductCompetitor = {
+    id: string;
+    name: string;
+    host: string | null;
+    websiteUrl: string | null;
+    pricingUrl: string | null;
+    source: 'audit' | 'project' | 'both';
+    priceModel?: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown' | null;
+    priceQuote?: string | null;
+    estimatedMonthlyVisits?: number | null;
+    keywordCount?: number | null;
+    trackedCompetitorId?: string | null;
+    auditStatus: 'product' | 'not_product' | 'unchecked';
 };
 
 export type ProjectSeoFinding = {
@@ -14803,6 +14824,23 @@ export type ProjectSeoStrategy = {
         }>;
     };
     marketNote?: 'local_business' | 'missing_baseline' | 'time_limit' | 'budget_limit' | 'read_error' | 'unverified_competitors' | 'strategy_unavailable' | 'unavailable';
+    business?: {
+        site: {
+            model: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown';
+            quote: string | null;
+        };
+        competitors: Array<{
+            host: string;
+            product: boolean;
+            name?: string | null;
+            model: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown';
+            quote: string | null;
+            url?: string;
+            pricingUrl?: string | null;
+            source?: 'owner' | 'discovered';
+        }>;
+        conflict: string | null;
+    };
     verdict: string;
     why: string;
     purpose?: 'sales' | 'traffic';
@@ -15102,6 +15140,10 @@ export type ProjectSeoRunDiff = {
         severity: 'critical' | 'major' | 'minor';
     }>;
     stillOpenCount: number;
+    actions?: {
+        newCount: number;
+        solvedCount: number;
+    };
     notCheckedAgain: number;
     notCheckedBefore: number;
     numbers: {
@@ -15316,6 +15358,10 @@ export type RequestProjectSeoAnalysisRequest = {
     includeSitemaps?: true;
     includePropertyTotals?: true;
     includePageDiscovery?: true;
+    /**
+     * The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.
+     */
+    analyticsPropertyId?: string;
     publicSitemapUrl?: string;
     sitemapPageHints?: Array<string>;
     /**
@@ -19965,6 +20011,10 @@ export type CreateTaskScheduleRunRequest = {
     expectedRevision: number;
     searchConsolePropertyId?: string;
     allowLimitedAudit?: true;
+    /**
+     * The GA4 property this full-audit Run may also read. Optional: the Run never waits for Google Analytics.
+     */
+    analyticsPropertyId?: string;
 };
 
 export type UpdateTaskScheduleRunRequest = {
@@ -20262,6 +20312,101 @@ export type SeoTaskSearchAnalyticsQuery = {
     dataState?: 'final' | 'all';
     rowLimit: number;
     startRow: number;
+};
+
+export type SeoTaskGoogleAnalyticsStatus = {
+    provider: 'google-analytics';
+    status: 'NOT_CONNECTED' | 'PENDING' | 'CONNECTED' | 'UNAVAILABLE';
+    reason?: 'not_connected' | 'reconnect' | 'property' | 'unavailable';
+    authenticationUrl: string;
+    expiresAt: string | null;
+    /**
+     * The GA4 property frozen when the audit was approved. Null unless the status is CONNECTED. A read names exactly this property.
+     */
+    propertyId: string | null;
+    /**
+     * True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path and names no other page dimension.
+     */
+    includePropertyTotals: boolean;
+};
+
+export type SeoTaskGoogleAnalyticsReply = {
+    status: number;
+    /**
+     * GA4's native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata
+     */
+    body: {
+        [key: string]: unknown;
+    };
+};
+
+export type SeoTaskGoogleAnalyticsRead = {
+    operation: 'runReport';
+    propertyId: string;
+    report: SeoTaskGoogleAnalyticsReport;
+    expectedOwnerId: string;
+    expectedOrganizationId: string | null;
+};
+
+export type SeoTaskGoogleAnalyticsReport = {
+    dateRanges: Array<{
+        startDate: string;
+        endDate: string;
+    }>;
+    dimensions: Array<{
+        name: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+    }>;
+    metrics: Array<{
+        name: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
+    }>;
+    dimensionFilter?: {
+        andGroup: {
+            expressions: Array<{
+                filter: {
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    stringFilter: {
+                        matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
+                        value: string;
+                        caseSensitive?: boolean;
+                    };
+                } | {
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    inListFilter: {
+                        values: Array<string>;
+                        caseSensitive?: boolean;
+                    };
+                };
+            }>;
+        };
+    } | {
+        filter: {
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            stringFilter: {
+                matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
+                value: string;
+                caseSensitive?: boolean;
+            };
+        } | {
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            inListFilter: {
+                values: Array<string>;
+                caseSensitive?: boolean;
+            };
+        };
+    };
+    orderBys?: Array<{
+        metric: {
+            metricName: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
+        };
+        desc?: boolean;
+    } | {
+        dimension: {
+            dimensionName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+        };
+        desc?: boolean;
+    }>;
+    limit: number;
+    offset: number;
 };
 
 export type SendTaskToChatRequest = {
@@ -32776,7 +32921,7 @@ export type PostAgentsByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;
@@ -122297,6 +122442,276 @@ export type PostTasksByIdIntegrationsSearchConsoleReadsResponses = {
 
 export type PostTasksByIdIntegrationsSearchConsoleReadsResponse = PostTasksByIdIntegrationsSearchConsoleReadsResponses[keyof PostTasksByIdIntegrationsSearchConsoleReadsResponses];
 
+export type GetTasksByIdIntegrationsGoogleAnalyticsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/google-analytics';
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsError = GetTasksByIdIntegrationsGoogleAnalyticsErrors[keyof GetTasksByIdIntegrationsGoogleAnalyticsErrors];
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsResponses = {
+    /**
+     * Google Analytics status for the audit Task
+     */
+    200: {
+        data: SeoTaskGoogleAnalyticsStatus;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsResponse = GetTasksByIdIntegrationsGoogleAnalyticsResponses[keyof GetTasksByIdIntegrationsGoogleAnalyticsResponses];
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsData = {
+    body: SeoTaskGoogleAnalyticsRead;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/google-analytics/reads';
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: task_context_changed, seo_ga4_not_connected, seo_ga4_reconnect, seo_ga4_property or seo_ga4_unavailable.
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The Task used its Google Analytics read budget
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. `kind` seo_ga4_response_too_large means Google answered with more than Core forwards.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Google Analytics could not be read. Retry.
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsError = PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors];
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses = {
+    /**
+     * Google's HTTP status and native runReport JSON
+     */
+    200: {
+        data: SeoTaskGoogleAnalyticsReply;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponse = PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses];
+
 export type DeleteTasksByIdShareData = {
     body?: never;
     path: {
@@ -125841,7 +126256,7 @@ export type PostTasksByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;
