@@ -118,7 +118,10 @@ export async function syncX402JobSettlements(
       job.x402AttemptId === null ? [] : [[job.x402AttemptId, job] as const],
     ),
   );
-  const oldest = Math.min(...open.map((job) => job.createdAt.getTime()));
+  const oldest = open.reduce(
+    (min, job) => Math.min(min, job.createdAt.getTime()),
+    Number.POSITIVE_INFINITY,
+  );
   const stopBefore = oldest - CREATED_AT_SLACK_MS;
 
   let cursorId: string | undefined;
