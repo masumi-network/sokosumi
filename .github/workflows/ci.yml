@@ -469,6 +469,17 @@ jobs:
           test -f packages/database/scripts/network-deploy/drift.postgres.test.ts
           pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/baseline-generator.postgres.test.ts scripts/network-deploy/drift.postgres.test.ts
 
+      # The committed Network baselines record the git object id of each
+      # generator input. This fails and names every input that changed on the
+      # default branch since; regenerate-baselines.ts generates them again.
+      - name: Check Network baselines against their source
+        if: ${{ !cancelled() }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+          pnpm --filter @sokosumi/database exec tsx scripts/network-deploy/check-baseline-source.ts "origin/$DEFAULT_BRANCH"
+
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
       # branch. See scripts/ci/migration-order.sh for base selection.
