@@ -214,7 +214,7 @@ export async function ensureSystemSchedules(bot: {
   const cmo = getSokoBotVersion(versionId).profile === "cmo";
   const rhythms = cmo ? SOKO_BOT_CMO_RHYTHMS : SOKO_BOT_SYSTEM_SCHEDULES;
   for (const schedule of rhythms) {
-    if (have.has(schedule.key)) continue;
+    if (have.has(schedule.key) || "retired" in schedule) continue;
     const prompt = cmo
       ? schedule.prompt
       : sokoBotSystemSchedulePrompt(schedule, shared);

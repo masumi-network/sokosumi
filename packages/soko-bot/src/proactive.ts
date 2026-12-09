@@ -40,6 +40,20 @@ export interface SokoBotSystemSchedule {
    * whole team. A rhythm without one is not offered to shared bots.
    */
   promptShared?: string;
+  /**
+   * No longer created; existing rows stay disabled for their history. Kept
+   * here because old runs, admin retry and evals still read its prompt.
+   */
+  retired?: true;
+}
+
+/** Whether a schedule's `systemKey` names a retired rhythm. */
+export function isRetiredSokoBotSystemSchedule(
+  systemKey: string | null | undefined,
+): boolean {
+  return SOKO_BOT_SYSTEM_SCHEDULES.some(
+    (schedule) => schedule.key === systemKey && schedule.retired === true,
+  );
 }
 
 /**
@@ -98,6 +112,8 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
   {
     key: "meeting-prep",
     name: "Meeting prep",
+    // Meeting prep now runs inside the daily stand-up.
+    retired: true,
     cronExpression: "*/30 7-19 * * 1-5",
     description:
       "Before a meeting with people from outside: who is coming, your last mail with them, and related open Tasks.",

@@ -214,6 +214,7 @@ export {
 } from "./policy.js";
 export {
   dueFollowUps,
+  isRetiredSokoBotSystemSchedule,
   isSokoBotSilentAnswer,
   SOKO_BOT_BRIEF_FORMAT,
   SOKO_BOT_PROACTIVE_RULES,
