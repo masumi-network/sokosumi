@@ -144,6 +144,10 @@ Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `a
 
 Lazy chunks: `lazyChunk`, `preloadChunk`, `ChunkBoundary` and `usePreloadWhenIdle` live in `@sokosumi/lazy-chunk` (`packages/lazy-chunk`), shared with CMO. `usePreloadWhenIdle` runs a stable `load` (a lazy chunk's `import()`) once the browser is idle on mount, 2s timeout fallback, cancelled on unmount. Web's `ChunkBoundary` in `apps/web/src/components/lazy-chunk.tsx` adds the default error card and Sentry report.
 
+### Realtime refreshes
+
+A realtime subscription refreshes a server-rendered page only after it may have missed a change: an invalidation event, a re-connect, focus or visibility, an Activity reveal or a scope switch. A fresh mount and the Ably client's first `connected` are not recoveries, because the server just rendered the page; a `router.refresh()` there re-reads every Core call on the page a second or two after it loaded, which the Calendar showed as a reload by itself. Each trigger refreshes through one path, the hook's own `router.refresh()`, not also through a caller callback. The Calendar accepts the gap this leaves: a change committed between the server render and the subscription shows on the next focus, visibility, reconnect or invalidation. If that gap is ever seen, close it with a server `renderedAt` and Ably `rewind` rather than a blind mount refresh. Test a fresh mount with the client's first connect and assert zero `router.refresh()` calls, then one call for a re-connect and one for a real invalidation (`calendar-realtime-bridge.test.tsx`).
+
 ### React Query in migrations
 
 When migrating a client fetch effect to React Query in `apps/web`:

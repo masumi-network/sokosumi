@@ -67,7 +67,6 @@ export interface UseCalendarRealtimeOptions {
   currentUserId: string;
   workspaceId: string;
   onAccessRevoked: () => void;
-  onResync: () => void;
   onInvalidated: () => void;
 }
 
@@ -75,7 +74,6 @@ export function useCalendarRealtime({
   currentUserId,
   workspaceId,
   onAccessRevoked,
-  onResync,
   onInvalidated,
 }: UseCalendarRealtimeOptions): void {
   const ably = useAbly();
@@ -84,8 +82,9 @@ export function useCalendarRealtime({
   onAccessRevokedRef.current = onAccessRevoked;
   const onInvalidatedRef = useRef(onInvalidated);
   onInvalidatedRef.current = onInvalidated;
-  const onResyncRef = useRef(onResync);
-  onResyncRef.current = onResync;
+  // A fresh mount shows the page the server just rendered; only a later run
+  // (an Activity reveal, a workspace switch) can show an old one.
+  const mounted = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -258,7 +257,6 @@ export function useCalendarRealtime({
         return;
       }
       if (resync) {
-        onResyncRef.current();
         router.refresh();
       }
     }
@@ -287,12 +285,24 @@ export function useCalendarRealtime({
       void syncAccess(true);
     }
 
-    // The server snapshot can become stale between render and subscription.
-    // Refresh once after the initial capability check closes that mount gap.
-    void syncAccess(true);
+    // No refresh on a fresh mount: it re-read the whole page a second or two
+    // after it loaded. Accepted gap: a change committed between the server
+    // render and the subscription shows on the next focus, visibility,
+    // reconnect or invalidation (docs/agents/web-ui.md, Realtime refreshes).
+    void syncAccess(mounted.current);
+    mounted.current = true;
 
     const handleRecovery = () => {
       void syncAccess(true);
+    };
+    // The first connect of a fresh client is not a recovery: nothing was missed.
+    let connectedBefore = ably.connection.state === "connected";
+    const handleConnected = () => {
+      if (!connectedBefore) {
+        connectedBefore = true;
+        return;
+      }
+      handleRecovery();
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -303,7 +313,7 @@ export function useCalendarRealtime({
     window.addEventListener("focus", handleRecovery);
     window.addEventListener("online", handleRecovery);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    ably.connection.on("connected", handleRecovery);
+    ably.connection.on("connected", handleConnected);
 
     return () => {
       cancelled = true;
@@ -314,7 +324,7 @@ export function useCalendarRealtime({
       window.removeEventListener("focus", handleRecovery);
       window.removeEventListener("online", handleRecovery);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      ably.connection.off("connected", handleRecovery);
+      ably.connection.off("connected", handleConnected);
       detachCalendar();
       controlChannel.unsubscribe(
         CALENDAR_ACCESS_REVOKED_EVENT_NAME,

@@ -110,7 +110,6 @@ describe("useCalendarRealtime", () => {
   });
 
   it("detaches the old workspace channel and subscribes to the new one on workspace switch", async () => {
-    const onResync = vi.fn();
     const { rerender } = renderHook(
       ({ workspaceId }: { workspaceId: string }) =>
         useCalendarRealtime({
@@ -118,7 +117,6 @@ describe("useCalendarRealtime", () => {
           workspaceId,
           onAccessRevoked: vi.fn(),
           onInvalidated: vi.fn(),
-          onResync,
         }),
       { initialProps: { workspaceId: WORKSPACE_A } },
     );
@@ -127,7 +125,7 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_A)?.subscribe,
     ).toHaveBeenCalledTimes(1);
-    expect(onResync).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
 
     rerender({ workspaceId: WORKSPACE_B });
     await flushAsync();
@@ -141,19 +139,16 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_B)?.subscribe,
     ).toHaveBeenCalledTimes(1);
-    expect(onResync).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("detaches on React Activity hide and resyncs on reveal", async () => {
-    const onResync = vi.fn();
-
     function Probe() {
       useCalendarRealtime({
         currentUserId: USER_ID,
         workspaceId: WORKSPACE_A,
         onAccessRevoked: vi.fn(),
         onInvalidated: vi.fn(),
-        onResync,
       });
       return null;
     }
@@ -168,7 +163,7 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_A)?.subscribe,
     ).toHaveBeenCalledTimes(1);
-    expect(onResync).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
 
     rerender(
       <Activity mode="hidden">
@@ -196,7 +191,7 @@ describe("useCalendarRealtime", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL_A)?.subscribe,
     ).toHaveBeenCalledTimes(2);
-    expect(onResync).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("dispatches calendar_invalidated and calendar_access_revoked events to refresh and revoke", async () => {
@@ -209,7 +204,6 @@ describe("useCalendarRealtime", () => {
         workspaceId: WORKSPACE_A,
         onAccessRevoked,
         onInvalidated,
-        onResync: vi.fn(),
       }),
     );
 

@@ -1276,7 +1276,6 @@ function WorkspaceCalendarView({
           currentUserId={currentUserId}
           onAccessRevoked={() => router.refresh()}
           onInvalidated={() => undefined}
-          onResync={() => router.refresh()}
           workspaceId={workspaceId}
         />
       ) : null}

@@ -86,6 +86,13 @@ function eventHandler(channelName: string, eventName: string) {
   return call?.[1] as ((message: { data: unknown }) => void) | undefined;
 }
 
+function connectedHandler(): () => void {
+  const call = ablyState.client.connection.on.mock.calls.find(
+    ([event]) => event === "connected",
+  );
+  return call?.[1] as () => void;
+}
+
 async function flushAuthorization() {
   await act(async () => {
     for (let index = 0; index < 5; index += 1) {
@@ -106,6 +113,7 @@ describe("CalendarRealtimeBridge", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    ablyState.client.connection.state = "connected";
     ablyState.channels.clear();
     ablyState.attachResults.clear();
     ablyState.subscribeResults.clear();
@@ -118,14 +126,12 @@ describe("CalendarRealtimeBridge", () => {
   });
 
   it("authorizes before subscribing to the active workspace channel", async () => {
-    const onResync = vi.fn();
     render(
       <CalendarRealtimeBridge
         currentUserId={USER_ID}
         workspaceId={WORKSPACE_ID}
         onInvalidated={vi.fn()}
         onAccessRevoked={vi.fn()}
-        onResync={onResync}
       />,
     );
 
@@ -146,14 +152,13 @@ describe("CalendarRealtimeBridge", () => {
     expect(
       ablyState.channels.get(CONTROL_CHANNEL)?.subscribe,
     ).toHaveBeenCalledWith("calendar_access_revoked", expect.any(Function));
-    expect(onResync).toHaveBeenCalledOnce();
-    expect(refreshMock).toHaveBeenCalledOnce();
+    // The page the server just rendered is fresh: no second read on load.
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("closes subscription gaps before authorization and refresh", async () => {
     const controlAttached = deferred();
     const calendarAttached = deferred();
-    const onResync = vi.fn();
     ablyState.subscribeResults.set(CONTROL_CHANNEL, controlAttached.promise);
     ablyState.subscribeResults.set(CALENDAR_CHANNEL, calendarAttached.promise);
 
@@ -163,7 +168,6 @@ describe("CalendarRealtimeBridge", () => {
         workspaceId={WORKSPACE_ID}
         onInvalidated={vi.fn()}
         onAccessRevoked={vi.fn()}
-        onResync={onResync}
       />,
     );
 
@@ -176,14 +180,12 @@ describe("CalendarRealtimeBridge", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL)?.subscribe,
     ).toHaveBeenCalledOnce();
-    expect(onResync).not.toHaveBeenCalled();
     expect(refreshMock).not.toHaveBeenCalled();
 
     calendarAttached.resolve();
     await flushAuthorization();
 
-    expect(onResync).toHaveBeenCalledOnce();
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).not.toHaveBeenCalled();
 
     const controlReattached = deferred();
     const calendarReattached = deferred();
@@ -204,18 +206,40 @@ describe("CalendarRealtimeBridge", () => {
     expect(
       ablyState.channels.get(CALENDAR_CHANNEL)?.attach,
     ).toHaveBeenCalledOnce();
-    expect(onResync).toHaveBeenCalledOnce();
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).not.toHaveBeenCalled();
 
     calendarReattached.resolve();
     await flushAuthorization();
 
-    expect(onResync).toHaveBeenCalledTimes(2);
-    expect(refreshMock).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not refresh a fresh page when the Ably client first connects", async () => {
+    ablyState.client.connection.state = "connecting";
+    render(
+      <CalendarRealtimeBridge
+        currentUserId={USER_ID}
+        workspaceId={WORKSPACE_ID}
+        onInvalidated={vi.fn()}
+        onAccessRevoked={vi.fn()}
+      />,
+    );
+    await flushAuthorization();
+    ablyState.client.connection.state = "connected";
+    connectedHandler()();
+    await flushAuthorization();
+
+    // Each refresh re-renders the page and reads the calendar from Core again.
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    // A later connect follows a drop, which may have missed an invalidation.
+    connectedHandler()();
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("coalesces a burst of committed invalidations into one refresh", async () => {
-    const onResync = vi.fn();
     const onInvalidated = vi.fn();
     render(
       <CalendarRealtimeBridge
@@ -223,7 +247,6 @@ describe("CalendarRealtimeBridge", () => {
         workspaceId={WORKSPACE_ID}
         onInvalidated={onInvalidated}
         onAccessRevoked={vi.fn()}
-        onResync={onResync}
       />,
     );
     await flushAuthorization();
@@ -253,12 +276,11 @@ describe("CalendarRealtimeBridge", () => {
       });
       // Both invalidations cancel stale requests without resetting editors.
       expect(onInvalidated).toHaveBeenCalledTimes(2);
-      expect(onResync).toHaveBeenCalledOnce();
-      expect(refreshMock).toHaveBeenCalledOnce();
+      expect(refreshMock).not.toHaveBeenCalled();
       vi.runAllTimers();
     });
 
-    expect(refreshMock).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("detaches and clears workspace state before redirecting on access loss", async () => {
@@ -269,7 +291,6 @@ describe("CalendarRealtimeBridge", () => {
         workspaceId={WORKSPACE_ID}
         onInvalidated={vi.fn()}
         onAccessRevoked={onAccessRevoked}
-        onResync={vi.fn()}
       />,
     );
     await flushAuthorization();
@@ -300,20 +321,18 @@ describe("CalendarRealtimeBridge", () => {
     expect(calendarChannel?.detach).toHaveBeenCalledOnce();
     expect(onAccessRevoked).toHaveBeenCalledOnce();
     expect(replaceMock).toHaveBeenCalledWith("/");
-    expect(refreshMock).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
     expect(ablyState.authorize).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a rejoined workspace when a delayed revoke arrives", async () => {
     const onAccessRevoked = vi.fn();
-    const onResync = vi.fn();
     render(
       <CalendarRealtimeBridge
         currentUserId={USER_ID}
         workspaceId={WORKSPACE_ID}
         onInvalidated={vi.fn()}
         onAccessRevoked={onAccessRevoked}
-        onResync={onResync}
       />,
     );
     await flushAuthorization();
@@ -335,8 +354,7 @@ describe("CalendarRealtimeBridge", () => {
     expect(ablyState.authorize).toHaveBeenCalledTimes(2);
     expect(onAccessRevoked).not.toHaveBeenCalled();
     expect(replaceMock).not.toHaveBeenCalled();
-    expect(onResync).toHaveBeenCalledTimes(2);
-    expect(refreshMock).toHaveBeenCalledTimes(2);
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("refreshes capabilities when access to an inactive workspace changes", async () => {
@@ -348,7 +366,6 @@ describe("CalendarRealtimeBridge", () => {
         workspaceId={WORKSPACE_ID}
         onInvalidated={vi.fn()}
         onAccessRevoked={onAccessRevoked}
-        onResync={vi.fn()}
       />,
     );
     await flushAuthorization();
@@ -374,14 +391,12 @@ describe("CalendarRealtimeBridge", () => {
 
   it("resyncs on focus and treats a removed channel grant as missed revocation", async () => {
     const onAccessRevoked = vi.fn();
-    const onResync = vi.fn();
     render(
       <CalendarRealtimeBridge
         currentUserId={USER_ID}
         workspaceId={WORKSPACE_ID}
         onInvalidated={vi.fn()}
         onAccessRevoked={onAccessRevoked}
-        onResync={onResync}
       />,
     );
     await flushAuthorization();
@@ -392,7 +407,6 @@ describe("CalendarRealtimeBridge", () => {
     window.dispatchEvent(new Event("focus"));
     await flushAuthorization();
 
-    expect(onResync).toHaveBeenCalledOnce();
     expect(onAccessRevoked).toHaveBeenCalledOnce();
     expect(replaceMock).toHaveBeenCalledWith("/");
   });
