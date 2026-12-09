@@ -9324,6 +9324,9 @@
           "updateError": "Failed to update API key",
           "deleteSuccess": "API key deleted successfully",
           "deleteError": "Failed to delete API key",
+          "preprodOff": "Preprod is switched off. Use Mainnet.",
+          "preprodAccessRequired": "You do not have Preprod access in this Workspace.",
+          "networkUnknown": "The Network choice is invalid. Choose Mainnet or Preprod.",
           "copySuccess": "Copied to clipboard",
           "copyError": "Failed to copy to clipboard",
           "confirmNameMismatch": "The confirmation name does not match"

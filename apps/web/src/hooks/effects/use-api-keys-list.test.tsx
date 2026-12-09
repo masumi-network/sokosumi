@@ -1,8 +1,10 @@
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKeyRecord } from "@/app/developer/components/api-keys/types";
 import { useApiKeysList } from "@/hooks/effects/use-api-keys-list";
+import type { NetworkAuthErrorMessageKey } from "@/lib/auth/network-auth-error";
 
 const listMock = vi.fn();
 
@@ -58,7 +60,8 @@ describe("useApiKeysList", () => {
       data: { apiKeys: [key] },
       error: null,
     });
-    const t = (messageKey: "Messages.loadError") => messageKey;
+    const t = (messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey) =>
+      messageKey;
 
     const { result } = renderHook(() => useApiKeysList(t));
 
@@ -93,6 +96,42 @@ describe("useApiKeysList", () => {
     expect(toast.error).toHaveBeenCalledTimes(2);
   });
 
+  it("maps Network refusals to their translated key while keeping loadError for unrelated failures", async () => {
+    listMock
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+          status: 403,
+          message: "Preprod is switched off",
+        },
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          status: 403,
+          message: "Forbidden",
+        },
+      });
+    const t = (messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey) =>
+      messageKey;
+
+    const { result } = renderHook(() => useApiKeysList(t));
+
+    await waitFor(() => {
+      expect(result.current.isInitialLoading).toBe(false);
+    });
+    expect(result.current.error).toBe("Messages.preprodOff");
+    expect(toast.error).toHaveBeenCalledWith("Messages.preprodOff");
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.error).toBe("Messages.loadError");
+    expect(toast.error).toHaveBeenCalledWith("Messages.loadError");
+  });
+
   it("re-runs the initial load when the translator identity changes and keeps non-initial refresh silent on isInitialLoading", async () => {
     listMock
       .mockResolvedValueOnce({
@@ -108,12 +147,21 @@ describe("useApiKeysList", () => {
         error: null,
       });
 
-    const t1 = (messageKey: "Messages.loadError") => `en:${messageKey}`;
-    const t2 = (messageKey: "Messages.loadError") => `de:${messageKey}`;
+    const t1 = (
+      messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey,
+    ) => `en:${messageKey}`;
+    const t2 = (
+      messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey,
+    ) => `de:${messageKey}`;
 
     const { result, rerender } = renderHook(
-      ({ translate }: { translate: (key: "Messages.loadError") => string }) =>
-        useApiKeysList(translate),
+      ({
+        translate,
+      }: {
+        translate: (
+          key: "Messages.loadError" | NetworkAuthErrorMessageKey,
+        ) => string;
+      }) => useApiKeysList(translate),
       { initialProps: { translate: t1 } },
     );
 
