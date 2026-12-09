@@ -184,7 +184,6 @@ export default async function ProjectDetailPage({
                 title: t("tables.title"),
                 empty: t("tables.empty"),
                 open: t("tables.open"),
-                all: t("tables.all"),
               }}
             />
           ) : null}

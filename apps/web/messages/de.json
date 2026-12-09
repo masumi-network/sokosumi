@@ -3863,8 +3863,7 @@
         "tables": {
           "title": "Tabellen",
           "empty": "Noch keine Tabellen in diesem Projekt. Öffne eine Tabelle und wähle Projekt… in ihrem Menü.",
-          "open": "Tabellen öffnen",
-          "all": "Alle Tabellen"
+          "open": "Tabellen öffnen"
         }
       },
       "Newsletter": {

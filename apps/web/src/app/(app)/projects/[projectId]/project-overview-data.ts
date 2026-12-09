@@ -54,7 +54,7 @@ async function readProjectOverviewData(projectId: string) {
       }),
       // Without them the Tables section is left out rather than shown empty.
       projectService
-        .listProjectTables(project.id, PROJECT_TABLES_SHOWN + 1)
+        .listProjectTables(project.id, PROJECT_TABLES_SHOWN)
         .catch((error: unknown) => {
           unstable_rethrow(error);
           console.warn("Project Overview tables failed", { error });

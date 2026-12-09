@@ -1502,11 +1502,11 @@ function TableWorkspace({
                   </Button>
                 )}
               </div>
-              {/* The header's Project chip hides below md; this is the phone's way there. */}
+              {/* The header's Project chip shows from md; below it, this is the way there. */}
               {project && (
                 <Link
                   href={`/projects/${project.id}`}
-                  className="text-muted-foreground hover:text-foreground inline-flex min-h-11 w-fit items-center text-sm underline underline-offset-4 md:min-h-6"
+                  className="text-muted-foreground hover:text-foreground inline-flex min-h-11 w-fit items-center text-sm underline underline-offset-4 md:hidden"
                 >
                   {t("project.open", { name: project.name })}
                 </Link>

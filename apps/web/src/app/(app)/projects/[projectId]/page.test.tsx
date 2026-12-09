@@ -534,7 +534,7 @@ describe("ProjectDetailPage", () => {
 
     expect(projectServiceMock.listProjectTables).toHaveBeenCalledWith(
       "project-1",
-      6,
+      5,
     );
     const section = screen.getByTestId("project-tables");
     expect(section.closest(".space-y-8")).not.toBeNull();
