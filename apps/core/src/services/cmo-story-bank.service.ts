@@ -1543,7 +1543,7 @@ export function formatChunkStoryThemes(
   if (ideas.length === 0) return "";
 
   return [
-    "Assigned story themes for this chunk (adapt each slot's theme + sub-angle natively to its channel, format, and editorial angle; keep brief and claim faithful to the theme's core scope without narrowing a broad capability onto one arbitrary unrelated detail like pricing when the theme is about brand/product context; carry the exact grounded fact into the brief under 500 chars; NEVER put theme ids like theme-1 in title, brief, why, or claim; write a unique title and distinct claim):",
+    "Assigned story themes for this chunk (adapt each slot's theme + sub-angle natively to its channel, format, and editorial angle; keep brief and claim faithful to the theme's core scope without narrowing a broad workflow onto one arbitrary sub-detail from a Brand Brain list; carry the exact grounded fact into the brief under 500 chars; NEVER put theme ids like theme-1 in title, brief, why, or claim; write a unique title and distinct claim):",
     ...ideas.map((idea) => {
       const facts =
         idea.groundedFacts.length > 0

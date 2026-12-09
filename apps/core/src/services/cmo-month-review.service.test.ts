@@ -46,6 +46,8 @@ vi.mock("@/helpers/cuso-low-credit-notification", () => ({
 import {
   advanceCmoMonthReview,
   CMO_FACTUAL_GROUNDING_RULE,
+  CMO_GUARDRAIL_CLEAN_COPY_RULE,
+  CMO_GUARDRAIL_VOICE_POV_RULE,
   CMO_HUMAN_NON_SLOP_RULE,
   CMO_MONTH_REVIEW_MAX_CONCURRENCY,
   CMO_MONTH_REVIEW_PASS_PROBABILITY,
@@ -109,10 +111,19 @@ type JevPiece = {
  * batches them: its pillar, and how sure it is of every skill rule and the voice.
  */
 function jevReads(...pieces: JevPiece[]) {
-  for (let start = 0; start < pieces.length; start += 3) {
-    const batch = pieces.slice(start, start + 3);
-    evaluateWithJev.mockImplementationOnce(
-      async ({ questions }: { questions: Record<string, unknown> }) => ({
+  let offset = 0;
+  evaluateWithJev.mockImplementation(
+    async ({
+      state,
+      questions,
+    }: {
+      state?: { pieces?: unknown[] };
+      questions: Record<string, unknown>;
+    }) => {
+      const size = Math.max(1, state?.pieces?.length ?? 3);
+      const batch = pieces.slice(offset, offset + size);
+      offset += batch.length;
+      return {
         answers: new Map(
           Object.keys(questions).flatMap((key): [string, unknown][] => {
             const [, kind, index] = key.match(/^([a-z]+)(\d+)(?:_\d+)?$/) ?? [];
@@ -143,9 +154,9 @@ function jevReads(...pieces: JevPiece[]) {
           }),
         ),
         costUsd: 0.001,
-      }),
-    );
-  }
+      };
+    },
+  );
 }
 
 const review = (patch: Partial<CmoMonthReview> = {}): CmoMonthReview => ({
@@ -1219,7 +1230,7 @@ describe("advanceCmoMonthReview", () => {
     expect(recordUsage).toHaveBeenCalledWith({
       sokoBotId: "bot-1",
       key: "cmo-review:v1:1",
-      costUsd: 0.002,
+      costUsd: 0.001,
     });
   });
 
@@ -1412,6 +1423,7 @@ describe("advanceCmoMonthReview", () => {
     jevReads({ pillar: "p1" });
     await advanceCmoMonthReview({
       ...base,
+      versionId: "cmo-v31",
       strategy: {
         pillars: PILLARS,
         calendar: [
@@ -2127,9 +2139,138 @@ describe("advanceCmoMonthReview", () => {
         }
       }
       expect(seenPaths.size).toBe(8);
+      // cmo-v32 uses guardrail-only mode (6 pieces per Jev call -> 2 calls for 8 pieces, only 2 rule questions per piece).
+      expect(evaluateWithJev).toHaveBeenCalledTimes(2);
+      const firstV32Questions = Object.keys(
+        (
+          evaluateWithJev.mock.calls[0]?.[0] as {
+            questions: Record<string, unknown>;
+          }
+        ).questions,
+      );
+      expect(
+        firstV32Questions.filter((key) => key.startsWith("rule0_")),
+      ).toHaveLength(2);
     } finally {
       jsonSpy.mockRestore();
       textsSpy.mockRestore();
     }
+  });
+
+  it("runs guardrail-only mode with 5 atomic checks per piece, 6-piece batching, and clean Round 1 -> Round 2 transition", async () => {
+    evaluateWithJev.mockImplementation(
+      async (input: { questions: Record<string, { type: string }> }) => {
+        const answers = new Map();
+        for (const [key, q] of Object.entries(input.questions)) {
+          answers.set(
+            key,
+            q.type === "choice"
+              ? { type: "choice", choice: "p0", probability: 0.95 }
+              : { type: "boolean", value: true, probability: 0.95 },
+          );
+        }
+        return { answers, costUsd: 0.001 };
+      },
+    );
+
+    const sixPieces = Array.from({ length: 6 }, (_, i) => ({
+      id: `p${i}`,
+      channel: "linkedin",
+      format: "post",
+      title: `Post ${i}`,
+      text: `We ship feature ${i} cleanly.`,
+      brief: `Cover /page-${i}`,
+      problems: [],
+    }));
+    const productContext = {
+      pathsByPieceId: new Map(sixPieces.map((p, i) => [p.id, [`/page-${i}`]])),
+      noteTextByPath: new Map(
+        sixPieces.map((_, i) => [
+          `/page-${i}`,
+          `## The page's words\n\nVerified product detail for feature ${i}.`,
+        ]),
+      ),
+    };
+
+    const res = await readCmoMonth({
+      pillars: PILLARS,
+      voice: VOICE,
+      facts: {
+        summary: "Acme",
+        products: [],
+        offers: [],
+        customerQuotes: [],
+        planOffer: undefined,
+      },
+      productContext,
+      guardrailOnly: true,
+      pieces: sixPieces,
+    });
+
+    // 6 pieces fit in a single Jev batch with all 6 productReference pages preserved.
+    expect(evaluateWithJev).toHaveBeenCalledTimes(1);
+    const call = evaluateWithJev.mock.calls[0]?.[0] as {
+      state: { productReference?: Record<string, string> };
+      questions: Record<string, { instructions: string }>;
+    };
+    expect(Object.keys(call.state.productReference ?? {})).toHaveLength(6);
+    expect(call.questions.rule0_0?.instructions).toContain(
+      CMO_GUARDRAIL_VOICE_POV_RULE,
+    );
+    expect(call.questions.rule0_1?.instructions).toContain(
+      CMO_GUARDRAIL_CLEAN_COPY_RULE,
+    );
+    expect(call.questions.rule0_2).toBeUndefined();
+    expect(call.questions.voice0?.instructions).toContain("don't rules");
+    expect(call.questions.facts0?.instructions).toContain("productReference");
+    expect(Object.values(res.writing).every((w) => w.followsSkill)).toBe(true);
+
+    // Mid-review transition: Round 1 stored a legacy rule miss; Round 2 under guardrail-only closes cleanly.
+    evaluateWithJev.mockClear();
+    updateMany.mockResolvedValue({ count: 1 });
+    await advanceCmoMonthReview({
+      sokoBotId: "bot-1",
+      projectId: "proj-1",
+      versionId: "cmo-v32",
+      businessName: "Acme",
+      version: {
+        id: "v-transition",
+        monthReview: {
+          round: 1,
+          checkedAt: "2026-11-03T10:00:00Z",
+          pieces: { e1: "Lead routing" },
+          writing: {
+            e1: {
+              followsSkill: false,
+              soundsLikeBrand: true,
+              missed: ["Legacy subjective hook rule"],
+              problems: [],
+            },
+          },
+          rewriteRunId: "run:review:1",
+        },
+      },
+      strategy: {
+        pillars: PILLARS,
+        calendar: [
+          entry("e1", {
+            channel: "linkedin",
+            format: "post",
+            pillar: "Lead routing",
+            draft: "We route every inbound lead to the right rep in seconds.",
+          }),
+        ],
+      },
+      voice: VOICE,
+      runs: [{ clientTurnId: "run:review:1", status: "COMPLETED" }],
+      runIdPrefix: "run:",
+      ready: 1,
+      now: NOW,
+      startRewrite: vi.fn(),
+    });
+    const stored = updateMany.mock.calls.at(-1)?.[0].data.monthReview;
+    expect(stored.round).toBe(2);
+    expect(stored.writing.e1.followsSkill).toBe(true);
+    expect(stored.writing.e1.missed).toEqual([]);
   });
 });

@@ -188,8 +188,9 @@ export function cmoPiecesToRewrite(
 
 /** Jev reads a piece's opening; enough to tell its topic and its shape. */
 const READ_CHARS = 1_500;
-/** A piece asks one question per rule, so a batch holds only a few pieces. */
+/** A piece asks one question per rule, so a full-rubric batch holds 3 pieces; guardrail-only batches ask ~5 questions and safely hold 6. */
 const PIECES_PER_CHECK = 3;
+const PIECES_PER_GUARDRAIL_CHECK = 6;
 /** Below this Jev is not confident a piece holds the bar; raised from 0.35 so mediocre slop gets rewritten. */
 export const CMO_MONTH_REVIEW_PASS_PROBABILITY = 0.55;
 /** Bound concurrent Jev batches so big months never burst 100+ calls at once. */
@@ -197,15 +198,23 @@ export const CMO_MONTH_REVIEW_MAX_CONCURRENCY = 12;
 const JEV_BATCH_TRIES = 2;
 const JEV_RETRY_DELAY_MS = 50;
 
-/** Crisp human-and-non-slop gate asked on every piece. */
+/** Crisp human-and-non-slop gate asked on legacy (cmo-v31 and older) full-rubric reviews. */
 export const CMO_HUMAN_NON_SLOP_RULE =
   "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
+
+/** Atomic guardrail 1 (cmo-v32+): first-person voice with zero third-person self-citation. */
+export const CMO_GUARDRAIL_VOICE_POV_RULE =
+  "It is written directly in the business's own first-person voice, with no third-person self-citation ('Brand's page states...', 'At Brand...') and no third-person brochure copy.";
+
+/** Atomic guardrail 2 (cmo-v32+): clean publishable public copy with zero leaked prompt/visual meta-talk. */
+export const CMO_GUARDRAIL_CLEAN_COPY_RULE =
+  "Its public copy is ready to publish as-is, with no leaked prompt labels ('Hook:', 'Slide 1:', 'CTA:'), no internal visual or filming directions inside the public caption, and no unprompted compliance disclaimers.";
 
 /** Crisp factual-grounding gate asked whenever `brandFacts` are attached. */
 export const CMO_FACTUAL_GROUNDING_RULE =
   "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts.";
 
-/** Revised writing skills Jev and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
+/** Revised writing skills Jev (legacy) and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
 const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
   getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills,
   WRITING_SKILLS,
@@ -213,14 +222,20 @@ const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
 
 function rulesForPiece(
   piece: Pick<CmoMadePiece, "channel" | "format">,
+  guardrailOnly = false,
 ): string[] {
+  if (guardrailOnly) {
+    return [CMO_GUARDRAIL_VOICE_POV_RULE, CMO_GUARDRAIL_CLEAN_COPY_RULE];
+  }
   return [
-    ...judgedWritingRules(
-      piece.channel,
-      piece.format,
-      CMO_REVIEW_WRITING_SKILLS,
-    ),
-    CMO_HUMAN_NON_SLOP_RULE,
+    ...new Set([
+      ...judgedWritingRules(
+        piece.channel,
+        piece.format,
+        CMO_REVIEW_WRITING_SKILLS,
+      ),
+      CMO_HUMAN_NON_SLOP_RULE,
+    ]),
   ];
 }
 
@@ -969,6 +984,12 @@ export async function readCmoMonth(input: {
   facts?: CmoBrandFacts | null;
   /** Optional crawled site-page excerpts shared with Step 5A so Jev stays grounded. */
   productContext?: LoadedCmoProductContext | null;
+  /**
+   * When true (cmo-v32+), Jev acts strictly as a guardrail (pillar, first-person POV,
+   * clean publishable copy, voice don't-rules, and factual grounding) rather than a
+   * subjective writing-style judge, batching 6 pieces per call instead of 3.
+   */
+  guardrailOnly?: boolean;
   pieces: readonly CmoMadePiece[];
   maxConcurrency?: number;
   retryDelayMs?: number;
@@ -980,6 +1001,10 @@ export async function readCmoMonth(input: {
   }
 > {
   const { pillars, voice, facts } = input;
+  const guardrailOnly = input.guardrailOnly === true;
+  const batchSize = guardrailOnly
+    ? PIECES_PER_GUARDRAIL_CHECK
+    : PIECES_PER_CHECK;
   const concurrency = Math.max(
     1,
     input.maxConcurrency ?? CMO_MONTH_REVIEW_MAX_CONCURRENCY,
@@ -993,13 +1018,19 @@ export async function readCmoMonth(input: {
     ["none", "None of these topics"],
   ]);
   const batches: CmoMadePiece[][] = [];
-  for (let index = 0; index < input.pieces.length; index += PIECES_PER_CHECK)
-    batches.push(input.pieces.slice(index, index + PIECES_PER_CHECK));
+  for (let index = 0; index < input.pieces.length; index += batchSize)
+    batches.push(input.pieces.slice(index, index + batchSize));
 
   const runBatch = async (batch: CmoMadePiece[]) => {
-    const pieceRules = batch.map((piece) => rulesForPiece(piece));
+    const pieceRules = batch.map((piece) =>
+      rulesForPiece(piece, guardrailOnly),
+    );
     const { productReference, pagePathsByPieceId } =
-      buildJevBatchProductReference(batch, input.productContext);
+      buildJevBatchProductReference(
+        batch,
+        input.productContext,
+        guardrailOnly ? PIECES_PER_GUARDRAIL_CHECK : undefined,
+      );
     const hasProductReference = Object.keys(productReference).length > 0;
     const hasExtras = (piece: CmoMadePiece) =>
       Boolean(
@@ -1045,7 +1076,9 @@ export async function readCmoMonth(input: {
                   `voice${index}`,
                   {
                     type: "boolean",
-                    instructions: `Does ${subject} sound like the brand voice (its tone, its do rules and its examples) and break none of its don't rules?`,
+                    instructions: guardrailOnly
+                      ? `Does ${subject} respect the brand voice's don't rules and avoid breaking any explicit tone boundary?`
+                      : `Does ${subject} sound like the brand voice (its tone, its do rules and its examples) and break none of its don't rules?`,
                   },
                 ] satisfies [string, JevQuestion],
               ]
@@ -1570,6 +1603,7 @@ export async function advanceCmoMonthReview(input: {
           voice: input.voice,
           facts,
           productContext,
+          guardrailOnly: reviewUsesProductContext,
           pieces: toCheck,
         })
       : { pieces: {}, writing: {}, costUsd: 0 };

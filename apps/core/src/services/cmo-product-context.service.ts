@@ -501,6 +501,7 @@ export function buildHumanizerProductContext(
 export function buildJevBatchProductReference(
   batch: readonly ProductContextPieceInput[],
   context: LoadedCmoProductContext | null | undefined,
+  maxPages = CMO_PRODUCT_CONTEXT_JEV_MAX_PAGES,
 ): {
   productReference: Record<string, string>;
   pagePathsByPieceId: Map<string, string[]>;
@@ -523,7 +524,7 @@ export function buildJevBatchProductReference(
     const keptForPiece: string[] = [];
     for (const path of paths) {
       if (!queryByPath.has(path)) {
-        if (orderedPaths.length >= CMO_PRODUCT_CONTEXT_JEV_MAX_PAGES) continue;
+        if (orderedPaths.length >= maxPages) continue;
         orderedPaths.push(path);
         queryByPath.set(path, []);
       }
