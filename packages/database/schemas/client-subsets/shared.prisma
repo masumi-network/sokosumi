@@ -1284,8 +1284,7 @@ model ContactLinkedInConnection {
   @@map("contact_linkedin_connection")
 }
 
-// Email threads with Cuso (ADR 0093). Its own file so it stays clear of
-// schema.prisma edits in other open PRs.
+// Email threads with Cuso (ADR 0093).
 
 enum CusoEmailThreadState {
   /// The thread has a Cuso; its emails run turns in his shared room.
@@ -1317,10 +1316,9 @@ enum CusoEmailMessageStatus {
   POSTED
   /// Inbound, handled without a turn (loop guard, failed check, refusal). See reason.
   DROPPED
-  /// Outbound, accepted by Resend.
+  /// Outbound, accepted by Resend. A refused send writes no row; its
+  /// SokoBotDelivery keeps the attempts.
   SENT
-  /// Outbound, Resend refused it. See reason.
-  FAILED
 }
 
 
@@ -1362,7 +1360,8 @@ model CusoEmailMessage {
   direction       CusoEmailDirection
   /// Resend's id: the received email (IN) or the sent email (OUT).
   providerEmailId String                 @unique
-  /// The Message-ID header, angle brackets included. Null if the mail had none.
+  /// The Message-ID header, angle brackets included. OUT rows store the one Core
+  /// set before sending, so the next reply chains to it. Null if an IN mail had none.
   messageIdHeader String?
   inReplyTo       String?
   /// The References header, oldest first.
@@ -1373,7 +1372,7 @@ model CusoEmailMessage {
   /// IN only.
   authVerdict     CusoEmailAuthVerdict?
   status          CusoEmailMessageStatus
-  /// Why it was DROPPED or FAILED.
+  /// Why it was DROPPED.
   reason          String?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt

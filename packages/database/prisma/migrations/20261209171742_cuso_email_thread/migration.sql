@@ -8,7 +8,7 @@ CREATE TYPE "CusoEmailDirection" AS ENUM ('IN', 'OUT');
 CREATE TYPE "CusoEmailAuthVerdict" AS ENUM ('PASS', 'FAIL');
 
 -- CreateEnum
-CREATE TYPE "CusoEmailMessageStatus" AS ENUM ('RECEIVED', 'POSTED', 'DROPPED', 'SENT', 'FAILED');
+CREATE TYPE "CusoEmailMessageStatus" AS ENUM ('RECEIVED', 'POSTED', 'DROPPED', 'SENT');
 
 -- CreateTable
 CREATE TABLE "cuso_email_thread" (

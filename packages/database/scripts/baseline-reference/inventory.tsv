@@ -643,5 +643,5 @@ path	sha256	decision and effect	statement locations (I insert, I* upsert, U upda
 20261203161333_correct_legacy_api_key_rate_limit_window/migration.sql	479a79e477da3cdc4495cc0370e5fecd1ae52ebce8734f9dd64ed0ce977e1da4	Backfill. Skip. Convert the legacy 60 ms user-key window to 60000 ms.	U apikey 2
 20261205044500_add_project_cmo_video_settings/migration.sql	6810f8de71ff258b2513388d928636f23c3dfc23d4fedd1daa23cff3187b0d77	Schema only. Skip.	—
 20261209100000_add_x402_job_settlement/migration.sql	154cf64ff505c026ec97df0f9a12259533a8563b657ab1ee92cff78e14433dd4	Schema only. Skip.	—
+20261209171742_cuso_email_thread/migration.sql	7cb4280ae1e5c54571d9bff9f009d905cfb9484c73318198557a7922f7449d1a	Schema only. Skip.	—
 migration_lock.toml	99836963713b4f5b269ad49af0ed3d7b0b2e336115c2f92dc9ac683d139d0900	Prisma provider metadata. Skip.	—
-20261209171742_cuso_email_thread/migration.sql	d6b6c3756fb073c32b233fc7d09af11e5d5b3cc11ffd9e97e89f61b0cff54d1d	Schema only. Skip.	—
