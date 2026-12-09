@@ -374,7 +374,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["typecheck", "js"],
       ["web", "web"],
       ["core", "core"],
-      // core-postgres also honors the rehearsal gate, pinned in network-rehearsal-step.test.mjs.
+      ["core-postgres", "core"],
       ["core-postgres-split", "core"],
       ["packages", "packages"],
       ["cli", "cli"],

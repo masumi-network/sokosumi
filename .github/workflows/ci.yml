@@ -59,7 +59,6 @@ jobs:
       design-md: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.design-md }}
       # Markdown-only PRs still run the doc-script check.
       ci-config: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci-config }}
-      skip-network-rehearsal: ${{ steps.rehearsal.outputs.skip }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -81,34 +80,6 @@ jobs:
           # on. Both are empty on pull_request, where the PR diff is used.
           base: ${{ github.event.merge_group.base_sha }}
           ref: ${{ github.event.merge_group.head_sha }}
-
-      - name: Detect Network rehearsal changes
-        id: rehearsal
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-        env:
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: |
-          case "$GITHUB_EVENT_NAME" in
-            pull_request)
-              git rev-parse --verify --quiet HEAD^2 >/dev/null || exit 0
-              base=HEAD^1
-              ;;
-            merge_group)
-              # The shared detector above fetches the group base if the shallow checkout lacks it.
-              [[ "$(git rev-parse HEAD)" == "$MERGE_GROUP_HEAD_SHA" ]] || exit 0
-              base=$MERGE_GROUP_BASE_SHA
-              ;;
-            *) exit 0 ;;
-          esac
-          # Only a successful diff with no matching changes may skip the suite.
-          # Compare the checked-out tree directly, avoiding the PR files API limit.
-          if [[ -n "$base" ]] && git diff --quiet --no-ext-diff --no-renames "$base" HEAD -- \
-            packages/database packages/utils .nvmrc package.json pnpm-lock.yaml pnpm-workspace.yaml \
-            patches turbo.json .github/actions/setup .github/workflows/ci.yml .github/js-paths-filter.yml \
-            scripts/ci/sample-postgres-locks.sh; then
-            echo 'skip=true' >> "$GITHUB_OUTPUT"
-          fi
 
   # One job, not Vitest shards. The organization's plan runs 20 jobs at once
   # across every repository, and three web shards, three Core shards and the
@@ -148,15 +119,10 @@ jobs:
   # them, and a failure in one does not hide the other. The database is built
   # from the two Network baselines while checkout and Setup run, so the suites
   # run on the split layout. Same `core` path filter and draft guard as `Test Core`.
-  # The rehearsal gate below is kept for the rehearsal step, which this job
-  # no longer runs (it needs today's layout); it goes with the legacy tree.
   core-postgres:
     name: Test Core PostgreSQL
     needs: changes
-    if: >-
-      ${{ !cancelled() && !github.event.pull_request.draft &&
-          (needs.changes.result != 'success' || needs.changes.outputs.core != 'false' ||
-           needs.changes.outputs.skip-network-rehearsal != 'true') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
     env: &baseline-db
@@ -211,22 +177,6 @@ jobs:
           nohup bash scripts/ci/sample-postgres-locks.sh "$RUNNER_TEMP/postgres-locks.json" \
             docker exec -i postgres psql --username user --dbname postgres \
             > "$RUNNER_TEMP/postgres-lock-sampler.log" 2>&1 < /dev/null &
-
-      # The real replay: the legacy history and the committed Network
-      # baselines are each deployed into a fresh database on this server. The
-      # baseline database must start empty and the reference seed must restore
-      # exactly the legacy history's rows. Removed with the legacy tree.
-      - name: Replay the Network baselines against the legacy history
-        env:
-          BASELINE_REPLAY: real
-          BASELINE_SHARED_CONFIG: ${{ github.workspace }}/packages/database/network-migrations/shared/prisma.config.ts
-          BASELINE_NETWORK_CONFIG: ${{ github.workspace }}/packages/database/network-migrations/network/prisma.config.ts
-        # The replay creates its databases from the loopback maintenance database.
-        run: |
-          url="${DATABASE_URL_UNPOOLED/@localhost:/@127.0.0.1:}"
-          BASELINE_REFERENCE_TEST_URL="${url%/sokosumi}/postgres" \
-            pnpm --filter core --fail-if-no-match test src/helpers/baseline-reference.postgres.test.ts \
-            --passWithNoTests=false
 
       # `optInDbExclude` in apps/core/vitest.config.ts keeps every
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
@@ -436,6 +386,16 @@ jobs:
         env:
           PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
+
+      # The real-move case below deploys the legacy history of the commit the
+      # baselines record, and fails unless that commit is on the default branch.
+      - name: Fetch the commit the Network baselines record
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          source=$(node -p 'require("./packages/database/network-migrations/source.json").commit')
+          git fetch --no-tags --depth=1 origin "$source"
+          git fetch --no-tags --shallow-since="$(git show -s --format=%cI "$source")" origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
 
       - name: Test Network deploy child against PostgreSQL
         env:

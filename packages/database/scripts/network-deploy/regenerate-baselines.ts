@@ -53,6 +53,33 @@ async function baselineName(target: string) {
   );
 }
 
+/** Extracts the generator inputs at `commit` into `work`, with a deploy config for the legacy history. */
+export async function archiveSource(
+  root: string,
+  commit: string,
+  work: string,
+) {
+  const source = join(work, "source");
+  await mkdir(source);
+  execFileSync(
+    "git",
+    ["archive", "-o", join(work, "source.tar"), commit, "--", ...sourceInputs],
+    { cwd: root },
+  );
+  execFileSync("tar", ["-xf", join(work, "source.tar"), "-C", source]);
+  const prisma = join(source, "packages/database/prisma");
+  // The pinned deploy config; artifact.ts would refuse to load beside stale baselines.
+  await copyFile(
+    new URL("./__fixtures__/shared/prisma.config.ts", import.meta.url),
+    join(prisma, "prisma.config.ts"),
+  );
+  await writeFile(
+    join(prisma, "schema.prisma"),
+    'datasource db {\n  provider = "postgresql"\n}\n',
+  );
+  return { source, prisma };
+}
+
 export async function regenerateBaselines(
   ref: string,
   sourceUrl: string,
@@ -84,31 +111,7 @@ export async function regenerateBaselines(
     // Deparsed text differs between majors; production runs PostgreSQL 17.
     if (major !== 17)
       throw new Refusal(`PostgreSQL 17 required, the server is ${major}`);
-    const source = join(work, "source");
-    await mkdir(source);
-    execFileSync(
-      "git",
-      [
-        "archive",
-        "-o",
-        join(work, "source.tar"),
-        commit,
-        "--",
-        ...sourceInputs,
-      ],
-      { cwd: root },
-    );
-    execFileSync("tar", ["-xf", join(work, "source.tar"), "-C", source]);
-    const prisma = join(source, "packages/database/prisma");
-    // The pinned deploy config; artifact.ts would refuse to load beside stale baselines.
-    await copyFile(
-      new URL("./__fixtures__/shared/prisma.config.ts", import.meta.url),
-      join(prisma, "prisma.config.ts"),
-    );
-    await writeFile(
-      join(prisma, "schema.prisma"),
-      'datasource db {\n  provider = "postgresql"\n}\n',
-    );
+    const { source, prisma } = await archiveSource(root, commit, work);
     const reference = await fixture.create();
     run(
       "pnpm",

@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmod, cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -40,11 +40,12 @@ import {
   type Role,
   roles,
 } from "./artifact.js";
-import { generateBaselines } from "./baseline-generator.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
+import { repositoryRoot } from "./check-baseline-source.js";
 import { runResolveChild } from "./child.js";
 import * as ledger from "./ledger.js";
 import { runReconcile } from "./recovery.js";
+import { archiveSource } from "./regenerate-baselines.js";
 import { registerMoveBaselines } from "./resolve-move.js";
 import { runDeploySupervisor } from "./supervisor.js";
 
@@ -1308,6 +1309,21 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         if (index >= 0) tempDbs.splice(index, 1);
       };
       try {
+        // The legacy history comes from the commit the committed baselines record.
+        const { commit } = JSON.parse(
+          await readFile(
+            join(packageRoot, "network-migrations/source.json"),
+            "utf8",
+          ),
+        );
+        execFileSync(
+          "git",
+          ["merge-base", "--is-ancestor", commit, "origin/main"],
+          {
+            cwd: repositoryRoot,
+          },
+        );
+        const { prisma } = await archiveSource(repositoryRoot, commit, tempDir);
         const legacy = await createDb("register_legacy_");
         const legacyPrismaUrl = new URL(url(legacy));
         legacyPrismaUrl.searchParams.set("sslmode", "require");
@@ -1315,13 +1331,12 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         legacyPrismaUrl.searchParams.set("sslcert", join(root, "ca.pem"));
         execFileSync(
           join(packageRoot, "node_modules/.bin/prisma"),
-          ["migrate", "deploy", "--config", "prisma.config.ts"],
+          ["migrate", "deploy", "--config", join(prisma, "prisma.config.ts")],
           {
             cwd: packageRoot,
             env: {
               ...process.env,
-              DATABASE_URL: legacyPrismaUrl.href,
-              DATABASE_URL_UNPOOLED: legacyPrismaUrl.href,
+              NETWORK_DEPLOY_TARGET: legacyPrismaUrl.href,
             },
             maxBuffer: 32 * 1024 * 1024,
             timeout: 240_000,
@@ -1353,41 +1368,13 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             await db.query("ROLLBACK");
           }
         }, moved);
-        const baselineSource = await createDb("register_real_src_", legacy);
         await dropDb(legacy);
-        const baselineUrl = new URL(url(baselineSource));
-        baselineUrl.searchParams.set("sslrootcert", join(root, "ca.pem"));
-        const psql =
-          pgDump === "pg_dump"
-            ? "psql"
-            : pgDump
-                .replace(/^docker exec /, "docker exec -i ")
-                .replace(/pg_dump$/, "psql");
-        execFileSync(
-          "bash",
-          ["scripts/split-network-layout.sh", baselineUrl.href],
-          {
-            cwd: packageRoot,
-            env: { ...process.env, PSQL: psql, PG_DUMP: pgDump },
-            maxBuffer: 32 * 1024 * 1024,
-            timeout: 240_000,
-          },
-        );
-        const baselinesDir = join(tempDir, "baselines");
-        await witness(async (db) => {
-          await generateBaselines(db, baselinesDir, "20261209000000_baseline");
-        }, baselineSource);
-        await dropDb(baselineSource);
 
-        const realArtifact = buildArtifact(
-          join(baselinesDir, "shared"),
-          join(baselinesDir, "network"),
-        );
+        // The reference is what the window builds: a bootstrap deploy of the committed baselines.
         const realRef = await createDb("register_real_ref_");
         const realTpl = await createDb("register_real_tpl_");
         expect(
           await runBootstrapDeploy({
-            artifact: realArtifact,
             env: {
               ...environment(realRef),
               NETWORK_BOOTSTRAP_TEMPLATE_URL: url(realTpl),
@@ -1398,7 +1385,6 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
 
         expect(
           await registerMoveBaselines({
-            artifact: realArtifact,
             env: {
               ...environment(moved),
               NETWORK_MOVE_REFERENCE_URL: url(realRef),

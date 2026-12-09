@@ -139,8 +139,8 @@ describe("the Test Packages migration step", () => {
     for (const line of [
       'const baseRefVariable = "MIGRATION_ORDER_BASE_REF";',
       "const baseRef = process.env[baseRefVariable];",
-      'describe.skipIf(!baseRef)("prisma/migrations against the base ref", () => {',
-      '  it("adds only stamped folders after the base\'s newest and keeps the rest", () => {',
+      'describe.skipIf(!baseRef)("both histories against the base ref", () => {',
+      '  it("adds only stamped folders after the base\'s newest in each root and keeps the rest", () => {',
     ]) {
       assert.ok(test.split("\n").includes(line), `missing: ${line}`);
     }

@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempDisposableSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -10,10 +11,12 @@ import { describe, expect, it } from "vitest";
 import {
   findLockTimeoutViolations,
   findMultiRootLockTimeoutViolations,
-  LOCK_TIMEOUT_CUTOFF,
 } from "./migration-lock-timeout.js";
 
-const migrationsDir = join(import.meta.dirname, "../../prisma/migrations");
+const historyRoots = [
+  "network-migrations/shared/migrations",
+  "network-migrations/network/migrations",
+].map((root) => join(import.meta.dirname, "../..", root));
 const alterTable = 'ALTER TABLE "example" ADD COLUMN "new" TEXT;';
 
 function checkMigration(sql: string, name = "20261126114237_alter"): string[] {
@@ -61,62 +64,33 @@ it("accepts a new migration without ALTER TABLE", () => {
 
 it("accepts the network column migration as an example for future migrations", () => {
   const sql = readFileSync(
-    join(migrationsDir, "20261126114236_network_column/migration.sql"),
+    join(
+      import.meta.dirname,
+      "__fixtures__/lock-timeout-example/migration.sql",
+    ),
     "utf8",
   );
   expect(checkMigration(sql)).toEqual([]);
 });
 
-it("requires lock timeouts for new migrations in prisma/migrations", () => {
-  const violations = findLockTimeoutViolations(migrationsDir);
+// The baseline, the first folder of each history, builds an empty database; every later folder needs the timeouts.
+it("requires lock timeouts for migrations after the baseline in both Network histories", () => {
+  const violations = findMultiRootLockTimeoutViolations(
+    historyRoots.map((migrationsDir) => ({
+      root: migrationsDir,
+      migrationsDir,
+      cutoff: readdirSync(migrationsDir)
+        .filter((name) => /^\d{14}_/.test(name))
+        .sort()[0]
+        ?.slice(0, 14),
+    })),
+  );
   if (violations.length > 0) {
-    throw new Error(violations.join("\n\n"));
+    throw new Error(violations.map(({ message }) => message).join("\n\n"));
   }
 });
 
 describe("findMultiRootLockTimeoutViolations", () => {
-  it("matches findLockTimeoutViolations on prisma/migrations and fixtures", () => {
-    expect(
-      findMultiRootLockTimeoutViolations([
-        {
-          root: "prisma/migrations",
-          migrationsDir,
-          cutoff: LOCK_TIMEOUT_CUTOFF,
-        },
-      ]).map(({ message }) => message),
-    ).toEqual(findLockTimeoutViolations(migrationsDir));
-
-    using dir = mkdtempDisposableSync(join(tmpdir(), "migration-lock-eq-"));
-    mkdirSync(join(dir.path, "20261126114236_old"));
-    writeFileSync(
-      join(dir.path, "20261126114236_old/migration.sql"),
-      alterTable,
-    );
-    mkdirSync(join(dir.path, "20261126114237_bad"));
-    writeFileSync(
-      join(dir.path, "20261126114237_bad/migration.sql"),
-      alterTable,
-    );
-    mkdirSync(join(dir.path, "20261126114238_ok"));
-    writeFileSync(
-      join(dir.path, "20261126114238_ok/migration.sql"),
-      `SET lock_timeout = '5s';\n${alterTable}`,
-    );
-
-    const single = findLockTimeoutViolations(dir.path);
-    const multi = findMultiRootLockTimeoutViolations([
-      {
-        root: "prisma/migrations",
-        migrationsDir: dir.path,
-        cutoff: LOCK_TIMEOUT_CUTOFF,
-      },
-    ]);
-    expect(multi.map(({ message }) => message)).toEqual(single);
-    expect(multi).toMatchObject([
-      { root: "prisma/migrations", file: "20261126114237_bad/migration.sql" },
-    ]);
-  });
-
   it("checks multiple roots independently without inheriting the legacy cutoff", () => {
     using base = mkdtempDisposableSync(join(tmpdir(), "migration-lock-multi-"));
     const shared = join(base.path, "shared");
