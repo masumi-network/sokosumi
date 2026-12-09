@@ -107,7 +107,8 @@ export function YouHelpStackClient(): ReactElement {
                 aria-label={tCredit("copySupportAddress")}
                 title={tCredit("copySupportAddress")}
                 onClick={() => copySupportAddress(address)}
-                className="text-muted-foreground hover:text-foreground size-11 shrink-0 rounded-none md:size-10"
+                // Inset ring: the card clips anything drawn outside the button.
+                className="text-muted-foreground hover:text-foreground size-11 shrink-0 rounded-none focus-visible:ring-inset focus-visible:ring-offset-0 md:size-10"
                 data-testid="you-help-copy-support"
               >
                 <Copy className="size-4" aria-hidden />
