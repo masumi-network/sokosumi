@@ -1264,7 +1264,7 @@ describe("advanceCmoMedia", () => {
     expect(models).toEqual([
       "muse-image",
       "muse-image",
-      "gpt-image-2-6",
+      "seedream-5-pro",
       "nano-banana-2-1",
     ]);
   });
@@ -2378,15 +2378,14 @@ describe("a cmo-v11 picture", () => {
     expect(cmoPickModel("p5", "4:5")).toBe("muse-image");
   });
 
-  it("makes two on Muse and one on MAI where MAI can, and remakes on GPT Image", () => {
+  it("makes all three alternatives on Muse and remakes strictly on Seedream 5 Pro fallback", () => {
     expect(["p1", "p2", "p3"].map((a) => cmoPickModel(a, "4:5"))).toEqual([
       "muse-image",
       "muse-image",
-      "mai-image-2-7",
+      "muse-image",
     ]);
-    // MAI needs both sides at 768 px: a wide X picture stays on Muse.
     expect(cmoPickModel("p3", "16:9")).toBe("muse-image");
-    expect(cmoPickModel("r1", "16:9")).toBe("gpt-image-2-6");
+    expect(cmoPickModel("r1", "16:9")).toBe("seedream-5-pro");
   });
 
   it("borrows the layout as a block map, in the brand's look, with clean headline + brand slots only", () => {
@@ -2779,7 +2778,7 @@ describe("a cmo-v11 picture", () => {
       expect(calls.map((input) => input.modelId)).toEqual([
         "muse-image",
         "muse-image",
-        "mai-image-2-7",
+        "muse-image",
       ]);
       expect(calls.every((input) => input.styleLayoutOnly)).toBe(true);
       expect(calls[0].idempotencyKey).toMatch(/:image:[0-9a-f]{10}:p1$/);
@@ -2953,10 +2952,10 @@ describe("a cmo-v11 picture", () => {
 
       await advanceCmoMedia(context, [made]);
 
-      // All 3 failed -> starts r1 remake on GPT Image 2.6 with failure feedback!
+      // All 3 failed -> starts r1 remake on Seedream 5 Pro fallback with failure feedback!
       expect(createImageJob).toHaveBeenCalledTimes(1);
       expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
-        modelId: "gpt-image-2-6",
+        modelId: "seedream-5-pro",
         styleLayoutOnly: true,
         idempotencyKey: expect.stringMatching(/:r1$/),
       });
