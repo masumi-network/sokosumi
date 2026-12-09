@@ -19,7 +19,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 1. Run `pnpm install` at repo root
 2. `pnpm env:bootstrap` — copies `.env.example` → `.env` (web + core) and sanitizes placeholders / the `BETTER_AUTH_COOKIE_DOMAIN` trap. Grok/git worktrees reuse the primary checkout `.env` (`BETTER_AUTH_SECRET`, `DATABASE_URL`) unless the worktree already has a unique secret. Do not leave `<…>` values; optional URL keys must be omitted, not set to `dummy`
 3. One-time per machine: `pnpm exec portless trust` if `portless doctor` reports an untrusted CA, then `pnpm portless:proxy` (HTTPS **443**, may sudo). Fail if the URL is `:1355` / `http://` — do not drive the fallback
-4. Bootstrap database: `pnpm prisma:migrate:dev`, or with a Neon key `pnpm db:up` for a branch of production per worktree ([`agent-database.md`](./agent-database.md)). Prisma loads `.env` only from `packages/database`, and `env:bootstrap` does not write one. Without it or an exported `DATABASE_URL`, `prisma:migrate:*` targets the placeholder URL in `prisma.config.ts` and fails with `P1010`, which looks like a permissions error
+4. Bootstrap database: with a Neon key `pnpm db:up` for a branch of production per worktree ([`agent-database.md`](./agent-database.md)); without one, build an empty local PostgreSQL database with `prisma:apply-baselines` ("A local database without Neon" in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations)). Core reads the tables from `shared`, `mainnet` and `preprod` only with the three `DATABASE_SCHEMA_*` lines of `apps/core/.env.example` in `apps/core/.env`
 5. Generate Prisma clients: `pnpm prisma:generate`
 
 A fresh git worktree has no `node_modules`. Until steps 1 and 5 have run there, Core tests fail with `Failed to resolve entry for package "@sokosumi/database"` and the husky hook exits 127; both read like a broken package, not a missing setup step. Web tests need the install but not Prisma generation, because they alias the source.
@@ -41,8 +41,6 @@ Full list is in root `package.json`. Agents typically need:
 | `pnpm test:quick`                        | Vitest tests affected since their last run, via Turbo                                          |
 | `pnpm test --force`                      | Full Turbo test run without replaying cached results                                           |
 | `pnpm prisma:generate`                   | Generate Prisma clients                                                                        |
-| `pnpm prisma:migrate:dev`                | Dev migrations                                                                                 |
-| `pnpm prisma:migrate:deploy`             | Apply migrations                                                                               |
 | `pnpm chatgpt-plan:login`                | Run local OpenAI calls on your own ChatGPT plan ([evals](./evals.md#on-your-own-chatgpt-plan)) |
 
 Prefer the turbo entry points above over `pnpm --filter <workspace> <task>`. A filter-run invokes the package script directly and skips turbo's graph, so `prisma:generate` never fires. On a checkout where the client has not been generated that surfaces as a wall of `Module '"@sokosumi/database"' has no exported member 'Job'` — a missing client, not a broken change. Run `pnpm prisma:generate` first when you do need a filter-run.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # local-stack — self-contained local Sokosumi for verification: no Docker, no sudo,
 # no Neon key, no secrets. Throwaway Postgres (PGlite + pgvector/pg_trgm/unaccent),
-# migrations, auth fixtures (alice@sokosumi.test), Core and Web on plain localhost ports.
+# the Network baselines, auth fixtures (alice@sokosumi.test), Core and Web on plain localhost ports.
 #
 #   .cursor/skills/verify-sokosumi/bin/local-stack up       # start, wait until sign-in works
 #   .cursor/skills/verify-sokosumi/bin/local-stack doctor   # read-only health
