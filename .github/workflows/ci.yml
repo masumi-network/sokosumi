@@ -387,16 +387,6 @@ jobs:
           PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
 
-      # Seeds the auth fixtures on databases it builds from the Network
-      # baselines and drops; it also checks out the old seed's commit.
-      - name: Test agent database fixtures against PostgreSQL
-        env:
-          AGENT_DB_FIXTURES_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/agent_db_fixtures"
-        run: |
-          test -f scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs
-          git fetch --no-tags --depth=1 origin "$(sed -n 's/^const OLD_SEED_BASE = "\([0-9a-f]*\)";$/\1/p' scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs)"
-          pnpm exec vitest run --passWithNoTests=false scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs
-
       # The real-move case below deploys the legacy history of the commit the
       # baselines record, and fails unless that commit is on the default branch.
       - name: Fetch the commit the Network baselines record
@@ -431,6 +421,18 @@ jobs:
           test -f packages/database/scripts/network-deploy/baseline-generator.postgres.test.ts
           test -f packages/database/scripts/network-deploy/drift.postgres.test.ts
           pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/baseline-generator.postgres.test.ts scripts/network-deploy/drift.postgres.test.ts
+
+      # Seeds the auth fixtures on databases it builds from the Network
+      # baselines and drops; it also checks out the old seed's commit.
+      # Runs after a failure above and fails on its own, so no step hides another.
+      - name: Test agent database fixtures against PostgreSQL
+        if: ${{ !cancelled() }}
+        env:
+          AGENT_DB_FIXTURES_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/agent_db_fixtures"
+        run: |
+          test -f scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs
+          git fetch --no-tags --depth=1 origin "$(sed -n 's/^const OLD_SEED_BASE = "\([0-9a-f]*\)";$/\1/p' scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs)"
+          pnpm exec vitest run --passWithNoTests=false scripts/agent-db/__tests__/seed-auth-fixtures.postgres.test.mjs
 
       # The committed Network baselines record the git object id of each
       # generator input. This fails and names every input that changed on the

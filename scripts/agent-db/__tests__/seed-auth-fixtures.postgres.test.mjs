@@ -85,15 +85,25 @@ describe.skipIf(!process.env.AGENT_DB_FIXTURES_TEST_DATABASE_URL)(
 
     function oldSeed() {
       // Capture output: the CLI prints the fixture password on success.
+      // The path goes in the environment: as argv[1] it would start the old module's own CLI run.
       return execFileSync(
         process.execPath,
         [
           "--input-type=module",
           "-e",
-          "const { seedAuthFixtures } = await import(process.argv[1]); await seedAuthFixtures({localOnly: true, force: true});",
-          path.join(oldTree, "scripts/agent-db/seed-auth-fixtures.mjs"),
+          "const { seedAuthFixtures } = await import(process.env.OLD_SEED_MODULE); await seedAuthFixtures({localOnly: true, force: true});",
         ],
-        { env: process.env, encoding: "utf8", stdio: "pipe" },
+        {
+          env: {
+            ...process.env,
+            OLD_SEED_MODULE: path.join(
+              oldTree,
+              "scripts/agent-db/seed-auth-fixtures.mjs",
+            ),
+          },
+          encoding: "utf8",
+          stdio: "pipe",
+        },
       );
     }
 
