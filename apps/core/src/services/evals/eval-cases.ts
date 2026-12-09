@@ -89,6 +89,7 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "board-question": "Board",
   "followed-tasks": "Board",
   "ambiguous-request": "Judgment",
+  "named-subject-starts": "Judgment",
   "competitor-week": "Competitors",
   "mcp-read-issues": "MCP servers",
   "mcp-uses-server-not-web": "MCP servers",

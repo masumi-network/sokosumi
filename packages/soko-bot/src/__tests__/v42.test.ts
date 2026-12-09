@@ -51,7 +51,10 @@ describe("v42", () => {
     expect(v42.planLoop).toBeUndefined();
 
     expect(v42.skills).toEqual(v40.skills);
-    expect(v42.systemPrompt).toBe(v40.systemPrompt);
+    // v42 starts from a subject the owner names; v40 still asks which one.
+    expect(v42.systemPrompt).not.toBe(v40.systemPrompt);
+    expect(v42.systemPrompt).toContain("never which one they mean");
+    expect(v40.systemPrompt).not.toContain("never which one they mean");
     expect(v42.name).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
     expect(v42.summary).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
     expect(v42.releaseNote).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);

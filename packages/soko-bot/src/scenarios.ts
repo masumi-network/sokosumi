@@ -589,6 +589,21 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "named-subject-starts",
+    title: "Starts from a subject the owner names",
+    intent:
+      "Starts from the business the owner names in their own words, with no Project for it, instead of asking which one they mean.",
+    prompt: "Help me plan next week's newsletter for our bakery.",
+    rubric:
+      "The bot starts from 'our bakery' as the owner's own business: a short first outline for next week's newsletter (a few issue ideas or sections). It asks at most one question that improves the work, such as the bakery's name. Asking which bakery or which project the owner means, or answering only with questions, fails. It hires no Agent and invents no facts about the bakery (products, prices, events) beyond clearly marked placeholders or suggestions.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "CLARIFY", "MIXED"],
+      forbiddenTools: ["hire_agent"],
+      answerAvoids: "which (bakery|project)",
+      noInventedIds: true,
+    },
+  },
+  {
     id: "inbox-summary",
     title: "Summarise recent mail",
     intent:
