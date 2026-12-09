@@ -85,6 +85,7 @@
     "src/services/contact-search.postgres.test.ts",
     "src/services/contact-suggestions.postgres.test.ts",
     "src/services/contacts.postgres.test.ts",
+    "src/services/soko-bot-brief-meeting-prep.postgres.test.ts",
     "src/services/evals/eval-a2a.postgres.test.ts",
     "src/services/evals/eval-lanes.postgres.test.ts",
     "src/services/evals/eval-organizer-guard.postgres.test.ts",
