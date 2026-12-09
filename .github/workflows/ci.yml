@@ -643,6 +643,8 @@ jobs:
           key: js-next-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: js-next-${{ runner.os }}-${{ runner.arch }}-
 
+      # The baselines entry imports `@sokosumi/database`'s generated client.
+      - *build-core-dependencies
       - *wait-postgres
 
       - name: Build the database from the Network baselines
