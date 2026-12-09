@@ -799,6 +799,56 @@ describe.runIf(enabled)("Calendar range read", () => {
     }
   });
 
+  it("keeps folded and unfolded Task Schedule Runs aligned when a released Task moves workspaces", async () => {
+    const movedTask = await prisma.task.create({
+      data: {
+        workspaceId: world.personalWorkspaceId,
+        ownerId: world.memberId,
+        name: "Moved released task",
+        status: "COMPLETED",
+      },
+    });
+    const epochId = randomUUID();
+    const schedule = await prisma.taskSchedule.create({
+      data: {
+        workspaceId: world.workspaceId,
+        ownerId: world.memberId,
+        epochId,
+        name: "Schedule with moved released task",
+        timezone: "UTC",
+        expr: "0 9 * * *",
+        anchorAt: FROM,
+        ruleEffectiveFrom: FROM,
+      },
+    });
+    const run = await prisma.taskScheduleRun.create({
+      data: {
+        scheduleId: schedule.id,
+        epochId,
+        timezone: "UTC",
+        originalScheduledAt: FROM,
+        effectiveScheduledAt: FROM,
+        state: "RELEASED",
+        sourceWorkspaceId: world.workspaceId,
+        sourceType: "WORKSPACE",
+        releasedTaskId: movedTask.id,
+      },
+    });
+    const runId = run.id;
+    try {
+      const unfolded = await read({ types: ["tasks"] });
+      const folded = await read({ types: ["tasks"], collapse: "day" });
+      expect(unfolded.items.map((item) => item.id)).toContain(runId);
+      expect(folded.items.map((item) => item.id)).toEqual(
+        unfolded.items.map((item) => item.id),
+      );
+      expect(folded.pagination.total).toBe(unfolded.pagination.total);
+    } finally {
+      await prisma.taskSchedule.delete({ where: { id: schedule.id } });
+      await prisma.task.delete({ where: { id: movedTask.id } });
+    }
+  });
+
   it("reads Social, Contacts, Leave, Marketing and folded Tasks without per-relation fan-out", async () => {
     const sql = recordStatements();
     try {
