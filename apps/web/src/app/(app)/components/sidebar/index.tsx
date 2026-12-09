@@ -89,6 +89,7 @@ interface SidebarProps {
   chatList: ReactNode;
   newsletterEnabled: boolean;
   companyManage: boolean;
+  personalWorkspace: boolean;
 }
 
 export default function Sidebar({
@@ -96,6 +97,7 @@ export default function Sidebar({
   chatList,
   newsletterEnabled,
   companyManage,
+  personalWorkspace,
 }: SidebarProps) {
   return (
     <ShadcnSidebar
@@ -117,6 +119,7 @@ export default function Sidebar({
               <MenuItems
                 newsletterEnabled={newsletterEnabled}
                 companyManage={companyManage}
+                personalWorkspace={personalWorkspace}
               />
             </div>
           </SidebarContextPanel>

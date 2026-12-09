@@ -77,6 +77,7 @@ function renderSidebar(path = "/agents") {
         chatList={<nav aria-label="chatList" />}
         newsletterEnabled={false}
         companyManage={false}
+        personalWorkspace={false}
       />
     </SidebarProvider>,
   );

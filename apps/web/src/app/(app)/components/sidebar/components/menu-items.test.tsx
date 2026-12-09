@@ -78,6 +78,17 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+const switcher = vi.hoisted(() => ({
+  organizationWorkspaces: [] as { id: string; name: string }[],
+  openCreateWorkspace: vi.fn(),
+  isBusy: false,
+}));
+
+vi.mock(
+  "@/app/components/workspace-switcher/workspace-switcher.client",
+  () => ({ useWorkspaceSwitcherState: () => switcher }),
+);
+
 import MenuItems from "@/app/components/sidebar/components/menu-items";
 import { NavigationProgress } from "@/components/navigation-progress.client";
 import { HOVER_DWELL_MS } from "@/components/resting-intent-link";
@@ -93,6 +104,7 @@ function renderMenu(
   isMobile = true,
   newsletterEnabled = false,
   companyManage = false,
+  personalWorkspace = false,
 ) {
   sidebarIsMobile = isMobile;
   return render(
@@ -101,6 +113,7 @@ function renderMenu(
         <MenuItems
           newsletterEnabled={newsletterEnabled}
           companyManage={companyManage}
+          personalWorkspace={personalWorkspace}
         />
       </OrganizationSeatContext>
     </TestQueryProvider>,
@@ -325,6 +338,51 @@ describe("MenuItems groups", () => {
       "ads",
       "competitors",
     ]);
+  });
+
+  it("marks Company rows organization-only in a personal workspace, with a way to create one", () => {
+    switcher.organizationWorkspaces = [];
+    pathnameRef.current = "/company";
+    renderMenu(true, false, false, false, true);
+
+    // The pill is styling; the name carries "organization only" in words.
+    for (const label of [
+      "companyOverview",
+      "companyDataRooms",
+      "companyTeam",
+      "companyHolidays",
+    ]) {
+      expect(
+        screen.getByRole("link", {
+          name: new RegExp(`^${label}\\s*, orgOnlyLabel$`),
+        }),
+      ).toBeInTheDocument();
+    }
+    expect(screen.getByText("companyNote")).toBeInTheDocument();
+    const create = screen.getByRole("button", {
+      name: "companyCreateOrganization",
+    });
+    fireEvent.click(create);
+    expect(switcher.openCreateWorkspace).toHaveBeenCalledWith(create);
+  });
+
+  it("leaves the choice to the switcher when the reader already has an organization", () => {
+    switcher.organizationWorkspaces = [{ id: "org-1", name: "Acme" }];
+    pathnameRef.current = "/company";
+    renderMenu(true, false, false, false, true);
+
+    expect(screen.getByText("companyNote")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "companyCreateOrganization" }),
+    ).toBeNull();
+  });
+
+  it("shows no organization note in an organization workspace", () => {
+    pathnameRef.current = "/company";
+    renderMenu(true, false);
+
+    expect(screen.queryByText("companyNote")).toBeNull();
+    expect(destinationsUnder("groups.company")[0]).toBe("companyOverview");
   });
 
   it("shows only the active section heading", () => {

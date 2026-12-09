@@ -32,6 +32,7 @@ export default function PrivateCachedAppSidebar({
       workspaceSwitcher={<WorkspaceSwitcherMenu placement="drawer" />}
       newsletterEnabled={newsletterEnabled}
       companyManage={companyManage}
+      personalWorkspace={activeOrganizationId === null}
       chatList={
         <Suspense
           fallback={

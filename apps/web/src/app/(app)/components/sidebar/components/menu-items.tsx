@@ -29,6 +29,7 @@ import {
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
+import { CompanyOrganizationNote } from "./company-organization-note";
 import { useMarkFeatureSeen } from "./feature-badges";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
@@ -50,16 +51,23 @@ import {
 export default function MenuItems({
   newsletterEnabled = false,
   companyManage = false,
+  personalWorkspace = false,
 }: {
   newsletterEnabled?: boolean;
   /** The reader owns or administers the organization: the Company rows that are theirs show. */
   companyManage?: boolean;
+  /**
+   * The active workspace is Personal: Company rows say "Org" and a note
+   * offers an organization, before a click lands on the same notice.
+   */
+  personalWorkspace?: boolean;
 } = {}) {
   return (
     <Suspense fallback={null}>
       <ScopedMenuItems
         newsletterEnabled={newsletterEnabled}
         companyManage={companyManage}
+        personalWorkspace={personalWorkspace}
       />
     </Suspense>
   );
@@ -70,9 +78,11 @@ const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
 function ScopedMenuItems({
   newsletterEnabled,
   companyManage,
+  personalWorkspace,
 }: {
   newsletterEnabled: boolean;
   companyManage: boolean;
+  personalWorkspace: boolean;
 }) {
   const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
@@ -96,8 +106,10 @@ function ScopedMenuItems({
     defaultForHref,
     alsoActiveOn,
     hash,
+    group: rowGroup,
   }: SidebarDestination) {
     const label = t(labelKey);
+    const orgOnly = personalWorkspace && rowGroup === "company";
     // A query row is one view of its page, so a child path is another row.
     const onPath =
       exact || query
@@ -138,6 +150,7 @@ function ScopedMenuItems({
                 isActive
                   ? "text-sidebar-accent-foreground"
                   : SIDEBAR_ROW_LINK_CLASS,
+                orgOnly && "opacity-60",
               )}
             >
               <SidebarRowSlot aria-hidden>
@@ -154,6 +167,17 @@ function ScopedMenuItems({
                 ) : (
                   <span className="min-w-0 truncate">{label}</span>
                 )}
+                {orgOnly ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className="text-muted-foreground ml-auto shrink-0 rounded-sm border px-1 py-0.5 text-2xs leading-none font-medium"
+                    >
+                      {t("orgOnly")}
+                    </span>
+                    <span className="sr-only">, {t("orgOnlyLabel")}</span>
+                  </>
+                ) : null}
               </span>
             </RestingIntentLink>
           </SheetClose>
@@ -184,6 +208,9 @@ function ScopedMenuItems({
               )
               .map(renderItem)}
           </MenuGroup>
+        ) : null}
+        {group === "company" && personalWorkspace ? (
+          <CompanyOrganizationNote />
         ) : null}
         {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
       </SidebarGroupContent>
