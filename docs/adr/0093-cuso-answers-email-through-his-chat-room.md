@@ -15,6 +15,11 @@ A member of a business can email `cuso@cmo.xyz` and get Cuso's answer as a reply
 6. **Cuso starting emails himself.** Not in v1. Opt-in later (SOKD-706).
 7. **Known member, failed aligned DKIM.** One fixed "I couldn't verify this message, please use the app" reply. No turn runs.
 
+Two more, confirmed by Francis the same day while this ADR was in review:
+
+8. **Decision 7's reply is capped like decision 5's.** At most once per address per day. Without the cap, mail that spoofs a member's address would make Cuso send that member repeated refusals.
+9. **An email never stands in as the owner's earlier message** in the apply-changes context check.
+
 ## How it works
 
 - **Inbound.** Mail to `cuso@cmo.xyz` lands at Google, which forwards it to `cuso@reply.cmo.xyz`. Resend's MX on `reply.cmo.xyz` takes it and sends the signed `email.received` webhook. Core handles that webhook in its own route, separate from `webhooks/resend/newsletter.ts`. The handler reads the email with `emails.receiving.get` and downloads the raw MIME. Nothing else happens until the sender is verified. If there is no raw MIME, Core retries the download; if it still has none, the email is unverified and decision 7 applies. Replies skip Google: they go straight to the Reply-To address on `reply.cmo.xyz`.
@@ -23,7 +28,7 @@ A member of a business can email `cuso@cmo.xyz` and get Cuso's answer as a reply
 - **One member message, one turn.** The email becomes a member message in Cuso's shared room, written by the verified user, with `metadata.source = "email"`. Its mention runs through `dispatchChatRoomMention` as a `source: "CHAT"` turn. The precedent is `sendCmoMcpChatMessage` in `apps/core/src/lib/cmo-mcp/chat.ts`, which does the same for `mcp` and `cmo_cli`. The first email of an Email thread is a top-level message. Later emails, and Cuso's answers, are replies under it. A paused or out-of-credits Cuso answers with the words chat shows.
 - **Authority.** The sender is the verified person, not an agent acting for them. So an email turn runs with direct member authority (`askedByBot: false`, as `cmo_cli` does), not the delegated authority of `mcp` (ADR 0077, ADR 0088). Approval is still withheld. Core reads `metadata.source` in three places today, and each one treats `email` as follows:
   - `ownerChatApproves`, via `isMcpDelegatedMessage`: an email turn never approves.
-  - The previous-owner-message check in `cmo-apply-changes.service.ts`: an email never stands in as the owner's earlier message.
+  - The previous-owner-message check in `cmo-apply-changes.service.ts`: an email never stands in as the owner's earlier message (decision 9).
   - The `delegatedByMcp` check in `chat-room-coworker-dispatch.service.ts`: `email` is not delegated.
 
   When a change needs approval, Cuso prepares it, and his reply says it is waiting on the Strategy page.
@@ -65,5 +70,4 @@ Outcome: verify aligned DKIM from the raw MIME with `mailauth`. Do not trust Res
 
 ## Consequences
 
-- **Not yet confirmed:** cap the fixed reply in decision 7 the way decision 5 is capped, at once per address per day. Without the cap, mail that spoofs a member's address would make Cuso send that member repeated refusals.
 - The Resend account behind the local Core key lists no `cmo.xyz` domain, though `resend._domainkey.cmo.xyz` exists in DNS. SOKD-699 first confirms which Resend account holds that domain. It then verifies `cmo.xyz` for sending and `reply.cmo.xyz` for receiving on the account production Core uses.
