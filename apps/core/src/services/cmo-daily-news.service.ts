@@ -37,8 +37,8 @@ const DAILY_NEWS_MAX_ITEMS = 5;
 /** Rolling 7-day grounding window cap stored in daily-news.json. */
 const DAILY_NEWS_SNAPSHOT_MAX_ITEMS = 25;
 const DAILY_NEWS_PACKET_MAX_CHARS = 1_800;
-const DAILY_NEWS_MODEL = "openai/gpt-6-luna";
-const DAILY_NEWS_LLM_TIMEOUT_MS = 15_000;
+const DAILY_NEWS_MODEL = "deepseek/deepseek-v4.1-flash";
+const DAILY_NEWS_LLM_TIMEOUT_MS = 20_000;
 
 export const cmoDailyNewsItemSchema = z.object({
   id: z.string().min(1),
@@ -347,7 +347,7 @@ async function distillDailyNewsCandidates(input: {
         )
         .join("\n\n"),
       output: Output.object({ schema: distilledNewsSchema }),
-      maxOutputTokens: 1_500,
+      maxOutputTokens: 2_500,
       abortSignal: AbortSignal.timeout(DAILY_NEWS_LLM_TIMEOUT_MS),
     });
 
