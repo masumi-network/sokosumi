@@ -169,7 +169,7 @@ export function SeoPages({ model }: { model: SeoWorkspaceModel }) {
                             {name}
                           </h3>
                         ) : (
-                          <SeoPageLink url={page.url} />
+                          <SeoPageLink url={page.url} site={site} />
                         )}
                         {/* With one primary page the names tell the pages apart. With more, the badge marks a page
                         that was added beside one of them, and the line under it names which. */}
@@ -179,7 +179,9 @@ export function SeoPages({ model }: { model: SeoWorkspaceModel }) {
                           </SeoState>
                         ) : null}
                       </div>
-                      {name ? <SeoPageLink url={page.url} quiet /> : null}
+                      {name ? (
+                        <SeoPageLink url={page.url} site={site} quiet />
+                      ) : null}
                       {/* With one primary page the line shows only for a page whose parent is another related page:
                       the names alone do not say which page it belongs to. */}
                       {parent &&

@@ -242,10 +242,11 @@ export function SeoKeywords({
       <div className={seoSectionClass(bothLists || section === "keywords")}>
         <SeoSection
           title={
+            // Out of every tracked keyword, as the Tracked tab and the All chip count; the meta line names the unread ones.
             summary.read
               ? result("keywords.summary", {
                   found: summary.found,
-                  read: summary.read,
+                  read: all.checked.length,
                 })
               : t("keywords.title")
           }
@@ -278,6 +279,14 @@ export function SeoKeywords({
             <SeoMetaLine
               className="px-2 pb-1 text-sm"
               items={[
+                [
+                  "notChecked",
+                  all.checked.length > summary.read
+                    ? result("keywords.notCheckedYet", {
+                        count: all.checked.length - summary.read,
+                      })
+                    : null,
+                ],
                 [
                   "firstPage",
                   summary.found
@@ -438,7 +447,8 @@ export function SeoKeywords({
                     ) : null}
                     {shown.conversion ? (
                       <SeoSortHead
-                        className="sm:w-20"
+                        // The table lets heads wrap; this one keeps its words on one line.
+                        className="whitespace-nowrap!"
                         label={t("keywords.conversion.short")}
                         {...headSort("conversion")}
                       />

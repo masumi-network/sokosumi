@@ -180,9 +180,15 @@ describe("SeoSearchPerformance compact KPI overview", () => {
     const section = screen.getByRole("region", {
       name: messages.App.Seo.agent.searchOverview,
     });
+    // The plan's report picker names the audit and its day: the window stays, short, with no audit wording.
     expect(
       within(section).getByTestId("seo-kpi-period-pill"),
-    ).toHaveTextContent(/Sep 3.*Dec 1, 2026 · 90 days/);
+    ).toHaveTextContent(/^Last 90 days to Dec 1$/);
+    expect(section).not.toHaveTextContent(/audit/i);
+    // The audit totals cover the whole site on the audit's days: Traffic reads other days, so it says where they come from.
+    expect(
+      within(section).getByText(messages.App.Seo.agent.kpiSourceAudit),
+    ).toBeVisible();
     expect(within(section).getByTestId("seo-agent-figures")).toBeVisible();
 
     const clicksTile = screen.getByTestId("seo-kpi-tile-clicks");
@@ -205,16 +211,14 @@ describe("SeoSearchPerformance compact KPI overview", () => {
       screen.queryByRole("button", { name: /ai agent marketplace/i }),
     ).toBeNull();
 
-    // Clicking the header button or any KPI tile navigates straight to Traffic trends.
+    // The header button is the one way to Traffic trends: the tiles are figures, not five links to one place.
     fireEvent.click(screen.getByTestId("seo-open-traffic"));
     expect(setFilters).toHaveBeenLastCalledWith({ tab: "traffic" });
-
-    fireEvent.click(impressionsTile);
-    expect(setFilters).toHaveBeenLastCalledWith({ tab: "traffic" });
-
-    fireEvent.click(positionTile);
-    expect(setFilters).toHaveBeenLastCalledWith({ tab: "traffic" });
-    expect(setFilters).toHaveBeenCalledTimes(3);
+    for (const tile of [clicksTile, impressionsTile, ctrTile, positionTile]) {
+      fireEvent.click(tile);
+      expect(within(tile).queryByRole("button")).toBeNull();
+    }
+    expect(setFilters).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to synced Search Console measurements and period when no audit property totals exist", () => {
@@ -252,8 +256,15 @@ describe("SeoSearchPerformance compact KPI overview", () => {
     );
 
     expect(screen.getByTestId("seo-kpi-period-pill")).toHaveTextContent(
-      /Nov 30.*Dec 1, 2026 · 2 days/,
+      /^Last 2 days to Dec 1$/,
     );
+    // Synced figures are the pages in view, not the whole site.
+    expect(
+      screen.getByText(messages.App.Seo.agent.kpiSourcePages),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(messages.App.Seo.agent.kpiSourceAudit),
+    ).toBeNull();
     expect(screen.getByTestId("seo-kpi-tile-clicks")).toHaveTextContent("30");
     expect(screen.getByTestId("seo-kpi-tile-impressions")).toHaveTextContent(
       "1,000",

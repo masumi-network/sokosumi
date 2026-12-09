@@ -148,10 +148,11 @@ export function SeoAgentFigures({
           testId="seo-agent-rankings"
         >
           {/* "0 of 8" is no "not in Google": the count holds for the results the check read, so it names them. */}
+          {/* The same pair as the Keywords tab title, which it opens. */}
           {keywords.found > 0
             ? report("keywords.summary", {
-                found: keywords.found,
-                read: keywords.read,
+                found: keywords.tracked.found,
+                read: keywords.tracked.of,
               })
             : report("agent.figures.rankings", {
                 found: reportFormat.number(keywords.found),

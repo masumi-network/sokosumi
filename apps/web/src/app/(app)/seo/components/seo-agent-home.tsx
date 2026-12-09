@@ -45,7 +45,11 @@ import { SeoPlanPdfLink } from "./seo-plan-pdf-link";
 import { SeoPropertyPerformance } from "./seo-property-performance";
 import { SeoReportPlan } from "./seo-report-plan";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
-import { seoLinkBaseline, seoRunDiffOf } from "./seo-run-diff-model";
+import {
+  seoLinkBaseline,
+  seoRunDiffOf,
+  seoRunDiffView,
+} from "./seo-run-diff-model";
 import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
 import {
   SeoSearchPerformance,
@@ -108,7 +112,12 @@ function SeoAgentPanel({
   // the selected pages' links has no comparison: it shows the counts the next comparable check changes.
   const runDiffFold = (id: string | undefined) => {
     const diff = seoRunDiffOf(model.data, id);
-    if (diff) return <SeoRunDiffCard diff={diff} />;
+    // The card draws nothing for a check it cannot compare with no earlier plan: no element, so no wrapper rule either.
+    if (diff)
+      return seoRunDiffView(diff).kind === "notComparable" &&
+        !diff.previousPlan ? null : (
+        <SeoRunDiffCard diff={diff} />
+      );
     const links = seoLinkBaseline(model.data, id);
     return links ? <SeoRunDiffBaseline links={links} /> : null;
   };
@@ -373,7 +382,7 @@ function SeoAgentPanel({
   );
   const hasPlanFigures = Boolean(hasSearchSummary || graphic);
   const searchTrendShown = Object.keys(seoSyncedSearchSeries(model)).length > 0;
-  // When the Search performance card directly above already falls back to the keyword demand chart,
+  // When the plan's Search overview section already falls back to the keyword demand chart,
   // avoid repeating the same demand bar list inside the Strategy brief right beneath it.
   const showPlanDemand = !hasPlanFigures || searchTrendShown;
   // A missing Analytics connection is a notice of the tab, not a row of its results: it stands before the gray
@@ -407,16 +416,7 @@ function SeoAgentPanel({
                   ? t("setup.checkEnded")
                   : ""}
         </p>
-        {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
-        {setup || !message ? null : hasPlanFigures ? (
-          <SeoSearchPerformance
-            model={model}
-            auditReport={auditReport}
-            traffic={traffic}
-            periodId={periodId}
-            planDiff={planDiff}
-          />
-        ) : null}
+        {/* Keep the pending approval above the plan. How the pages do in search is a section of the plan. */}
         {setup ? null : message ? (
           <SeoPlanMessage
             selected={selectedPlan}
@@ -424,6 +424,17 @@ function SeoAgentPanel({
             message={message}
             titleRef={verdict}
             showDemand={showPlanDemand}
+            searchFigures={
+              hasPlanFigures ? (
+                <SeoSearchPerformance
+                  model={model}
+                  auditReport={auditReport}
+                  traffic={traffic}
+                  periodId={periodId}
+                  planDiff={planDiff}
+                />
+              ) : null
+            }
             pdf={
               selectedPlan.report?.sourceTaskId ? (
                 <SeoPlanPdfLink

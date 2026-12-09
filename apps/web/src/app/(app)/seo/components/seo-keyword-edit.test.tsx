@@ -230,7 +230,7 @@ it("opens Keywords on Ideas with a handoff strip when seasonal research is the o
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
-  const contentRows = screen.getByTestId("seo-content-action-rows");
+  const contentRows = screen.getByRole("list", { name: "Actions" });
   expect(within(contentRows).getByText("winter sail cover")).toBeVisible();
 });
 
@@ -1472,7 +1472,7 @@ describe("Keywords after a check", () => {
     };
     renderWorkspace(workspace);
     const header = screen.getByRole("columnheader", {
-      name: "Conversion",
+      name: "Chance to convert",
     });
     const table = header.closest("table");
     if (!table) throw new Error("no Keywords table");

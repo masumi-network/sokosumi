@@ -3,7 +3,7 @@
 import { AlertCircle, Globe, Loader2, RefreshCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
@@ -23,21 +23,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import useIsClient from "@/hooks/use-is-client";
 import { cn } from "@/lib/utils";
 import { SeoAiAssistants } from "./seo-ai-assistants";
 import { SeoBreakdown } from "./seo-breakdown";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoTopPagesExport } from "./seo-export-model";
+import { SeoFold } from "./seo-fold";
 import { SEO_MAX_PAGES } from "./seo-form-model";
-import { SeoLandingEngagement } from "./seo-landing-engagement";
 import { SeoMeasurements } from "./seo-measurements";
-import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
-import { topPages } from "./seo-search-model";
 import { SeoSearchQueries } from "./seo-search-queries";
 import {
   SEO_STACKED_TABLE_CLASS,
-  SeoFoldSummary,
   SeoPageLink,
   SeoPeriod,
   SeoSection,
@@ -55,6 +53,13 @@ import {
   seoSearchTypeShown,
   seoTrafficPageOptions,
 } from "./seo-traffic-model";
+import { SeoTrafficOverview } from "./seo-traffic-overview";
+import {
+  SEO_TRAFFIC_VIEWS,
+  type SeoTrafficView,
+  seoTopPagesRows,
+  seoTrafficViews,
+} from "./seo-traffic-overview-model";
 import { SeoTrafficPageFilter } from "./seo-traffic-page-filter";
 import { useSeoSiteTraffic } from "./use-seo-site-traffic";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -192,7 +197,9 @@ function SeoTrafficContent({
             </Select>
           </div>
         ) : null}
-        {canChooseScope && (
+        {/* Saved data covers tracked pages for every scope, so a "Whole site" pick would contradict it.
+            A picked page set keeps its filter so the user can return to the whole site. */}
+        {canChooseScope && !(showSavedBanner && scope === "site") && (
           <SeoTrafficPageFilter
             scope={scope}
             onScope={(v) => void setChoice(v)}
@@ -289,14 +296,9 @@ function SeoTrafficContent({
         <>
           {hasSaved && <SeoSelectedTraffic model={model} />}
           {hasSavedMetrics ? (
-            <details className={cn(HOLDER_ITEM_CLASS, "rounded-xl px-4 py-1")}>
-              <SeoFoldSummary className="py-2.5 text-sm font-medium">
-                {t("siteTraffic.savedReports")}
-              </SeoFoldSummary>
-              <div className="pb-3">
-                <SeoMeasurements model={model} />
-              </div>
-            </details>
+            <SeoFold heading="h2" title={t("siteTraffic.savedReports")}>
+              <SeoMeasurements model={model} />
+            </SeoFold>
           ) : null}
         </>
       ) : hasSaved ? (
@@ -337,17 +339,83 @@ function SeoSiteTrafficSkeleton() {
   );
 }
 
+/** The saved sections of Traffic under one sub tab bar: an Overview first, each whole section on its own sub tab. */
 function SeoSelectedTraffic({ model }: { model: SeoWorkspaceModel }) {
+  const t = useTranslations("App.Seo");
+  const [choice, setChoice] = useQueryState(
+    "trafficView",
+    parseAsStringLiteral(SEO_TRAFFIC_VIEWS).withOptions({ history: "push" }),
+  );
+  const list = useRef<HTMLDivElement>(null);
+  const views = seoTrafficViews(model.data);
+  // A link to a sub tab whose section has no data now opens the Overview.
+  const view = choice && views.includes(choice) ? choice : "overview";
+  const labels: Record<SeoTrafficView, string> = {
+    overview: t("traffic.views.overview"),
+    queries: t("traffic.views.queries"),
+    pages: t("traffic.views.pages"),
+    ai: t("traffic.aiAssistants"),
+    breakdown: t("breakdown.title"),
+  };
+  const select = (next: SeoTrafficView) =>
+    void setChoice(next === "overview" ? null : next);
+  function openView(next: SeoTrafficView) {
+    select(next);
+    // The focused tab scrolls into view, so the section starts in sight under the bar, not at the end of a short page.
+    requestAnimationFrame(() =>
+      list.current
+        ?.querySelector<HTMLElement>(`[data-traffic-view="${next}"]`)
+        ?.focus(),
+    );
+  }
+  const overview = (
+    <SeoTrafficOverview
+      model={model}
+      views={views}
+      labels={labels}
+      onView={openView}
+    />
+  );
+  if (views.length < 2) return overview;
   return (
-    <div className="stagger space-y-6">
-      {model.data.landingEngagementChange && (
-        <SeoLandingEngagement change={model.data.landingEngagementChange} />
-      )}
-      <SeoSearchQueries model={model} />
-      <SeoTopPages model={model} />
-      <SeoAiAssistants model={model} />
-      <SeoBreakdown model={model} />
-    </div>
+    // Selecting writes the URL, so arrow keys only move focus and Enter or Space selects.
+    <Tabs
+      value={view}
+      onValueChange={(next) => select(next as SeoTrafficView)}
+      activationMode="manual"
+      className="gap-4"
+    >
+      <TabsList
+        ref={list}
+        aria-label={t("traffic.views.label")}
+        // Five tabs pass a phone's width: the row scrolls on its own, never the page.
+        className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+      >
+        {views.map((item) => (
+          <TabsTrigger
+            key={item}
+            value={item}
+            data-traffic-view={item}
+            className="flex-none px-3"
+          >
+            {labels[item]}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value="overview">{overview}</TabsContent>
+      <TabsContent value="queries">
+        <SeoSearchQueries model={model} />
+      </TabsContent>
+      <TabsContent value="pages">
+        <SeoTopPages model={model} />
+      </TabsContent>
+      <TabsContent value="ai">
+        <SeoAiAssistants model={model} />
+      </TabsContent>
+      <TabsContent value="breakdown">
+        <SeoBreakdown model={model} />
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -355,10 +423,11 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const source = model.data.searchQueries;
-  const rows = source ? topPages(source.rows) : [];
+  const rows = seoTopPagesRows(model.data);
   const keyEvents = seoKeyEvents(model.data.landingPages);
+  const site = seoSiteUrl(model.data);
   // One page's totals are on the Performance card; its listed-query sums would only disagree with them.
-  if (!source || rows.length < MIN_PAGES_FOR_SELECTIONS) return null;
+  if (!source || !rows) return null;
   const keyEventsText = (
     value: ReturnType<NonNullable<typeof keyEvents>["cell"]>,
   ) => (typeof value === "number" ? format.number(value) : t(value));
@@ -398,7 +467,13 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
       }
     >
       <div className={HOLDER_ITEM_CLASS}>
-        <Table className={SEO_STACKED_TABLE_CLASS}>
+        {/* Seven or eight columns fit a 1280 px window only when the long column names wrap. */}
+        <Table
+          className={cn(
+            SEO_STACKED_TABLE_CLASS,
+            "[&_th]:py-2 [&_th]:align-bottom [&_th]:whitespace-normal [&_th]:text-balance",
+          )}
+        >
           <TableHeader>
             <TableRow>
               <TableHead>{t("page")}</TableHead>
@@ -427,7 +502,7 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
             {rows.map((row) => (
               <TableRow key={row.pageUrl}>
                 <TableCell className="min-w-48 whitespace-normal">
-                  <SeoPageLink url={row.pageUrl} />
+                  <SeoPageLink url={row.pageUrl} site={site} clamp />
                 </TableCell>
                 <TableCell
                   className="text-right tabular-nums"

@@ -50,7 +50,8 @@ import { useSeoAutopilot } from "./use-seo-autopilot";
 import { useSeoBrief, useSeoGoalSuggestion } from "./use-seo-brief";
 import { useSeoChatState } from "./use-seo-chat-state";
 import { useSeoConnectionStatus } from "./use-seo-connection";
-import { SEO_SETUP_RESET_FILTERS, useSeoFilters } from "./use-seo-filters";
+import { SEO_FILTER_RESETS, useSeoFilters } from "./use-seo-filters";
+import { useSeoPlanPick } from "./use-seo-plan-pick";
 
 export { seoSameSelection } from "./seo-workspace-selection";
 
@@ -75,12 +76,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const t = useTranslations("App.Seo");
   const { data: session } = useSession();
   const owner = seoWorkspaceOwner(initialData);
-  const [pickedPlanId, setPickedPlanId] = useState<string | null>(null);
   const { filters, setFilters, query, invalidDates } = useSeoFilters(() => {
     setShownAction(null);
     setHighlightedAction(null);
     setShownStrategy(false);
   });
+  const { pickedPlanId, setPickedPlanId } = useSeoPlanPick(filters.to);
   const initialQuery = useRef(query.toString());
   const identity = JSON.stringify([
     session?.session.activeOrganizationId,
@@ -202,7 +203,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   function requireGoogleSetup() {
     if (!waitingForGoogle) return false;
     if (!setupWorkspace) return true;
-    void setFilters(SEO_SETUP_RESET_FILTERS, { history: "replace" });
+    void setFilters(SEO_FILTER_RESETS.setup, { history: "replace" });
     return true;
   }
   const [keywordSearch, setKeywordSearch] = useState("");
@@ -418,11 +419,11 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   >(false);
   function showStrategy() {
     setShownStrategy("strategy");
-    void setFilters({ tab: "actions", focus: null, actions: null });
+    void setFilters({ ...SEO_FILTER_RESETS.actions, actions: null });
   }
   function showActions() {
     setShownStrategy("list");
-    void setFilters({ tab: "actions", focus: null, actions: null });
+    void setFilters({ ...SEO_FILTER_RESETS.actions, actions: null });
   }
   // The lead of the Agent tab opens its action on the Actions tab, in the list with the other actions.
   const [shownAction, setShownAction] = useState<string | null>(null);
@@ -449,12 +450,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const showAction = (key: string) => {
     setHighlightedAction(null);
     setShownAction(key);
-    void setFilters({ tab: "actions", focus: null });
+    void setFilters(SEO_FILTER_RESETS.actions);
   };
   const highlightAction = (key: string) => {
     setShownAction(null);
     setHighlightedAction(key);
-    void setFilters({ tab: "actions", focus: null });
+    void setFilters(SEO_FILTER_RESETS.actions);
   };
   const chatIdentity = JSON.stringify([
     session?.session.activeOrganizationId,

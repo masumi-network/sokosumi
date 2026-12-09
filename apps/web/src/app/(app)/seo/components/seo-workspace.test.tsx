@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type {
   ProjectSeoAction,
+  ProjectSeoRunDiff,
   ProjectSeoWorkspace,
   SeoAuditChatHistory,
   SyncProjectSeoStatisticsRequest,
@@ -187,6 +188,23 @@ function runsOf(workspace: ProjectSeoWorkspace): ProjectSeoWorkspace["runs"] {
     issues: observation.issues,
     seconds: null,
   }));
+}
+
+/** Off the Agent tab the checks card shows one line; the full timeline opens in place. */
+function openTimeline() {
+  fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+}
+
+/** Opens the Advanced tab and its sub tab; with one section only, Advanced shows no tab bar. */
+async function openAdvanced(
+  user: Pick<ReturnType<typeof userEvent.setup>, "click">,
+  section = "Pages",
+) {
+  await user.click(screen.getByRole("tab", { name: "Advanced" }));
+  const sub = within(
+    screen.getByRole("tabpanel", { name: "Advanced" }),
+  ).queryByRole("tab", { name: section });
+  if (sub) await user.click(sub);
 }
 
 function renderWorkspace(
@@ -436,7 +454,11 @@ describe("SEO workspace integration", () => {
       vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
     );
     renderWorkspace(workspace, "to=2026-01-03");
-    await userEvent.click(screen.getByRole("button", { name: "Report files" }));
+    // Report files sit in the header menu, not on the checks card.
+    await userEvent.click(screen.getByRole("button", { name: "Manage SEO" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Report files" }),
+    );
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText(/Page check · Jan 3, 2026/)).toBeVisible();
     expect(dialog.queryByText(/Nov 5, 2026/)).toBeNull();
@@ -645,16 +667,12 @@ describe("SEO workspace integration", () => {
         ),
       ),
     );
-    renderWorkspace(workspace, "?tab=health");
+    renderWorkspace(workspace, "?tab=health&advancedView=pages");
     // No action rows: the tab would look empty, so the measurements start open.
     const measurement = screen.getByText("Title length measured:");
     expect(measurement).toBeVisible();
     expect(measurement.closest("details")).toHaveAttribute("open");
-    await user.click(
-      within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
-        "Advanced & diagnostics",
-      ),
-    );
+    // The tests tile stands open on the Pages sub tab, beside the page details.
     expect(screen.getByTestId("seo-summary-tests")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: "Agent" }));
     expect(screen.getByTestId("seo-agent-verdict")).toHaveTextContent(
@@ -726,7 +744,7 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace, "?tab=actions");
     expect(screen.getAllByText(/^Suggestion \d$/)).toHaveLength(rows);
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
+    await openAdvanced(user);
     const measurement = screen.getByText("Title length measured:");
     expect(measurement.closest("details")?.hasAttribute("open")).toBe(open);
   });
@@ -814,7 +832,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=actions");
     expect(
       screen.getByRole("heading", {
-        name: "Issue: The page has no description",
+        name: "The page has no description",
       }),
     ).toBeVisible();
     // No action fixes this issue, so no link promises a fix.
@@ -828,7 +846,7 @@ describe("SEO workspace integration", () => {
     // The row is the switch: it opens the evidence of its issue.
     await user.click(
       screen.getByRole("heading", {
-        name: "Issue: The page has no description",
+        name: "The page has no description",
       }),
     );
     expect(evidence).toBeVisible();
@@ -923,20 +941,20 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=health");
-    expect(screen.getByRole("tab", { name: "Site health" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Advanced" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
     // The fix row names the check: an issue row over it would say the same thing twice.
     expect(
       screen.queryByRole("heading", {
-        name: "Issue: Markup matches the visible page",
+        name: "Markup matches the visible page",
       }),
     ).toBeNull();
     await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(
       screen.queryByRole("heading", {
-        name: "Issue: Markup matches the visible page",
+        name: "Markup matches the visible page",
       }),
     ).toBeNull();
     const row = screen.getByRole("button", {
@@ -1135,7 +1153,7 @@ describe("SEO workspace integration", () => {
     },
   );
 
-  it("filters the Actions worklist by impact, with suggestions apart", async () => {
+  it("orders the Actions worklist by impact, with no impact chips beside the categories", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     const observationId = "962a86bb-5702-4d64-a6c4-15be5bf8ed80";
@@ -1191,11 +1209,8 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=actions");
-    const filters = screen.getByRole("group", {
-      name: "Filter actions by category",
-    });
-    const titles = () =>
-      within(screen.getByRole("list", { name: "Actions" }))
+    const titles = async () =>
+      within(await screen.findByRole("list", { name: "Actions" }))
         .getAllByRole("button")
         .map(
           (row) =>
@@ -1203,15 +1218,16 @@ describe("SEO workspace integration", () => {
               /^(Fix (one|two|three)|Write about chargers)/,
             )?.[0],
         );
-    // Critical and high issues share High impact; minor fixes and suggestions share Low & suggestions.
+    // Impact is the sort order, not a category: critical and high issues lead, minor fixes and suggestions follow.
+    expect(await titles()).toEqual([
+      "Fix one",
+      "Fix two",
+      "Fix three",
+      "Write about chargers",
+    ]);
     expect(
-      within(filters)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["All4", "High impact2", "Low & suggestions2"]);
-    expect(
-      within(filters).getByRole("button", { name: "All 4" }),
-    ).toHaveAttribute("aria-pressed", "true");
+      screen.queryByRole("button", { name: /High impact|Low & suggestions/ }),
+    ).toBeNull();
     expect(
       screen.queryByText(messages.App.Seo.actions.opportunitiesHelp),
     ).toBeNull();
@@ -1226,32 +1242,19 @@ describe("SEO workspace integration", () => {
     ).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(
-      within(filters).getByRole("button", { name: "High impact 2" }),
-    );
-    expect(titles()).toEqual(["Fix one", "Fix two"]);
-    await user.click(
-      within(filters).getByRole("button", { name: "Low & suggestions 2" }),
-    );
-    expect(titles()).toEqual(["Fix three", "Write about chargers"]);
     // Suggestions alone keep the line that says they are no errors.
     cleanup();
-    const withoutMinor = {
+    const suggestionsOnly = {
       ...workspace,
-      actions: workspace.actions.filter((item) => item.id !== "fix-three"),
-      findings: workspace.findings.filter((item) => item.id !== "three"),
+      actions: workspace.actions.filter((item) => item.id === "idea"),
+      findings: [],
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json(withoutMinor)),
+      vi.fn(async () => Response.json(suggestionsOnly)),
     );
-    renderWorkspace(withoutMinor, "?tab=actions");
-    await user.click(
-      within(
-        screen.getByRole("group", { name: "Filter actions by category" }),
-      ).getByRole("button", { name: "Low & suggestions 1" }),
-    );
-    expect(titles()).toEqual(["Write about chargers"]);
+    renderWorkspace(suggestionsOnly, "?tab=actions");
+    expect(await titles()).toEqual(["Write about chargers"]);
     expect(
       screen.getByText(messages.App.Seo.actions.opportunitiesHelp),
     ).toBeVisible();
@@ -1403,12 +1406,12 @@ describe("SEO workspace integration", () => {
     served = { ...served, actions: [] };
     renderWorkspace(served, "?tab=actions");
     // One device says something; the page is its own part, so the open row can leave it to the link.
+    const device = screen.getByText("Mobile", { selector: "summary span" });
+    expect(device).toBeVisible();
     expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "SPAN" &&
-          element.textContent === "Mobile · /guides/a",
-      ),
+      within(device.closest("summary")!).getByText("/guides/a", {
+        selector: "span",
+      }),
     ).toBeVisible();
   });
 
@@ -1798,7 +1801,7 @@ describe("SEO workspace integration", () => {
     const noteGroup = screen
       .getByRole("heading", { name: "Notes (2)" })
       .closest("details")!;
-    const tabPanel = screen.getByRole("tabpanel", { name: "Site health" });
+    const tabPanel = screen.getByRole("tabpanel", { name: "Advanced" });
     expect(tabPanel).toContainElement(noteGroup);
 
     const detailsHeading = screen.getByRole("heading", {
@@ -2097,6 +2100,7 @@ describe("SEO workspace integration", () => {
     );
     workspace.runs = runsOf(workspace);
     renderWorkspace(workspace, "?tab=health");
+    openTimeline();
     // A short Actions list leaves room: the page details start open.
     expect(
       screen.getByRole("heading", { name: "Page details" }).closest("details"),
@@ -2338,6 +2342,7 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
+    openTimeline();
     // The day of the batch is one stop, marked where one of its checks failed.
     expect(
       within(screen.getByRole("group", { name: "Checks" })).getByRole(
@@ -2522,6 +2527,7 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
+    openTimeline();
     const runs = screen.getByRole("group", { name: "Checks" });
     expect(
       within(within(runs).getByRole("list"))
@@ -2529,8 +2535,8 @@ describe("SEO workspace integration", () => {
         .map((button) => button.textContent),
     ).toEqual([
       "Oct 287 rule issues",
-      "Nov 106 rule issues1 fixed",
-      "Nov 125 rule issues1 fixed",
+      "Nov 106 rule issues-1 since Oct 28",
+      "Nov 125 rule issues-1 since Nov 10",
     ]);
     // The timeline holds the one date filter: the header and the filter block have none.
     expect(screen.queryByRole("button", { name: "Filter by date" })).toBeNull();
@@ -2655,6 +2661,7 @@ describe("SEO workspace integration", () => {
       ),
     );
     renderWorkspace(workspace, "?tab=actions");
+    openTimeline();
     const stops = within(screen.getByRole("group", { name: "Checks" }));
     expect(
       stops.getByRole("button", { name: /Jan 3.*5 rule issues/ }),
@@ -2669,7 +2676,7 @@ describe("SEO workspace integration", () => {
     );
     expect(
       screen.getAllByText("Still open", {
-        selector: "summary [data-slot='badge']",
+        selector: "summary span",
       }),
     ).toHaveLength(2);
     const queue = screen
@@ -2678,23 +2685,22 @@ describe("SEO workspace integration", () => {
     expect(within(queue).getAllByRole("listitem")).toHaveLength(2);
     expect(queue).toHaveTextContent("Previous finding 2");
     expect(queue).not.toHaveTextContent("Current finding");
-    // Site health holds Check details inside Advanced & diagnostics.
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
-    await user.click(
-      within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
-        "Advanced & diagnostics",
-      ),
+    // The Agent verdict says the issue total of the selected day; Advanced repeats no issue count.
+    await user.click(screen.getByRole("tab", { name: "Agent" }));
+    expect(screen.getByTestId("seo-agent-verdict")).toHaveTextContent(
+      "5 issues found in the last check",
     );
-    expect(screen.getByTestId("seo-summary-issues")).toHaveTextContent(/^5/);
     await user.click(
       stops.getByRole("button", { name: /Jan 1.*2 rule issues/ }),
     );
     await waitFor(() =>
-      expect(screen.getByTestId("seo-summary-issues")).toHaveTextContent(/^2/),
+      expect(screen.getByTestId("seo-agent-verdict")).toHaveTextContent(
+        "2 issues found in the last check",
+      ),
     );
     await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(
-      screen.queryAllByText("Still open", { selector: "[data-slot='badge']" }),
+      screen.queryAllByText("Still open", { selector: "summary span" }),
     ).toHaveLength(0);
     expect(
       screen.getByRole("heading", { name: /Previous finding 2/ }),
@@ -2743,6 +2749,7 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
+    openTimeline();
     const runs = screen.getByRole("group", { name: "Checks" });
     expect(
       within(within(runs).getByRole("list"))
@@ -2750,9 +2757,67 @@ describe("SEO workspace integration", () => {
         .map((button) => button.textContent),
     ).toEqual([
       "Oct 287 rule issues",
-      "Nov 105 rule issues2 fixed",
+      "Nov 105 rule issues-2 since Oct 28",
       "Nov 125 rule issues",
     ]);
+  });
+
+  it("names the day a count changed since, and no change between checks that cannot be compared", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    const run = (
+      observedAt: string,
+      issues: number,
+      runDiff?: ProjectSeoRunDiff,
+    ) => ({
+      observationId: crypto.randomUUID(),
+      kind: "audit_full",
+      observedAt: new Date(observedAt),
+      issues,
+      seconds: 600,
+      runDiff,
+    });
+    const otherMarket: ProjectSeoRunDiff = {
+      from: new Date("2026-11-10T09:00:00Z"),
+      to: new Date("2026-11-12T13:00:00Z"),
+      comparable: false,
+      reason: "market",
+      new: [],
+      newCount: 0,
+      fixed: [],
+      fixedCount: 0,
+      stillOpen: [],
+      stillOpenCount: 0,
+      notCheckedAgain: 0,
+      notCheckedBefore: 0,
+      numbers: { issues: { from: null, to: null }, moves: [], moveCount: 0 },
+    };
+    workspace.runs = [
+      run("2026-11-12T13:00:00Z", 30, otherMarket),
+      run("2026-11-10T09:00:00Z", 6),
+      run("2026-10-28T08:00:00Z", 7),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    openTimeline();
+    const runs = screen.getByRole("group", { name: "Checks" });
+    // "+24 new" read as 24 new problems; the checks of Nov 12 looked at another market, so no change shows.
+    expect(
+      within(within(runs).getByRole("list"))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual([
+      "Oct 287 rule issues",
+      "Nov 106 rule issues-1 since Oct 28",
+      "Nov 1230 rule issues",
+    ]);
+    // The line says why the newest check shows no change.
+    expect(screen.getByTestId("seo-runs-selected-bar")).toHaveTextContent(
+      "Not compared: other market",
+    );
   });
 
   it("boxes in the calendar the day the line of checks marks", async () => {
@@ -2776,12 +2841,10 @@ describe("SEO workspace integration", () => {
     );
     const boxed = async (search: string) => {
       const view = renderWorkspace(workspace, search);
-      await user.click(
-        within(screen.getByRole("group", { name: "Checks" })).getByRole(
-          "button",
-          { name: "Other dates" },
-        ),
-      );
+      const checks = within(screen.getByRole("group", { name: "Checks" }));
+      // Off the Agent tab the calendar comes with the timeline.
+      await user.click(checks.getByRole("button", { name: "Timeline" }));
+      await user.click(checks.getByRole("button", { name: "Other dates" }));
       const calendar = await screen.findByRole("dialog");
       const days = within(calendar)
         .getAllByRole("gridcell")
@@ -2815,12 +2878,9 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
-    await user.click(
-      within(screen.getByRole("group", { name: "Checks" })).getByRole(
-        "button",
-        { name: "Other dates" },
-      ),
-    );
+    const checks = within(screen.getByRole("group", { name: "Checks" }));
+    await user.click(checks.getByRole("button", { name: "Timeline" }));
+    await user.click(checks.getByRole("button", { name: "Other dates" }));
     const calendar = await screen.findByRole("dialog");
     const cell = (day: string) =>
       within(calendar)
@@ -2938,7 +2998,7 @@ describe("SEO workspace integration", () => {
       );
       renderWorkspace(workspace);
       const title = await screen.findByRole("heading", {
-        level: 2,
+        level: 1,
         name: auditName,
       });
       const found = {
@@ -2985,6 +3045,7 @@ describe("SEO workspace integration", () => {
       ),
     );
     renderWorkspace(workspace, "?tab=traffic");
+    openTimeline();
     await screen.findByRole("heading", { name: "Fresh read" });
     await user.click(
       within(screen.getByRole("group", { name: "Checks" })).getByRole(
@@ -3101,8 +3162,13 @@ describe("SEO workspace integration", () => {
     if (!pages) throw new Error("Pages card missing");
     const rows = within(pages).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("https://example.com/")).toBeVisible();
-    expect(within(rows[0]).queryByText(/page$/)).toBeNull();
+    // The site repeats on every row, so the row shows the path; the link keeps the whole address as its name.
+    expect(
+      within(rows[0]).getByRole("link", { name: "https://example.com/" }),
+    ).toBeVisible();
+    expect(within(rows[0]).getByText("Home page")).toBeVisible();
+    expect(within(rows[0]).queryByText("https://example.com/")).toBeNull();
+    expect(within(rows[0]).queryByText(/^(Primary|Related) page$/)).toBeNull();
     // One primary page: the names tell the two pages apart, so no badge and no "Related to" line.
     expect(
       within(rows[1]).getByRole("heading", { name: "Blog" }),
@@ -3305,6 +3371,7 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=health");
+    openTimeline();
     await user.hover(await screen.findByRole("button", { name: /^Jan 5/ }));
     expect(await screen.findByText("1 check, 2 page changes")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Details" }));
@@ -3447,6 +3514,7 @@ describe("SEO workspace integration", () => {
       );
       workspace.runs = runsOf(workspace);
       renderWorkspace(workspace, "?tab=health");
+      openTimeline();
       // The day's details carry the coverage of a check with a Timeline row; a second list would repeat it.
       expect(
         screen.queryByRole("heading", {
@@ -4004,11 +4072,13 @@ describe("SEO workspace integration", () => {
     );
     renderWorkspace(workspace, "?tab=traffic");
     // An arrow up beside a falling number reads as worse; the words carry it.
-    const change = screen.getByText(/: 4\.0 · week before: 5\.0, better$/);
+    const change = screen.getByText(
+      /^4\.0 last 7 days, 5\.0 the week before, better$/,
+    );
     expect(change.querySelector("svg")).toBeNull();
-    // The line names the newest 7 days, so "week before" has a clear anchor.
-    expect(change).toHaveTextContent(/^Oct 8\W+14:/);
-    expect(screen.getByText(/: 140 · week before: 140$/)).toBeVisible();
+    expect(
+      screen.getByText(/^140 last 7 days, 140 the week before$/),
+    ).toBeVisible();
   });
 
   it("reports no weekly position change when formatted values are equal", () => {
@@ -4042,8 +4112,12 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
-    expect(screen.getByText(/: 3\.8 · week before: 3\.8$/)).toBeVisible();
-    expect(screen.queryByText(/week before: 3\.8, (better|worse)$/)).toBeNull();
+    expect(
+      screen.getByText(/^3\.8 last 7 days, 3\.8 the week before$/),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/3\.8 the week before, (better|worse)$/),
+    ).toBeNull();
   });
 
   it("marks a page change and a confirmed fix on the traffic chart and keys them", () => {
@@ -4607,12 +4681,7 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=health");
-    await userEvent.click(
-      within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
-        "Advanced & diagnostics",
-      ),
-    );
+    renderWorkspace(workspace, "?tab=health&advancedView=indexing");
     const section = screen
       .getByRole("heading", { name: "Google index" })
       .closest("section");
@@ -4726,7 +4795,7 @@ describe("SEO workspace integration", () => {
     ).toBeNull();
   });
 
-  it("lists search totals by country and device, folding countries past ten", () => {
+  it("lists search totals by country and device, five countries first and ten at most", async () => {
     const workspace = seoTestWorkspace();
     const row = (key: string, clicks: number) => ({
       key,
@@ -4776,13 +4845,22 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    renderWorkspace(workspace, "?tab=traffic");
-    const section = screen
-      .getByRole("heading", { name: "Countries and devices" })
-      .closest("section");
+    renderWorkspace(workspace, "?tab=traffic&trafficView=breakdown");
+    const heading = screen.getByRole("heading", {
+      name: "Countries and devices",
+    });
+    await userEvent.click(heading);
+    const section = heading.closest("details");
     if (!section) throw new Error("Breakdown section missing");
     const country = within(section).getAllByRole("table")[0];
     expect(within(country).getByText("Germany")).toBeVisible();
+    expect(within(country).getAllByRole("row")).toHaveLength(6);
+    expect(
+      within(section).queryByText("1 more country with fewer clicks."),
+    ).toBeNull();
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Show 5 more countries" }),
+    );
     expect(within(country).getAllByRole("row")).toHaveLength(11);
     // The 11th country, Google's unknown region, folds into the count.
     expect(within(country).queryByText("Unknown country")).toBeNull();
@@ -4794,7 +4872,7 @@ describe("SEO workspace integration", () => {
     expect(within(device).getByText("5.3")).toBeVisible();
   });
 
-  it("says once that both splits cover the same impressions", () => {
+  it("says once that both splits cover the same impressions", async () => {
     const workspace = seoTestWorkspace();
     const observedAt = new Date("2026-10-29T00:00:00Z");
     const row = (key: string, impressions: number) => ({
@@ -4834,7 +4912,13 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
-    const same = renderWorkspace(workspace, "?tab=traffic");
+    const same = renderWorkspace(
+      workspace,
+      "?tab=traffic&trafficView=breakdown",
+    );
+    await userEvent.click(
+      screen.getByRole("heading", { name: "Countries and devices" }),
+    );
     expect(
       screen.getByText(
         "Google gives a country and a device for only 1 of your 34 impressions.",
@@ -4845,7 +4929,10 @@ describe("SEO workspace integration", () => {
     same.unmount();
     // Different counts: each table says its own.
     breakdown.devices = split(5, "desktop");
-    renderWorkspace(workspace, "?tab=traffic");
+    renderWorkspace(workspace, "?tab=traffic&trafficView=breakdown");
+    await userEvent.click(
+      screen.getByRole("heading", { name: "Countries and devices" }),
+    );
     expect(
       screen.getByText(
         "Google gives a country for only 1 of your 34 impressions.",
@@ -5108,7 +5195,7 @@ describe("SEO workspace integration", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/better|worse/)).toBeNull();
-    expect(screen.queryByText(/· week before: /)).toBeNull();
+    expect(screen.queryByText(/the week before/)).toBeNull();
     // The position hint describes its tile; in the name, "5" and "1" would read as one number.
     const positionTile = screen.getByRole("button", {
       description: "1 is the top result",
@@ -5166,7 +5253,7 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
-    const count = screen.getByText(/: 35 · week before: 4,900$/);
+    const count = screen.getByText(/^35 last 7 days, 4,900 the week before$/);
     expect(count.querySelector("svg")).not.toBeNull();
     // 35 impressions cannot carry a position change; only the position note shows.
     expect(
@@ -5431,7 +5518,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=actions");
     expect(
       screen.getByRole("heading", {
-        name: "Issue: Previous page finding",
+        name: "Previous page finding",
       }),
     ).toBeVisible();
     await user.click(screen.getByRole("combobox", { name: "Pages" }));
@@ -5439,7 +5526,7 @@ describe("SEO workspace integration", () => {
     await waitFor(() =>
       expect(
         screen.queryByRole("heading", {
-          name: "Issue: Previous page finding",
+          name: "Previous page finding",
         }),
       ).not.toBeInTheDocument(),
     );
@@ -6312,7 +6399,7 @@ describe("SEO workspace integration", () => {
     ).toBeNull();
     // Report import is gone: adding a page is the first step without checks.
     expect(screen.queryByRole("button", { name: /import/i })).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
+    await openAdvanced(user);
     await user.click(screen.getAllByRole("button", { name: "Add a page" })[0]);
     const addPage = screen.getByRole("dialog", { name: "Add a page" });
     expect(addPage).toBeVisible();
@@ -6756,6 +6843,22 @@ describe("SEO workspace integration", () => {
 
   it("refreshes the visible private page priority after an automatic Search Console collection", async () => {
     const workspace = seoTestWorkspace();
+    // The brief's priority for a page shows in the detail of an action on that page.
+    workspace.actions.push({
+      id: "priority-action",
+      observationId: "962a86bb-5702-4d64-a6c4-15be5bf8ed80",
+      pageUrl: workspace.pages[0].url,
+      findingIds: [],
+      title: "Update the main page",
+      why: "A search shows the page.",
+      effort: "low",
+      expectedEffect: "More people see the page.",
+      edit: null,
+      taskId: null,
+      status: "recommended",
+      kind: "opportunity",
+      evidence: [],
+    });
     let collected = false;
     const gate = Promise.withResolvers<void>();
     vi.stubGlobal(
@@ -6805,23 +6908,52 @@ describe("SEO workspace integration", () => {
         return Response.json(workspace);
       }),
     );
-    renderWorkspace(workspace, "?tab=actions&actions=health");
-    const advanced = await screen.findByTestId("seo-advanced-diagnostics");
-    await userEvent.click(within(advanced).getByText("Advanced & diagnostics"));
-    expect(await screen.findByText("Awaiting crawl evidence.")).toBeVisible();
+    renderWorkspace(workspace, "?tab=actions");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Update the main page" }),
+    );
+    const detail = within(
+      await screen.findByRole("dialog", { name: "Update the main page" }),
+    );
+    const priority = () =>
+      within(detail.getByRole("region", { name: "Priority from your brief" }));
+    expect(await detail.findByText("Awaiting crawl evidence.")).toBeVisible();
+    expect(priority().getByText("Awaiting crawl evidence.")).toBeVisible();
     gate.resolve();
-    expect(await screen.findByText("Review the new crawl.")).toBeVisible();
-    expect(
-      screen.getByRole("heading", {
-        level: 2,
-        name: "Priority from your brief",
+    expect(await detail.findByText("Review the new crawl.")).toBeVisible();
+    expect(priority().getByText("Review the new crawl.")).toBeVisible();
+  });
+
+  it("loads the brief on a cold load of Advanced and ranks its pages on the Pages sub tab", async () => {
+    const workspace = seoTestWorkspace();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(input, "https://web.test");
+        if (url.pathname.endsWith("/brief"))
+          return Response.json({
+            revision: 2,
+            pages: [],
+            followUps: [],
+            priorities: [
+              {
+                pageId: workspace.pages[0].id,
+                why: [],
+                nextStep: "Name the price on the page.",
+              },
+            ],
+          });
+        return connectedSeoResponse(workspace, input);
       }),
-    ).toBeVisible();
+    );
+    // No other tab ran first, so nothing put the brief in the query cache.
+    renderWorkspace(workspace, "?tab=health&advancedView=pages");
+    const ranked = await screen.findByRole("region", {
+      name: "Priority from your brief",
+    });
     expect(
-      within(
-        screen.getByRole("region", { name: "Priority from your brief" }),
-      ).queryByText("Recommended next step"),
-    ).toBeNull();
+      within(ranked).getByText("Name the price on the page."),
+    ).toBeVisible();
   });
 
   it("shows newly synced Search Console metrics under the organic filter", async () => {
@@ -7133,7 +7265,7 @@ describe("SEO workspace integration", () => {
       .click(await screen.findByRole("button", { name: "Ask the SEO agent" }));
     expect(
       await within(await screen.findByRole("dialog")).findByRole("button", {
-        name: `Create draft task: ${opportunity.title}`,
+        name: `Create task: ${opportunity.title}`,
       }),
     ).toBeVisible();
   });
@@ -7484,7 +7616,8 @@ describe("SEO workspace integration", () => {
     });
     await within(panel).findByText(history.turns[0].response);
     expect(within(panel).getByText("Alex")).toBeVisible();
-    expect(within(panel).getByText("You")).toBeVisible();
+    // A shared thread names every asker, the reader too: another member reads it.
+    expect(within(panel).getByText("Sandro")).toBeVisible();
     expect(
       within(panel).getByText("Shared in your organization"),
     ).toBeVisible();
@@ -7494,6 +7627,45 @@ describe("SEO workspace integration", () => {
       "This conversation and saved statistics are shared within this audit in your organization.",
     );
     expect(within(panel).queryByText(/visible only to you/)).toBeNull();
+  });
+
+  it.each([
+    ["personal", "You"],
+    ["organization", "Member"],
+  ] as const)("names a %s turn without an author %s", async (sharing, name) => {
+    const user = userEvent.setup();
+    const workspace = {
+      ...seoTestWorkspace(),
+      auditId: SEO_TEST_AUDIT,
+      sharing,
+    };
+    const history = {
+      sharing,
+      turns: [
+        {
+          id: crypto.randomUUID(),
+          question: "Which pages need attention?",
+          response: "The saved audit has no measured results yet.",
+          status: "completed",
+          actions: [],
+          scope: { pageIds: workspace.scope.pageIds },
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        Response.json(url.endsWith("/chat") ? history : workspace),
+      ),
+    );
+    renderWorkspace(workspace, "tab=rankings");
+    await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
+    const panel = await screen.findByRole("dialog", {
+      name: "Ask the SEO agent",
+    });
+    await within(panel).findByText(history.turns[0].response);
+    expect(within(panel).getByText(name)).toBeVisible();
   });
 
   it("opens a saved link to an old tab on the tab that now holds its content", async () => {
@@ -7587,7 +7759,8 @@ describe("SEO workspace integration", () => {
       .closest("li");
     if (!listsRow) throw new Error("no lists row");
     expect(within(listsRow).getByText("Best battery apps")).toBeVisible();
-    expect(within(listsRow).getByText("Hard")).toBeVisible();
+    // Both places are hard to get onto: a row names its ease only when it is the exception.
+    expect(within(listsRow).queryByText("Hard")).toBeNull();
     await user.click(
       within(listsRow).getByRole("button", {
         name: /^Ask lists\.example to list the product/,
@@ -7627,8 +7800,8 @@ describe("SEO workspace integration", () => {
     ).not.toHaveTextContent("·");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Page details live on Site health.
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
+    // Page details live on the Pages sub tab of Advanced.
+    await openAdvanced(user);
     expect(
       screen.getByRole("heading", {
         level: 3,
@@ -7647,6 +7820,8 @@ describe("SEO workspace integration", () => {
       .getByRole("heading", { name: /Write a comparison page/ })
       .closest("article");
     if (!page) throw new Error("no page card");
+    // No card opens by itself on the Actions tab: the owner opens the one to read.
+    await user.click(within(page).getByRole("button", { expanded: false }));
     expect(within(page).getByRole("button", { expanded: true })).toBeVisible();
     // The effort is plain text, and the title alone says the kind of action: no outlined label on a row.
     expect(within(page).getByText("Effort: High")).not.toHaveAttribute(
@@ -7740,16 +7915,15 @@ describe("SEO workspace integration", () => {
         .closest("section")
         ?.querySelector("h2")?.parentElement,
     ).toContainElement(screen.getByRole("button", { name: "Export: Actions" }));
-    // Check details and Audit research live under Site health inside Advanced & diagnostics.
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
-    const healthTab = screen.getByRole("tabpanel", { name: "Site health" });
-    const advanced = within(healthTab).getByTestId("seo-advanced-diagnostics");
-    expect(advanced).not.toHaveAttribute("open");
-    expect(advanced).toContainElement(
-      within(healthTab).getByTestId("seo-summary-tiles"),
-    );
-    await user.click(within(advanced).getByText("Advanced & diagnostics"));
-    const research = within(healthTab)
+    // Check details live on the Pages sub tab of Advanced; the site evidence lives on its Crawl sub tab.
+    await openAdvanced(user);
+    expect(
+      within(screen.getByRole("tabpanel", { name: "Pages" })).getByTestId(
+        "seo-summary-tiles",
+      ),
+    ).toBeVisible();
+    await openAdvanced(user, "Crawl");
+    const research = within(screen.getByRole("tabpanel", { name: "Crawl" }))
       .getByRole("heading", { name: "Audit research" })
       .closest("section");
     const links = within(research!).getByText("Internal links and indexing", {
@@ -7982,14 +8156,76 @@ describe("SEO workspace integration", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(strategy.placesNotes);
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     expect(
       screen.queryByRole("heading", { name: "Strategic planning" }),
     ).toBeNull();
     expect(screen.queryByTestId("seo-strategy-place-notes")).toBeNull();
   });
 
-  it("keeps the Actions tab and top-level Site health tab even without actions", async () => {
+  it("opens the Speed sub tab of Advanced from the speed line on Actions, over the sub tab the URL held", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const url = workspace.pages[0].url;
+    workspace.siteSpeed = {
+      observationId: "962a86bb-5702-4d64-a6c4-15be5bf8ed80",
+      observedAt: new Date("2026-01-03T12:00:00Z"),
+      dropped: 0,
+      rows: [
+        {
+          url,
+          audited: true,
+          tier: "full",
+          devices: [
+            {
+              pageUrl: url,
+              testedUrl: url,
+              device: "mobile",
+              field: { status: "unavailable" },
+              lab: {
+                status: "measured",
+                runs: 1,
+                ok: 1,
+                lighthouse: null,
+                median: { lcp: 4300, cls: 0.01, fcp: 900, tbt: 50, si: 1400 },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    // An earlier visit left the Pages sub tab in the URL.
+    renderWorkspace(workspace, "?tab=actions&advancedView=pages");
+    expect(screen.queryByRole("table")).toBeNull();
+    await user.click(
+      within(screen.getByTestId("seo-speed-passing-bar")).getByRole("button", {
+        name: /Open in Advanced/,
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "Advanced" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Pages" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(screen.getByRole("tab", { name: "Speed" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      within(screen.getByRole("tabpanel", { name: "Speed" })).getByRole(
+        "table",
+      ),
+    ).toBeVisible();
+  });
+
+  it("keeps the Actions tab and top-level Advanced tab even without actions", async () => {
     const workspace = seoTestWorkspace();
     workspace.actions = [];
     vi.stubGlobal(
@@ -8001,7 +8237,7 @@ describe("SEO workspace integration", () => {
     expect(screen.getByRole("tab", { name: "Keywords" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Competitors" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "Actions" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Site health" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Advanced" })).toBeVisible();
   });
 
   it("hides labels, notes and filters that cannot change anything without paid data", async () => {
@@ -8396,9 +8632,7 @@ describe("SEO workspace integration", () => {
       name: "Open action",
     });
     expect(openAction).toHaveClass("bg-quinary");
-    expect(
-      screen.queryByRole("button", { name: "Create draft task" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
     const run = screen.getByRole("button", { name: "Run full audit" });
     expect(run).toHaveClass("bg-quaternary");
     expect(run).not.toHaveClass("bg-primary");
@@ -8420,10 +8654,10 @@ describe("SEO workspace integration", () => {
       name: "Fix the page title",
     });
     expect(
-      within(dialog).getByRole("button", { name: "Create draft task" }),
+      within(dialog).getByRole("button", { name: "Create task" }),
     ).toHaveClass("bg-background", "border-control-border");
     expect(
-      within(dialog).getByRole("button", { name: "Create draft task" }),
+      within(dialog).getByRole("button", { name: "Create task" }),
     ).not.toHaveClass("bg-quinary");
     // The dialog shows the reasons at once, and the fix and the whole action can be copied.
     expect(within(dialog).getByText("The title is missing")).toBeVisible();
@@ -8487,7 +8721,7 @@ describe("SEO workspace integration", () => {
     const draftButton = within(await screen.findByRole("dialog")).getByRole(
       "button",
       {
-        name: "Create draft task",
+        name: "Create task",
       },
     );
     expect(draftButton).toHaveClass("bg-background", "border-control-border");
@@ -8549,7 +8783,7 @@ describe("SEO workspace integration", () => {
     const draftButton = within(await screen.findByRole("dialog")).getByRole(
       "button",
       {
-        name: "Create draft task",
+        name: "Create task",
       },
     );
     expect(draftButton).toHaveClass("bg-background", "border-control-border");
@@ -8708,9 +8942,7 @@ describe("SEO workspace integration", () => {
     expect(
       await screen.findAllByRole("button", { name: "Open action" }),
     ).toHaveLength(1);
-    expect(
-      screen.queryByRole("button", { name: "Create draft task" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
     const leadList = screen.getByRole("list", { name: "The agent proposes" });
     const leadRow = within(leadList).getByRole("button", {
       name: /^Fix the page title/,
@@ -8755,7 +8987,7 @@ describe("SEO workspace integration", () => {
       name: "Write a description",
     });
     expect(
-      within(dialog).getByRole("button", { name: "Create draft task" }),
+      within(dialog).getByRole("button", { name: "Create task" }),
     ).toBeVisible();
     // The reasons show at once, under a heading of their own.
     expect(
@@ -8786,7 +9018,7 @@ describe("SEO workspace integration", () => {
     expect(
       within(
         await screen.findByRole("dialog", { name: "Write a description" }),
-      ).getByRole("button", { name: "Create draft task" }),
+      ).getByRole("button", { name: "Create task" }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -8891,7 +9123,7 @@ describe("SEO workspace integration", () => {
     );
     const create = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: "Create draft task" },
+      { name: "Create task" },
     );
     expect(create).toHaveClass("bg-background", "border-control-border");
     expect(create).not.toHaveClass("bg-quinary");
@@ -8962,7 +9194,7 @@ describe("SEO workspace integration", () => {
       ],
     };
     await user.click(
-      within(dialog).getByRole("button", { name: "Create draft task" }),
+      within(dialog).getByRole("button", { name: "Create task" }),
     );
     // The dialog stays on its action and shows the Task; the row says a Task exists in the place of the effort.
     expect(
@@ -9114,7 +9346,7 @@ describe("SEO workspace integration", () => {
       ],
     };
     await user.click(
-      within(dialog).getByRole("button", { name: "Create draft task" }),
+      within(dialog).getByRole("button", { name: "Create task" }),
     );
     // The row leaves the steps with its Task; the dialog stays and shows the Task.
     await waitFor(() =>
@@ -9264,12 +9496,7 @@ describe("SEO workspace integration", () => {
       }),
     ).toBeVisible();
     // The tests tile splits the tests without a result the way the Timeline row of the check does.
-    await userEvent.click(screen.getByRole("tab", { name: "Site health" }));
-    await userEvent.click(
-      within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
-        "Advanced & diagnostics",
-      ),
-    );
+    await openAdvanced(userEvent);
     const tests = screen.getByTestId("seo-summary-tests");
     expect(within(tests).getByText("2 tests gave no result")).toBeVisible();
     expect(within(tests).getByText("1 unavailable")).toBeVisible();
@@ -9427,9 +9654,11 @@ describe("SEO workspace integration", () => {
         name: /^1 of 2 keywords ranking/,
       }),
     ).toBeVisible();
-    // Every checked keyword has a number: the figure names no share of them.
+    // Every checked keyword has a number: the figure names no share of them, only the keywords it adds up.
     expect(
-      within(figures).getByRole("button", { name: "810 searches a month" }),
+      within(figures).getByRole("button", {
+        name: "810 searches a month across 2 tracked keywords",
+      }),
     ).toBeVisible();
     // Earlier-check findings render inline in Fixes & actions with a "Still open" badge.
     await user.click(screen.getByRole("tab", { name: "Actions" }));
@@ -9442,20 +9671,12 @@ describe("SEO workspace integration", () => {
     if (!earlierRow) throw new Error("Earlier finding row missing");
     expect(
       within(earlierRow).getByText("Still open", {
-        selector: "summary [data-slot='badge']",
+        selector: "summary span",
       }),
     ).toBeVisible();
-    // The page-check summary numbers live under Site health → Advanced & diagnostics.
-    await user.click(screen.getByRole("tab", { name: "Site health" }));
-    await userEvent.click(
-      within(screen.getByTestId("seo-advanced-diagnostics")).getByText(
-        "Advanced & diagnostics",
-      ),
-    );
-    const issues = screen.getByTestId("seo-summary-issues");
-    expect(issues).toHaveTextContent(/^1/);
-    expect(within(issues).getByText("1 high impact")).toBeVisible();
-    expect(within(issues).queryByText("1 low impact")).toBeNull();
+    // The page-check test numbers live on the Pages sub tab of Advanced; the issue count stays in the Agent headline.
+    await openAdvanced(user);
+    expect(screen.queryByTestId("seo-summary-issues")).toBeNull();
     // Tests without a result are part of the total, not hidden. With one kind of them the total says it:
     // a line "30 tests gave no result" would say 231 minus 201 a second time.
     const tests = screen.getByTestId("seo-summary-tests");
@@ -10144,8 +10365,31 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
       return Response.json({ sharing: "personal", turns: [] });
     }),
   );
+  // Two pages of one rival and a row for the site's own page: the Competitors tab counts 1 ranking site.
+  const rival = {
+    role: "competitor" as const,
+    confirmed: false,
+    source: "observed" as const,
+    rank: 3,
+    backlinks: null,
+    referringDomains: null,
+    observedAt: null,
+    observationId: null,
+    version: 1,
+    canConfirm: true,
+    exclusionReason: null,
+  };
+  workspace.competitors = [
+    { ...rival, id: "rival-a", url: "https://rival.example/a" },
+    { ...rival, id: "rival-b", url: "https://rival.example/b" },
+    { ...rival, id: "own", url: pageUrl, role: "page" },
+  ];
   renderWorkspace(workspace);
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
+  // The Agent counts rivals the way the Competitors tab does.
+  expect(card.getByTestId("seo-plan-evidence")).toHaveTextContent(
+    /· 1 ranking site$/,
+  );
   // The plan leads with two sentences: the evidence, then the direction it points.
   expect(
     card.getByText(
@@ -10170,20 +10414,46 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(screen.queryByText("Shorten the page title")).toBeNull();
   expect(
     within(screen.getByTestId("seo-plan-remaining")).getByRole("button", {
-      name: "Open actions (3)",
+      name: "Open actions",
     }),
   ).toBeVisible();
-  // The compact Search overview KPI strip sits above the plan, outside it.
-  const search = screen.getByRole("region", { name: "Search overview" });
+  // The bubble lists the plan's steps under their progress: each opens its details, and focus comes back.
+  const bubbleSteps = within(
+    within(screen.getByTestId("seo-plan-remaining")).getByRole("list", {
+      name: "Steps of the plan",
+    }),
+  );
   expect(
-    search.compareDocumentPosition(screen.getByTestId("seo-plan-message")) &
+    bubbleSteps.getAllByRole("listitem").map((item) => item.textContent),
+  ).toEqual(["1Give the page one price", "2Read the next audit"]);
+  const stepButton = bubbleSteps.getByRole("button", {
+    name: "Give the page one price",
+  });
+  await user.click(stepButton);
+  const stepDialog = await screen.findByRole("dialog");
+  expect(
+    within(stepDialog).getByText(
+      "A search result can show the wrong price today.",
+    ),
+  ).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(stepButton).toHaveFocus();
+  // Search overview is a section of the plan, before its steps: the reader sees the numbers the
+  // plan acts on first. It is the one way to Traffic on the tab.
+  const search = card.getByRole("region", { name: "Search overview" });
+  expect(
+    search.compareDocumentPosition(screen.getByTestId("seo-plan-remaining")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(
+    screen.getAllByRole("button", { name: "Open traffic trends" }),
+  ).toHaveLength(1);
   expect(card.queryByText("Audit overview & figures")).toBeNull();
-  // The audit's own read is on show: the period pill names the window it asked for, and neither the
+  // The audit's own read is on show: the period names the window it asked for, and neither the
   // synced statistics' last reported day nor the day of the audit.
   expect(within(search).getByTestId("seo-kpi-period-pill")).toHaveTextContent(
-    /Dec 30, 2025.*Jan 5, 2026 · 7 days/,
+    /^Last 7 days to Jan 5$/,
   );
   expect(within(search).getByTestId("seo-kpi-strip")).toBeVisible();
   expect(within(search).getByTestId("seo-kpi-tile-clicks")).toHaveTextContent(
@@ -10237,7 +10507,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   // Clicking the handoff button opens Actions with First wave pinned above All other recommendations.
   const remaining = await screen.findByTestId("seo-plan-remaining");
   await user.click(
-    within(remaining).getByRole("button", { name: "Open actions (3)" }),
+    within(remaining).getByRole("button", { name: "Open actions" }),
   );
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
@@ -10259,6 +10529,9 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   const firstFold = steps
     .getByText("Give the page one price")
     .closest("details")!;
+  // No step opens by itself: the owner opens the one to read.
+  expect(firstFold).not.toHaveAttribute("open");
+  await user.click(firstFold.querySelector("summary")!);
   expect(
     within(firstFold).getByText(
       "A search result can show the wrong price today.",
@@ -10295,7 +10568,8 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.click(nextToggle);
   expect(nextToggle.closest("details")!.open).toBe(true);
   expect(firstFold.open).toBe(true);
-  // The unlinked action waits below First wave under All other recommendations, while linked actions are deduplicated.
+  // The unlinked action waits below First wave in the collapsed Further actions fold, while linked actions are deduplicated.
+  await user.click(await screen.findByText("1 more action"));
   expect(await screen.findByText("Shorten the page title")).toBeVisible();
   expect(screen.queryByText("Make the markup price match the page")).toBeNull();
   // The way back to the plan keeps the handoff banner for the next visit.
@@ -10326,7 +10600,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   const syncedSearch = screen.getByRole("region", { name: "Search overview" });
   expect(
     within(syncedSearch).getByTestId("seo-kpi-period-pill"),
-  ).toHaveTextContent(/Jan 1.*3, 2026 · 3 days/);
+  ).toHaveTextContent(/^Last 3 days to Jan 3$/);
   expect(
     within(syncedSearch).getByTestId("seo-kpi-tile-clicks"),
   ).toHaveTextContent("3");
@@ -10665,7 +10939,7 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
     ),
   ).toHaveDisplayValue("Why are we holding Authority for now?");
   // Opening Actions reveals every First wave step in the plan's order and numbering.
-  await user.click(card.getByRole("button", { name: "Open actions (5)" }));
+  await user.click(card.getByRole("button", { name: "Open actions" }));
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),
@@ -10827,9 +11101,6 @@ it("previews action details in a popup from both focus pillars and chat replies,
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
 
   // 1) Focus pillar -> no duplicate "View details" button; 3-4 short context-aware questions appear and clicking the step row opens the action popup.
-  expect(card.getByTestId("seo-plan-chat-title").textContent).toContain(
-    "example.com",
-  );
   const posture = within(card.getByTestId("seo-plan-posture"));
   await user.click(posture.getByRole("button", { name: /Content/ }));
   expect(posture.queryByRole("button", { name: "View details" })).toBeNull();
@@ -10958,7 +11229,7 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
   ]);
   await waitFor(() =>
     expect(
-      screen.queryByRole("heading", { name: "Issue: Public page issue" }),
+      screen.queryByRole("heading", { name: "Public page issue" }),
     ).toBeNull(),
   );
   // The fold counts the issue once, apart from the lists the checks still show.
@@ -10989,7 +11260,7 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
   });
   await waitFor(() =>
     expect(
-      screen.getByRole("heading", { name: "Issue: Public page issue" }),
+      screen.getByRole("heading", { name: "Public page issue" }),
     ).toBeVisible(),
   );
   expect(screen.queryByTestId("seo-dismissed-findings")).toBeNull();
@@ -11084,17 +11355,12 @@ it("counts every waiting recommendation of the selected check under the plan, le
   );
   renderWorkspace(workspace);
   await screen.findByRole("region", { name: "Strategy" });
-  // The count leaves out the step's own action, the dismissed one and the earlier check's, and takes back the two
-  // the dismissed compound step stood on: 1 first-wave move + 48 other recommendations = 49.
+  // The handoff speaks about this plan only; the Actions tab badge owns the count of every open action.
   const handoff = await screen.findByTestId("seo-plan-remaining");
-  expect(
-    within(handoff).getByText(
-      "1 priority step ready · 48 more recommendations",
-    ),
-  ).toBeVisible();
-  const row = within(handoff).getByRole("button", {
-    name: "Open actions (49)",
-  });
+  expect(within(handoff).getByText("1 priority step ready")).toBeVisible();
+  expect(within(handoff).getByText("0 of 1 done")).toBeVisible();
+  expect(within(handoff).queryByText(/recommendations/)).toBeNull();
+  const row = within(handoff).getByRole("button", { name: "Open actions" });
   expect(row).toBeVisible();
   expect(screen.queryByText("Recommendation c1")).toBeNull();
   await user.click(row);
@@ -11104,6 +11370,8 @@ it("counts every waiting recommendation of the selected check under the plan, le
       "true",
     ),
   );
+  // The rest waits collapsed below First wave.
+  await user.click(await screen.findByText(/^\d+ more actions?$/));
   expect(await screen.findByText("Recommendation c1")).toBeVisible();
   // A keyboard reader lands in the list, not on the page body the pressed row left with the Agent tab.
   await waitFor(() =>
@@ -11127,9 +11395,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   await user.click(await screen.findByRole("option", { name: /2025/ }));
   const earlierHandoff = await screen.findByTestId("seo-plan-remaining");
   expect(
-    within(earlierHandoff).getByText(
-      "1 priority step ready · 2 more recommendations",
-    ),
+    within(earlierHandoff).getByText("1 priority step ready"),
   ).toBeVisible();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   // Back on the newer check, its count is whole again.
@@ -11138,9 +11404,187 @@ it("counts every waiting recommendation of the selected check under the plan, le
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   expect(
     within(await screen.findByTestId("seo-plan-remaining")).getByText(
-      "1 priority step ready · 48 more recommendations",
+      "0 of 1 done",
     ),
   ).toBeVisible();
+});
+
+/** An Audit with a one-step plan, open fixes on two pages (two of them from an earlier check) and a seasonal idea. */
+function actionsQueueWorkspace() {
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  audit.sourceTaskId = "task-new";
+  audit.auditPlan = {
+    summary: "Fix the home page first.",
+    steps: [
+      {
+        action: "Give the page one price",
+        why: "Two prices.",
+        nextCheck: "One price.",
+        actionIds: ["linked"],
+      },
+    ],
+  };
+  const earlier = {
+    ...audit,
+    id: "e1111111-1111-4111-8111-111111111111",
+    artifactHash: "earlier-report",
+    observedAt: new Date("2025-12-03T12:00:00Z"),
+    sourceTaskId: "task-earlier",
+    auditPlan: undefined,
+  };
+  workspace.observations.push(earlier);
+  const home = workspace.pages[0]!.url;
+  const pricing = new URL("/pricing", home).href;
+  workspace.pages.push({
+    ...workspace.pages[0]!,
+    id: "a2222222-2222-4222-8222-222222222222",
+    url: pricing,
+  });
+  const action = (
+    id: string,
+    observationId: string,
+    pageUrl: string,
+  ): ProjectSeoAction => ({
+    id,
+    observationId,
+    pageUrl,
+    findingIds: [],
+    title: `Recommendation ${id}`,
+    why: "Why.",
+    effort: "low",
+    expectedEffect: "Effect.",
+    edit: null,
+    taskId: null,
+    status: "recommended",
+    kind: "fix",
+    evidence: [],
+  });
+  workspace.actions = [
+    action("linked", audit.id, home),
+    action("h1", audit.id, home),
+    action("p1", audit.id, pricing),
+    action("p2", audit.id, pricing),
+    action("e1", earlier.id, home),
+    action("e2", earlier.id, pricing),
+  ];
+  // A seasonal idea is a row of the queue too, though it is no recommended action.
+  workspace.seasonalIdeas = [
+    {
+      keyword: "q4 budget planning",
+      audience: "operations teams",
+      country: "US",
+      language: "en",
+      url: pricing,
+      asOf: new Date("2026-11-01T00:00:00Z"),
+      pageQuote: "Plan your Q4 software spend.",
+      action: "investigate_angle",
+      event: null,
+      limitations: ["timing_uncertain"],
+      comparison: null,
+      windows: [
+        {
+          targetPeriod: "2026-12",
+          historicalPeriod: "2025-12",
+          historicalVolume: 180,
+          baselineMedian: 30,
+        },
+      ],
+    },
+  ];
+  return workspace;
+}
+
+it("gives the Actions tab badge, the Fixes & actions sub-tab and the All chip one count", async () => {
+  const user = userEvent.setup(),
+    workspace = actionsQueueWorkspace();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({ sharing: "personal", turns: [] })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const badge = (await screen.findByTestId("seo-actions-tab-count"))
+    .textContent;
+  expect(Number(badge)).toBeGreaterThan(0);
+  // A screen reader hears the count as the tab's description; the tab keeps its name.
+  const tab = screen.getByRole("tab", { name: "Actions" });
+  expect(tab).toHaveAccessibleDescription(`${badge} open actions`);
+  // The description is not part of the tab's text: its text reads the name and the count once.
+  expect(tab).toHaveTextContent(new RegExp(`^Actions${badge}$`));
+  await user.click(tab);
+  const fixes = within(
+    await screen.findByRole("group", { name: "Actions sections" }),
+  ).getByRole("button", { name: /Fixes & actions/ });
+  expect(fixes).toHaveTextContent(`Fixes & actions${badge}`);
+  const categories = await screen.findByTestId("seo-actions-category-filter");
+  expect(
+    within(categories).getByRole("button", { name: /^All/ }),
+  ).toHaveTextContent(`All${badge}`);
+});
+
+it("keeps the Actions category, page and sub-tab across a trip to another tab", async () => {
+  const user = userEvent.setup(),
+    workspace = actionsQueueWorkspace();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({ sharing: "personal", turns: [] })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace, "?tab=actions");
+  const categories = await screen.findByTestId("seo-actions-category-filter");
+  await user.click(
+    within(categories).getByRole("button", { name: /^Page fixes/ }),
+  );
+  await user.click(
+    screen.getByRole("combobox", { name: "Filter actions by page" }),
+  );
+  await user.click(await screen.findByRole("option", { name: /\/pricing/ }));
+  const pricingRows = [
+    "Recommendation e2",
+    "Recommendation p1",
+    "Recommendation p2",
+  ];
+  const shown = () =>
+    screen
+      .queryAllByText(/^Recommendation /)
+      .map((row) => row.textContent)
+      .sort();
+  expect(shown()).toEqual(pricingRows);
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  await screen.findByRole("region", { name: "Strategy" });
+  await user.click(screen.getByRole("tab", { name: "Actions" }));
+  const again = await screen.findByTestId("seo-actions-category-filter");
+  expect(
+    within(again).getByRole("button", { name: /^Page fixes/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    screen.getByRole("combobox", { name: "Filter actions by page" }),
+  ).toHaveTextContent("/pricing");
+  expect(shown()).toEqual(pricingRows);
+  // The sub-tab survives too: Promotion stays chosen after the trip.
+  await user.click(
+    within(screen.getByRole("group", { name: "Actions sections" })).getByRole(
+      "button",
+      { name: /Promotion/ },
+    ),
+  );
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  await screen.findByRole("region", { name: "Strategy" });
+  await user.click(screen.getByRole("tab", { name: "Actions" }));
+  expect(
+    within(
+      await screen.findByRole("group", { name: "Actions sections" }),
+    ).getByRole("button", { name: /Promotion/ }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 it("dismisses a finding an action fixes from the action's dialog, and leaves the action alone", async () => {
@@ -11309,9 +11753,11 @@ it("keeps long audit text available on demand and background refresh below the s
   connection.resolve();
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
   // Full step body text lives inside First wave on the Actions tab.
-  await user.click(card.getByRole("button", { name: "Open actions (1)" }));
+  await user.click(card.getByRole("button", { name: "Open actions" }));
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
-  expect(firstWave.getByText(/Today\.$/)).toBeVisible();
+  const body = firstWave.getByText(/Today\.$/);
+  await user.click(body.closest("details")!.querySelector("summary")!);
+  expect(body).toBeVisible();
 });
 
 it("shows the compact Search overview KPI strip from synced metrics when audit totals are missing", async () => {
@@ -11500,7 +11946,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   // The audit's read names its window; the three dates stay apart: window end Nov 27, audit Nov 28.
   const search = screen.getByRole("region", { name: "Search overview" });
   expect(within(search).getByTestId("seo-kpi-period-pill")).toHaveTextContent(
-    /Oct 28.*Nov 27, 2026 · 31 days/,
+    /^Last 31 days to Nov 27$/,
   );
   expect(within(search).getByTestId("seo-kpi-strip")).toBeVisible();
   expect(
@@ -11514,7 +11960,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
     ),
   ).toBeVisible();
   // Open Actions to inspect First wave steps and their copied agent instructions.
-  await user.click(card.getByRole("button", { name: "Open actions (3)" }));
+  await user.click(card.getByRole("button", { name: "Open actions" }));
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),
@@ -11817,10 +12263,10 @@ describe("SEO strategy brief follow-up interactions", () => {
       card.getByText("Build authority via editorial mentions on inner guides."),
     ).toBeVisible();
 
-    // 2) Inline extra action count shows as a clean pill on the Foundations row without expanding it,
-    // and redundant "Focus now" pills are hidden when all levers are active.
+    // 2) No "N more" pill competes with the Actions tab count, and redundant "Focus now" pills are hidden
+    // when all levers are active.
     const posture = within(card.getByTestId("seo-plan-posture"));
-    expect(posture.getByText("2 more")).toBeVisible();
+    expect(posture.queryByText(/\d+ more/)).toBeNull();
     expect(posture.queryByText("Focus now")).toBeNull();
 
     // 3) Compare toggle highlights 1 new, 1 carried over, 1 resolved step vs Nov 20, 2026.
@@ -11864,6 +12310,7 @@ describe("SEO strategy brief follow-up interactions", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
+    openTimeline();
     const runs = screen.getByRole("group", { name: "Checks" });
     const stops = within(within(runs).getByRole("list")).getAllByRole("button");
     expect(stops.length).toBe(3);
@@ -11990,7 +12437,7 @@ describe("SEO strategy brief follow-up interactions", () => {
     expect(stepCards[1]?.textContent).toContain("Fix H1 on home page");
     expect(stepCards[1]?.textContent).toContain("Carried over");
 
-    await user.click(sheet.getByRole("button", { name: "Open actions (2)" }));
+    await user.click(sheet.getByRole("button", { name: "Open actions" }));
     await waitFor(() =>
       expect(screen.queryByText(/Filtered by Content/)).toBeNull(),
     );

@@ -170,7 +170,8 @@ export function SeoSiteTrafficReportView({
                         key={key}
                         scope="col"
                         aria-sort={key === sort ? "descending" : "none"}
-                        className="w-[4.75rem] text-end sm:w-28"
+                        // The last column ends left of the floating Ask button; it grows by that padding.
+                        className="w-[4.75rem] text-end sm:w-28 sm:last:w-[10.5rem] sm:last:pe-14"
                       >
                         <button
                           className="hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center justify-end gap-1 rounded px-1 font-medium focus-visible:ring-2"
@@ -232,7 +233,7 @@ export function SeoSiteTrafficReportView({
                         {metrics.map((key) => (
                           <td
                             key={key}
-                            className="px-1 text-end align-middle tabular-nums"
+                            className="px-1 text-end align-middle tabular-nums sm:last:pe-14"
                           >
                             {format.number(page[key])}
                             {key === sort && max > 0 && (

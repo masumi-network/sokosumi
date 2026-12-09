@@ -1,6 +1,5 @@
 "use client";
 
-import { seoIssueKey } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
@@ -8,24 +7,15 @@ import {
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import {
-  type SeoSiteHealthJumpTarget,
-  seoCrawlActionItems,
-  seoResearchActionItems,
-} from "./seo-actions-queue-model";
+import { useSeoFixesQueue } from "./seo-action-counts";
+import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoActionsUnified } from "./seo-actions-unified";
-import { currentDiscoveryResult } from "./seo-audit-discovery";
-import { contentPlanningIdeas } from "./seo-content-planning-model";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
-import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
 import { SeoMarkets } from "./seo-markets";
-import { seoOverviewModel } from "./seo-overview-model";
 import {
   seoActionLever,
   seoEvidenceLever,
-  seoPlanMessage,
-  seoPlanStepLever,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
 import {
@@ -33,16 +23,8 @@ import {
   SeoPromotionPlaces,
 } from "./seo-promotion-places";
 import { seoReviewDismissals } from "./seo-review-dismissals";
-import {
-  seasonalIdeaTiming,
-  useSeasonalClock,
-} from "./seo-seasonal-ideas-model";
 import type { SeoActionSection } from "./seo-shared";
-import { seoIssueScope } from "./seo-summary-model";
-import {
-  seoDismissedEvidence,
-  seoWorklistEvidence,
-} from "./seo-worklist-evidence";
+import { seoDismissedEvidence } from "./seo-worklist-evidence";
 import { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
@@ -52,78 +34,22 @@ export function SeoActions({
   onOpenSiteHealth,
 }: {
   model: SeoWorkspaceModel;
-  /** @deprecated Site health moved to its own top-level tab; kept optional for standalone callers/tests. */
+  /** @deprecated Advanced is its own top-level tab; kept optional for standalone callers/tests. */
   openPage?: (pageId: string) => void;
-  /** Switches to the top-level Site health tab and scrolls to the requested diagnostic anchor. */
+  /** Switches to the top-level Advanced tab, opens the sub tab of the target and scrolls to it. */
   onOpenSiteHealth?: (target: SeoSiteHealthJumpTarget) => void;
 }) {
   const t = useTranslations("App.Seo");
-  const overview = seoOverviewModel(model.data);
   const selectedPlan = useSelectedSeoPlan(model);
-  const planMessage = seoPlanMessage(
-    model.data,
-    selectedPlan.report,
-    overview.actionSeverity,
-  );
   const activeFocus = model.filters.focus;
+  const queue = useSeoFixesQueue(model, selectedPlan.report, activeFocus);
+  const { overview, planMessage, hasFirstWave, evidence, searchResult } = queue;
   const stepLeverByActionKey = seoStepLeverMap(planMessage);
-  const matchingFirstWaveSteps =
-    activeFocus && planMessage
-      ? planMessage.steps.filter(
-          (step) => seoPlanStepLever(step.kind) === activeFocus,
-        ).length +
-        (model.data.availableActions.canEdit
-          ? planMessage.dismissedSteps.filter(
-              (step) => seoPlanStepLever(step.kind) === activeFocus,
-            ).length
-          : 0)
-      : 0;
-  const hasFirstWave = Boolean(
-    planMessage &&
-      (activeFocus
-        ? matchingFirstWaveSteps > 0
-        : planMessage.steps.length > 0 ||
-          (model.data.availableActions.canEdit &&
-            planMessage.dismissedSteps.length > 0)),
-  );
-  // Deduplicate actions already pinned inside First wave so each move lives in one place on the Actions tab.
-  const unfilteredRemainingActions =
-    planMessage &&
-    (planMessage.steps.length > 0 ||
-      (model.data.availableActions.canEdit &&
-        planMessage.dismissedSteps.length > 0))
-      ? overview.actions.filter(
-          (action) => !planMessage.linkedActionKeys.has(seoActionKey(action)),
-        )
-      : overview.actions;
-  const remainingActions = activeFocus
-    ? unfilteredRemainingActions.filter(
-        (action) =>
-          seoActionLever(action, model.data.findings, stepLeverByActionKey) ===
-          activeFocus,
-      )
-    : unfilteredRemainingActions;
   const result = useSeoResultTranslations("App.Seo");
   const searchLoaded = model.data.searchQueries !== null;
   // The recheck rule matters only once a Task exists for an action.
   const tracked = overview.actions.some((action) => Boolean(action.taskId));
-  // "No recommended actions" above the strategy actions would say two things at once.
-  const searchResult = currentDiscoveryResult(
-    model.data,
-    Boolean(model.filters.pageId || model.filters.scopeId),
-  );
   const dismissals = model.reviewDismissals ?? seoReviewDismissals(model.data);
-  const allEvidence = seoWorklistEvidence(
-    model.data,
-    searchResult,
-    overview.actions,
-    result,
-    dismissals,
-    { includePlaces: false },
-  );
-  const evidence = activeFocus
-    ? allEvidence.filter((item) => seoEvidenceLever(item) === activeFocus)
-    : allEvidence;
   const allDismissedEvidence = seoDismissedEvidence(
     model.data,
     searchResult,
@@ -167,40 +93,6 @@ export function SeoActions({
     />
   );
 
-  const keywordIdeas = workspaceKeywordGroups(model.data).ideas;
-  const now = useSeasonalClock(Boolean(model.data.seasonalIdeas?.length));
-  const activeSeasonalCount = (model.data.seasonalIdeas ?? []).filter(
-    (item) => !seasonalIdeaTiming(item, now).passed,
-  ).length;
-  const contentPlansCount = contentPlanningIdeas(keywordIdeas).length;
-  const { current: currentIssues, earlier: earlierIssues } = seoIssueScope(
-    model.data,
-    overview.issues,
-  );
-  const currentIssueIds = new Set(currentIssues.map(seoIssueKey));
-  const isFindingDismissed = (
-    finding: ReturnType<typeof seoOverviewModel>["issues"][number],
-  ) =>
-    finding.findingIds.every((id) =>
-      dismissals.has({
-        kind: "finding",
-        observationId: finding.observationId,
-        targetId: id,
-      }),
-    );
-  const openUnplannedCount = overview.unplanned.filter(
-    (finding) =>
-      currentIssueIds.has(seoIssueKey(finding)) && !isFindingDismissed(finding),
-  ).length;
-  const openEarlierCount = earlierIssues.filter(
-    (finding) => !isFindingDismissed(finding),
-  ).length;
-  const crawlActionItems = seoCrawlActionItems(model.data);
-  const researchActionItems = seoResearchActionItems(
-    model.data,
-    searchResult?.discovery,
-  );
-
   const promotionPlaces = partitionPromotionPlaces(
     model.data.strategy,
     dismissals,
@@ -231,16 +123,8 @@ export function SeoActions({
     {
       id: "fixes",
       label: t("actions.sections.fixes"),
-      count:
-        (hasFirstWave && planMessage ? planMessage.steps.length : 0) +
-        remainingActions.length +
-        evidence.length +
-        openUnplannedCount +
-        openEarlierCount +
-        contentPlansCount +
-        activeSeasonalCount +
-        crawlActionItems.length +
-        researchActionItems.length,
+      // The same count as the Actions tab badge and the queue's All chip without a focus.
+      count: queue.total,
     },
     {
       id: "promotion",
@@ -292,10 +176,7 @@ export function SeoActions({
             >
               <span>{label}</span>
               {count > 0 ? (
-                <span
-                  aria-hidden
-                  className="text-muted-foreground text-xs tabular-nums"
-                >
+                <span className="text-muted-foreground text-xs tabular-nums">
                   {count}
                 </span>
               ) : null}
@@ -307,21 +188,25 @@ export function SeoActions({
       {activeSection === "fixes" ? (
         <SeoActionsUnified
           model={model}
-          overview={overview}
-          planMessage={planMessage}
+          queue={queue}
           reportId={selectedPlan.report?.id}
           activeFocus={activeFocus}
-          remainingActions={remainingActions}
           dismissedActions={dismissedActions}
-          evidence={evidence}
           dismissedEvidence={dismissedEvidence}
-          hasFirstWave={hasFirstWave}
           tracked={tracked}
           searchLoaded={searchLoaded}
-          searchResult={searchResult}
           csv={csv}
-          initialCategory={model.filters.actionsCategory}
+          category={model.filters.category}
+          pageId={model.filters.actionsPage}
+          onCategoryChange={(category) =>
+            void model.setFilters?.({ category }, { history: "replace" })
+          }
+          onPageChange={(actionsPage) =>
+            void model.setFilters?.({ actionsPage }, { history: "replace" })
+          }
           onOpenSiteHealth={handleOpenSiteHealth}
+          promotionCount={promotionPlaces.active.length}
+          onOpenPromotion={() => selectSection("promotion")}
         />
       ) : null}
 

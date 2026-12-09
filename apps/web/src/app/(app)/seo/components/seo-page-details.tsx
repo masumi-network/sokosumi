@@ -1,16 +1,16 @@
 "use client";
 
-import { Bot, ChevronDown } from "lucide-react";
+import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoFold } from "./seo-fold";
 import {
   actionablePageDetails,
   checkName,
@@ -460,157 +460,108 @@ export function SeoPageDetails({
     </>
   );
   const fold = (
-    <details
+    <SeoFold
       open={startOpen ?? false}
-      className={cn(HOLDER_ITEM_CLASS, "group/details text-sm")}
-    >
-      {/* The same shape as an action row: the rail, the name, its counts as marks, and the arrow at the end. */}
-      {/* A grid, not wrappers: a summary holds phrasing content and a heading, so the heading is its own child. */}
-      {/* Without counts the grid has no counts column and no second row of counts on a phone. */}
-      {/* The line under the name says what the fold holds: on a phone it is the last row, under the counts. */}
-      <summary
-        className={cn(
-          "focus-visible:ring-ring grid cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-[calc(var(--radius-lg)-1px)] px-3 py-2.5 hover:bg-accent focus-visible:ring-2 group-open/details:rounded-b-none focus-visible:outline-none [&::-webkit-details-marker]:hidden",
-          counted && "sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
-        )}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "row-span-2 row-start-1 w-1 self-stretch rounded-full forced-colors:bg-[CanvasText]",
-            counted && "max-sm:row-span-3",
-            suggestions ? PAGE_DETAIL_MARK.suggestion : "bg-border",
-          )}
-        />
-        <h3 className="col-start-2 row-start-1 min-w-0 text-sm font-semibold break-words">
-          {t("overview.diagnostics")}
-        </h3>
-        {counted ? (
-          // On a phone the counts are a line of their own under the name.
-          <span className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs max-sm:col-start-2 max-sm:row-start-2 sm:col-start-3 sm:row-start-1">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 rounded-full forced-colors:bg-[CanvasText]",
-                  PAGE_DETAIL_MARK.suggestion,
-                )}
-              />
-              {result("overview.suggestionCount", { count: suggestions })}
-            </span>
+      title={t("overview.diagnostics")}
+      description={result("overview.diagnosticsHelp")}
+      meta={
+        counted ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 rounded-full forced-colors:bg-[CanvasText]",
+                PAGE_DETAIL_MARK.suggestion,
+              )}
+            />
+            {result("overview.suggestionCount", { count: suggestions })}
           </span>
-        ) : null}
-        {/* After the counts, as on a phone, where it is the last row. */}
-        <span
-          className={cn(
-            "text-muted-foreground col-start-2 min-w-0 text-xs break-words",
-            counted
-              ? "max-sm:row-start-3 sm:col-[2/4] sm:row-start-2"
-              : "row-start-2",
-          )}
-        >
-          {result("overview.diagnosticsHelp")}
-        </span>
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            "text-muted-foreground col-start-3 row-start-1 size-4 shrink-0 transition-transform duration-150 ease-out group-open/details:rotate-180 motion-reduce:transition-none",
-            counted && "sm:col-start-4",
-          )}
-        />
-      </summary>
-      <div className="border-border space-y-6 border-t p-4 sm:p-5">
-        {oneCheck ? (
-          // The date of the tests tile, the check's row in the details of its day or its page card links its results.
-          <p className="text-muted-foreground text-xs">
-            {result.rich("overview.fromCheck", {
-              date: () => <SeoDate report value={oneCheckAt} />,
+        ) : null
+      }
+    >
+      {oneCheck ? (
+        // The date of the tests tile, the check's row in the details of its day or its page card links its results.
+        <p className="text-muted-foreground text-xs">
+          {result.rich("overview.fromCheck", {
+            date: () => <SeoDate report value={oneCheckAt} />,
+          })}
+        </p>
+      ) : null}
+      {offTimeline.map((observation) => (
+        <div key={observation.id} className="text-muted-foreground space-y-2">
+          <p>
+            {result("overview.coverageCounts", {
+              checked: observation.coverage.checked,
+              skipped: observation.coverage.skipped,
+              failed: observation.coverage.failed,
             })}
           </p>
-        ) : null}
-        {offTimeline.map((observation) => (
-          <div key={observation.id} className="text-muted-foreground space-y-2">
+          {observation.coverage.modules ? (
             <p>
-              {result("overview.coverageCounts", {
-                checked: observation.coverage.checked,
-                skipped: observation.coverage.skipped,
-                failed: observation.coverage.failed,
+              {result("overview.moduleCoverage", {
+                notRequested: observation.coverage.modules.notRequested,
+                failed: observation.coverage.modules.failed,
               })}
             </p>
-            {observation.coverage.modules ? (
-              <p>
-                {result("overview.moduleCoverage", {
-                  notRequested: observation.coverage.modules.notRequested,
-                  failed: observation.coverage.modules.failed,
-                })}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-3 text-xs">
-              <SeoSource observationId={observation.id} workspace={data}>
-                <SeoDate report value={observation.observedAt} />
-              </SeoSource>
-            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-3 text-xs">
+            <SeoSource observationId={observation.id} workspace={data}>
+              <SeoDate report value={observation.observedAt} />
+            </SeoSource>
           </div>
-        ))}
-        {measures.length ? (
-          <section className="space-y-3">
-            <h4 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-              {t("overview.pageMeasurements")}
-            </h4>
-            <ul className="divide-border divide-y">
-              {measures.map((finding) => (
-                <PageDetail
-                  key={finding.id}
-                  finding={finding}
-                  data={data}
-                  dated={!oneCheck}
-                  showGuidance={guidanceRows.has(finding.id)}
-                  suggested={suggestedRows.has(finding.id)}
-                  offersFix={fixRows.has(finding.id)}
-                  onAsk={askAgent}
-                  onShowRankings={showRankings}
-                  noteHeading="h5"
-                />
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {sources}
-      </div>
-    </details>
+        </div>
+      ))}
+      {measures.length ? (
+        <section className="space-y-3">
+          <h4 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            {t("overview.pageMeasurements")}
+          </h4>
+          <ul className="divide-border divide-y">
+            {measures.map((finding) => (
+              <PageDetail
+                key={finding.id}
+                finding={finding}
+                data={data}
+                dated={!oneCheck}
+                showGuidance={guidanceRows.has(finding.id)}
+                suggested={suggestedRows.has(finding.id)}
+                offersFix={fixRows.has(finding.id)}
+                onAsk={askAgent}
+                onShowRankings={showRankings}
+                noteHeading="h5"
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {sources}
+    </SeoFold>
   );
   return (
     <>
       {notes.length > 0 && (
-        <details
-          className={HOLDER_ITEM_CLASS}
+        <SeoFold
           open={Boolean(startOpen && notes.length <= OPEN_DETAILS_MAX_ACTIONS)}
+          title={result("overview.pageNotes", { count: notes.length })}
         >
-          <SeoFoldSummary className="min-h-11 justify-between px-4 py-2">
-            <h3 className="text-sm font-semibold">
-              {result("overview.pageNotes", { count: notes.length })}
-            </h3>
-          </SeoFoldSummary>
-          <div className="space-y-3 border-t p-4">
-            <ul className="space-y-3">
-              {notes.map((finding) => (
-                <PageDetail
-                  key={finding.id}
-                  finding={finding}
-                  data={data}
-                  dated
-                  showGuidance={guidanceRows.has(finding.id)}
-                  suggested={false}
-                  offersFix={false}
-                  onAsk={askAgent}
-                  onShowRankings={showRankings}
-                  noteHeading="h4"
-                />
-              ))}
-            </ul>
-            {!hasPageDetails && sources}
-          </div>
-        </details>
+          <ul className="space-y-3">
+            {notes.map((finding) => (
+              <PageDetail
+                key={finding.id}
+                finding={finding}
+                data={data}
+                dated
+                showGuidance={guidanceRows.has(finding.id)}
+                suggested={false}
+                offersFix={false}
+                onAsk={askAgent}
+                onShowRankings={showRankings}
+                noteHeading="h4"
+              />
+            ))}
+          </ul>
+          {!hasPageDetails && sources}
+        </SeoFold>
       )}
       {hasPageDetails && fold}
     </>

@@ -1,21 +1,20 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import type {
-  SeoCrawlActionItem,
-  SeoResearchActionItem,
-  SeoSiteHealthJumpTarget,
+import { WORKLIST_RAIL } from "./seo-action-worklist-rows";
+import {
+  type SeoCrawlActionItem,
+  type SeoResearchActionItem,
+  type SeoSiteHealthJumpTarget,
+  seoQueueRowBucket,
 } from "./seo-actions-queue-model";
 import {
-  SEO_ROW_LIST_CLASS,
-  SEO_SEVERITY_MARK_CLASS,
-  SeoPageLink,
+  SEO_ROW_ARROW_CLASS,
+  SEO_ROW_BUTTON_CLASS,
   seoPageName,
   seoSiteUrl,
 } from "./seo-shared";
@@ -39,186 +38,140 @@ function isKnownResearchStage(
 
 const MAX_RESEARCH_URLS = 3;
 
-export interface SeoSiteActionRowsProps {
-  workspace: ProjectSeoWorkspace;
-  crawlItems: SeoCrawlActionItem[];
-  researchItems: SeoResearchActionItem[];
-  onOpenSiteHealth: (target: SeoSiteHealthJumpTarget) => void;
-  embedded?: boolean;
+/** One row that is one button: a severity rail, the title, one short meta line and a chevron to Advanced. */
+function SeoSiteActionRow({
+  rail,
+  title,
+  titleLang,
+  meta,
+  onOpen,
+}: {
+  rail: string;
+  title: string;
+  titleLang?: string;
+  meta: string;
+  onOpen: () => void;
+}) {
+  const ui = useTranslations("App.Seo");
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cn(
+          SEO_ROW_BUTTON_CLASS,
+          "items-stretch px-3 py-2.5 text-sm [overflow-wrap:anywhere]",
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "w-1 shrink-0 rounded-full forced-colors:bg-[CanvasText]",
+            rail,
+          )}
+        />
+        <span className="min-w-0 flex-1 space-y-0.5">
+          <span lang={titleLang} className="block font-medium break-words">
+            {title}
+          </span>
+          <span className="text-muted-foreground block truncate text-xs tabular-nums">
+            {meta}
+          </span>
+        </span>
+        <span className="sr-only">{ui("actions.queue.viewInSiteHealth")}</span>
+        <ChevronRight
+          aria-hidden
+          className={cn(SEO_ROW_ARROW_CLASS, "self-center")}
+        />
+      </button>
+    </li>
+  );
 }
 
-/**
- * Slim unified action rows for Site crawl issues and actionable Audit research items
- * inside Fixes & actions, each linking directly to the relevant section in Site health.
- */
-export function SeoSiteActionRows({
-  workspace,
-  crawlItems,
-  researchItems,
-  onOpenSiteHealth,
-  embedded = false,
-}: SeoSiteActionRowsProps) {
+/** The site address, and the short page names of a few sample URLs with a "+N" for the rest. */
+function useSampleNames(workspace: ProjectSeoWorkspace) {
   const ui = useTranslations("App.Seo");
-  const crawlT = useSeoResultTranslations("App.Seo.siteCrawl");
-  const resultT = useSeoResultTranslations("App.Seo");
-
-  if (!crawlItems.length && !researchItems.length) return null;
-
   const site = seoSiteUrl(workspace);
   const homeLabel = ui("pages.home");
+  return (samples: readonly string[], more: number) => {
+    const names = samples
+      .map((sample) =>
+        URL.canParse(sample) ? seoPageName(sample, site, homeLabel) : sample,
+      )
+      .join(", ");
+    return more > 0 ? `${names} +${more}` : names;
+  };
+}
 
+const metaLine = (parts: (string | number | null | undefined | false)[]) =>
+  parts.filter((part) => part || part === 0).join(" · ");
+
+/** A Site crawl problem in Fixes & actions: the row opens the Crawl sub tab of Advanced. */
+export function SeoCrawlActionRow({
+  workspace,
+  item,
+  onOpenSiteHealth,
+}: {
+  workspace: ProjectSeoWorkspace;
+  item: SeoCrawlActionItem;
+  onOpenSiteHealth: (target: SeoSiteHealthJumpTarget) => void;
+}) {
+  const ui = useTranslations("App.Seo");
+  const crawlT = useSeoResultTranslations("App.Seo.siteCrawl");
+  const sampleNames = useSampleNames(workspace);
+  const remainingCount = Math.max(0, item.total - item.sampleLabels.length);
   return (
-    <ul
-      role="list"
-      data-testid="seo-site-action-rows"
-      aria-label={ui("actions.queue.categories.site")}
-      className={cn(embedded ? "divide-y" : SEO_ROW_LIST_CLASS)}
-    >
-      {crawlItems.map((item) => {
-        const rail =
-          item.severity === "major"
-            ? SEO_SEVERITY_MARK_CLASS.major
-            : SEO_SEVERITY_MARK_CLASS.minor;
-        const remainingCount = Math.max(
-          0,
-          item.total - item.sampleLabels.length,
-        );
+    <SeoSiteActionRow
+      rail={WORKLIST_RAIL[seoQueueRowBucket.crawl(item)]}
+      title={crawlT(`checks.${item.check}`)}
+      titleLang="en"
+      // The order of every row of the list: the pages first, the kind last.
+      meta={metaLine([
+        item.sampleLabels.length > 0 &&
+          sampleNames(item.sampleLabels, remainingCount),
+        ui("actions.promotion.groupPages", { count: item.total }),
+        ui("actions.queue.crawlBadge"),
+      ])}
+      onOpen={() => onOpenSiteHealth(item.target)}
+    />
+  );
+}
 
-        return (
-          <li
-            key={item.id}
-            className="flex items-stretch gap-3 px-3 py-3 text-sm [overflow-wrap:anywhere]"
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "w-1 shrink-0 rounded-full forced-colors:bg-[CanvasText]",
-                rail,
-              )}
-            />
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p lang="en" className="font-medium break-words">
-                    {crawlT(`checks.${item.check}`)}
-                  </p>
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    {item.total}
-                  </span>
-                  <Badge variant="outline" className="text-xs font-normal">
-                    {ui("actions.queue.crawlBadge")}
-                  </Badge>
-                </div>
-                {item.sampleLabels.length > 0 ? (
-                  <div className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                    {item.sampleLabels.map((label) =>
-                      URL.canParse(label) ? (
-                        <SeoPageLink
-                          key={label}
-                          url={label}
-                          site={site}
-                          label={seoPageName(label, site, homeLabel)}
-                          quiet
-                        />
-                      ) : (
-                        <span key={label} className="font-mono text-xs">
-                          {label}
-                        </span>
-                      ),
-                    )}
-                    {remainingCount > 0 ? (
-                      <span className="tabular-nums">+{remainingCount}</span>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="shrink-0 max-sm:min-h-11"
-                onClick={() => onOpenSiteHealth(item.target)}
-              >
-                {ui("actions.queue.viewInSiteHealth")}
-                <ArrowRight aria-hidden className="size-3.5" />
-              </Button>
-            </div>
-          </li>
-        );
-      })}
-
-      {researchItems.map((item) => {
-        const stageLabel = isKnownResearchStage(item.stageName)
-          ? resultT(`summary.stage.${item.stageName}`)
-          : (item.stageName ?? "");
-        const title =
-          item.kind === "search_console_actions"
-            ? (item.title ??
-              ui("actions.queue.searchConsoleAction", { count: item.count }))
-            : ui("actions.queue.partialResearch", { stage: stageLabel });
-        const sampleUrls = item.urls.slice(0, MAX_RESEARCH_URLS);
-
-        return (
-          <li
-            key={item.id}
-            className="flex items-stretch gap-3 px-3 py-3 text-sm [overflow-wrap:anywhere]"
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "w-1 shrink-0 rounded-full forced-colors:bg-[CanvasText]",
-                SEO_SEVERITY_MARK_CLASS.minor,
-              )}
-            />
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-medium break-words">{title}</p>
-                  <Badge variant="outline" className="text-xs font-normal">
-                    {ui("actions.queue.researchBadge")}
-                  </Badge>
-                </div>
-                {item.kind === "search_console_actions" && item.title ? (
-                  <p className="text-muted-foreground text-xs">
-                    {ui("actions.queue.searchConsoleAction", {
-                      count: item.count,
-                    })}
-                  </p>
-                ) : null}
-                {sampleUrls.length > 0 ? (
-                  <div className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                    {sampleUrls.map((url) =>
-                      URL.canParse(url) ? (
-                        <SeoPageLink
-                          key={url}
-                          url={url}
-                          site={site}
-                          label={seoPageName(url, site, homeLabel)}
-                          quiet
-                        />
-                      ) : (
-                        <span key={url} className="font-mono text-xs">
-                          {url}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                ) : null}
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="shrink-0 max-sm:min-h-11"
-                onClick={() => onOpenSiteHealth(item.target)}
-              >
-                {ui("actions.queue.viewInSiteHealth")}
-                <ArrowRight aria-hidden className="size-3.5" />
-              </Button>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+/** An open item of the audit's research in Fixes & actions: the row opens its sub tab of Advanced. */
+export function SeoResearchActionRow({
+  workspace,
+  item,
+  onOpenSiteHealth,
+}: {
+  workspace: ProjectSeoWorkspace;
+  item: SeoResearchActionItem;
+  onOpenSiteHealth: (target: SeoSiteHealthJumpTarget) => void;
+}) {
+  const ui = useTranslations("App.Seo");
+  const resultT = useSeoResultTranslations("App.Seo");
+  const sampleNames = useSampleNames(workspace);
+  const stageLabel = isKnownResearchStage(item.stageName)
+    ? resultT(`summary.stage.${item.stageName}`)
+    : (item.stageName ?? "");
+  const title =
+    item.kind === "search_console_actions"
+      ? (item.title ??
+        ui("actions.queue.searchConsoleAction", { count: item.count }))
+      : ui("actions.queue.partialResearch", { stage: stageLabel });
+  const sampleUrls = item.urls.slice(0, MAX_RESEARCH_URLS);
+  return (
+    <SeoSiteActionRow
+      rail={WORKLIST_RAIL[seoQueueRowBucket.research()]}
+      title={title}
+      meta={metaLine([
+        sampleUrls.length > 0 &&
+          sampleNames(sampleUrls, item.urls.length - sampleUrls.length),
+        item.kind === "search_console_actions" &&
+          item.title &&
+          ui("actions.queue.searchConsoleAction", { count: item.count }),
+        ui("actions.queue.researchBadge"),
+      ])}
+      onOpen={() => onOpenSiteHealth(item.target)}
+    />
   );
 }

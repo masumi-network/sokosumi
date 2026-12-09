@@ -67,6 +67,23 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
     comparison?.sitePriceModel && comparison.sitePriceModel !== "unknown"
       ? PRICE_MODEL_KEY[comparison.sitePriceModel]
       : null;
+  const siteShare = comparison?.rows.find((row) => row.isSite) ?? null;
+  const shareById = new Map(
+    (comparison?.rows ?? [])
+      .filter((row) => !row.isSite)
+      .map((row) => [row.key, row.trafficShare]),
+  );
+  // Biggest share first, so the bars read like the chart they replace. Unmeasured rivals keep their order at the end.
+  const ordered = [...matched].sort(
+    (a, b) =>
+      (shareById.get(b.competitor.id) ?? -1) -
+      (shareById.get(a.competitor.id) ?? -1),
+  );
+  const shareLabel = (share: number) => ({
+    key: "share-of-visits",
+    label: t("competitors.productVisitShare", { share: percent(share) }),
+    tooltip: t("competitors.productMarketShareNote"),
+  });
 
   async function saveToProjectCompetitors(competitor: (typeof raw)[number]) {
     if (!projectId || savingId) return;
@@ -128,74 +145,7 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
         ) : undefined
       }
     >
-      {comparison && comparison.rows.length > 0 ? (
-        <div
-          data-testid="seo-product-market-comparison"
-          className={cn(HOLDER_ITEM_CLASS, "space-y-3 px-4 py-3 text-sm")}
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-foreground text-xs font-medium">
-              {t("competitors.productMarketShareTitle")}
-            </span>
-            {sitePriceModelKey ? (
-              <span className="text-muted-foreground text-xs">
-                {t("competitors.productSitePricing", {
-                  model: t(sitePriceModelKey),
-                })}
-              </span>
-            ) : null}
-          </div>
-          <ul className="space-y-2">
-            {comparison.rows.map((row) => (
-              <li
-                key={row.key}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-xs"
-              >
-                <span
-                  className={
-                    row.isSite
-                      ? "text-foreground font-medium"
-                      : "text-muted-foreground"
-                  }
-                >
-                  <bdi className="break-words">
-                    {row.isSite ? t("competitors.productYourSite") : row.name}
-                  </bdi>
-                </span>
-                <span className="text-muted-foreground text-right tabular-nums">
-                  <span className="text-foreground font-medium">
-                    {percent(row.trafficShare)}
-                  </span>
-                  {" · "}
-                  {t("competitors.productVisitsPerMonth", {
-                    count: format.number(
-                      Math.round(row.estimatedMonthlyVisits),
-                    ),
-                  })}
-                </span>
-                <span
-                  aria-hidden
-                  className="bg-quaternary col-span-2 block h-1 rounded-full"
-                >
-                  <span
-                    className={
-                      row.isSite
-                        ? "bg-foreground block h-1 rounded-full"
-                        : "bg-chart-5 block h-1 rounded-full"
-                    }
-                    style={{
-                      width: `${row.trafficShare > 0 ? Math.max(MIN_SHARE_BAR_PERCENT, row.trafficShare * 100) : 0}%`,
-                    }}
-                  />
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-muted-foreground text-xs">
-            {t("competitors.productMarketShareNote")}
-          </p>
-        </div>
-      ) : sitePriceModelKey ? (
+      {!siteShare && sitePriceModelKey ? (
         <p
           data-testid="seo-product-site-pricing"
           className={cn(
@@ -224,7 +174,43 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
           data-testid="seo-product-competitors-list"
           className={SEO_ROW_LIST_CLASS}
         >
-          {matched.map(
+          {siteShare ? (
+            <li
+              data-testid="seo-product-site-row"
+              className="space-y-2 px-4 py-3"
+            >
+              <div className="space-y-1">
+                <span className="text-foreground text-sm font-medium">
+                  {t("competitors.productYourSite")}
+                </span>
+                <SeoMetaDots
+                  items={[
+                    shareLabel(siteShare.trafficShare),
+                    {
+                      key: "visits",
+                      label: t("competitors.productVisitsPerMonth", {
+                        count: format.number(
+                          Math.round(siteShare.estimatedMonthlyVisits),
+                        ),
+                      }),
+                    },
+                    ...(sitePriceModelKey
+                      ? [
+                          {
+                            key: "pricing",
+                            label: t("competitors.productSitePricing", {
+                              model: t(sitePriceModelKey),
+                            }),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </div>
+              <SeoShareBar share={siteShare.trafficShare} site />
+            </li>
+          ) : null}
+          {ordered.map(
             ({
               competitor,
               host,
@@ -237,11 +223,9 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                 competitor.priceModel && competitor.priceModel !== "unknown"
                   ? PRICE_MODEL_KEY[competitor.priceModel]
                   : null;
-              const metaItems: Array<{
-                key: string;
-                label: string;
-                tooltip?: string;
-              }> = [];
+              const share = shareById.get(competitor.id);
+              const metaItems: SeoMetaItem[] =
+                share === undefined ? [] : [shareLabel(share)];
               if (
                 competitor.estimatedMonthlyVisits !== null &&
                 competitor.estimatedMonthlyVisits !== undefined
@@ -290,191 +274,170 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
                 Boolean(competitor.pricingUrl) ||
                 metaItems.length > 0;
               return (
-                <li
-                  key={competitor.id}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {nameMatchesHost && competitor.websiteUrl ? (
-                        <span className="text-foreground font-medium">
-                          <SeoPageLink
-                            url={competitor.websiteUrl}
-                            label={competitor.name}
+                <li key={competitor.id} className="space-y-2 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {nameMatchesHost && competitor.websiteUrl ? (
+                          <span className="text-foreground font-medium">
+                            <SeoPageLink
+                              url={competitor.websiteUrl}
+                              label={competitor.name}
+                            />
+                          </span>
+                        ) : (
+                          <span className="text-foreground text-sm font-medium">
+                            {competitor.name}
+                          </span>
+                        )}
+                        {bestRank !== null ? (
+                          <SeoRankPill
+                            position={bestRank}
+                            label={t("competitors.bestPositionOf", {
+                              rank: format.number(bestRank),
+                            })}
+                            tooltip={t("tooltips.rankProduct", {
+                              position: format.number(bestRank),
+                            })}
                           />
-                        </span>
-                      ) : (
-                        <span className="text-foreground text-sm font-medium">
-                          {competitor.name}
-                        </span>
-                      )}
-                      {bestRank !== null ? (
-                        <SeoRankPill
-                          position={bestRank}
-                          prefix="#"
-                          tooltip={t("tooltips.rankProduct", {
-                            position: format.number(bestRank),
-                          })}
-                        />
-                      ) : null}
-                      {priceModelKey ? (
-                        <SeoTooltip
-                          content={
-                            competitor.priceQuote
-                              ? t("tooltips.priceModelWithQuote", {
-                                  model: t(priceModelKey),
-                                  quote: competitor.priceQuote,
-                                })
-                              : t("tooltips.priceModel", {
-                                  model: t(priceModelKey),
-                                })
-                          }
-                        >
-                          <Badge
-                            data-slot="badge"
-                            variant="outline"
-                            className="text-xs font-normal"
+                        ) : null}
+                        {priceModelKey ? (
+                          <SeoTooltip
+                            content={
+                              competitor.priceQuote
+                                ? t("tooltips.priceModelWithQuote", {
+                                    model: t(priceModelKey),
+                                    quote: competitor.priceQuote,
+                                  })
+                                : t("tooltips.priceModel", {
+                                    model: t(priceModelKey),
+                                  })
+                            }
                           >
-                            {t(priceModelKey)}
-                          </Badge>
-                        </SeoTooltip>
+                            <Badge
+                              data-slot="badge"
+                              variant="outline"
+                              className="text-xs font-normal"
+                            >
+                              {t(priceModelKey)}
+                            </Badge>
+                          </SeoTooltip>
+                        ) : null}
+                        {competitor.trackedCompetitorId ? (
+                          <SeoTooltip content={t("tooltips.inCompetitors")}>
+                            <Badge
+                              data-slot="badge"
+                              variant="secondary"
+                              className="text-xs font-normal"
+                            >
+                              {t("competitors.productInCompetitors")}
+                            </Badge>
+                          </SeoTooltip>
+                        ) : null}
+                        {competitor.auditStatus === "not_product" ? (
+                          <SeoTooltip content={t("tooltips.notDirectRival")}>
+                            <Badge
+                              data-slot="badge"
+                              variant="outline"
+                              className="text-muted-foreground text-xs font-normal"
+                            >
+                              {t("competitors.productNotDirectRival")}
+                            </Badge>
+                          </SeoTooltip>
+                        ) : competitor.auditStatus === "unchecked" ? (
+                          <SeoTooltip content={t("tooltips.notYetAudited")}>
+                            <Badge
+                              data-slot="badge"
+                              variant="outline"
+                              className="text-muted-foreground text-xs font-normal"
+                            >
+                              {t("competitors.productNotYetAudited")}
+                            </Badge>
+                          </SeoTooltip>
+                        ) : null}
+                      </div>
+                      {showMetaRow ? (
+                        <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                          {showWebsiteSublink && competitor.websiteUrl ? (
+                            <SeoPageLink
+                              url={competitor.websiteUrl}
+                              label={host ?? competitor.websiteUrl}
+                              quiet
+                            />
+                          ) : !competitor.websiteUrl ? (
+                            <span>{t("competitors.productNoWebsite")}</span>
+                          ) : null}
+                          {competitor.pricingUrl ? (
+                            <SeoPageLink
+                              url={competitor.pricingUrl}
+                              label={t("competitors.productPricing")}
+                              quiet
+                            />
+                          ) : null}
+                          <SeoMetaDots items={metaItems} />
+                        </div>
                       ) : null}
-                      {competitor.trackedCompetitorId ? (
-                        <SeoTooltip content={t("tooltips.inCompetitors")}>
+                      {competitor.priceQuote ? (
+                        <p className="text-muted-foreground line-clamp-1 text-xs">
+                          {competitor.priceQuote}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {canSaveToProject ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={savingId !== null}
+                          onClick={() => {
+                            void saveToProjectCompetitors(competitor);
+                          }}
+                        >
+                          <BookmarkPlus className="size-3.5" aria-hidden />
+                          {t("competitors.productSaveToCompetitors")}
+                        </Button>
+                      ) : null}
+                      {trackedInSeo ? (
+                        <SeoTooltip content={t("tooltips.trackedInSeo")}>
                           <Badge
                             data-slot="badge"
                             variant="secondary"
-                            className="text-xs font-normal"
+                            className="gap-1 text-xs font-normal"
                           >
-                            {t("competitors.productInCompetitors")}
+                            <Check className="size-3" aria-hidden />
+                            {t("competitors.productTrackedInSeo")}
                           </Badge>
                         </SeoTooltip>
-                      ) : null}
-                      {competitor.auditStatus === "not_product" ? (
-                        <SeoTooltip content={t("tooltips.notDirectRival")}>
-                          <Badge
-                            data-slot="badge"
-                            variant="outline"
-                            className="text-muted-foreground text-xs font-normal"
-                          >
-                            {t("competitors.productNotDirectRival")}
-                          </Badge>
-                        </SeoTooltip>
-                      ) : competitor.auditStatus === "unchecked" ? (
-                        <SeoTooltip content={t("tooltips.notYetAudited")}>
-                          <Badge
-                            data-slot="badge"
-                            variant="outline"
-                            className="text-muted-foreground text-xs font-normal"
-                          >
-                            {t("competitors.productNotYetAudited")}
-                          </Badge>
-                        </SeoTooltip>
+                      ) : competitor.websiteUrl &&
+                        canEdit &&
+                        competitor.auditStatus !== "not_product" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={model.pending}
+                          onClick={() => {
+                            if (!competitor.websiteUrl) return;
+                            void model.execute({
+                              kind: "save_competitor",
+                              body: {
+                                url: competitor.websiteUrl,
+                                confirmed: true,
+                                ...(existingVersion !== null
+                                  ? { expectedVersion: existingVersion }
+                                  : {}),
+                              },
+                            });
+                          }}
+                        >
+                          <Plus className="size-3.5" aria-hidden />
+                          {t("competitors.productTrackInSeo")}
+                        </Button>
                       ) : null}
                     </div>
-                    {showMetaRow ? (
-                      <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-                        {showWebsiteSublink && competitor.websiteUrl ? (
-                          <SeoPageLink
-                            url={competitor.websiteUrl}
-                            label={host ?? competitor.websiteUrl}
-                            quiet
-                          />
-                        ) : !competitor.websiteUrl ? (
-                          <span>{t("competitors.productNoWebsite")}</span>
-                        ) : null}
-                        {competitor.pricingUrl ? (
-                          <SeoPageLink
-                            url={competitor.pricingUrl}
-                            label={t("competitors.productPricing")}
-                            quiet
-                          />
-                        ) : null}
-                        {metaItems.length > 0 ? (
-                          <span className="inline-flex flex-wrap items-center gap-x-1.5 tabular-nums">
-                            {metaItems.map((item, index) => (
-                              <Fragment key={item.key}>
-                                {index > 0 ? (
-                                  <span aria-hidden className="select-none">
-                                    ·
-                                  </span>
-                                ) : null}
-                                <SeoTooltip content={item.tooltip}>
-                                  <span
-                                    className={
-                                      item.tooltip
-                                        ? "cursor-default"
-                                        : undefined
-                                    }
-                                  >
-                                    {item.label}
-                                  </span>
-                                </SeoTooltip>
-                              </Fragment>
-                            ))}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {competitor.priceQuote ? (
-                      <p className="text-muted-foreground line-clamp-1 text-xs">
-                        {competitor.priceQuote}
-                      </p>
-                    ) : null}
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {canSaveToProject ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={savingId !== null}
-                        onClick={() => {
-                          void saveToProjectCompetitors(competitor);
-                        }}
-                      >
-                        <BookmarkPlus className="size-3.5" aria-hidden />
-                        {t("competitors.productSaveToCompetitors")}
-                      </Button>
-                    ) : null}
-                    {trackedInSeo ? (
-                      <SeoTooltip content={t("tooltips.trackedInSeo")}>
-                        <Badge
-                          data-slot="badge"
-                          variant="secondary"
-                          className="gap-1 text-xs font-normal"
-                        >
-                          <Check className="size-3" aria-hidden />
-                          {t("competitors.productTrackedInSeo")}
-                        </Badge>
-                      </SeoTooltip>
-                    ) : competitor.websiteUrl &&
-                      canEdit &&
-                      competitor.auditStatus !== "not_product" ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={model.pending}
-                        onClick={() => {
-                          if (!competitor.websiteUrl) return;
-                          void model.execute({
-                            kind: "save_competitor",
-                            body: {
-                              url: competitor.websiteUrl,
-                              confirmed: true,
-                              ...(existingVersion !== null
-                                ? { expectedVersion: existingVersion }
-                                : {}),
-                            },
-                          });
-                        }}
-                      >
-                        <Plus className="size-3.5" aria-hidden />
-                        {t("competitors.productTrackInSeo")}
-                      </Button>
-                    ) : null}
-                  </div>
+                  {share === undefined ? null : <SeoShareBar share={share} />}
                 </li>
               );
             },
@@ -500,5 +463,45 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
         </div>
       )}
     </SeoSection>
+  );
+}
+
+type SeoMetaItem = { key: string; label: string; tooltip?: string };
+
+function SeoMetaDots({ items }: { items: readonly SeoMetaItem[] }) {
+  if (!items.length) return null;
+  return (
+    <span className="text-muted-foreground inline-flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums">
+      {items.map((item, index) => (
+        <Fragment key={item.key}>
+          {index > 0 ? (
+            <span aria-hidden className="select-none">
+              ·
+            </span>
+          ) : null}
+          <SeoTooltip content={item.tooltip}>
+            <span className={item.tooltip ? "cursor-default" : undefined}>
+              {item.label}
+            </span>
+          </SeoTooltip>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+function SeoShareBar({ share, site }: { share: number; site?: boolean }) {
+  return (
+    <span aria-hidden className="bg-quaternary block h-1 rounded-full">
+      <span
+        className={cn(
+          "block h-1 rounded-full",
+          site ? "bg-foreground" : "bg-chart-5",
+        )}
+        style={{
+          width: `${share > 0 ? Math.max(MIN_SHARE_BAR_PERCENT, share * 100) : 0}%`,
+        }}
+      />
+    </span>
   );
 }

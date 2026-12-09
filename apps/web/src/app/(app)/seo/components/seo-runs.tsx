@@ -1,10 +1,8 @@
 "use client";
 
-import { CalendarRange, CircleAlert, Loader2 } from "lucide-react";
-import Link from "next/link";
+import { CalendarRange, ChevronDown } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
-import { taskHref } from "@/app/tasks/utils/task-href";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -16,12 +14,19 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { SeoReportFiles } from "./seo-report-files";
-import { SEO_TASK_LINK_CLASS, SeoRunBatchAlertLine } from "./seo-run-batch";
+import { SeoRunBatchAlertLine } from "./seo-run-batch";
 import { SeoRunCalendar } from "./seo-run-calendar";
-import { SeoRunDayDialog, SeoRunDayHover } from "./seo-run-day";
-import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
-import { SeoRunSelectedBar } from "./seo-run-selected-bar";
+import { SeoRunDayDialog } from "./seo-run-day";
+import {
+  seoRunActionChange,
+  seoRunDiffOf,
+  seoStopCheckId,
+} from "./seo-run-diff-model";
+import {
+  SeoRunSelectedBar,
+  type SeoRunSummaryPart,
+} from "./seo-run-selected-bar";
+import { SeoRunsLine } from "./seo-runs-line";
 import {
   type SeoRunBatch,
   seoNextScheduledCheck,
@@ -36,38 +41,35 @@ import {
 } from "./seo-runs-model";
 import { seoRunProgress } from "./seo-setup-model";
 import { seoStops } from "./seo-timeline-model";
-import type { SeoReportFileProps } from "./use-seo-report-files";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const MINUTE_MS = 60_000;
 /** The key of the stop that holds every event the page has. */
 const WHOLE = "whole";
-/** One stop of the timeline. The line runs through the middle of its dot, 16 px from the top. */
-const STOP_CLASS =
-  "relative flex min-w-28 flex-1 self-stretch flex-col items-center text-center";
-const LINE_CLASS = "absolute top-4 h-0 border-t";
-/** A day of the line: muted, bright while pressed. Clicking selects directly without an intermediate popup. */
-const STOP_BUTTON_CLASS =
-  "group text-muted-foreground hover:text-foreground hover:bg-card-background aria-pressed:bg-card-background aria-pressed:text-foreground focus-visible:ring-ring press relative flex min-h-18 w-full max-w-28 flex-1 flex-col items-center justify-start rounded-md border border-transparent px-3 py-2.5 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-border aria-pressed:font-medium aria-pressed:shadow-xs";
 
 /**
- * The checks of the site over the tabs, in a compact card of their own: title, "Other dates" calendar, reports, and
- * run control on one header line; a single white card holding the timeline (with per-stop counts and direct 1-click
- * selection) plus a 1-line selected-check summary bar with View details and Open report actions. Standing alerts
- * appear below only for multi-site running, late, failed/partial, or needs-attention batches.
+ * The checks of the site over the tabs, in a compact card of their own: title, "Other dates" calendar and run
+ * control on one header line; a single white card holding the timeline (with per-stop counts and direct 1-click
+ * selection) plus a 1-line selected-check summary bar with View details. Closed, the card is one line: the summary
+ * of the check in view and the Timeline control that opens the timeline in place. Standing
+ * alerts appear below only for multi-site running, late, failed/partial, or needs-attention batches.
  */
 export function SeoRuns({
   model,
   shown,
+  startCompact,
   runButton,
-  versions,
+  notice,
 }: {
   model: SeoWorkspaceModel;
   /** The workspace decides once whether the line shows: it holds the date filter then. */
   shown: boolean;
+  /** The card opens as one line. Only the reader's Timeline toggle changes it after that, also across tabs. */
+  startCompact: boolean;
   /** The run of the page; none on the Agent tab while its setup card leads. */
   runButton?: ReactNode;
-  versions: SeoReportFileProps["versions"];
+  /** Why the run is off: the last line of the card, next to the run it explains. */
+  notice?: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
@@ -95,6 +97,9 @@ export function SeoRuns({
     setDetailsOpen(true);
   };
   const [previewDay, setPreviewDay] = useState<string | null>(null);
+  // Kept while the reader moves between tabs: the card stays as they left it.
+  const [timelineOpen, setTimelineOpen] = useState(!startCompact);
+  const lineShown = shown && timelineOpen;
   const rangeTrigger = useRef<HTMLButtonElement>(null);
   function changePreview(day: string, open: boolean) {
     setPreviewDay((current) => (open ? day : current === day ? null : current));
@@ -127,10 +132,14 @@ export function SeoRuns({
   const titleId = useId();
   const next = shown ? seoNextScheduledCheck(model.data.monitors, now) : null;
   // On a phone the line scrolls sideways: its right end starts in view, with the newest day.
-  useScrollToEnd(line, `${days.length}:${running}:${next !== null}`, {
-    axis: "horizontal",
-    enabled: days.length > 0,
-  });
+  useScrollToEnd(
+    line,
+    `${days.length}:${running}:${next !== null}:${lineShown}`,
+    {
+      axis: "horizontal",
+      enabled: days.length > 0 && lineShown,
+    },
+  );
   // A picked older day comes into view; a pick already in view does not move the line.
   useScrollChildIntoViewX(
     line,
@@ -142,11 +151,6 @@ export function SeoRuns({
         : null,
     pickedDay,
   );
-  const showReports =
-    versions.length > 0 ||
-    (model.updating &&
-      (model.data.observations.some((row) => row.sourceTaskId) ||
-        model.data.analyses.some((row) => row.taskId)));
   const inView = days.find((entry) => entry.selected);
   const batches = seoRunBatches(model.data, now);
   // A request of focus pages is one entry: its day says so where one of its checks failed.
@@ -159,7 +163,7 @@ export function SeoRuns({
     to: model.filters.to,
   });
   const inlineAlerts = seoRunInlineAlerts(batchesInView);
-  if (!shown && !runButton && !showReports && !inlineAlerts.length) return null;
+  if (!shown && !runButton && !notice && !inlineAlerts.length) return null;
   const dayOf = (at: Date, formatter = format) =>
     // The day of the filter: a run late in the evening west of UTC is on the next day.
     formatter.dateTime(at, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -250,35 +254,57 @@ export function SeoRuns({
       {t("runs.latest")}
     </button>
   );
-  const selectedSummaryParts: string[] = [];
-  const formatDelta = (delta: number | undefined) => {
-    if (!delta) return null;
-    return delta > 0
-      ? t("runs.deltaNew", { count: delta })
-      : t("runs.deltaFixed", { count: Math.abs(delta) });
+  // A net change in the count, against the stop before it. Two checks that cannot be compared (another market, other
+  // pages) have no change to show: the details would say "Not comparable" next to it.
+  const deltaOf = (day: string) => {
+    const change = deltas[day];
+    if (!change) return null;
+    if (
+      seoRunDiffOf(model.data, checkOf(day) ?? undefined)?.comparable === false
+    )
+      return null;
+    return t("runs.deltaSince", {
+      change: change.delta,
+      day: dayOf(utcDay(change.since)),
+    });
   };
+  // What the stop of the day says, and what only the summary line says. With the timeline in view the line does
+  // not repeat the stop.
+  const stopParts: string[] = [];
+  // A part marked wideOnly leaves the one line of a phone: three rows of summary would push the tabs down. View
+  // details still says it.
+  const extraParts: SeoRunSummaryPart[] = [];
   if (inView && !ranged && !model.invalidDates) {
-    const selectedDeltaLabel = formatDelta(deltas[inView.day]);
+    const selectedDeltaLabel = deltaOf(inView.day);
+    // A check that cannot be compared with the one before says why, where its change would stand.
+    const inViewDiff = seoRunDiffOf(
+      model.data,
+      checkOf(inView.day) ?? undefined,
+    );
+    if (inViewDiff?.comparable === false)
+      extraParts.push({
+        text: t("runs.notComparable", { reason: inViewDiff.reason ?? "other" }),
+        wideOnly: true,
+      });
     if (inView.actions !== null) {
-      selectedSummaryParts.push(
-        t("runs.actionsToFixLong", { count: inView.actions }),
-      );
-      if (selectedDeltaLabel) selectedSummaryParts.push(selectedDeltaLabel);
+      stopParts.push(t("runs.recommendations", { count: inView.actions }));
+      if (selectedDeltaLabel) stopParts.push(selectedDeltaLabel);
       if (inView.issues !== null && inView.issues > 0) {
-        selectedSummaryParts.push(
-          t("runs.ruleIssues", { count: inView.issues }),
-        );
+        extraParts.push({
+          text: t("runs.ruleIssues", { count: inView.issues }),
+          wideOnly: true,
+        });
       }
     } else if (inView.pageCheckOnly && inView.issues !== null) {
-      selectedSummaryParts.push(
+      stopParts.push(
         inView.issues === 0
           ? t("runs.pageCheckClean")
           : t("runs.pageCheckIssues", { count: inView.issues }),
       );
-      if (selectedDeltaLabel) selectedSummaryParts.push(selectedDeltaLabel);
+      if (selectedDeltaLabel) stopParts.push(selectedDeltaLabel);
     } else if (inView.issues !== null) {
-      selectedSummaryParts.push(t("runs.ruleIssues", { count: inView.issues }));
-      if (selectedDeltaLabel) selectedSummaryParts.push(selectedDeltaLabel);
+      stopParts.push(t("runs.ruleIssues", { count: inView.issues }));
+      if (selectedDeltaLabel) stopParts.push(selectedDeltaLabel);
     }
     if (
       !inView.pageCheckOnly &&
@@ -295,20 +321,55 @@ export function SeoRuns({
       ]
         .filter(Boolean)
         .join(" · ");
-      selectedSummaryParts.push(pageCheckText);
+      extraParts.push({ text: pageCheckText });
     }
   }
+  const selectedBar = (inline: boolean) => (
+    <SeoRunSelectedBar
+      className={inline ? "contents" : undefined}
+      model={model}
+      inView={inView}
+      ranged={ranged}
+      picked={picked}
+      stopShown={!inline}
+      latest={latest}
+      rangeText={rangeText}
+      rangeLabel={rangeOf(report, reportFormat)}
+      wholeKey={WHOLE}
+      detailsStop={detailsStop}
+      hasDetails={hasDetails}
+      previewDay={previewDay}
+      detailsOpen={detailsOpen}
+      rangeTrigger={rangeTrigger}
+      selectedSummaryParts={
+        inline
+          ? [...stopParts.map((text) => ({ text })), ...extraParts]
+          : // Under the open timeline the bar has room: every part stays on every width.
+            extraParts.map(({ text }) => ({ text }))
+      }
+      dayOf={dayOf}
+      stopNodes={(day) => stopOf(day).nodes}
+      onChangePreview={changePreview}
+      onOpenDetails={(day, trigger) => {
+        returnTo.current = trigger;
+        openDetails(day);
+      }}
+      t={t}
+    />
+  );
+  // The one line of the card on every tab but Agent: the summary of the check in view, the timeline closed.
+  const oneLine = shown && !lineShown;
   return (
-    // Compact Variant A Checks block: title + Other dates + Reports + Run on one header row,
+    // Compact Variant A Checks block: title + Other dates + Run on one header row,
     // a single bordered white card holding the rich inline timeline + 1-line selected-check bar,
     // and an inline alert strip ONLY when a batch needs attention, runs multi-site, or failed before any stop.
     <section
       className={cn(HOLDER_CLASS, "flex min-w-0 flex-wrap items-center gap-2")}
     >
-      {/* Under the audit name, the h2 of the page. */}
-      <h3 id={titleId} className="px-2 py-1 text-sm font-semibold">
+      {/* Under the audit name, the h1 of the page. */}
+      <h2 id={titleId} className="px-2 py-1 text-sm font-semibold">
         {t("runs.label")}
-      </h3>
+      </h2>
       {/* The date controls form one group, the run apart from it; the group adds no box of its own. */}
       <div
         role={shown ? "group" : undefined}
@@ -316,6 +377,24 @@ export function SeoRuns({
         className="contents"
       >
         {shown ? (
+          <button
+            type="button"
+            aria-expanded={timelineOpen}
+            onClick={() => setTimelineOpen((open) => !open)}
+            className="text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:ring-ring hit-area inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs transition-colors outline-none focus-visible:ring-2"
+          >
+            {t("runs.timeline")}
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                "size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                timelineOpen && "rotate-180",
+              )}
+            />
+          </button>
+        ) : null}
+        {/* On the one line the Timeline toggle is the one way to pick a check; the calendar comes with the timeline. */}
+        {lineShown ? (
           <SeoRunCalendar
             model={model}
             checkDays={checkDays}
@@ -331,19 +410,19 @@ export function SeoRuns({
             </button>
           </SeoRunCalendar>
         ) : null}
-        {showReports || runButton ? (
-          <div className="ms-auto flex flex-wrap items-center gap-1">
-            {showReports ? (
-              <SeoReportFiles
-                key={model.viewerKey}
-                versions={versions}
-                model={model}
-              />
-            ) : null}
+        {/* Its summary and View details stand in the header line, between the dates and the run. */}
+        {oneLine ? selectedBar(true) : null}
+        {runButton ? (
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-1",
+              !oneLine && "ms-auto",
+            )}
+          >
             {runButton}
           </div>
         ) : null}
-        {shown ? (
+        {lineShown ? (
           <div
             className={cn(
               HOLDER_ITEM_CLASS,
@@ -351,334 +430,78 @@ export function SeoRuns({
             )}
           >
             <div className="px-2 py-1">
-              <ol
-                ref={line}
-                role="list"
-                // On a phone the line scrolls sideways in itself, without a scroll track. The days come in from the oldest.
-                className="app-scrollbar stagger scroll-edge-x -mx-1 -mb-1 flex min-w-0 flex-1 overflow-x-auto p-1 text-sm max-sm:supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "ArrowLeft" &&
-                    event.key !== "ArrowRight" &&
-                    event.key !== "Home" &&
-                    event.key !== "End"
-                  ) {
-                    return;
-                  }
-                  const buttons = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      "li button[aria-pressed]",
-                    ),
-                  );
-                  const currentButton =
-                    event.target instanceof Element
-                      ? event.target.closest<HTMLButtonElement>(
-                          "button[aria-pressed]",
-                        )
-                      : null;
-                  const currentIndex = currentButton
-                    ? buttons.indexOf(currentButton)
-                    : -1;
-                  if (currentIndex === -1 || buttons.length < 2) return;
-                  event.preventDefault();
-                  const nextIndex =
-                    event.key === "ArrowLeft"
-                      ? Math.max(0, currentIndex - 1)
-                      : event.key === "ArrowRight"
-                        ? Math.min(buttons.length - 1, currentIndex + 1)
-                        : event.key === "Home"
-                          ? 0
-                          : buttons.length - 1;
-                  buttons[nextIndex]?.focus();
+              <SeoRunsLine
+                model={model}
+                line={line}
+                newestRef={newestRef}
+                stops={stops}
+                countDays={countDays}
+                deltaOf={deltaOf}
+                actionChangeOf={(day) =>
+                  seoRunActionChange(
+                    seoRunDiffOf(model.data, checkOf(day) ?? undefined),
+                  )
+                }
+                partialDays={partialDays}
+                batches={batches}
+                progress={progress}
+                next={next}
+                queuedPagesCount={queuedPagesCount}
+                ranged={ranged}
+                detailsOpen={detailsOpen}
+                dayOf={(at) => dayOf(at)}
+                stopNodes={(day) => stopOf(day).nodes}
+                comparesAt={comparesAt}
+                onOpenDetails={(day, trigger) => {
+                  returnTo.current = trigger;
+                  openDetails(day);
                 }}
-              >
-                {stops.map((entry, index) => {
-                  const deltaLabel = formatDelta(deltas[entry.day]);
-                  const showMetric = countDays.has(entry.day);
-                  const stopMetricLabel = !showMetric
-                    ? null
-                    : entry.actions !== null
-                      ? t("runs.actionsToFix", { count: entry.actions })
-                      : entry.pageCheckOnly && entry.issues !== null
-                        ? entry.issues === 0
-                          ? t("runs.pageCheckClean")
-                          : t("runs.pageCheckIssues", { count: entry.issues })
-                        : entry.issues !== null
-                          ? t("runs.ruleIssues", {
-                              count: entry.issues,
-                            })
-                          : null;
-                  return (
-                    <li key={entry.day} className={STOP_CLASS}>
-                      {index > 0 ? (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            LINE_CLASS,
-                            "border-border right-1/2 left-0",
-                          )}
-                        />
-                      ) : null}
-                      {/* The line runs on to a later day, or dashed to the check in flight or the next scheduled one: those
-                      are not done. */}
-                      {index < stops.length - 1 || running || next ? (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            LINE_CLASS,
-                            "border-border right-0 left-1/2",
-                            index === stops.length - 1 && "border-dashed",
-                          )}
-                        />
-                      ) : null}
-                      <SeoRunDayHover
-                        workspace={model.data}
-                        day={dayOf(entry.at)}
-                        nodes={stopOf(entry.day).nodes}
-                        issues={entry.issues}
-                        actions={entry.actions}
-                        pageCheckOnly={entry.pageCheckOnly}
-                        hasComparison={comparesAt(entry.day)}
-                        pinned={false}
-                        allowHover={!detailsOpen}
-                        directSelect
-                        previewLabel={t("runs.previewOf", {
-                          day: dayOf(entry.at),
-                        })}
-                        onPinnedChange={() => {}}
-                        onSelectDay={
-                          entry.selected && !ranged
-                            ? undefined
-                            : () =>
-                                void model.setFilters({
-                                  from: null,
-                                  to: entry.newest ? null : entry.day,
-                                })
-                        }
-                        selectLabel={t("runs.showDay", {
-                          day: dayOf(entry.at),
-                        })}
-                        onDetails={() => {
-                          returnTo.current =
-                            line.current
-                              ?.querySelector(`time[datetime="${entry.day}"]`)
-                              ?.closest("button") ?? null;
-                          openDetails(entry.day);
-                        }}
-                      >
-                        <button
-                          ref={entry.newest ? newestRef : undefined}
-                          type="button"
-                          aria-pressed={entry.selected}
-                          className={STOP_BUTTON_CLASS}
-                          onClick={(event) => {
-                            if (entry.selected && !ranged) {
-                              if (
-                                stopOf(entry.day).nodes.length > 0 ||
-                                comparesAt(entry.day) ||
-                                batches.some((batch) =>
-                                  batch.days.includes(entry.day),
-                                )
-                              ) {
-                                returnTo.current = event.currentTarget;
-                                openDetails(entry.day);
-                              }
-                              return;
-                            }
-                            void model.setFilters({
-                              from: null,
-                              to: entry.newest ? null : entry.day,
-                            });
-                          }}
-                        >
-                          <span
-                            aria-hidden
-                            className={cn(
-                              // The ring in the page colour cuts the line around the dot.
-                              "ring-background group-hover:ring-card-background group-aria-pressed:ring-card-background mb-1 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
-                              entry.selected || entry.inRange
-                                ? "bg-foreground"
-                                : "bg-muted-foreground group-hover:bg-foreground",
-                            )}
-                          />
-                          <time
-                            dateTime={entry.day}
-                            className="whitespace-nowrap"
-                          >
-                            {dayOf(entry.at)}
-                          </time>
-                          {entry.inRange ? (
-                            <span className="sr-only">{t("runs.inRange")}</span>
-                          ) : null}
-                          {stopMetricLabel ? (
-                            <span className="text-muted-foreground group-aria-pressed:text-foreground text-xs font-normal tabular-nums">
-                              {stopMetricLabel}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground text-xs font-normal">
-                              {t("runs.stopKind", { kind: entry.kind })}
-                            </span>
-                          )}
-                          {stopMetricLabel && deltaLabel ? (
-                            <span className="text-muted-foreground text-2xs font-normal tabular-nums">
-                              {deltaLabel}
-                            </span>
-                          ) : null}
-                          {entry.scheduled ? (
-                            <span className="text-muted-foreground text-xs font-normal">
-                              {t("runs.scheduled")}
-                            </span>
-                          ) : null}
-                          {partialDays.has(entry.day) ? (
-                            <span className="text-muted-foreground text-xs font-normal">
-                              {t("runs.batch.partial")}
-                            </span>
-                          ) : null}
-                        </button>
-                      </SeoRunDayHover>
-                    </li>
-                  );
-                })}
-                {progress ? (
-                  <li className={STOP_CLASS}>
-                    {stops.length ? (
-                      // Dashed: the run is not done.
-                      <span
-                        aria-hidden
-                        className={cn(
-                          LINE_CLASS,
-                          "border-border right-1/2 left-0 border-dashed",
-                        )}
-                      />
-                    ) : null}
-                    {next ? (
-                      <span
-                        aria-hidden
-                        className={cn(
-                          LINE_CLASS,
-                          "border-border right-0 left-1/2 border-dashed",
-                        )}
-                      />
-                    ) : null}
-                    <span
-                      className={cn(
-                        "relative flex min-h-18 flex-1 flex-col items-center justify-start border border-transparent px-3 py-2.5",
-                        progress.queued && "text-muted-foreground",
-                      )}
-                    >
-                      {progress.needsAttention ? (
-                        // The Task waits for its owner: no spinner, because nothing moves until the owner answers.
-                        // Yellow is a fill under a dark glyph: as text on white it does not show.
-                        <CircleAlert
-                          aria-hidden
-                          className="bg-semantic-warning text-semantic-warning-foreground -mt-[3px] mb-[1px] size-4 rounded-full"
-                        />
-                      ) : progress.queued ? (
-                        // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
-                        <span
-                          aria-hidden
-                          className="border-muted-foreground bg-background ring-background mb-1 size-2.5 rounded-full border border-dashed ring-4"
-                        />
-                      ) : (
-                        <Loader2
-                          aria-hidden
-                          className="bg-background -mt-[3px] mb-[1px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
-                        />
-                      )}
-                      {progress.needsAttention
-                        ? t("setup.checkAttentionBadge")
-                        : progress.queued
-                          ? t("runs.queued")
-                          : t("runs.running")}
-                      {progress.needsAttention && progress.taskId ? (
-                        <Link
-                          href={taskHref({
-                            id: progress.taskId,
-                            identifier: null,
-                            name: "",
-                          })}
-                          className={cn(SEO_TASK_LINK_CLASS, "text-xs")}
-                        >
-                          {t("openTask")}
-                        </Link>
-                      ) : null}
-                      {progress.minutesLeft || progress.late ? (
-                        <span className="text-muted-foreground text-xs">
-                          {progress.minutesLeft
-                            ? t("runs.left", { minutes: progress.minutesLeft })
-                            : t("runs.late")}
-                        </span>
-                      ) : queuedPagesCount > 0 ? (
-                        <span className="text-muted-foreground text-xs">
-                          {t("runs.queuedSummary", { pages: queuedPagesCount })}
-                        </span>
-                      ) : null}
-                    </span>
-                  </li>
-                ) : null}
-                {next ? (
-                  // The next check a schedule starts: an open dot at the dashed end, not a day to pick.
-                  <li className={STOP_CLASS}>
-                    <span
-                      aria-hidden
-                      className={cn(
-                        LINE_CLASS,
-                        "border-border right-1/2 left-0 border-dashed",
-                      )}
-                    />
-                    <span className="text-muted-foreground relative flex min-h-18 flex-1 flex-col items-center justify-start border border-transparent px-3 py-2.5">
-                      <span
-                        aria-hidden
-                        className="border-muted-foreground bg-background ring-background mb-1 size-2.5 rounded-full border ring-4"
-                      />
-                      {/* The UTC day, as on every stop: a local day could read as the day of the newest check. */}
-                      <time dateTime={next.toISOString().slice(0, 10)}>
-                        {dayOf(next)}
-                      </time>
-                      <span className="text-xs">{t("runs.next")}</span>
-                    </span>
-                  </li>
-                ) : null}
-              </ol>
+                t={t}
+              />
             </div>
-            <SeoRunSelectedBar
-              model={model}
-              inView={inView}
-              ranged={ranged}
-              picked={picked}
-              latest={latest}
-              rangeText={rangeText}
-              rangeLabel={rangeOf(report, reportFormat)}
-              wholeKey={WHOLE}
-              detailsStop={detailsStop}
-              hasDetails={hasDetails}
-              previewDay={previewDay}
-              detailsOpen={detailsOpen}
-              rangeTrigger={rangeTrigger}
-              selectedSummaryParts={selectedSummaryParts}
-              dayOf={dayOf}
-              stopNodes={(day) => stopOf(day).nodes}
-              onChangePreview={changePreview}
-              onOpenDetails={(day, trigger) => {
-                returnTo.current = trigger;
-                openDetails(day);
-              }}
-              t={t}
-            />
+            {selectedBar(false)}
           </div>
         ) : null}
       </div>
+      {/* On the closed one line the notice waits for the open timeline: it is setup, not news, and on a
+          phone it would take three more rows on every tab. Screen readers keep it, with its id for the run's
+          description. */}
+      {notice ? (
+        <div
+          className={cn(
+            "text-muted-foreground basis-full px-2 text-xs",
+            oneLine && "sr-only",
+          )}
+        >
+          {notice}
+        </div>
+      ) : null}
       {/* Inline status/alert strip ONLY for batches that need attention, run multi-site, or failed before any stop. */}
-      {inlineAlerts.map((batch) => (
-        <SeoRunBatchAlertLine
-          key={`${model.viewerKey}:${batch.id}`}
-          batch={batch}
-          onDetails={(trigger) => {
-            returnTo.current = trigger;
-            openBatchDetails(batch);
-          }}
-        />
-      ))}
+      {/* One outlined list for every alert, so two alerts share one width; the start time tells two of them apart, also on one day. */}
+      {inlineAlerts.length ? (
+        <div
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "divide-border basis-full divide-y overflow-hidden",
+          )}
+        >
+          {inlineAlerts.map((batch) => (
+            <SeoRunBatchAlertLine
+              key={`${model.viewerKey}:${batch.id}`}
+              batch={batch}
+              day={
+                inlineAlerts.length > 1
+                  ? reportFormat.dateTime(batch.startedAt, "dateTime")
+                  : undefined
+              }
+              onDetails={(trigger) => {
+                returnTo.current = trigger;
+                openBatchDetails(batch);
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
       <SeoRunDayDialog
         workspace={model.data}
         open={detailsOpen}

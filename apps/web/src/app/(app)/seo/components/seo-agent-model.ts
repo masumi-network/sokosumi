@@ -20,7 +20,7 @@ type Action = ProjectSeoWorkspace["actions"][number];
 export type SeoAgentStep =
   | { kind: "action"; action: Action }
   | { kind: "strategy"; count: number; places: boolean }
-  | { kind: "refresh"; reason: "stale" | "no_queries" }
+  | { kind: "refresh"; reason: "no_queries" }
   | { kind: "connect"; provider: "ga4" | "search_console" }
   | { kind: "competitors"; available: boolean };
 
@@ -66,11 +66,9 @@ export function seoAgentBrief(workspace: ProjectSeoWorkspace, now: Date) {
     reviewDismissals.has,
   );
   if (strategyRows.count) steps.push({ kind: "strategy", ...strategyRows });
-  if (refresh && (staleSearch || !workspace.searchQueries))
-    steps.push({
-      kind: "refresh",
-      reason: staleSearch ? "stale" : "no_queries",
-    });
+  // Old saved figures refresh on their own (autoRefresh below): only missing query rows are a step to tell.
+  if (refresh && !workspace.searchQueries)
+    steps.push({ kind: "refresh", reason: "no_queries" });
   // One Google step at a time: Search Console first, Google Analytics after its statistics are saved.
   const needsSearch = canSync && !searchSaved;
   if (needsSearch) steps.push({ kind: "connect", provider: "search_console" });

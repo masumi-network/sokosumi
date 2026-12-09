@@ -3,7 +3,7 @@
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -25,9 +25,14 @@ import {
 } from "./seo-label-line";
 import {
   type SeoPlace,
+  type SeoPlaceEase,
   seoPlaces,
   seoStrategyReview,
 } from "./seo-places-model";
+import {
+  seoCommonEase,
+  seoPromotionGroups,
+} from "./seo-promotion-places-model";
 import {
   type SeoReviewDismissals,
   type SeoReviewTarget,
@@ -106,6 +111,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
     );
   const focusAction =
     leadAction?.title && !leadAlreadyListed ? leadAction : null;
+  const commonEase = seoCommonEase(active);
   const selected = active.find(({ place }) => place.key === selectedKey);
   if (selectedKey && !selected) setSelectedKey(null);
 
@@ -127,32 +133,21 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
   return (
     <SeoSection
       title={t("actions.promotion.title")}
-      description={t("actions.promotion.description")}
-    >
-      {focusAction ? (
-        <div
-          data-testid="seo-promotion-strategy-focus"
-          className={cn(
-            HOLDER_ITEM_CLASS,
-            "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm",
-          )}
-        >
-          <span className="text-muted-foreground text-xs font-medium">
-            {t("actions.promotion.strategyNextStep")}
-          </span>
-          <span lang="en" className="font-medium break-words">
+      // The plan's lead step for these places says what to do with them: it is the line under the title, not a card.
+      description={
+        focusAction ? (
+          <span
+            data-testid="seo-promotion-strategy-focus"
+            lang="en"
+            className="break-words"
+          >
             {focusAction.title}
           </span>
-          {focusAction.expectedEffect ? (
-            <span
-              lang="en"
-              className="text-muted-foreground text-xs break-words"
-            >
-              {focusAction.expectedEffect}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+        ) : (
+          t("actions.promotion.description")
+        )
+      }
+    >
       {showFilter ? (
         <div className="flex px-2">
           <fieldset
@@ -197,13 +192,47 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
           aria-label={t("actions.promotion.title")}
           className={SEO_ROW_LIST_CLASS}
         >
-          {visible.map(({ place }) => (
-            <PromotionPlaceRow
-              key={place.key}
-              place={place}
-              onOpen={() => setSelectedKey(place.key)}
-            />
-          ))}
+          {seoPromotionGroups(visible).map((group) => {
+            const rows = group.map(({ place }) => (
+              <PromotionPlaceRow
+                key={place.key}
+                place={place}
+                commonEase={commonEase}
+                onOpen={() => setSelectedKey(place.key)}
+              />
+            ));
+            const [first] = group;
+            if (!first || group.length === 1) return rows;
+            // One site named more than once: one row that opens to its pages. It has the shape of a place row
+            // (title, then a quiet line), so it never reads as a heading over the rows after it.
+            const titles = new Set(
+              group.map(({ place }) => promotionPlaceTitle(place, result)),
+            );
+            return (
+              <li key={`site:${first.place.key}`}>
+                <details>
+                  <SeoFoldSummary className="hover:bg-senary gap-3 rounded-none px-4 py-3 [&>svg]:text-muted-foreground">
+                    <span className="min-w-0 flex-1 space-y-1">
+                      <span
+                        lang="en"
+                        className="block text-sm font-medium break-words"
+                      >
+                        {titles.size === 1 ? [...titles][0] : first.place.name}
+                      </span>
+                      <span className="text-muted-foreground block text-xs tabular-nums">
+                        {t("actions.promotion.groupPages", {
+                          count: group.length,
+                        })}
+                      </span>
+                    </span>
+                  </SeoFoldSummary>
+                  <ul role="list" className="border-border divide-y border-t">
+                    {rows}
+                  </ul>
+                </details>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
 
@@ -281,7 +310,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
               startOpen
               page={selected.place.page}
               meta={[
-                result(`strategy.links.ease.${selected.place.ease}`),
+                t("actions.promotion.effort", { ease: selected.place.ease }),
                 selected.place.reads &&
                   t("actions.promotion.seenInReads", selected.place.reads),
               ]
@@ -298,14 +327,16 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
 
 function PromotionPlaceRow({
   place,
+  commonEase,
   onOpen,
 }: {
   place: SeoPlace;
+  /** The ease most places share: the row names its own ease only when it differs. */
+  commonEase: SeoPlaceEase | null;
   onOpen: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
-  const titleId = useId();
   const title = promotionPlaceTitle(place, result);
   const placeUrl = place.action.place?.url ?? place.targetUrl;
 
@@ -314,29 +345,20 @@ function PromotionPlaceRow({
       data-promotion-place={place.targetUrl === null ? "community" : "listing"}
       className={cn(
         HOLDER_ITEM_HOVER_CLASS,
-        "group/row relative flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:flex-nowrap",
+        "group/row relative flex items-center justify-between gap-3 px-4 py-3",
       )}
     >
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            id={titleId}
             onClick={onOpen}
             className="focus-visible:ring-ring rounded-sm text-start text-sm font-medium break-words after:absolute after:inset-0 focus-visible:ring-2 focus-visible:outline-none"
           >
             <span lang="en">{title}</span>
           </button>
-          <Badge
-            variant={place.ease === "easy" ? "secondary" : "outline"}
-            lang="en"
-          >
-            {result(`strategy.links.ease.${place.ease}`)}
-          </Badge>
           {place.action.draft ? (
-            <Badge variant="secondary">
-              {t("actions.promotion.draftReady")}
-            </Badge>
+            <Badge variant="outline">{t("actions.promotion.draftReady")}</Badge>
           ) : null}
         </div>
         <SeoMetaLine
@@ -357,6 +379,12 @@ function PromotionPlaceRow({
               ),
             ],
             [
+              "effort",
+              place.ease !== commonEase
+                ? t("actions.promotion.effort", { ease: place.ease })
+                : null,
+            ],
+            [
               "reads",
               place.reads ? (
                 <span className="tabular-nums">
@@ -367,17 +395,7 @@ function PromotionPlaceRow({
           ]}
         />
       </div>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        aria-describedby={titleId}
-        className="text-muted-foreground hover:text-foreground relative z-10 shrink-0 max-sm:min-h-10"
-        onClick={onOpen}
-      >
-        {t("actions.promotion.viewAction")}
-        <ChevronRight aria-hidden className={SEO_ROW_ARROW_CLASS} />
-      </Button>
+      <ChevronRight aria-hidden className={SEO_ROW_ARROW_CLASS} />
     </li>
   );
 }
@@ -442,9 +460,9 @@ function DismissedPromotionRow({
               <span>{t("actions.dismissed.chip")}</span>
             </SeoTooltip>
           </span>
-          <span lang="en" className={SEO_LABEL_ITEM_CLASS}>
+          <span className={SEO_LABEL_ITEM_CLASS}>
             <SeoLabelDot />
-            {result(`strategy.links.ease.${place.ease}`)}
+            {t("actions.promotion.effort", { ease: place.ease })}
           </span>
         </span>
       </span>

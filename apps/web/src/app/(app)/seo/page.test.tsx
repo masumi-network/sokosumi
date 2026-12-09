@@ -364,7 +364,7 @@ describe("native SEO audit entry", () => {
       screen.getByRole("tab", { name: german.App.Seo.tabs.actions }),
     );
     expect(screen.getByText("Pièces détachées")).toBeVisible();
-    await user.click(screen.getByText(german.App.Seo.actions.queue.details));
+    await user.click(screen.getByText("Pièces détachées"));
     expect(
       screen.getByText(
         /Outline the reader’s question behind “Pièces détachées”/,
@@ -385,6 +385,10 @@ describe("native SEO audit entry", () => {
     );
     await show({ auditId: SEO_TEST_AUDIT, projectId: SEO_TEST_PROJECT });
     expect(screen.getByRole("heading", { name: "Launch pages" })).toBeVisible();
+    // The audit name is the page's one h1: the shell adds no second.
+    expect(
+      screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent),
+    ).toEqual(["Launch pages"]);
     expect(m.coworkers).not.toHaveBeenCalled();
   });
 

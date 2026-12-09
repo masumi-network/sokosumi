@@ -1,33 +1,37 @@
 "use client";
 
+import { Play } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { cn } from "@/lib/utils";
+import { useQueryState } from "nuqs";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
+import {
+  type SeoAdvancedView,
+  seoAdvanced,
+  seoAdvancedViewParam,
+} from "./seo-advanced-model";
 import { SeoArticleDates } from "./seo-article-dates";
-import { seoArticleHistory } from "./seo-article-dates-model";
-import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { SeoAuditResearch } from "./seo-audit-research";
 import { SeoIndexStatus } from "./seo-index-status";
-import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPageDetails } from "./seo-page-details";
 import { SeoPages } from "./seo-pages";
-import { SeoEmpty, SeoFoldSummary } from "./seo-shared";
+import { SeoEmpty } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
-import { seoSiteCrawlView } from "./seo-site-crawl-model";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
 import { SeoSiteSpeed } from "./seo-site-speed";
-import { seoSpeedOutsideTable } from "./seo-speed-model";
-import { SeoStrategicPlanning } from "./seo-strategic-planning";
-import { lastAuditResearch } from "./seo-summary-model";
+import {
+  SeoStrategicPlanning,
+  seoBriefPriorities,
+} from "./seo-strategic-planning";
 import { SeoSummaryTiles } from "./seo-summary-tiles";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * Top-level Site health & diagnostics tab: Site speed, Site crawl, tracked Pages, Page details,
- * and collapsed Advanced & diagnostics (Audit research, Check details, Article dates, brief priorities).
- * Failing speed/crawl/research items also surface directly inside Actions so owners never miss them.
+ * The Advanced tab (URL value `health`): the full diagnostics for expert readers, one sub tab per subject:
+ * Crawl, Speed, Indexing, Pages and Content. Failing speed, crawl and research items also surface inside
+ * Actions as rows that open their sub tab here, so owners never miss them.
  */
 export function SeoSiteHealthTab({
   model,
@@ -37,175 +41,155 @@ export function SeoSiteHealthTab({
 }: {
   model: SeoWorkspaceModel;
   openPage?: (pageId: string) => void;
-  /** Optional anchor jump requested from Actions (e.g. "View in Site health"). */
+  /** The sub tab a row of Actions opens ("View in Advanced"); the tab scrolls into view. */
   jumpTarget?: SeoSiteHealthJumpTarget | null;
   onJumpHandled?: () => void;
 }) {
   const t = useTranslations("App.Seo");
-  const overview = seoOverviewModel(model.data);
-  const searchResult = currentDiscoveryResult(model.data);
-  const [advancedOpen, setAdvancedOpen] = useState(jumpTarget === "advanced");
-  const [consumedJump, setConsumedJump] =
-    useState<SeoSiteHealthJumpTarget | null>(null);
-  if (jumpTarget === "advanced" && consumedJump !== "advanced") {
-    setAdvancedOpen(true);
-    setConsumedJump("advanced");
-  } else if (jumpTarget !== "advanced" && consumedJump !== null) {
-    setConsumedJump(null);
+  const [choice, setChoice] = useQueryState(
+    "advancedView",
+    seoAdvancedViewParam,
+  );
+  // The brief ranks pages too: a page with a priority and no open action shows it only here.
+  const { views, overview, discovery } = seoAdvanced(
+    model.data,
+    seoBriefPriorities(model).length > 0,
+  );
+  const [first] = views;
+  const wanted = jumpTarget ?? choice;
+  // A link to a sub tab whose section has no data now opens the first sub tab with data.
+  const view = wanted && views.includes(wanted) ? wanted : first;
+  const urlValue = (next: SeoAdvancedView) => (next === first ? null : next);
+
+  function bindJumpAnchor(node: HTMLElement | null) {
+    if (!node || !jumpTarget) return;
+    onJumpHandled?.();
+    // The URL keeps the sub tab of the jump, so it stays open once the jump is done. Replace: the jump already
+    // pushed its tab, and one Back returns to Actions.
+    if (view && choice !== urlValue(view))
+      void setChoice(urlValue(view), { history: "replace" });
+    requestAnimationFrame(() => {
+      node.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
-  function bindHealthAnchor(target: SeoSiteHealthJumpTarget) {
-    return (node: HTMLElement | null) => {
-      if (!node || jumpTarget !== target) return;
-      onJumpHandled?.();
-      requestAnimationFrame(() => {
-        node.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    };
+  if (!view) {
+    return (
+      <SeoEmpty
+        title={t("health.empty")}
+        body={t(
+          model.data.availableActions.canRequestAnalysis
+            ? "health.emptyBody"
+            : "health.emptyBodyOff",
+        )}
+      >
+        {model.data.availableActions.canRequestAnalysis ? (
+          <Button variant="outline" onClick={() => model.setDialog("analysis")}>
+            <Play />
+            {t("runAnalysis")}
+          </Button>
+        ) : null}
+      </SeoEmpty>
+    );
   }
 
-  const articleHistory = seoArticleHistory(model.data);
-  const hasArticleDates =
-    articleHistory.groups.size > 0 || articleHistory.singles.length > 0;
-  const auditResearch = lastAuditResearch(model.data);
-  const fullObservation = model.data.observations.find(
-    (row) => row.kind === "audit_full",
-  );
-  const extraSpeed = seoSpeedOutsideTable(
-    fullObservation?.pageSpeed,
-    model.data.siteSpeed?.observationId === fullObservation?.id
-      ? model.data.siteSpeed
-      : null,
-  );
-  const hasCheckDetails = Boolean(
-    model.data.observations.length > 0 ||
-      model.data.indexStatus?.pages.length ||
-      model.data.indexTriage?.assessments.length,
-  );
-  const discoveryItems = searchResult?.discovery
-    ? searchResult.discovery.actions.length +
-      searchResult.discovery.changes.length
-    : 0;
-  const hasResearch = Boolean(
-    auditResearch?.checklistBreakdown?.research?.length ||
-      extraSpeed?.length ||
-      model.data.siteEvidence ||
-      discoveryItems > 0,
-  );
-  const hasBriefPriorities = Boolean(
-    !model.filters.from &&
-      !model.filters.to &&
-      model.brief?.data?.priorities?.some(
-        (priority) =>
-          model.data.scope.pageIds.includes(priority.pageId) &&
-          (!model.filters.pageId || priority.pageId === model.filters.pageId),
-      ),
-  );
-  const hasAdvancedDiagnostics = Boolean(
-    hasResearch || hasCheckDetails || hasArticleDates || hasBriefPriorities,
-  );
-
-  const hasSiteSpeed = Boolean(
-    model.data.siteSpeed &&
-      (model.data.siteSpeed.rows.length > 0 ||
-        model.data.siteSpeed.notChecked?.count),
-  );
-  const hasSiteCrawl = model.data.observations.some((row) =>
-    Boolean(seoSiteCrawlView(row.siteCrawl)),
-  );
-  const [onlyPage] = model.data.pages;
-  const hasPagesCard = !(
-    model.data.pages.length === 1 &&
-    model.data.scope.pageIds[0] === onlyPage.id &&
-    onlyPage.relationship === "primary" &&
-    (!onlyPage.label || onlyPage.label === onlyPage.url) &&
-    !(model.data.scope.from || model.data.scope.to)
-  );
-  const hasHealthContent = Boolean(
-    hasSiteSpeed ||
-      hasSiteCrawl ||
-      hasPagesCard ||
-      overview.diagnostics.length > 0 ||
-      hasAdvancedDiagnostics,
-  );
-
-  return (
-    <div className="space-y-5">
-      {hasHealthContent ? (
-        <p className="text-muted-foreground px-1 text-sm">
-          {t("health.intro")}
-        </p>
-      ) : null}
-      <div
-        ref={bindHealthAnchor("speed")}
-        id="seo-site-speed"
-        className="scroll-mt-20 empty:hidden"
-      >
-        <SeoSiteSpeed workspace={model.data} />
-      </div>
-      <div
-        ref={bindHealthAnchor("crawl")}
-        id="seo-site-crawl"
-        className="scroll-mt-20 empty:hidden"
-      >
+  const sections: Record<SeoAdvancedView, ReactNode> = {
+    crawl: (
+      <>
         <SeoSiteCrawl
           workspace={model.data}
           openPage={openPage}
           action={<SeoCrawlNextButton model={model} />}
         />
-      </div>
-      <SeoPages model={model} />
-      <SeoPageDetails model={model} overview={overview} />
-      {hasAdvancedDiagnostics ? (
-        <details
-          ref={bindHealthAnchor("advanced")}
-          id="seo-advanced-diagnostics"
-          data-testid="seo-advanced-diagnostics"
-          open={advancedOpen}
-          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
-          className={cn(HOLDER_ITEM_CLASS, "scroll-mt-20")}
-        >
-          <SeoFoldSummary className="min-h-12 justify-between gap-3 px-4 py-2.5 text-sm">
-            <span className="min-w-0 space-y-0.5 text-start">
-              <span className="block font-semibold">
-                {t("actions.advanced.title")}
-              </span>
-              <span className="text-muted-foreground block text-xs font-normal">
-                {t("actions.advanced.description")}
-              </span>
-            </span>
-          </SeoFoldSummary>
-          <div className="min-w-0 space-y-5 border-t p-3 sm:p-4">
-            {hasResearch ? (
-              <SeoAuditResearch
-                workspace={model.data}
-                discovery={searchResult?.discovery}
-              />
-            ) : null}
-            {hasCheckDetails ? (
-              <div className="space-y-5">
-                <SeoSummaryTiles
-                  workspace={model.data}
-                  filters={model.filters}
-                />
-                <SeoIndexStatus workspace={model.data} />
-              </div>
-            ) : null}
-            <SeoArticleDates workspace={model.data} />
-            <SeoStrategicPlanning model={model} prioritiesOnly />
-          </div>
-        </details>
-      ) : null}
-      {!hasHealthContent ? (
-        <SeoEmpty
-          title={t("actions.empty")}
-          body={t(
-            model.data.availableActions.canRequestAnalysis
-              ? "actions.emptyBody"
-              : "actions.emptyBodyOff",
-          )}
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["site"]}
         />
-      ) : null}
+      </>
+    ),
+    // Experts read the whole table, also when every page passes.
+    speed: (
+      <>
+        <SeoSiteSpeed workspace={model.data} />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["speed"]}
+        />
+      </>
+    ),
+    indexing: (
+      <>
+        <SeoIndexStatus workspace={model.data} />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["console"]}
+        />
+      </>
+    ),
+    // The tests tile dates the last check over the list of pages.
+    pages: (
+      <>
+        <SeoSummaryTiles workspace={model.data} filters={model.filters} />
+        <SeoPages model={model} />
+        <SeoStrategicPlanning model={model} prioritiesOnly />
+        <SeoPageDetails model={model} overview={overview} />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["checks"]}
+        />
+      </>
+    ),
+    content: <SeoArticleDates workspace={model.data} />,
+  };
+  const labels: Record<SeoAdvancedView, string> = {
+    crawl: t("health.views.crawl"),
+    speed: t("health.views.speed"),
+    indexing: t("health.views.indexing"),
+    pages: t("health.views.pages"),
+    content: t("health.views.content"),
+  };
+
+  return (
+    <div
+      ref={bindJumpAnchor}
+      id="seo-advanced"
+      data-testid="seo-advanced"
+      className="scroll-mt-20"
+    >
+      {views.length < 2 ? (
+        <div className="space-y-5">{sections[view]}</div>
+      ) : (
+        // Selecting writes the URL, so arrow keys only move focus and Enter or Space selects.
+        <Tabs
+          value={view}
+          onValueChange={(next) =>
+            void setChoice(urlValue(next as SeoAdvancedView))
+          }
+          activationMode="manual"
+          className="gap-4"
+        >
+          <TabsList
+            aria-label={t("health.views.label")}
+            // Five tabs pass a phone's width: the row scrolls on its own, never the page.
+            className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+          >
+            {views.map((item) => (
+              <TabsTrigger key={item} value={item} className="flex-none px-3">
+                {labels[item]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {views.map((item) => (
+            <TabsContent key={item} value={item} className="space-y-5">
+              {sections[item]}
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
     </div>
   );
 }

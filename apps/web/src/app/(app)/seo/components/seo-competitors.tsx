@@ -579,17 +579,6 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
               })}
             </TableBody>
           </Table>
-          {shown.rank && (
-            <details className="border-t px-4 text-xs">
-              <SeoFoldSummary className="text-muted-foreground py-3">
-                {t("competitors.about")}
-              </SeoFoldSummary>
-              {/* Under the rows, on every width: a hint on the column head reaches no phone and no keyboard. */}
-              <p className="text-muted-foreground pb-3">
-                {t("competitors.rankHint")}
-              </p>
-            </details>
-          )}
           {(paidOff && (!shown.rank || !shown.backlinks)) || hidden.length ? (
             // Missing numbers say why: paid data off, or not measured yet.
             <p className="text-muted-foreground border-t px-4 py-2 text-xs">
@@ -634,13 +623,18 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       {platforms.length ? (
         // In the results, but no rival: closed, grouped by domain so repeat YouTube/forum URLs stay scannable.
         <details className={cn(HOLDER_ITEM_CLASS, "px-4 py-2 text-sm")}>
-          <SeoFoldSummary className="py-1 font-medium">
-            {t("competitors.platforms", { count: platforms.length })}
+          {/* The help shows while closed: next to "Show N more competitors" the count alone read as more of the same. */}
+          <SeoFoldSummary className="gap-3 py-1">
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">
+                {t("competitors.platforms", { count: platforms.length })}
+              </span>
+              <span className="text-muted-foreground block text-xs">
+                {t("competitors.platformsHelp")}
+              </span>
+            </span>
           </SeoFoldSummary>
-          <div className="mt-2 space-y-2 border-t pt-2.5 pb-1">
-            <p className="text-muted-foreground text-xs">
-              {t("competitors.platformsHelp")}
-            </p>
+          <div className="mt-2 border-t pt-2.5 pb-1">
             <ul className="divide-y rounded-md border">
               {[...platforms]
                 .sort((a, b) => b.pages.length - a.pages.length)

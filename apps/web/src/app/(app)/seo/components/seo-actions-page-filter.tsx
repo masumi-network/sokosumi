@@ -2,88 +2,74 @@
 
 import { useTranslations } from "next-intl";
 import {
-  SEGMENTED_CONTROL_CLASS_NAME,
-  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-} from "@/components/ui/segmented-control-classes";
-import { cn } from "@/lib/utils";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { SeoPageFilterOption } from "./seo-actions-queue-model";
+
+const ALL_PAGES = "all";
 
 export interface SeoActionsPageFilterProps {
   options: SeoPageFilterOption[];
   totalCount: number;
-  selectedPageUrl: string | null;
-  onSelect: (pageUrl: string | null) => void;
-  /** Optional inline row label when embedded inside the unified queue filter bar. */
-  label?: string;
+  /** The id of the selected page, or null for all pages. */
+  selectedPageId: string | null;
+  onSelect: (pageId: string | null) => void;
 }
 
-/** Compact horizontal per-page filter pills inside the unified Fixes & actions filter toolbar. */
+/** One page Select at the end of the Category row of the Fixes & actions queue. */
 export function SeoActionsPageFilter({
   options,
   totalCount,
-  selectedPageUrl,
+  selectedPageId,
   onSelect,
-  label,
 }: SeoActionsPageFilterProps) {
   const t = useTranslations("App.Seo");
   if (!options.length) return null;
 
   return (
-    <div
-      data-testid="seo-actions-page-filter"
-      className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5"
-    >
-      {label ? (
-        <span className="text-muted-foreground shrink-0 text-xs font-medium sm:w-16">
-          {label}
-        </span>
-      ) : null}
-      <fieldset
-        className={cn(
-          SEGMENTED_CONTROL_CLASS_NAME,
-          "scroll-edge-x min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
-        )}
+    <div data-testid="seo-actions-page-filter" className="shrink-0">
+      <Select
+        value={selectedPageId ?? ALL_PAGES}
+        onValueChange={(value) => onSelect(value === ALL_PAGES ? null : value)}
       >
-        <legend className="sr-only">
-          {t("actions.queue.pageFilterLabel")}
-        </legend>
-        <button
-          type="button"
-          aria-pressed={selectedPageUrl === null}
-          data-state={selectedPageUrl === null ? "on" : "off"}
-          className={cn(
-            SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-            "flex-none max-sm:h-10",
-          )}
-          onClick={() => onSelect(null)}
+        <SelectTrigger
+          size="sm"
+          aria-label={t("actions.queue.pageFilterLabel")}
+          className="bg-card-background border-border h-8 max-w-60 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none max-sm:h-10 max-sm:w-full max-sm:max-w-none"
         >
-          <span>{t("actions.queue.allPages")}</span>
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {totalCount}
-          </span>
-        </button>
-        {options.map((option) => {
-          const active = selectedPageUrl === option.url;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={active}
-              data-state={active ? "on" : "off"}
-              className={cn(
-                SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "flex-none max-sm:h-10",
-              )}
-              onClick={() => onSelect(active ? null : option.url)}
-            >
-              <span>{option.label}</span>
-              <span className="text-muted-foreground text-xs tabular-nums">
+          {/* Only the page name: a bare count beside "All pages" reads as a number of pages. */}
+          <SelectValue>
+            {selectedPageId === null ? (
+              t("actions.queue.allPages")
+            ) : (
+              <bdi className="truncate">
+                {options.find((option) => option.id === selectedPageId)
+                  ?.label ?? t("actions.queue.allPages")}
+              </bdi>
+            )}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_PAGES}>
+            {t("actions.queue.allPages")}
+            <span className="text-muted-foreground tabular-nums">
+              {totalCount}
+            </span>
+          </SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option.id} value={option.id}>
+              <bdi className="truncate">{option.label}</bdi>
+              <span className="text-muted-foreground tabular-nums">
                 {option.count}
               </span>
-            </button>
-          );
-        })}
-      </fieldset>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

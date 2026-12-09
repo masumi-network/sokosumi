@@ -7,6 +7,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { type SeoTab, seoTab } from "@/app/seo/seo-query";
+import { SEO_UNIFIED_QUEUE_CATEGORIES } from "./seo-actions-queue-model";
 import { SEO_KEYWORD_STATUS_FILTERS } from "./seo-keyword-sort";
 import { SEO_PLAN_LEVERS } from "./seo-plan-message-model";
 import {
@@ -38,14 +39,23 @@ const parseAsSeoActionSection = createParser<
   serialize: (section) => section,
 });
 
-/** Clears workspace filters back to the default Agent setup screen without adding a history trap. */
-export const SEO_SETUP_RESET_FILTERS = {
-  tab: "agent" as const,
-  from: null,
-  to: null,
-  pageId: null,
-  scopeId: null,
-  channel: null,
+export const SEO_FILTER_RESETS = {
+  /** Clears workspace filters back to the default Agent setup screen without adding a history trap. */
+  setup: {
+    tab: "agent" as const,
+    from: null,
+    to: null,
+    pageId: null,
+    scopeId: null,
+    channel: null,
+  },
+  /** Opens Actions on its whole queue: a deep link shows its row, so no focus, category or page may hide it. */
+  actions: {
+    tab: "actions" as const,
+    focus: null,
+    category: null,
+    actionsPage: null,
+  },
 };
 
 /**
@@ -64,6 +74,9 @@ export function useSeoFilters(onLeaveActions: () => void) {
       searchType: parseAsStringLiteral(SEO_SEARCH_TYPES),
       focus: parseAsStringLiteral(SEO_PLAN_LEVERS),
       actions: parseAsSeoActionSection,
+      // The Fixes & actions queue's Category chip and page Select. The queue reads them only on Actions.
+      category: parseAsStringLiteral(SEO_UNIFIED_QUEUE_CATEGORIES),
+      actionsPage: parseAsString,
       rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
       keywords: parseAsStringLiteral(SEO_KEYWORD_SECTIONS),
       competitors: parseAsStringLiteral(SEO_COMPETITOR_SECTIONS),
@@ -83,6 +96,8 @@ export function useSeoFilters(onLeaveActions: () => void) {
       ? "competitors"
       : urlFilters.tab;
   const legacyContentActions = urlFilters.actions === "content";
+  const resolvedCategory =
+    urlFilters.category ?? (legacyContentActions ? "content" : null);
   const resolvedActions: SeoActionSection | null =
     urlFilters.actions === "content"
       ? "fixes"
@@ -103,20 +118,24 @@ export function useSeoFilters(onLeaveActions: () => void) {
       : urlFilters.rankings === "competitors"
         ? "product"
         : null);
-  // Traffic controls live only on Traffic; focus lives only on Actions. Section params clear on tab leave below.
+  // Traffic controls live only on Traffic; focus lives only on Actions. Traffic params clear on tab leave below.
+  // The Actions, Keywords and Competitors sub-tabs, category, page and keyword status stay in the URL on another tab,
+  // so a trip back finds them again.
   const filters = {
     ...urlFilters,
     tab: resolvedTab,
     keywords: resolvedTab === "keywords" ? resolvedKeywords : null,
+    keywordStatus: resolvedTab === "keywords" ? urlFilters.keywordStatus : null,
     competitors: resolvedTab === "competitors" ? resolvedCompetitors : null,
     searchType: resolvedTab === "traffic" ? urlFilters.searchType : null,
     channel: resolvedTab === "traffic" ? urlFilters.channel : null,
     focus: resolvedTab === "actions" ? urlFilters.focus : null,
     actions: resolvedTab === "actions" ? resolvedActions : null,
-    actionsCategory:
-      resolvedTab === "actions" && legacyContentActions
-        ? ("content" as const)
+    category:
+      resolvedTab === "actions" && resolvedCategory !== "all"
+        ? resolvedCategory
         : null,
+    actionsPage: resolvedTab === "actions" ? urlFilters.actionsPage : null,
   };
   const setFilters: typeof setUrlFilters = (values, options) => {
     if (
@@ -126,25 +145,40 @@ export function useSeoFilters(onLeaveActions: () => void) {
     ) {
       onLeaveActions();
     }
-    const nextValues =
-      typeof values !== "function" && values?.tab
+    // A legacy Content link opens the queue on its Content category.
+    const mapped =
+      typeof values !== "function" && values?.actions === "content"
         ? {
             ...values,
-            ...(values.tab !== "traffic"
-              ? { searchType: null, channel: null }
-              : {}),
-            ...(values.tab !== "actions"
-              ? { focus: null, actions: null }
-              : values.actions === undefined && urlFilters.actions === "health"
-                ? { actions: null }
-                : {}),
-            ...(values.tab !== "keywords"
-              ? { keywords: null, keywordStatus: null }
-              : {}),
-            ...(values.tab !== "competitors" ? { competitors: null } : {}),
-            ...(values.rankings === undefined ? { rankings: null } : {}),
+            actions: "fixes" as const,
+            category: "content" as const,
+            actionsPage: null,
           }
         : values;
+    const nextValues =
+      typeof mapped !== "function" && mapped?.tab
+        ? {
+            ...mapped,
+            ...(mapped.tab !== "traffic"
+              ? { searchType: null, channel: null }
+              : {}),
+            // Focus stays in the URL like category and page, so a trip to Site health and back keeps it. Old section values go.
+            ...(mapped.actions === undefined &&
+            (urlFilters.actions === "health" ||
+              urlFilters.actions === "content")
+              ? {
+                  actions: null,
+                  ...(urlFilters.actions === "content" &&
+                  mapped.category === undefined
+                    ? { category: "content" as const }
+                    : {}),
+                }
+              : {}),
+            // The Keywords and Competitors sub-tabs and the keyword status stay in the URL too, as focus does:
+            // the filters above read them only on their own tab.
+            ...(mapped.rankings === undefined ? { rankings: null } : {}),
+          }
+        : mapped;
     return setUrlFilters(nextValues, options);
   };
   const query = new URLSearchParams();

@@ -6,12 +6,16 @@ import { seoIssueKey } from "@sokosumi/utils";
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
+import {
+  SEO_LABEL_ITEM_CLASS,
+  SEO_LABEL_LINE_CLASS,
+  SeoLabelDot,
+} from "./seo-label-line";
 import {
   checkName,
   seoCheckedAt,
@@ -94,47 +98,76 @@ export function SeoFindingRow({
               )}
             />
           ) : null}
-          <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          {/* One shape for every row of the Actions list: the title, then one quiet line of labels under it,
+              and the chevron centred at the right. */}
+          <span className="min-w-0 flex-1 space-y-0.5 self-center">
             {/* Plain wrap, as an action title: balanced lines ended the first line at half the row. */}
             <h3 className="font-medium text-wrap break-words">
-              {/* The same words start every row: they are quiet, the name of the check is the bright part. */}
-              {result.rich("overview.failedCheck", {
-                name: checkName(finding.title),
-                prefix: quietPrefix,
-              })}
+              {/* The same words start every row: they are quiet, the name of the check is the bright part.
+                  In the Actions list the rail and the severity already say it is an issue, so the name stands alone. */}
+              {rail ? (
+                <span lang="en">{checkName(finding.title)}</span>
+              ) : (
+                result.rich("overview.failedCheck", {
+                  name: checkName(finding.title),
+                  prefix: quietPrefix,
+                })
+              )}
             </h3>
-            {/* On a phone the impact label is the row's last line: beside the title it broke the title
-                into three lines. The open row has it under its page link there, so the lines keep the
-                order of the closed row: title, page, impact. */}
-            <span className="flex flex-wrap items-center gap-1.5 max-sm:col-start-1 max-sm:row-start-3 max-sm:group-open:hidden">
-              {badgeLabel ? (
-                <Badge variant="outline" className="text-xs font-normal">
-                  {badgeLabel}
-                </Badge>
-              ) : null}
-              <SeoSeverity severity={finding.severity} />
-            </span>
-            <ChevronDown
-              aria-hidden
-              className="text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
-            />
-            <span className="text-muted-foreground col-span-2 text-xs [overflow-wrap:anywhere] max-sm:truncate sm:col-span-3">
-              {/* Both devices is the usual case and says nothing; one device does. */}
-              {finding.devices.length === 1
-                ? result(`analysis.${finding.devices[0]}`)
-                : null}
-              {/* The open row has the link to the page. */}
-              <span className="group-open:hidden">
-                {finding.devices.length === 1 ? " · " : null}
-                {seoPageLabel(data, affectedUrl) ??
-                  seoPageName(
-                    affectedUrl,
-                    seoSiteUrl(data),
-                    result("pages.home"),
-                  )}
-              </span>
+            <span
+              className={cn(
+                SEO_LABEL_LINE_CLASS,
+                "text-muted-foreground gap-y-1 text-xs",
+              )}
+            >
+              {/* The order of every row of the Actions list: the page, the severity, then the state. */}
+              {[
+                // The open row has the link to the page, so the label goes; the next label then starts the
+                // line and the line cuts its dot.
+                {
+                  key: "page",
+                  hideOpen: true,
+                  node:
+                    seoPageLabel(data, affectedUrl) ??
+                    seoPageName(
+                      affectedUrl,
+                      seoSiteUrl(data),
+                      result("pages.home"),
+                    ),
+                },
+                {
+                  key: "severity",
+                  node: <SeoSeverity severity={finding.severity} labelled />,
+                },
+                // Both devices is the usual case and says nothing; one device does.
+                finding.devices.length === 1
+                  ? {
+                      key: "device",
+                      node: result(`analysis.${finding.devices[0]}`),
+                    }
+                  : null,
+                badgeLabel ? { key: "badge", node: badgeLabel } : null,
+              ]
+                .filter((label) => label !== null)
+                .map((label, at) => (
+                  <span
+                    key={label.key}
+                    className={cn(
+                      SEO_LABEL_ITEM_CLASS,
+                      "[overflow-wrap:anywhere]",
+                      "hideOpen" in label && "group-open:hidden",
+                    )}
+                  >
+                    {at > 0 ? <SeoLabelDot /> : null}
+                    {label.node}
+                  </span>
+                ))}
             </span>
           </span>
+          <ChevronDown
+            aria-hidden
+            className="text-muted-foreground size-4 shrink-0 self-center transition-transform duration-150 ease-out group-open:rotate-180 motion-reduce:transition-none"
+          />
         </summary>
         <div
           className={cn(
@@ -143,24 +176,14 @@ export function SeoFindingRow({
           )}
         >
           {/* The page keeps its place under the title, as in an open action card: there it is the link. */}
-          <div className="flex flex-col items-start gap-0.5">
-            {showPage ? (
-              <SeoPageLink
-                url={finding.pageUrl}
-                site={seoSiteUrl(data)}
-                label={seoPageLabel(data, finding.pageUrl)}
-                quiet
-              />
-            ) : null}
-            <span className="flex flex-wrap items-center gap-1.5 sm:hidden">
-              {badgeLabel ? (
-                <Badge variant="outline" className="text-xs font-normal">
-                  {badgeLabel}
-                </Badge>
-              ) : null}
-              <SeoSeverity severity={finding.severity} />
-            </span>
-          </div>
+          {showPage ? (
+            <SeoPageLink
+              url={finding.pageUrl}
+              site={seoSiteUrl(data)}
+              label={seoPageLabel(data, finding.pageUrl)}
+              quiet
+            />
+          ) : null}
           {finding.relatedPageUrl ? (
             <div className="space-y-1">
               <p className="text-xs">{result("overview.relatedFindingPage")}</p>

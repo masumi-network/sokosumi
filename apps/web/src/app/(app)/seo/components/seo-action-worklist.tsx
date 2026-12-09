@@ -2,7 +2,7 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -40,10 +40,19 @@ export interface SeoWorklistFindingItem {
   isEarlier?: boolean;
 }
 
+/** A row of another source (a content idea, a site crawl problem) that sorts into the list by its impact group. */
+export interface SeoWorklistOtherRow {
+  kind: "row";
+  key: string;
+  bucket: SeoActionBucket;
+  node: ReactNode;
+}
+
 type WorklistItem =
   | ProjectSeoAction
   | SeoEvidenceAction
-  | SeoWorklistFindingItem;
+  | SeoWorklistFindingItem
+  | SeoWorklistOtherRow;
 
 const VISIBLE_ACTIONS = 6;
 const ORDER = { high: 0, low: 3, suggestions: 5 };
@@ -63,6 +72,7 @@ export function SeoActionWorklist({
   dismissedEvidence = [],
   evidence = [],
   findings = [],
+  otherRows = [],
   externalFilter,
   hideFilterBar = false,
   severity,
@@ -78,6 +88,8 @@ export function SeoActionWorklist({
   evidence?: SeoEvidenceAction[];
   /** Unplanned and earlier ("Still open") findings merged into the same priority-ordered list. */
   findings?: SeoWorklistFindingItem[];
+  /** Rows of the other queue sources, rendered by their owner, in the same impact order. */
+  otherRows?: SeoWorklistOtherRow[];
   externalFilter?: SeoActionFilter | null;
   hideFilterBar?: boolean;
   isExperiment?: (action: ProjectSeoAction) => boolean;
@@ -100,7 +112,8 @@ export function SeoActionWorklist({
   >(null);
   const list = useRef<HTMLUListElement>(null);
   const bucket = (action: WorklistItem): SeoActionBucket => {
-    if (action.kind === "evidence") return action.bucket;
+    if (action.kind === "evidence" || action.kind === "row")
+      return action.bucket;
     if (action.kind === "finding") {
       return action.finding.severity === "critical" ||
         action.finding.severity === "major"
@@ -123,6 +136,7 @@ export function SeoActionWorklist({
     }
     if (
       action.kind !== "evidence" &&
+      action.kind !== "row" &&
       action.status === "recommended" &&
       isExperiment(action) &&
       itemBucket !== "high"
@@ -131,9 +145,12 @@ export function SeoActionWorklist({
     }
     return ORDER[itemBucket];
   };
-  const ordered: WorklistItem[] = [...actions, ...evidence, ...findings].sort(
-    (a, b) => order(a) - order(b),
-  );
+  const ordered: WorklistItem[] = [
+    ...actions,
+    ...evidence,
+    ...findings,
+    ...otherRows,
+  ].sort((a, b) => order(a) - order(b));
   const { counts, filters, rows: rowsFor } = seoActionWorklist(ordered, bucket);
   const [expanded, setExpanded] = useState(false);
   const [led, setLed] = useState<false | "strategy" | "list">(false);
@@ -292,15 +309,15 @@ export function SeoActionWorklist({
           className={cn(SEO_ROW_LIST_CLASS, "stagger [--stagger-step:30ms]")}
         >
           {(expanded ? rows : rows.slice(0, VISIBLE_ACTIONS)).map((action) =>
-            action.kind === "evidence" ? (
+            action.kind === "row" ? (
+              <Fragment key={action.key}>{action.node}</Fragment>
+            ) : action.kind === "evidence" ? (
               <EvidenceRow
                 key={action.key}
                 action={action}
                 model={model}
-                startOpen={
-                  ordered.length === 1 ||
-                  (led === "strategy" && action === firstStrategy)
-                }
+                // No row opens by itself; only a jump to the strategy from the Agent tab opens its first card.
+                startOpen={led === "strategy" && action === firstStrategy}
               />
             ) : action.kind === "finding" ? (
               <SeoFindingRow

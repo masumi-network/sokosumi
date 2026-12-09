@@ -144,13 +144,7 @@ export function SeoKeywordRow({
         );
       })()
     : null;
-  // Lead with ranked devices first so the user's eye lands on the actual Google position immediately.
-  const positionLines = reads.length
-    ? keywordPositions(reads).toSorted(
-        (left, right) =>
-          Number(left.position === null) - Number(right.position === null),
-      )
-    : [];
+  const positionLines = reads.length ? keywordPositions(reads) : [];
   const cellSaysEmpty =
     read.state === "empty" &&
     !read.truncated &&
@@ -257,18 +251,8 @@ export function SeoKeywordRow({
                             position={line.position}
                             tooltip={tooltip}
                           />
-                        ) : line.device ? (
-                          <SeoTooltip content={notInTopTooltip}>
-                            <span className="text-muted-foreground cursor-default text-xs">
-                              <span className="sr-only">{outsideText}</span>
-                              <span aria-hidden>
-                                {line.checkedResults
-                                  ? `>${line.checkedResults}`
-                                  : "—"}
-                              </span>
-                            </span>
-                          </SeoTooltip>
                         ) : (
+                          // "Not in top 17" in words on every device: a ">17" needed its tooltip, and touch has none.
                           <SeoTooltip content={notInTopTooltip}>
                             <span className="text-muted-foreground cursor-default text-xs">
                               {outsideText}

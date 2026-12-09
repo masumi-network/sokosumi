@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/segmented-control-classes";
 import { cn } from "@/lib/utils";
 import { SeoCompetitors } from "./seo-competitors";
-import { competitorSites } from "./seo-competitors-model";
+import { seoRankingSiteCount } from "./seo-competitors-model";
 import { SeoProductCompetitors } from "./seo-product-competitors";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { type SeoCompetitorSection, seoSectionClass } from "./seo-shared";
@@ -45,9 +45,7 @@ function productCompetitorHosts(model: SeoWorkspaceModel) {
  */
 export function SeoCompetitorsTab({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
-  const competitorTotal = competitorSites(
-    model.data.competitors.filter((row) => row.role !== "page"),
-  ).sites.length;
+  const competitorTotal = seoRankingSiteCount(model.data.competitors);
   const productCompetitorCount = (model.data.productCompetitors ?? []).filter(
     (item) => item.auditStatus !== "not_product",
   ).length;

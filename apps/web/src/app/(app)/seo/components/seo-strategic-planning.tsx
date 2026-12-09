@@ -10,6 +10,18 @@ import {
 } from "./seo-strategy-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
+/** The brief's ranked pages in the audit's scope and page filter. A date range reads past checks: the brief is today's. */
+export function seoBriefPriorities(model: SeoWorkspaceModel) {
+  if (model.filters.from || model.filters.to) return [];
+  return (
+    model.brief?.data?.priorities?.filter(
+      (p) =>
+        model.data.scope.pageIds.includes(p.pageId) &&
+        (!model.filters.pageId || p.pageId === model.filters.pageId),
+    ) ?? []
+  );
+}
+
 export function SeoStrategicPlanning({
   model,
   hidePlaceNotes = false,
@@ -25,14 +37,7 @@ export function SeoStrategicPlanning({
   const result = useSeoResultTranslations("App.Seo");
   const locale = useLocale();
   const strategy = prioritiesOnly ? null : model.data.strategy;
-  const priorities =
-    model.filters.from || model.filters.to
-      ? []
-      : (model.brief?.data?.priorities?.filter(
-          (p) =>
-            model.data.scope.pageIds.includes(p.pageId) &&
-            (!model.filters.pageId || p.pageId === model.filters.pageId),
-        ) ?? []);
+  const priorities = seoBriefPriorities(model);
   const verdict =
     strategy && seoStrategyKey(SEO_STRATEGY_VERDICTS, strategy.verdict);
   const lead = strategy && seoStrategyReason(strategy).lead;

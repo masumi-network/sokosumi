@@ -204,18 +204,20 @@ export function seoRunCountDays(
 }
 
 /**
- * Signed delta vs. the immediately preceding comparable stop on the timeline (oldest -> newest).
- * Only non-zero deltas are returned so unchanged days stay visually quiet.
+ * Signed delta vs. the immediately preceding comparable stop on the timeline (oldest -> newest), with the day of
+ * that stop. Only non-zero deltas are returned so unchanged days stay visually quiet. A net change in a count: it
+ * does not say which problems are new or fixed.
  */
 export function seoRunDayDeltas(
   days: readonly (Pick<SeoRunDay, "day" | "issues"> & {
     actions?: number | null;
     pageCheckOnly?: boolean;
   })[],
-): Record<string, number> {
+): Record<string, { delta: number; since: string }> {
   const ordered = [...days].reverse();
-  const deltas: Record<string, number> = {};
+  const deltas: Record<string, { delta: number; since: string }> = {};
   let prev: {
+    day: string;
     value: number;
     metric: "actions" | "issues";
     pageCheckOnly: boolean;
@@ -239,9 +241,9 @@ export function seoRunDayDeltas(
       prev.pageCheckOnly === pageCheckOnly
     ) {
       const diff = value - prev.value;
-      if (diff !== 0) deltas[entry.day] = diff;
+      if (diff !== 0) deltas[entry.day] = { delta: diff, since: prev.day };
     }
-    prev = { value, metric, pageCheckOnly };
+    prev = { day: entry.day, value, metric, pageCheckOnly };
   }
   return deltas;
 }
@@ -371,6 +373,7 @@ export type SeoRunBatchState = SeoAnalysisBatch["state"];
 
 export interface SeoRunBatch {
   id: string;
+  startedAt: Date;
   /** The UTC day of the newest result, else the day the batch started. */
   day: string;
   /** Every UTC day with a result of the batch, else the day it started: a batch past midnight shows on each. */
@@ -448,6 +451,7 @@ export function seoRunBatches(
       const check = batch.checks.find((item) => item.kind === "page_check");
       return {
         id: batch.id,
+        startedAt: new Date(started),
         day: utcDay(Math.max(started, ...results)),
         days: results.length
           ? [...new Set(results.map(utcDay))].sort().reverse()

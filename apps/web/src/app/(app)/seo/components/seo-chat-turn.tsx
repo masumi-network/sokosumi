@@ -9,6 +9,7 @@ import {
   PencilLine,
   Play,
   Plus,
+  RotateCw,
   Settings2,
   User,
 } from "lucide-react";
@@ -489,7 +490,7 @@ export function SeoChatQuestion({
 export function SeoChatWorking() {
   const t = useTranslations("App.Seo");
   return (
-    <div className="flex items-start gap-3.5 sm:pe-12 lg:pe-20">
+    <div className="flex items-start gap-3.5 sm:pe-24">
       <SeoAgentOrb thinking className="mt-1 size-8" />
       <div className="bg-background border-border relative w-fit rounded-3xl rounded-tl-xs border px-5 py-3.5 shadow-xs">
         <span
@@ -507,15 +508,23 @@ export function SeoChatTurn({
   turn,
   model,
   mine,
+  onAskAgain,
+  askAgainBusy = false,
 }: {
   turn: SeoAuditChatTurn;
   model: SeoWorkspaceModel;
   /** The reader asked this question. */
   mine: boolean;
+  /** Sends the question of a failed turn again, as a new turn. */
+  onAskAgain?: () => void;
+  /** A question is on its way: a second one waits. */
+  askAgainBusy?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const running = turn.status === "running";
-  const authorName = turn.author?.name?.trim() || t("chat.member");
+  // A personal chat stores no author: the reader's own turn is theirs.
+  const authorName =
+    turn.author?.name?.trim() || t(mine ? "chat.you" : "chat.member");
   const questionMeta = (
     <>
       {/* No page count when the scope names none: "0 pages" explains nothing. */}
@@ -529,12 +538,15 @@ export function SeoChatTurn({
     <article className="content-rise space-y-5">
       {mine ? (
         <div className="flex flex-col items-end gap-1.5 ps-10 sm:ps-24">
-          <p className="sr-only">{t("chat.you")}</p>
+          {/* The name shows on the reader's own turns too: in a shared audit other members read this thread. */}
+          <p className="text-muted-foreground px-1 text-xs font-medium">
+            {authorName}
+          </p>
           <SeoChatQuestion text={turn.question} mine />
           <p className="text-muted-foreground px-1 text-xs">{questionMeta}</p>
         </div>
       ) : (
-        <div className="space-y-1.5 sm:pe-12 lg:pe-20">
+        <div className="space-y-1.5 sm:pe-24">
           <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <MemberAvatar
               name={turn.author?.name}
@@ -559,7 +571,7 @@ export function SeoChatTurn({
       {running ? (
         <SeoChatWorking />
       ) : (
-        <div className="space-y-1.5 sm:pe-12 lg:pe-20">
+        <div className="space-y-1.5 sm:pe-24">
           <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
             <span>{t("planMessage.authorName")}</span>
@@ -574,9 +586,23 @@ export function SeoChatTurn({
               {turn.status === "failed" ? (
                 // No alert role: an old failed turn must not interrupt on load.
                 // The composer announces a send that fails now.
-                <p className="text-destructive pt-0.5 text-sm">
-                  {t("chat.failed")}
-                </p>
+                // The button carries the action, so the words only say what happened.
+                <div className="space-y-2.5 pt-0.5">
+                  <p className="text-destructive text-sm">{t("chat.failed")}</p>
+                  {/* Only the one who asked: a re-ask in a shared chat would carry another name. */}
+                  {mine && onAskAgain ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={askAgainBusy}
+                      onClick={onAskAgain}
+                    >
+                      <RotateCw aria-hidden />
+                      {t("chat.askAgain")}
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
                 <>
                   <SeoChatReply text={turn.response ?? ""} />

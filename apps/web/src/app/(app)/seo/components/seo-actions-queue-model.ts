@@ -2,16 +2,18 @@ import type {
   ProjectSeoSiteSpeed,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
+import type { SeoActionBucket } from "./seo-overview-model";
+import { seasonalIdeaTiming } from "./seo-seasonal-ideas-model";
 import { seoPageKey } from "./seo-serp-features-model";
 import { seoPageName, seoSiteUrl } from "./seo-shared";
 import { type SeoCrawlCheck, seoSiteCrawlView } from "./seo-site-crawl-model";
 import { seoSiteSpeedRows } from "./seo-speed-model";
 
+// Each row sits in one category. Impact is the sort order inside the list, not a category.
 export const SEO_UNIFIED_QUEUE_CATEGORIES = [
   "all",
   "plan",
   "content",
-  "high",
   "site",
   "earlier",
   "other",
@@ -20,7 +22,8 @@ export const SEO_UNIFIED_QUEUE_CATEGORIES = [
 export type SeoUnifiedQueueCategory =
   (typeof SEO_UNIFIED_QUEUE_CATEGORIES)[number];
 
-export type SeoSiteHealthJumpTarget = "crawl" | "advanced" | "speed";
+/** The Advanced sub tab a row of Actions opens. */
+export type SeoSiteHealthJumpTarget = "crawl" | "speed" | "indexing" | "pages";
 
 export interface SeoSiteSpeedIssueSummary {
   hasIssues: boolean;
@@ -31,8 +34,8 @@ export interface SeoSiteSpeedIssueSummary {
 
 /**
  * Checks whether the latest Site speed report has any page failing or needing improvement on Core Web Vitals.
- * Used to surface Site speed directly inside Fixes & actions only when there are real speed problems, while
- * keeping healthy all-green speed tables in Site health.
+ * Fixes & actions shows one line with the count, failing or passing; the speed table is on the Speed sub tab of
+ * Advanced.
  */
 export function seoSiteSpeedIssues(
   siteSpeed: ProjectSeoSiteSpeed | null | undefined,
@@ -63,6 +66,36 @@ export function seoSiteSpeedIssues(
   };
 }
 
+type SeasonalIdea = NonNullable<ProjectSeoWorkspace["seasonalIdeas"]>[number];
+
+/** Where a seasonal idea stands today: its window passed, its preparation is due now, or it comes later. */
+export function seoSeasonalStatus(
+  timing: ReturnType<typeof seasonalIdeaTiming>,
+): "passed" | "now" | "upcoming" | null {
+  if (timing.passed) return "passed";
+  if (timing.upcoming.includes(timing.currentMonth)) return "now";
+  return timing.upcoming.length > 0 ? "upcoming" : null;
+}
+
+/**
+ * The impact group of each row that is not a saved action, on the worklist's scale, so one list sorts every
+ * row by impact: a competitor gap, a seasonal page due now and a major crawl problem lead with the high fixes.
+ */
+export const seoQueueRowBucket = {
+  contentPlan: (gap: boolean): SeoActionBucket => (gap ? "high" : "low"),
+  seasonal: (idea: SeasonalIdea, now: Date): SeoActionBucket => {
+    const status = seoSeasonalStatus(seasonalIdeaTiming(idea, now));
+    return status === "now"
+      ? "high"
+      : status === "upcoming"
+        ? "low"
+        : "suggestions";
+  },
+  crawl: (item: SeoCrawlActionItem): SeoActionBucket =>
+    item.severity === "major" ? "high" : "low",
+  research: (): SeoActionBucket => "low",
+};
+
 export interface SeoCrawlActionItem {
   id: string;
   check: SeoCrawlCheck;
@@ -76,7 +109,7 @@ export interface SeoCrawlActionItem {
 
 /**
  * Extracts actionable site-crawl findings (`state === "found"`) so problems like "Noindex pages in the sitemap"
- * surface directly inside Fixes & actions with a jump link to Site health -> Site crawl.
+ * surface directly inside Fixes & actions with a jump link to Advanced -> Crawl.
  */
 export function seoCrawlActionItems(
   workspace: Pick<ProjectSeoWorkspace, "observations" | "pages">,
@@ -116,12 +149,13 @@ export interface SeoResearchActionItem {
   title?: string;
   stageName?: string;
   urls: string[];
-  target: "advanced";
+  /** Search Console actions open Indexing; a partial research stage opens Pages, where the research checks are. */
+  target: "indexing" | "pages";
 }
 
 /**
  * Extracts actionable items from internal Audit research (e.g. Search Console discovery actions or partial
- * research stages) so relevant issues surface in Fixes & actions with a jump link to Advanced & diagnostics.
+ * research stages) so relevant issues surface in Fixes & actions with a jump link to their Advanced sub tab.
  */
 export function seoResearchActionItems(
   workspace: Pick<ProjectSeoWorkspace, "observations">,
@@ -140,7 +174,7 @@ export function seoResearchActionItems(
       count: discovery.actions.length,
       title: discovery.actions[0]?.action || discovery.actions[0]?.evidence,
       urls,
-      target: "advanced",
+      target: "indexing",
     });
   }
   const latestResearch = workspace.observations.find(
@@ -156,7 +190,7 @@ export function seoResearchActionItems(
       count: 1,
       stageName: partial.name,
       urls: [],
-      target: "advanced",
+      target: "pages",
     });
   }
   return items;

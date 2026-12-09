@@ -133,7 +133,7 @@ describe("seo-actions-queue-model", () => {
         count: 1,
         title: "Submit updated sitemap",
         urls: ["https://example.com/features"],
-        target: "advanced",
+        target: "indexing",
       },
     ]);
   });

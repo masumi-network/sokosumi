@@ -100,7 +100,6 @@ export function SeoWorklistRow({
     seoPageLabel(model.data, action.pageUrl) ??
     seoPageName(action.pageUrl, seoSiteUrl(model.data), t("pages.home"));
   const titleId = useId();
-  const factsId = useId();
   const labelsId = useId();
   const reasonId = useId();
   return (
@@ -109,9 +108,9 @@ export function SeoWorklistRow({
         type="button"
         data-action-key={seoActionKey(action)}
         data-highlighted={highlighted ? "true" : undefined}
-        // The title names the row; the page and the finding, then the labels, describe it in the order on screen.
+        // The title names the row; the page and the labels describe it in the order on screen.
         aria-labelledby={titleId}
-        aria-describedby={`${factsId} ${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
+        aria-describedby={`${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
         className={cn(
           SEO_ROW_BUTTON_CLASS,
           "items-stretch px-3 py-2.5",
@@ -126,43 +125,25 @@ export function SeoWorklistRow({
             rail,
           )}
         />
-        <span className="min-w-0 flex-1 gap-3 self-center sm:flex sm:items-center">
-          <span className="block min-w-0 sm:flex-1">
-            <span
-              id={titleId}
-              className="block text-sm font-medium break-words"
-            >
-              {action.title}
-            </span>
-            {/* The page and what the check found, in two quiet lines at most: the dialog has all of it. */}
-            <span
-              id={factsId}
-              className="text-muted-foreground line-clamp-2 block text-xs break-words"
-            >
-              {page}
-            </span>
-            {/* A saved reason shows in the folded list too, so the owner need not open each row to read it. */}
-            {dismissed && action.dismissedReason ? (
-              <span
-                id={reasonId}
-                lang="en"
-                className="text-muted-foreground line-clamp-2 block text-xs break-words"
-              >
-                {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
-              </span>
-            ) : null}
+        {/* One shape for every row of the list: the title, then one quiet line with the page and the labels. */}
+        <span className="min-w-0 flex-1 space-y-0.5 self-center">
+          <span id={titleId} className="block text-sm font-medium break-words">
+            {action.title}
           </span>
-          {/* The severity, the plan's rating, the state and the effort describe the title in one quiet line: the
-              title and its page lead. A dot between two labels never ends or starts a line. */}
+          {/* The page, the severity or the plan's rating, the state and the effort describe the title. A dot
+              between two labels never ends or starts a line. */}
           <span
             id={labelsId}
             lang="en"
             className={cn(
               SEO_LABEL_LINE_CLASS,
-              "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
+              "text-muted-foreground gap-y-1 text-xs",
             )}
           >
             {[
+              <span key="page" className="break-words">
+                {page}
+              </span>,
               // Dismissed is not verified: the words stand apart from the state a check confirms.
               dismissed
                 ? tip(
@@ -178,9 +159,11 @@ export function SeoWorklistRow({
               action.status !== "needs_review"
                 ? t("actions.reviewAgain")
                 : null,
-              // The severity of the issue the check found stays on the row where the plan rated its step: the two
-              // are named apart, so neither reads as the other.
-              severity ? (
+              // One priority label per row: the plan's own rating of the step where it gave one, else the severity
+              // of the issue the check found, else the kind of action.
+              priority ? (
+                <SeoPriority priority={priority} labelled />
+              ) : severity ? (
                 <SeoSeverity severity={severity} labelled />
               ) : (
                 tip(
@@ -192,8 +175,6 @@ export function SeoWorklistRow({
                       : undefined,
                 )
               ),
-              // The plan's own rating of the step this action belongs to, where it gave one.
-              priority ? <SeoPriority priority={priority} labelled /> : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"
@@ -214,6 +195,16 @@ export function SeoWorklistRow({
                 </span>
               ))}
           </span>
+          {/* A saved reason shows in the folded list too, so the owner need not open each row to read it. */}
+          {dismissed && action.dismissedReason ? (
+            <span
+              id={reasonId}
+              lang="en"
+              className="text-muted-foreground line-clamp-2 block text-xs break-words"
+            >
+              {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
+            </span>
+          ) : null}
         </span>
         <ChevronRight className={cn(SEO_ROW_ARROW_CLASS, "self-center")} />
       </button>
@@ -261,7 +252,8 @@ export function EvidenceRow({
   return (
     <li lang="en">
       <details>
-        <SeoFoldSummary className="min-h-12 gap-3 px-3 py-3 text-sm">
+        {/* The same shape as every other row: the title, then its label on a quiet line under it. */}
+        <SeoFoldSummary className="min-h-12 gap-3 px-3 py-2.5 text-sm [&>svg]:self-center">
           <span
             aria-hidden
             className={cn(
@@ -269,11 +261,13 @@ export function EvidenceRow({
               WORKLIST_RAIL[action.bucket],
             )}
           />
-          <span className="min-w-0 flex-1 font-medium break-words">
-            {action.title}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t(SEO_ACTION_FILTER_LABEL[action.bucket])}
+          <span className="min-w-0 flex-1 space-y-0.5 self-center">
+            <span className="block font-medium break-words">
+              {action.title}
+            </span>
+            <span className="text-muted-foreground block text-xs">
+              {t(SEO_ACTION_FILTER_LABEL[action.bucket])}
+            </span>
           </span>
         </SeoFoldSummary>
         <div className="space-y-2 ps-7 pe-4 pb-4 text-sm">

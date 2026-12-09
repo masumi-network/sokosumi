@@ -733,7 +733,7 @@ it("shows a dismissal reason in the fold and saves a later one with a repeat dis
   );
 });
 
-it("names the issue's severity and the plan's own rating of its step apart, and shows a rating only where the plan gave one", async () => {
+it("shows one label per row, the plan's rating where it gave one, and names both apart in the dialog", async () => {
   const user = userEvent.setup();
   // The plan of the check the action belongs to rates the step that names it.
   const report = { ...seoTestObservation(model.data), id: high.observationId };
@@ -765,9 +765,9 @@ it("names the issue's severity and the plan's own rating of its step apart, and 
     } as unknown as SeoWorkspaceModel),
   );
   const ratedRow = screen.getByRole("button", { name: /Fix the price/ });
-  // The rating is the plan's, by its name; the issue keeps the severity the check found, by its own name.
+  // One priority label per row: the plan's rating wins, so the row never reads two competing levels.
   expect(within(ratedRow).getByText("Plan priority: High")).toBeVisible();
-  expect(within(ratedRow).getByText("Issue severity: High")).toBeVisible();
+  expect(within(ratedRow).queryByText("Issue severity: High")).toBeNull();
   // An action of an unrated step shows its severity alone and no rating at all: it never reads as low.
   const unrated = screen.getByRole("button", { name: /Fix the redirect/ });
   expect(within(unrated).getByText("Issue severity: Low")).toBeVisible();
@@ -826,7 +826,7 @@ it("names the fix groups by what they hold, so a fix without a rated issue is no
   expect(dialog.getByText(/not measured/)).toBeVisible();
 });
 
-it("renders Create draft task with the crisp outline button surface rather than flat grey secondary", async () => {
+it("renders Create task with the crisp outline button surface rather than flat grey secondary", async () => {
   const user = userEvent.setup();
   render(view([high]));
   await user.click(screen.getByRole("button", { name: "Fix the price" }));

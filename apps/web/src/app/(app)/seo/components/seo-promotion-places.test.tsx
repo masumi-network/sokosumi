@@ -2,6 +2,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
@@ -140,10 +141,78 @@ function renderWithIntl(ui: React.ReactNode) {
     >
       {ui}
     </NextIntlClientProvider>,
+    // The Advanced tab keeps its sub tab in the URL; the adapter outlives each rerender.
+    {
+      wrapper: ({ children }) => (
+        <NuqsTestingAdapter hasMemory>{children}</NuqsTestingAdapter>
+      ),
+    },
   );
 }
 
 describe("SeoPromotionPlaces", () => {
+  it("merges a community post form on a site with that site's listing pages, and keeps two subreddits apart", () => {
+    const workspace = seoTestWorkspace();
+    const strategy = makeStrategy();
+    const [community, listing] = strategy.actions;
+    workspace.strategy = {
+      ...strategy,
+      actions: [
+        community,
+        {
+          ...community,
+          title: "Post in r/apple",
+          place: {
+            name: "r/apple",
+            url: "https://www.reddit.com/r/apple/",
+            form: "post",
+          },
+        },
+        {
+          ...community,
+          title: "Post in SaaSHub",
+          place: {
+            name: "SaaSHub",
+            // A post form deep in the site, not its root: the host still makes it the same site.
+            url: "https://www.saashub.com/services/submit",
+            form: "post",
+          },
+        },
+        {
+          ...listing,
+          targets: [
+            {
+              url: "https://saashub.com/best-battery-apps",
+              title: "Best battery apps",
+              type: "directory",
+              serps: 2,
+              state: "not mentioned",
+            },
+          ],
+        },
+      ],
+    };
+
+    renderWithIntl(<SeoPromotionPlaces model={makeModel(workspace)} />);
+
+    const list = screen.getByRole("list", { name: "Where to promote" });
+    // SaaSHub and saashub.com are one site: one fold with its two places.
+    const saashub = within(list).getByText("SaaSHub").closest("details");
+    expect(saashub).not.toBeNull();
+    expect(within(saashub as HTMLElement).getByText("2 pages")).toBeVisible();
+    // Two subreddits share reddit.com but are two places: two rows, no fold.
+    expect(
+      within(list)
+        .getByRole("button", { name: "Post in r/macapps" })
+        .closest("details"),
+    ).toBeNull();
+    expect(
+      within(list)
+        .getByRole("button", { name: "Post in r/apple" })
+        .closest("details"),
+    ).toBeNull();
+  });
+
   it("filters between communities and directories, opens draft dialog, and supports dismissing", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
@@ -268,8 +337,8 @@ describe("SeoPromotionPlaces", () => {
   });
 });
 
-describe("SeoActions 2-subtab navigation and top-level Site health", () => {
-  it("separates Fixes & actions and Promotion while Site health lives in its own top-level tab without duplicating places or place notes", async () => {
+describe("SeoActions 2-subtab navigation and top-level Advanced", () => {
+  it("separates Fixes & actions and Promotion while Advanced lives in its own top-level tab without duplicating places or place notes", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.observations = [seoTestObservation(workspace)];
@@ -292,7 +361,6 @@ describe("SeoActions 2-subtab navigation and top-level Site health", () => {
     // Fixes & actions keeps non-place strategy actions ("Write a comparison guide") and omits Reddit/directories.
     expect(screen.getByText("Write a comparison guide")).toBeVisible();
     expect(screen.queryByText("Post in r/macapps")).toBeNull();
-    expect(screen.queryByTestId("seo-advanced-diagnostics")).toBeNull();
 
     // Clicking Promotion calls setFilters({ tab: "actions", actions: "promotion" }).
     await user.click(within(nav).getByRole("button", { name: /Promotion/ }));
@@ -336,7 +404,7 @@ describe("SeoActions 2-subtab navigation and top-level Site health", () => {
             filters: {
               ...model.filters,
               actions: "fixes",
-              actionsCategory: "content",
+              category: "content",
             },
           })}
           openPage={vi.fn()}
@@ -353,7 +421,7 @@ describe("SeoActions 2-subtab navigation and top-level Site health", () => {
       ),
     ).toHaveAttribute("aria-pressed", "true");
 
-    // On the top-level Site health tab, internal diagnostics fold under Advanced & diagnostics while placesNotes and contextless strategy stay out.
+    // On the top-level Advanced tab, the diagnostics show while placesNotes and contextless strategy stay out.
     rerender(
       <NextIntlClientProvider
         locale="en"
@@ -370,7 +438,7 @@ describe("SeoActions 2-subtab navigation and top-level Site health", () => {
         />
       </NextIntlClientProvider>,
     );
-    expect(screen.getByText("Advanced & diagnostics")).toBeVisible();
+    expect(screen.getByTestId("seo-advanced")).toBeVisible();
     expect(
       screen.queryByRole("heading", { name: "Strategic planning" }),
     ).toBeNull();
@@ -402,7 +470,7 @@ describe("SeoActions 2-subtab navigation and top-level Site health", () => {
     expect(screen.getByText("Dismissed (1)")).toBeVisible();
   });
 
-  it("switches to top-level Site health and scrolls to #seo-site-crawl after mount from View in Site health", async () => {
+  it("switches to top-level Advanced and scrolls to it after mount from View in Advanced", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     const observation = {
@@ -458,12 +526,12 @@ describe("SeoActions 2-subtab navigation and top-level Site health", () => {
       );
 
       await user.click(
-        screen.getByRole("button", { name: /View in Site health/ }),
+        screen.getByRole("button", { name: /View in Advanced/ }),
       );
       expect(onOpenSiteHealth).toHaveBeenCalledWith("crawl");
       expect(scrollIntoView).not.toHaveBeenCalled();
 
-      // Once SeoWorkspace switches to the top-level Site health tab with jumpTarget="crawl", the anchor ref scrolls into view.
+      // Once SeoWorkspace switches to the top-level Advanced tab with jumpTarget="crawl", the anchor ref scrolls into view.
       rerender(
         <NextIntlClientProvider
           locale="en"

@@ -39,12 +39,12 @@ const BAND_TOOLTIP_KEY = {
 /** A Google position as a small pill in the colour of its band, with a hover explanation of the rank band. */
 export function SeoRankPill({
   position,
-  prefix,
+  label,
   tooltip,
 }: {
   position: number;
-  /** Optional prefix such as `"#"` when rendered inline outside a labelled Rank column. */
-  prefix?: string;
+  /** The text in words outside a labelled Position column, for example "Position 3": a bare "#3" needed its tooltip. */
+  label?: string;
   /** Optional custom hover explanation overriding the default Google rank band description. */
   tooltip?: string;
 }) {
@@ -61,7 +61,7 @@ export function SeoRankPill({
           BAND_CLASS[band],
         )}
       >
-        {prefix ? `${prefix}${formatted}` : formatted}
+        {label ?? formatted}
       </span>
     </SeoTooltip>
   );

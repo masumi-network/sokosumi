@@ -32,15 +32,16 @@ export function SeoPlanPdfLink({
   );
   if (error) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-muted-foreground text-sm">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <p className="text-muted-foreground text-xs">
           {t(`reportFiles.${error}`)}
         </p>
         {retry ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
             loading={refreshing}
+            className="h-7 px-1.5 text-xs max-sm:h-auto max-sm:min-h-11"
             onClick={() => void retry()}
           >
             {t("retry")}
@@ -57,7 +58,7 @@ export function SeoPlanPdfLink({
           variant="ghost"
           loading
           aria-label={t("planMessage.pdf")}
-          className="text-muted-foreground h-8 max-w-full px-2.5 text-xs"
+          className="text-muted-foreground h-7 max-w-full gap-1 px-1.5 text-xs has-[>svg]:px-1.5 max-sm:h-auto max-sm:min-h-11"
         >
           <FileText aria-hidden className="size-3.5" />
           {t("chat.openPdfShort")}
@@ -68,7 +69,7 @@ export function SeoPlanPdfLink({
   const pdf = files.find((file) => file.format === "pdf");
   if (!pdf) {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground px-1.5 text-xs">
         {t("planMessage.pdfMissing")}
       </p>
     );
@@ -83,7 +84,7 @@ export function SeoPlanPdfLink({
           size="sm"
           variant="ghost"
           asChild
-          className="text-muted-foreground hover:text-foreground h-8 max-w-full px-2.5 text-xs"
+          className="text-muted-foreground hover:text-foreground h-7 max-w-full gap-1 px-1.5 text-xs has-[>svg]:px-1.5 max-sm:h-auto max-sm:min-h-11"
         >
           <a
             href={pdf.url}

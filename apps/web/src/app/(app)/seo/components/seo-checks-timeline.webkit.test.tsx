@@ -71,6 +71,39 @@ let page: Page;
 let profile: string;
 let css: string;
 
+/** A comparable diff whose later check has these new and solved recommendations. */
+const actionDiff = (
+  from: string,
+  to: string,
+  newCount: number,
+  solvedCount: number,
+) => ({
+  from: new Date(`${from}T12:00:00Z`),
+  to: new Date(`${to}T12:00:00Z`),
+  comparable: true,
+  new: [],
+  newCount: 0,
+  fixed: [],
+  fixedCount: 0,
+  stillOpen: [],
+  stillOpenCount: 2,
+  notCheckedAgain: 0,
+  notCheckedBefore: 0,
+  actions: { newCount, solvedCount },
+  numbers: { issues: { from: 2, to: 2 }, moves: [], moveCount: 0 },
+});
+
+/** An observation whose plan keeps only its first steps. */
+function withSteps<T>(observation: T, count: number): T {
+  const { auditPlan } = observation as {
+    auditPlan: { steps: unknown[] };
+  };
+  return {
+    ...observation,
+    auditPlan: { ...auditPlan, steps: auditPlan.steps.slice(0, count) },
+  };
+}
+
 function makeBatterySenseiFixture(): ProjectSeoWorkspace {
   const workspace = seoTestWorkspace();
   workspace.auditId = SEO_TEST_AUDIT;
@@ -171,10 +204,11 @@ function makeBatterySenseiFixture(): ProjectSeoWorkspace {
       issues: 0,
       coverage: { checked: 175, skipped: 0, failed: 0 },
     } as unknown as ProjectSeoWorkspace["observations"][number],
-    makeObs("obs-dec-3", "2026-12-03", 2),
+    makeObs("obs-dec-3", "2026-12-03", 2, true),
     makeObs("obs-dec-1", "2026-12-01", 2),
     makeObs("obs-nov-28", "2026-11-28", 2),
-    makeObs("obs-nov-22", "2026-11-22", 2),
+    // The narrowest stop that shows tags: "1 recommendation".
+    withSteps(makeObs("obs-nov-22", "2026-11-22", 2, true), 1),
   ];
 
   workspace.runs = [
@@ -199,6 +233,7 @@ function makeBatterySenseiFixture(): ProjectSeoWorkspace {
       kind: "audit_full",
       observedAt: new Date("2026-12-03T12:00:00Z"),
       issues: 2,
+      runDiff: actionDiff("2026-12-01", "2026-12-03", 3, 12),
       monitorId: null,
       batchPageCheck: false,
     },
@@ -223,6 +258,7 @@ function makeBatterySenseiFixture(): ProjectSeoWorkspace {
       kind: "audit_full",
       observedAt: new Date("2026-11-22T12:00:00Z"),
       issues: 2,
+      runDiff: actionDiff("2026-11-20", "2026-11-22", 10, 2),
       monitorId: null,
       batchPageCheck: false,
     },
@@ -305,8 +341,11 @@ function makeBatterySenseiFixture(): ProjectSeoWorkspace {
 
   workspace.competitors = Array.from({ length: 128 }, (_, idx) => ({
     domain: `competitor-${idx}.com`,
+    url: `https://competitor-${idx}.com/`,
     overlap: 1,
-    keywords: 1,
+    rank: null,
+    // A list, as in the API: the Agent plan counts the ranking sites and reads every row's keywords.
+    keywords: [],
   })) as unknown as ProjectSeoWorkspace["competitors"];
 
   workspace.auditSearchConsole = [
@@ -508,18 +547,7 @@ async function mountChecksAndAgent({
           <div className="bg-background text-foreground min-h-dvh p-4">
             <div className="space-y-4">
               <div data-testid="checks-wrapper">
-                <SeoRuns
-                  model={model}
-                  shown
-                  versions={[
-                    {
-                      taskId: "task-obs-dec-4",
-                      at: new Date("2026-12-04T12:00:00Z"),
-                      kind: "audit_full",
-                      canRecover: false,
-                    },
-                  ]}
-                />
+                <SeoRuns model={model} shown startCompact={false} />
               </div>
               <SeoAgentHome model={model} />
             </div>
@@ -609,7 +637,34 @@ describe("SEO Checks timeline & brief layout", () => {
           const dotMid = dotRect.top + dotRect.height / 2;
           return Math.max(max, Math.abs(lineMid - dotMid));
         }, 0);
+        // A tag sits in a top corner of its stop: inside it, clear of the dot and of the other tag.
+        const box = (el: Element) => el.getBoundingClientRect();
+        const meet = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right &&
+          b.left < a.right &&
+          a.top < b.bottom &&
+          b.top < a.bottom;
+        let tags = 0;
+        const tagClashes = stopButtons.flatMap((btn) => {
+          const dot = btn.querySelector(":scope > span.rounded-full");
+          const found = Array.from(
+            btn.querySelectorAll(":scope > span.absolute.top-2"),
+          ).map(box);
+          tags += found.length;
+          const stop = box(btn);
+          return found.flatMap((tag, n) =>
+            [
+              dot && meet(tag, box(dot)) ? "dot" : null,
+              tag.left < stop.left || tag.right > stop.right ? "outside" : null,
+              found.slice(n + 1).some((other) => meet(tag, other))
+                ? "tag"
+                : null,
+            ].filter((clash) => clash !== null),
+          );
+        });
         return {
+          tags,
+          tagClashes,
           overflow,
           checksHeight: Math.round(checksRect?.height ?? 0),
           minStopPadTop,
@@ -628,6 +683,8 @@ describe("SEO Checks timeline & brief layout", () => {
         };
       });
       expect(metrics.overflow).toBeLessThanOrEqual(0);
+      expect(metrics.tags).toBe(4);
+      expect(metrics.tagClashes).toEqual([]);
       expect(metrics.minStopPadTop).toBeGreaterThanOrEqual(10);
       expect(metrics.minStopPadBottom).toBeGreaterThanOrEqual(10);
       expect(metrics.maxDotLineDelta).toBeLessThanOrEqual(1.5);
@@ -641,58 +698,4 @@ describe("SEO Checks timeline & brief layout", () => {
     },
     30_000,
   );
-
-  it("keeps the sticky Agent header flush at the scrollport top with an opaque mask when scrolled", async () => {
-    await mountChecksAndAgent({ width: 1280, dark: false });
-    const stickyMetrics = await page.evaluate(() => {
-      const container = document.querySelector<HTMLElement>(
-        "[data-testid='checks-wrapper']",
-      )?.parentElement?.parentElement;
-      if (!container) return null;
-      container.style.minHeight = "0";
-      container.style.height = "600px";
-      container.style.maxHeight = "600px";
-      container.style.overflowY = "auto";
-      container.style.overflowX = "hidden";
-      const header = document.querySelector<HTMLElement>(
-        "[data-testid='seo-plan-chat-header']",
-      );
-      if (!header) return null;
-      const planSection = document.querySelector<HTMLElement>(
-        "[data-testid='seo-plan-message']",
-      );
-      if (planSection) {
-        // Ensure plenty of scrollable height beneath the header so it pins at top.
-        const spacer = document.createElement("div");
-        spacer.style.height = "1200px";
-        planSection.appendChild(spacer);
-      }
-      container.scrollTop = 700;
-      const containerRect = container.getBoundingClientRect();
-      const headerRect = header.getBoundingClientRect();
-      const innerCard = header.firstElementChild as HTMLElement | null;
-      const innerCardRect = innerCard?.getBoundingClientRect() ?? null;
-      const style = getComputedStyle(header);
-      return {
-        scrollTop: container.scrollTop,
-        position: style.position,
-        backgroundColor: style.backgroundColor,
-        topGap: headerRect.top - containerRect.top,
-        innerTopOffset: innerCardRect ? innerCardRect.top - headerRect.top : 0,
-      };
-    });
-    if (CAPTURE_DIR) {
-      await page.screenshot({
-        path: path.join(CAPTURE_DIR, "desktop-1280-sticky.png"),
-        clip: { x: 0, y: 0, width: 1280, height: 600 },
-      });
-    }
-    expect(stickyMetrics).not.toBeNull();
-    expect(stickyMetrics?.scrollTop).toBeGreaterThanOrEqual(650);
-    expect(stickyMetrics?.position).toBe("sticky");
-    expect(stickyMetrics?.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
-    expect(stickyMetrics?.backgroundColor).not.toBe("transparent");
-    expect(Math.abs(stickyMetrics?.topGap ?? 99)).toBeLessThanOrEqual(1);
-    expect(stickyMetrics?.innerTopOffset ?? 0).toBeGreaterThanOrEqual(6);
-  }, 30_000);
 });

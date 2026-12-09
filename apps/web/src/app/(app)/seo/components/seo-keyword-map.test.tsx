@@ -231,7 +231,7 @@ describe("SEO keyword map", () => {
     // A tracked keyword has nothing to track.
     expect(within(popover).queryByRole("button", { name: "Track" })).toBeNull();
     await user.click(
-      within(popover).getByRole("button", { name: "Create content task" }),
+      within(popover).getByRole("button", { name: "Create task" }),
     );
     const brief =
       'Write web content for example.com that can rank on Google for the search "battery app". The keyword has 1,000 searches a month (market: United States · English), and its difficulty is easy (12 of 100). Lead with this product feature: Cycle count.';
@@ -587,7 +587,7 @@ describe("SEO keyword map", () => {
     // Between its own buttons the Tab stays in the popover.
     await user.tab();
     expect(
-      within(popover).getByRole("button", { name: /content task/i }),
+      within(popover).getByRole("button", { name: "Create task" }),
     ).toHaveFocus();
     await user.tab();
     expect(

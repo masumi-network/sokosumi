@@ -261,9 +261,7 @@ it("states that an older report's planned months and event date have passed", ()
       "This timing has passed (December 2026). Run a new audit to plan the next season.",
     ),
   ).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
   view.rerender(page([holiday], "", january));
   expect(screen.getByText("Diwali · Nov 8, 2026")).toBeVisible();
   expect(
@@ -287,9 +285,7 @@ it("explains why a seasonal draft already linked to an inaccessible Task cannot 
     ]),
   );
   expect(screen.getByText("Task unavailable")).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
 });
 
 it("keeps a current planned month and an event on its market day", () => {
@@ -355,7 +351,7 @@ it("drafts the existing page update from a supported idea", async () => {
   expect(
     screen.getByText("Update the existing page for boat owners."),
   ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /Create draft task/ }));
+  await user.click(screen.getByRole("button", { name: /Create task/ }));
   expect(createActionTask).toHaveBeenCalledWith(update);
 });
 
@@ -407,13 +403,11 @@ it("rechecks a cached worklist and chat before offering to draft seasonal work",
     );
   };
   const view = render(entryPoints(new Date("2026-12-31T22:59:00Z"), update));
-  expect(
-    screen.getAllByRole("button", { name: /create draft task/i }),
-  ).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /create task/i })).toHaveLength(
+    2,
+  );
   view.rerender(entryPoints(new Date("2026-12-31T23:00:00Z"), update));
-  expect(
-    screen.queryByRole("button", { name: /create draft task/i }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /create task/i })).toBeNull();
   view.rerender(
     entryPoints(new Date("2027-01-01T12:00:00Z"), {
       ...update,
@@ -431,15 +425,11 @@ it("withdraws an open seasonal offer when its last month ends while the owner is
     render(
       page([{ ...winter, actionId: update.id }], "", new Date(), [update]),
     );
-    expect(
-      screen.getByRole("button", { name: /create draft task/i }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: /create task/i })).toBeVisible();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(
-      screen.queryByRole("button", { name: /create draft task/i }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /create task/i })).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -499,9 +489,7 @@ it("leads with a checked reader task and shows the conflicting Trends month befo
   expect(screen.getByText("See why").closest("details")).not.toHaveAttribute(
     "open",
   );
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
 });
 
 it("shows the two MacBook peaks as one editorial brief and keeps the monthly ledger in the disclosure", () => {
@@ -527,9 +515,7 @@ it("shows the two MacBook peaks as one editorial brief and keeps the monthly led
   expect(
     screen.getByText("Start the brief now for November 2026 and January 2027"),
   ).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
 });
 
 it("shows proposed terms and discloses the hypothesis and the outcome check on click", async () => {

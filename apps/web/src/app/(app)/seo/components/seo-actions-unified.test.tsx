@@ -7,15 +7,18 @@ import type {
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import messages from "../../../../../messages/en.json";
-import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
+import { type SeoFixesQueue, useSeoFixesQueue } from "./seo-action-counts";
 import {
-  SeoActionsUnified,
-  type SeoActionsUnifiedProps,
-} from "./seo-actions-unified";
-import { seoOverviewModel } from "./seo-overview-model";
+  type SeoSiteHealthJumpTarget,
+  type SeoUnifiedQueueCategory,
+  seoResearchActionItems,
+} from "./seo-actions-queue-model";
+import { SeoActionsUnified } from "./seo-actions-unified";
+import type { SeoPlanLeverKey } from "./seo-plan-message-model";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -244,12 +247,60 @@ function buildWorkspace(): ProjectSeoWorkspace {
   };
 }
 
+/** The Actions tab owns the category and page of the queue; this harness holds them the way the URL does. */
+function UnifiedHarness({
+  model,
+  initialCategory,
+  patchQueue,
+  onOpenSiteHealth,
+  activeFocus,
+  onOpenPromotion,
+}: {
+  model: SeoWorkspaceModel;
+  initialCategory: SeoUnifiedQueueCategory | null;
+  patchQueue: (queue: SeoFixesQueue) => SeoFixesQueue;
+  onOpenSiteHealth: (target: SeoSiteHealthJumpTarget) => void;
+  activeFocus: SeoPlanLeverKey | null;
+  onOpenPromotion: () => void;
+}) {
+  const [category, setCategory] = useState(initialCategory);
+  const [pageId, setPageId] = useState<string | null>(null);
+  const queue = patchQueue(useSeoFixesQueue(model, undefined, activeFocus));
+  return (
+    <SeoActionsUnified
+      model={model}
+      queue={queue}
+      activeFocus={activeFocus}
+      dismissedActions={queue.overview.dismissedActions}
+      dismissedEvidence={[]}
+      tracked={false}
+      searchLoaded
+      csv={null}
+      category={category}
+      pageId={pageId}
+      onCategoryChange={setCategory}
+      onPageChange={setPageId}
+      onOpenSiteHealth={onOpenSiteHealth}
+      promotionCount={2}
+      onOpenPromotion={onOpenPromotion}
+    />
+  );
+}
+
 function renderUnified(
   workspace: ProjectSeoWorkspace,
-  overrides: Partial<SeoActionsUnifiedProps> = {},
+  {
+    initialCategory = null,
+    patchQueue = (queue) => queue,
+    activeFocus = null,
+  }: {
+    initialCategory?: SeoUnifiedQueueCategory | null;
+    patchQueue?: (queue: SeoFixesQueue) => SeoFixesQueue;
+    activeFocus?: SeoPlanLeverKey | null;
+  } = {},
 ) {
-  const overview = seoOverviewModel(workspace);
   const onOpenSiteHealth = vi.fn<(target: SeoSiteHealthJumpTarget) => void>();
+  const onOpenPromotion = vi.fn();
   const model = {
     data: workspace,
     pending: false,
@@ -261,23 +312,6 @@ function renderUnified(
     setReviewDismissed: vi.fn(),
   } as unknown as SeoWorkspaceModel;
 
-  const props: SeoActionsUnifiedProps = {
-    model,
-    overview,
-    planMessage: null,
-    activeFocus: null,
-    remainingActions: overview.actions,
-    dismissedActions: overview.dismissedActions,
-    evidence: [],
-    dismissedEvidence: [],
-    hasFirstWave: false,
-    tracked: false,
-    searchLoaded: true,
-    csv: null,
-    onOpenSiteHealth,
-    ...overrides,
-  };
-
   const utils = render(
     <NextIntlClientProvider
       locale="en"
@@ -286,12 +320,33 @@ function renderUnified(
       timeZone="UTC"
     >
       <SeoResultMessagesProvider messages={messages.App.Seo}>
-        <SeoActionsUnified {...props} />
+        <UnifiedHarness
+          model={model}
+          initialCategory={initialCategory}
+          patchQueue={patchQueue}
+          onOpenSiteHealth={onOpenSiteHealth}
+          activeFocus={activeFocus}
+          onOpenPromotion={onOpenPromotion}
+        />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
 
-  return { ...utils, onOpenSiteHealth, model };
+  return { ...utils, onOpenSiteHealth, onOpenPromotion, model };
+}
+
+/** Opens the page Select and picks the option whose text matches. */
+async function choosePage(
+  user: ReturnType<typeof userEvent.setup>,
+  name: RegExp,
+) {
+  await user.click(
+    within(screen.getByTestId("seo-actions-page-filter")).getByRole(
+      "combobox",
+      { name: "Filter actions by page" },
+    ),
+  );
+  await user.click(await screen.findByRole("option", { name }));
 }
 
 describe("SeoActionsUnified", () => {
@@ -310,31 +365,38 @@ describe("SeoActionsUnified", () => {
       screen.getByTestId("seo-actions-category-filter"),
     );
 
-    // Content rows appear above the unified worklist, and Still open findings share the worklist <ul>.
-    const contentList = screen.getByTestId("seo-content-action-rows");
+    // Content rows and Still open findings share the one worklist <ul>, sorted by severity, not by source.
     const worklist = screen.getByRole("list", { name: "Actions" });
     expect(
-      contentList.compareDocumentPosition(worklist) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      within(worklist).getByText(
+        "Publish a workflow automation comparison guide",
+      ),
+    ).toBeInTheDocument();
     expect(
-      within(worklist).getByText("Still open", {
-        selector: "summary [data-slot='badge']",
-      }),
+      within(worklist).getByText("Still open", { selector: "summary span" }),
     ).toBeInTheDocument();
 
-    const pageButtons = within(pageFilter).getAllByRole("button");
+    // The page Select sits at the end of the Category row.
+    expect(
+      within(screen.getByTestId("seo-actions-category-filter")).queryByTestId(
+        "seo-actions-page-filter",
+      ),
+    ).toBeNull();
+    // The closed filter names the page only: a bare count there reads as a number of pages.
+    expect(within(pageFilter).getByRole("combobox")).toHaveTextContent(
+      /^All pages$/,
+    );
+    await user.click(within(pageFilter).getByRole("combobox"));
     // All pages + /pricing (2: content plan + seasonal) + Home page (2: action + earlier) + /features (1: action)
-    expect(pageButtons.map((btn) => btn.textContent)).toEqual([
-      "All pages6",
-      "Home page2",
-      "/pricing2",
-      "/features1",
-    ]);
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["All pages6", "Home page2", "/pricing2", "/features1"]);
+    await user.keyboard("{Escape}");
 
     // Filter to /features -> shows only the /features action, hides Home page earlier finding & /pricing content.
-    await user.click(
-      within(pageFilter).getByRole("button", { name: /\/features/ }),
+    await choosePage(user, /\/features/);
+    expect(within(pageFilter).getByRole("combobox")).toHaveTextContent(
+      /^\/features$/,
     );
     expect(
       screen.getByText("Add canonical tag on features"),
@@ -346,9 +408,7 @@ describe("SeoActionsUnified", () => {
     ).toBeNull();
 
     // Filter to /pricing -> shows content & seasonal moves for /pricing, hides /features action.
-    await user.click(
-      within(pageFilter).getByRole("button", { name: /\/pricing/ }),
-    );
+    await choosePage(user, /\/pricing/);
     expect(
       screen.getByText("Publish a workflow automation comparison guide"),
     ).toBeInTheDocument();
@@ -356,16 +416,12 @@ describe("SeoActionsUnified", () => {
     expect(screen.queryByText("Add canonical tag on features")).toBeNull();
 
     // Select a category that has 0 matches on /pricing (Still open is on Home page) -> shows empty page filter state.
-    await user.click(
-      within(pageFilter).getByRole("button", { name: /All pages/ }),
-    );
+    await choosePage(user, /All pages/);
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
       within(categoryFilter).getByRole("button", { name: /Still open/ }),
     );
-    await user.click(
-      within(pageFilter).getByRole("button", { name: /\/pricing/ }),
-    );
+    await choosePage(user, /\/pricing/);
     expect(
       screen.getByText("No actions match this page and filter."),
     ).toBeInTheDocument();
@@ -373,19 +429,19 @@ describe("SeoActionsUnified", () => {
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
   });
 
-  it("shows compact passing Site speed bar when all pages are fast and full Site speed table only when a page is slow", async () => {
+  it("shows Site speed as one line, passing or failing, and leaves the speed table to Advanced", async () => {
     const user = userEvent.setup();
     const fastWorkspace = buildWorkspace();
     const { onOpenSiteHealth, unmount } = renderUnified(fastWorkspace);
 
     const passingBar = screen.getByTestId("seo-speed-passing-bar");
     expect(passingBar).toHaveTextContent(
-      "Site speed: all 2 measured pages passing",
+      "Site speed: all 2 pages Google measured pass",
     );
     expect(screen.queryByRole("table")).toBeNull();
 
     await user.click(
-      within(passingBar).getByRole("button", { name: /Open Site health/ }),
+      within(passingBar).getByRole("button", { name: /Open in Advanced/ }),
     );
     expect(onOpenSiteHealth).toHaveBeenCalledWith("speed");
 
@@ -398,10 +454,18 @@ describe("SeoActionsUnified", () => {
       dropped: 0,
       rows: [makeSpeedRow(HOME_URL, 1650), makeSpeedRow(FEATURES_URL, 4300)],
     };
-    renderUnified(slowWorkspace);
+    const slow = renderUnified(slowWorkspace);
 
-    expect(screen.queryByTestId("seo-speed-passing-bar")).toBeNull();
-    expect(screen.getByRole("table")).toBeInTheDocument();
+    // The table is on the Speed sub tab of Advanced: Actions names the count and opens it.
+    expect(screen.queryByRole("table")).toBeNull();
+    const failingBar = screen.getByTestId("seo-speed-passing-bar");
+    expect(failingBar).toHaveTextContent(
+      "Site speed: 1 page misses Google's limits",
+    );
+    await user.click(
+      within(failingBar).getByRole("button", { name: /Open in Advanced/ }),
+    );
+    expect(slow.onOpenSiteHealth).toHaveBeenCalledWith("speed");
   });
 
   it("renders earlier-check findings inline inside the unified card with Still open badge and filters via Still open pill", async () => {
@@ -411,8 +475,7 @@ describe("SeoActionsUnified", () => {
 
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
     expect(
-      screen.getAllByText("Still open", { selector: "[data-slot='badge']" })
-        .length,
+      screen.getAllByText("Still open", { selector: "summary span" }).length,
     ).toBeGreaterThanOrEqual(1);
     // Should not render a separate "Still open from earlier checks" section heading.
     expect(screen.queryByText(/Still open from earlier checks/i)).toBeNull();
@@ -424,16 +487,25 @@ describe("SeoActionsUnified", () => {
 
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
     expect(screen.queryByText("Add canonical tag on features")).toBeNull();
-    expect(screen.queryByTestId("seo-content-action-rows")).toBeNull();
-    expect(screen.queryByTestId("seo-site-action-rows")).toBeNull();
+    expect(
+      screen.queryByText("Publish a workflow automation comparison guide"),
+    ).toBeNull();
+    expect(screen.queryByText("Noindex pages in the sitemap")).toBeNull();
   });
 
-  it("renders content & seasonal moves with clickable page links and honors initialCategory='content'", async () => {
+  it("renders content & seasonal moves with clickable page links and honors the content category", async () => {
     const user = userEvent.setup();
     const workspace = buildWorkspace();
     renderUnified(workspace, { initialCategory: "content" });
 
-    const contentList = screen.getByTestId("seo-content-action-rows");
+    const contentList = screen.getByRole("list", { name: "Actions" });
+    // No row is open by default: the title and its meta line lead, the buttons wait inside.
+    for (const fold of contentList.querySelectorAll("details")) {
+      expect(fold).not.toHaveAttribute("open");
+    }
+    for (const summary of contentList.querySelectorAll("summary")) {
+      await user.click(summary);
+    }
     expect(
       within(contentList).getByText(
         "Publish a workflow automation comparison guide",
@@ -450,9 +522,9 @@ describe("SeoActionsUnified", () => {
       expect(link).toHaveAttribute("href", PRICING_URL);
     }
 
-    // Other categories are hidden while initialCategory="content" is active.
+    // Other categories are hidden while the content category is active.
     expect(screen.queryByText("Add canonical tag on features")).toBeNull();
-    expect(screen.queryByTestId("seo-site-action-rows")).toBeNull();
+    expect(screen.queryByText("Noindex pages in the sitemap")).toBeNull();
 
     // Switching back to All reveals other rows too.
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
@@ -464,7 +536,52 @@ describe("SeoActionsUnified", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders site crawl issues and Search Console research actions with View in Site health jump buttons", async () => {
+  it("keeps a seasonal page due now in view above the closed fold under First wave", () => {
+    const workspace = buildWorkspace();
+    const [idea] = workspace.seasonalIdeas!;
+    workspace.seasonalIdeas!.push({
+      ...idea!,
+      keyword: "black friday software deals",
+      windows: [{ ...idea!.windows[0]!, targetPeriod: "2026-11" }],
+    });
+    renderUnified(workspace, {
+      patchQueue: (queue) => ({
+        ...queue,
+        hasFirstWave: true,
+        planMessage: {
+          steps: [],
+          dismissedSteps: [],
+        } as unknown as SeoFixesQueue["planMessage"],
+      }),
+    });
+
+    const fold = screen.getByText(/^\d+ more actions?$/).closest("details")!;
+    expect(fold).not.toHaveAttribute("open");
+    const due = screen.getByRole("list", { name: "Prepare now" });
+    expect(fold.contains(due)).toBe(false);
+    expect(within(due).getByText("black friday software deals")).toBeVisible();
+    // A seasonal page that is not due yet stays in the fold.
+    expect(within(fold).getByText("q4 budget planning")).toBeInTheDocument();
+    expect(within(due).queryByText("q4 budget planning")).toBeNull();
+  });
+
+  it("links the Authority focus to Promotion, where its off-site work is, and no other focus", async () => {
+    const user = userEvent.setup();
+    const { onOpenPromotion, unmount } = renderUnified(buildWorkspace(), {
+      activeFocus: "authority",
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Open Promotion (2)" }),
+    );
+    expect(onOpenPromotion).toHaveBeenCalledTimes(1);
+    unmount();
+
+    renderUnified(buildWorkspace(), { activeFocus: "content" });
+    expect(screen.getByText("Filtered by Content")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Open Promotion/ })).toBeNull();
+  });
+
+  it("renders site crawl issues and Search Console research actions with View in Advanced jump buttons", async () => {
     const user = userEvent.setup();
     const workspace = buildWorkspace();
     const searchResult = {
@@ -483,28 +600,36 @@ describe("SeoActionsUnified", () => {
       ProjectSeoWorkspace["auditSearchConsole"]
     >[number];
 
-    const { onOpenSiteHealth } = renderUnified(workspace, { searchResult });
+    const { onOpenSiteHealth } = renderUnified(workspace, {
+      patchQueue: (queue) => ({
+        ...queue,
+        researchItems: seoResearchActionItems(
+          workspace,
+          searchResult.discovery,
+        ),
+      }),
+    });
 
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
       within(categoryFilter).getByRole("button", { name: /Site & crawl/ }),
     );
 
-    const siteList = screen.getByTestId("seo-site-action-rows");
+    const siteList = screen.getByRole("list", { name: "Actions" });
     expect(
       within(siteList).getByText("Noindex pages in the sitemap"),
     ).toBeInTheDocument();
-    const walkthroughLink = within(siteList).getByRole("link", {
-      name: "/walkthrough",
-    });
-    expect(walkthroughLink).toHaveAttribute("href", WALKTHROUGH_URL);
+    // One short meta line in the order of every row: the sample pages, the page count, the source last.
+    expect(
+      within(siteList).getByText("/walkthrough · 1 page · Site crawl"),
+    ).toBeInTheDocument();
 
     expect(
       within(siteList).getByText("Submit updated sitemap"),
     ).toBeInTheDocument();
 
     const jumpButtons = within(siteList).getAllByRole("button", {
-      name: /View in Site health/,
+      name: /View in Advanced/,
     });
     expect(jumpButtons).toHaveLength(2);
 
@@ -512,6 +637,7 @@ describe("SeoActionsUnified", () => {
     expect(onOpenSiteHealth).toHaveBeenCalledWith("crawl");
 
     await user.click(jumpButtons[1]);
-    expect(onOpenSiteHealth).toHaveBeenCalledWith("advanced");
+    // A Search Console action opens the Indexing sub tab, where its row is.
+    expect(onOpenSiteHealth).toHaveBeenCalledWith("indexing");
   });
 });

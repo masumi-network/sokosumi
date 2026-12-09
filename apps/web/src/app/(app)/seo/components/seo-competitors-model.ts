@@ -445,6 +445,12 @@ export function competitorSites(rows: Competitor[]) {
   };
 }
 
+/** Rival sites in search results, the count the Competitors tab and the Agent plan both show. */
+export function seoRankingSiteCount(rows: readonly Competitor[]) {
+  return competitorSites(rows.filter((row) => row.role !== "page")).sites
+    .length;
+}
+
 /** Distinct ranked keywords across Search competitor sites, most frequent first. */
 export function competitorKeywordOptions(
   sites: readonly SeoCompetitorSite[],
@@ -611,9 +617,7 @@ export function deriveCompetitorView(input: {
     activeFilter === "all" &&
     all.some(isChosenCompetitor) &&
     !all.every(isChosenCompetitor);
-  const hasExportSites =
-    competitorSites(input.allCompetitors.filter((row) => row.role !== "page"))
-      .sites.length > 0;
+  const hasExportSites = seoRankingSiteCount(input.allCompetitors) > 0;
   return {
     own,
     sites,

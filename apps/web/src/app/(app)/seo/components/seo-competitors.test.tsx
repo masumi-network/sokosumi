@@ -317,7 +317,7 @@ describe("SEO competitor baselines", () => {
       screen.getByRole("columnheader", { name: "Backlinks" }),
     ).toBeVisible();
     await user.click(
-      screen.getByRole("button", { name: "Show 10 more sites" }),
+      screen.getByRole("button", { name: "Show 10 more competitors" }),
     );
     expect(screen.getByText("rival-10.example")).toBeVisible();
     expect(screen.getByRole("button", { name: "Show less" })).toHaveFocus();
@@ -543,7 +543,7 @@ describe("SEO competitor baselines", () => {
     // A whole address may wrap after "." or "/", never inside "//".
     expect(platform.innerHTML).not.toContain("/<wbr>/");
     expect(platform.innerHTML).toContain("youtube.<wbr>com/");
-    await user.click(screen.getByText("1 other site in the results"));
+    await user.click(screen.getByText("1 site that is not a competitor"));
     expect(platform).toBeVisible();
     expect(screen.getByText("Position 1 · 900 linking sites")).toBeVisible();
     // Every site is in view, so there is nothing to filter: 12 pages of 2 sites show no filter box.
@@ -893,7 +893,7 @@ describe("SEO product competitors", () => {
     expect(within(list).getByText("AlDente")).toBeVisible();
     expect(within(list).getByText("Freemium")).toBeVisible();
     expect(within(list).getByText("In competitors")).toBeVisible();
-    expect(within(list).getByText("#4")).toBeVisible();
+    expect(within(list).getByText("Best position 4")).toBeVisible();
     expect(within(list).getByText("Tracked in SEO")).toBeVisible();
     expect(within(list).getByRole("link", { name: "Pricing" })).toHaveAttribute(
       "href",
@@ -907,15 +907,10 @@ describe("SEO product competitors", () => {
     expect(
       within(list).getByRole("button", { name: "Track in SEO" }),
     ).toBeEnabled();
-    // Market share comparison strip compares product rivals' estimated organic traffic share.
-    const comparison = screen.getByTestId("seo-product-market-comparison");
-    expect(
-      within(comparison).getByText(
-        "Estimated organic search share among product rivals",
-      ),
-    ).toBeVisible();
-    expect(within(comparison).getByText("AlDente")).toBeVisible();
-    expect(within(comparison).getByText("CoconutBattery")).toBeVisible();
+    // Each rival row carries its share of the compared organic visits; there is no separate chart.
+    expect(screen.queryByTestId("seo-product-market-comparison")).toBeNull();
+    expect(within(list).getByText("72.5% of visits")).toBeVisible();
+    expect(within(list).getByText("27.5% of visits")).toBeVisible();
     expect(
       screen.getByRole("button", { name: /Compare with agent/ }),
     ).toBeEnabled();
@@ -1307,7 +1302,7 @@ describe("SEO product competitors", () => {
         .getByRole("heading", { name: "Search competitors" })
         .closest("section")?.parentElement,
     ).toHaveClass("hidden");
-    await user.hover(within(list).getByText("#3"));
+    await user.hover(within(list).getByText("Best position 3"));
     expect(
       await screen.findByRole("tooltip", {
         name: "Best Google organic rank #3 across your tracked keywords.",

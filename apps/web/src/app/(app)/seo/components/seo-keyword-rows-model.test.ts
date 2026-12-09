@@ -483,8 +483,8 @@ describe("SEO keyword rows", () => {
     ]);
     // Different checked depths keep one line per device so neither depth is misrepresented.
     expect(keywordPositions([mobile, desktop])).toEqual([
-      { device: "mobile", position: null, checkedResults: 17 },
       { device: "desktop", position: null, checkedResults: 16 },
+      { device: "mobile", position: null, checkedResults: 17 },
     ]);
     const ranked = (device: "mobile" | "desktop", position: number) =>
       row({ device, positionStatus: "ranked", position });
@@ -494,14 +494,18 @@ describe("SEO keyword rows", () => {
     expect(
       keywordPositions([ranked("mobile", 4), ranked("desktop", 9)]),
     ).toEqual([
-      { device: "mobile", position: 4, checkedResults: null },
       { device: "desktop", position: 9, checkedResults: null },
-    ]);
-    // Found on one device only: both lines stay.
-    expect(keywordPositions([ranked("mobile", 4), desktop])).toEqual([
       { device: "mobile", position: 4, checkedResults: null },
-      { device: "desktop", position: null, checkedResults: 16 },
     ]);
+    // Found on one device only: both lines stay, desktop first although only mobile ranks.
+    expect(keywordPositions([ranked("mobile", 4), desktop])).toEqual([
+      { device: "desktop", position: null, checkedResults: 16 },
+      { device: "mobile", position: 4, checkedResults: null },
+    ]);
+    // The reads come in any order; every row lists the devices in one order, so a column reads one device.
+    expect(keywordPositions([desktop, ranked("mobile", 4)])).toEqual(
+      keywordPositions([ranked("mobile", 4), desktop]),
+    );
     // One read keeps its device: the other device was not read.
     expect(keywordPositions([mobile])).toEqual([
       { device: "mobile", position: null, checkedResults: 17 },
