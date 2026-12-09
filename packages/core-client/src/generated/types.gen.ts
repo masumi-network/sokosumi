@@ -13739,6 +13739,7 @@ export type ProjectSeoWorkspace = {
     };
     keywords: Array<ProjectSeoKeyword>;
     competitors: Array<ProjectSeoCompetitor>;
+    productCompetitors?: Array<ProjectSeoProductCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
     reviewDismissals?: Array<ProjectSeoReviewDismissal>;
@@ -14475,6 +14476,26 @@ export type ProjectSeoCompetitor = {
     version: number;
     canConfirm: boolean;
     exclusionReason: string | null;
+    keywords?: Array<{
+        keyword: string;
+        position: number | null;
+    }>;
+    scopePageUrls?: Array<string>;
+};
+
+export type ProjectSeoProductCompetitor = {
+    id: string;
+    name: string;
+    host: string | null;
+    websiteUrl: string | null;
+    pricingUrl: string | null;
+    source: 'audit' | 'project' | 'both';
+    priceModel?: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown' | null;
+    priceQuote?: string | null;
+    estimatedMonthlyVisits?: number | null;
+    keywordCount?: number | null;
+    trackedCompetitorId?: string | null;
+    auditStatus: 'product' | 'not_product' | 'unchecked';
 };
 
 export type ProjectSeoFinding = {
@@ -14803,6 +14824,23 @@ export type ProjectSeoStrategy = {
         }>;
     };
     marketNote?: 'local_business' | 'missing_baseline' | 'time_limit' | 'budget_limit' | 'read_error' | 'unverified_competitors' | 'strategy_unavailable' | 'unavailable';
+    business?: {
+        site: {
+            model: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown';
+            quote: string | null;
+        };
+        competitors: Array<{
+            host: string;
+            product: boolean;
+            name?: string | null;
+            model: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown';
+            quote: string | null;
+            url?: string;
+            pricingUrl?: string | null;
+            source?: 'owner' | 'discovered';
+        }>;
+        conflict: string | null;
+    };
     verdict: string;
     why: string;
     purpose?: 'sales' | 'traffic';
@@ -15102,6 +15140,10 @@ export type ProjectSeoRunDiff = {
         severity: 'critical' | 'major' | 'minor';
     }>;
     stillOpenCount: number;
+    actions?: {
+        newCount: number;
+        solvedCount: number;
+    };
     notCheckedAgain: number;
     notCheckedBefore: number;
     numbers: {

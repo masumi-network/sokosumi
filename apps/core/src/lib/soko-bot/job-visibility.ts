@@ -37,6 +37,8 @@ export function buildSokoBotReaderJobVisibilitySql(
           WHERE t.id = j."taskId" AND t."workspaceId" = ${workspaceId}::uuid
             ${publicTask} ${project}
         )
+        -- Its own x402 calls: no Task, no delegation.
+        OR (j."creatorSokoBotId" = ${sokoBotId}::uuid AND j."taskId" IS NULL)
       )
     `;
   }

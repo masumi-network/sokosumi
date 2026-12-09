@@ -31,7 +31,7 @@ import type {
   SeoPlanPriority,
   SeoPlanStepDiffStatus,
 } from "./seo-plan-message-model";
-import { seoPageName } from "./seo-shared";
+import { SeoTooltip, seoPageName } from "./seo-shared";
 import { seoKeywordDemand } from "./seo-summary-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -45,26 +45,17 @@ const LEVER_ICON: Record<SeoPlanLeverSummary["lever"], LucideIcon> = {
   measurement: BarChart3,
 };
 
+const QUIET_PRIORITY_CLASS =
+  "bg-background border-border text-muted-foreground border";
+
 const PRIORITY_STYLE: Record<
   SeoPlanPriority,
   { icon: LucideIcon; className: string }
 > = {
-  high: {
-    icon: ArrowUp,
-    className: "bg-chart-2-quinary text-foreground",
-  },
-  medium: {
-    icon: Minus,
-    className: "bg-background border-border text-muted-foreground border",
-  },
-  low: {
-    icon: ArrowDown,
-    className: "bg-background border-border text-muted-foreground border",
-  },
-  uncertain: {
-    icon: HelpCircle,
-    className: "bg-background border-border text-muted-foreground border",
-  },
+  high: { icon: ArrowUp, className: "bg-chart-2-quinary text-foreground" },
+  medium: { icon: Minus, className: QUIET_PRIORITY_CLASS },
+  low: { icon: ArrowDown, className: QUIET_PRIORITY_CLASS },
+  uncertain: { icon: HelpCircle, className: QUIET_PRIORITY_CLASS },
 };
 
 /**
@@ -114,7 +105,6 @@ export function SeoPlanDemandSample({
   const demand = seoKeywordDemand(model.data, TOP_DEMAND_ROWS);
   if (!demand.rows.length) return null;
 
-  const totalVolume = demand.rows.reduce((sum, row) => sum + row.volume, 0);
   const rankedCount = demand.rows.filter((row) => row.best !== null).length;
 
   return (
@@ -124,35 +114,28 @@ export function SeoPlanDemandSample({
       className="border-border min-w-0 space-y-4 border-t pt-7"
     >
       <div className="space-y-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h4
-            id={headingId}
-            className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
-          >
-            <TrendingUp
-              aria-hidden
-              className="text-muted-foreground size-4 shrink-0"
-            />
-            <span>{ui("planMessage.demand.title")}</span>
-          </h4>
-          <span className="text-muted-foreground text-xs">
-            {ui("planMessage.demand.sample")}
-          </span>
-        </div>
+        <h4
+          id={headingId}
+          className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
+        >
+          <TrendingUp
+            aria-hidden
+            className="text-muted-foreground size-4 shrink-0"
+          />
+          <span>{ui("planMessage.demand.title")}</span>
+        </h4>
         <p className="text-muted-foreground text-xs leading-relaxed tabular-nums">
           {rankedCount > 0
             ? ui("planMessage.demand.contextRanked", {
-                volume: format.number(totalVolume),
                 count: demand.rows.length,
                 ranked: rankedCount,
               })
             : ui("planMessage.demand.contextUnranked", {
-                volume: format.number(totalVolume),
                 count: demand.rows.length,
               })}
         </p>
       </div>
-      <div className="bg-senary border-border rounded-xl border p-4 sm:p-5">
+      <div>
         <ul role="list" className="space-y-3">
           {demand.rows.map((row) => {
             const ratio = Math.max(
@@ -171,7 +154,7 @@ export function SeoPlanDemandSample({
                     title={row.keyword}
                     onClick={() => {
                       model.setKeywordSearch(row.keyword);
-                      void model.setFilters({ tab: "rankings" });
+                      void model.setFilters({ tab: "keywords" });
                       onSelectKeyword?.();
                     }}
                     className="text-foreground focus-visible:ring-ring hit-area min-w-0 truncate rounded-sm text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2"
@@ -224,7 +207,6 @@ export function SeoPlanPosture({
   onInspectStep,
   onAskQuestion,
   onAskLever,
-  compact = false,
 }: {
   levers: readonly SeoPlanLeverSummary[];
   siteUrl?: string | null;
@@ -248,8 +230,6 @@ export function SeoPlanPosture({
   onAskQuestion?: (question: string) => void;
   /** Prefills the held/fallback lever question (used for held pillars & task-audience briefs). */
   onAskLever?: (lever: SeoPlanLeverSummary) => void;
-  /** Compact layout for narrower containers like the floating chat sheet. */
-  compact?: boolean;
 }) {
   const ui = useTranslations("App.Seo");
   const labelId = useId();
@@ -260,16 +240,12 @@ export function SeoPlanPosture({
   const setOpenLever = onOpenLeverChange ?? setLocalOpenLever;
   if (!levers.length) return null;
 
-  const activeCount = levers.filter(
-    (row) => row.status === "in_plan" && !row.allStepsDismissed,
-  ).length;
   const heldCount = levers.filter((row) => row.status === "not_now").length;
   const dismissedCount = levers.filter((row) =>
     Boolean(row.allStepsDismissed),
   ).length;
   // Show the "Focus now" pill only when there are also held or dismissed rows to contrast against.
   const showFocusNowPill = heldCount > 0 || dismissedCount > 0;
-  const totalSteps = levers.reduce((sum, row) => sum + row.stepCount, 0);
 
   return (
     <div
@@ -287,22 +263,16 @@ export function SeoPlanPosture({
           />
           <span>{ui("planMessage.posture.label")}</span>
         </h4>
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          {heldCount > 0
-            ? ui("planMessage.posture.introMixed", {
-                active: activeCount,
-                held: heldCount,
-              })
-            : ui("planMessage.posture.introActive", {
-                active: activeCount,
-                steps: totalSteps,
-              })}
-        </p>
+        {heldCount > 0 ? (
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            {ui("planMessage.posture.introMixed", { held: heldCount })}
+          </p>
+        ) : null}
       </div>
       <ul
         role="list"
         aria-labelledby={labelId}
-        className="border-border divide-border overflow-hidden rounded-xl border divide-y"
+        className="border-border divide-border divide-y border-y"
       >
         {levers.map((row) => {
           const allDismissed = Boolean(row.allStepsDismissed);
@@ -397,9 +367,15 @@ export function SeoPlanPosture({
             }
           }
 
-          const rowGridClass = cn(
-            "flex w-full flex-col gap-2 px-4 py-4 text-left text-sm",
-            !compact && "sm:px-5",
+          // Rows sit on the bubble's rules; the hover shape reaches 8px past the text so icons line up with Key signals.
+          const rowGridClass =
+            "-mx-2 flex w-[calc(100%+1rem)] flex-col gap-2 rounded-md px-2 py-4 text-left text-sm";
+          const statusTooltip = ui(
+            allDismissed
+              ? "tooltips.postureDismissed"
+              : active
+                ? "tooltips.postureFocus"
+                : "tooltips.postureHold",
           );
           const rowContent = (
             <>
@@ -415,47 +391,34 @@ export function SeoPlanPosture({
                   <span className="text-foreground truncate">{leverName}</span>
                 </span>
                 {!active || showFocusNowPill ? (
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
-                      active
-                        ? "bg-quinary dark:bg-quaternary border-border text-foreground"
-                        : "bg-background border-border text-muted-foreground",
-                    )}
-                  >
-                    {active || allDismissed ? null : (
-                      <Pause aria-hidden className="size-2.5 shrink-0" />
-                    )}
-                    {allDismissed
-                      ? ui("actions.dismissed.chip")
-                      : active
-                        ? ui("planMessage.posture.pushNow")
-                        : ui("planMessage.posture.hold")}
-                  </span>
+                  <SeoTooltip content={statusTooltip}>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
+                        active
+                          ? "bg-quinary dark:bg-quaternary border-border text-foreground"
+                          : "bg-background border-border text-muted-foreground",
+                      )}
+                    >
+                      {active || allDismissed ? null : (
+                        <Pause aria-hidden className="size-2.5 shrink-0" />
+                      )}
+                      {allDismissed
+                        ? ui("actions.dismissed.chip")
+                        : active
+                          ? ui("planMessage.posture.pushNow")
+                          : ui("planMessage.posture.hold")}
+                    </span>
+                  </SeoTooltip>
                 ) : null}
                 <span className="ms-auto flex shrink-0 items-center gap-2">
                   {active ? (
-                    <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
-                      <span className="text-foreground text-xs font-medium">
-                        {row.stepCount > 0
-                          ? ui("planMessage.posture.stepCount", {
-                              count: row.stepCount,
-                            })
-                          : ui("tabs.actions")}
-                      </span>
-                      {moreInCategory > 0 ? (
-                        <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium">
-                          {ui("planMessage.posture.moreCount", {
-                            count: moreInCategory,
-                          })}
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : moreInCategory > 0 ? (
-                    <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium whitespace-nowrap tabular-nums">
-                      {ui("planMessage.posture.moreCount", {
-                        count: moreInCategory,
-                      })}
+                    <span className="text-foreground text-xs font-medium whitespace-nowrap tabular-nums">
+                      {row.stepCount > 0
+                        ? ui("planMessage.posture.stepCount", {
+                            count: row.stepCount,
+                          })
+                        : ui("tabs.actions")}
                     </span>
                   ) : null}
                   {hasPanel ? (
@@ -497,7 +460,6 @@ export function SeoPlanPosture({
                   className={cn(
                     rowGridClass,
                     "hover:bg-senary focus-visible:ring-ring transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
-                    isOpen && "bg-senary",
                   )}
                 >
                   {rowContent}
@@ -510,13 +472,10 @@ export function SeoPlanPosture({
                   id={panelId}
                   tabIndex={-1}
                   data-testid={`seo-plan-lever-detail-${row.lever}`}
-                  className={cn(
-                    "bg-senary border-border space-y-4 border-t outline-none",
-                    compact ? "p-3 sm:p-4" : "px-4 py-4 sm:px-5 sm:py-5",
-                  )}
+                  className="space-y-4 ps-6 pb-4 outline-none"
                 >
                   {row.steps.length > 0 ? (
-                    <ol className="space-y-3">
+                    <ol className="space-y-2">
                       {row.steps.map((step) => {
                         const pageName = step.pageUrl
                           ? compactPageLabel(
@@ -547,39 +506,53 @@ export function SeoPlanPosture({
                               </span>
                               <span className="flex shrink-0 items-center gap-2">
                                 {diffStatus ? (
-                                  <span
-                                    data-testid={`seo-plan-step-diff-${diffStatus}`}
-                                    className={cn(
-                                      "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                  <SeoTooltip
+                                    content={ui(
                                       diffStatus === "new"
-                                        ? "bg-quinary text-foreground dark:bg-quaternary"
-                                        : "bg-background border-border text-muted-foreground border",
+                                        ? "tooltips.stepNew"
+                                        : "tooltips.stepCarriedOver",
                                     )}
                                   >
-                                    {ui(
-                                      diffStatus === "new"
-                                        ? "planMessage.posture.stepStatusNew"
-                                        : "planMessage.posture.stepStatusCarried",
-                                    )}
-                                  </span>
+                                    <span
+                                      data-testid={`seo-plan-step-diff-${diffStatus}`}
+                                      className={cn(
+                                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                        diffStatus === "new"
+                                          ? "bg-quinary text-foreground dark:bg-quaternary"
+                                          : "bg-background border-border text-muted-foreground border",
+                                      )}
+                                    >
+                                      {ui(
+                                        diffStatus === "new"
+                                          ? "planMessage.posture.stepStatusNew"
+                                          : "planMessage.posture.stepStatusCarried",
+                                      )}
+                                    </span>
+                                  </SeoTooltip>
                                 ) : null}
                                 {step.priority &&
                                 priorityMeta &&
                                 PriorityIcon ? (
-                                  <span
-                                    className={cn(
-                                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-                                      priorityMeta.className,
+                                  <SeoTooltip
+                                    content={ui(
+                                      `planMessage.priorityHint.${step.priority}`,
                                     )}
                                   >
-                                    <PriorityIcon
-                                      aria-hidden
-                                      className="size-3 shrink-0"
-                                    />
-                                    {ui(
-                                      `planMessage.priority.${step.priority}`,
-                                    )}
-                                  </span>
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+                                        priorityMeta.className,
+                                      )}
+                                    >
+                                      <PriorityIcon
+                                        aria-hidden
+                                        className="size-3 shrink-0"
+                                      />
+                                      {ui(
+                                        `planMessage.priority.${step.priority}`,
+                                      )}
+                                    </span>
+                                  </SeoTooltip>
                                 ) : null}
                                 {canInspect ? (
                                   <ChevronRight
@@ -611,7 +584,7 @@ export function SeoPlanPosture({
                         return (
                           <li
                             key={`${row.lever}-${step.index}`}
-                            className="bg-background border-border overflow-hidden rounded-lg border"
+                            className="border-border border-t pt-2 first:border-t-0 first:pt-0"
                           >
                             {canInspect ? (
                               <button
@@ -630,15 +603,12 @@ export function SeoPlanPosture({
                                     );
                                   }
                                 }}
-                                className={cn(
-                                  "hover:bg-accent focus-visible:ring-ring block w-full space-y-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
-                                  compact ? "p-3" : "p-4",
-                                )}
+                                className="hover:bg-accent focus-visible:ring-ring -mx-2 block w-[calc(100%+1rem)] space-y-2 rounded-md px-2 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset"
                               >
                                 {cardBody}
                               </button>
                             ) : (
-                              <div className="space-y-2 p-4">{cardBody}</div>
+                              <div className="space-y-2 py-2">{cardBody}</div>
                             )}
                           </li>
                         );
@@ -705,14 +675,9 @@ export function SeoPlanPosture({
                             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area inline-flex items-center gap-1.5 rounded-sm text-xs font-medium underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-2 max-sm:min-h-10"
                           >
                             <span>
-                              {moreInCategory > 0
-                                ? ui("planMessage.posture.moreInCategory", {
-                                    count: moreInCategory,
-                                    lever: leverName,
-                                  })
-                                : ui("planMessage.posture.openCategory", {
-                                    lever: leverName,
-                                  })}
+                              {ui("planMessage.posture.openCategory", {
+                                lever: leverName,
+                              })}
                             </span>
                             <ArrowRight
                               aria-hidden

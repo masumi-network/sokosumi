@@ -19,6 +19,7 @@ import { SeoBrandSplit } from "./seo-brand-terms";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoQueriesExport } from "./seo-export-model";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoQueryFilter } from "./seo-query-filter";
 import {
   hiddenImpressions,
   nextQuerySort,
@@ -36,6 +37,9 @@ import {
   SeoPageLink,
   SeoPeriod,
   SeoSection,
+  SeoShowMore,
+  seoFoldCount,
+  seoSiteUrl,
 } from "./seo-shared";
 import { SeoSortHead } from "./seo-sort-head";
 import { savedSeoStatistics, seoQueryPeriod } from "./seo-statistics-model";
@@ -95,6 +99,11 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
     seoBrandRows(model.filteredQueries, model.data.brandTerms ?? [], brandView),
     sort,
   );
+  // The first rows answer which searches bring people; the rest wait behind one button. Sort, filter and export read them all.
+  const [allRows, setAllRows] = useState(false);
+  const fold = seoFoldCount(rows.length);
+  const shownRows = allRows ? rows : rows.slice(0, fold);
+  const site = seoSiteUrl(model.data);
   const buckets = positionBuckets(rows);
   const hidden = hiddenImpressions(model.data);
   // With one page selected, every row is about that page; the URL only repeats.
@@ -147,6 +156,11 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           view={brandView}
           onView={setBrandView}
         />
+      ) : null}
+      {source ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1 empty:hidden">
+          <SeoQueryFilter model={model} rows={source.rows.length} inToolbar />
+        </div>
       ) : null}
       {/* While the connection is read, a card titled "Search Console" over "Loading" read as a setup prompt. The
           rows come as bones; the status text is for a screen reader. */}
@@ -285,26 +299,34 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
                   {SORT_COLUMNS.map((column) => (
                     <SeoSortHead
                       key={column.key}
-                      className="text-right"
+                      // Number columns take only their width, so the query column gets the rest.
+                      className="w-px text-right"
                       label={t(column.label)}
                       active={sort.key === column.key}
                       ascending={sort.ascending}
                       onSort={() => setSort(nextQuerySort(sort, column.key))}
                     />
                   ))}
-                  <TableHead>
+                  <TableHead className="w-px">
                     <span className="sr-only">{t("queries.rowActions")}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
+                {shownRows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="min-w-48 whitespace-normal">
                       <p className="font-medium break-words">
                         <bdi>{row.query}</bdi>
                       </p>
-                      {manyPages ? <SeoPageLink url={row.pageUrl} /> : null}
+                      {manyPages ? (
+                        <SeoPageLink
+                          url={row.pageUrl}
+                          site={site}
+                          quiet
+                          clamp
+                        />
+                      ) : null}
                     </TableCell>
                     <TableCell
                       className="text-right tabular-nums"
@@ -368,6 +390,13 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
               </p>
             ) : null}
           </div>
+          {rows.length > fold ? (
+            <SeoShowMore
+              more={t("queries.showMore", { count: rows.length - fold })}
+              expanded={allRows}
+              onToggle={() => setAllRows(!allRows)}
+            />
+          ) : null}
         </>
       ) : (
         <SeoEmpty

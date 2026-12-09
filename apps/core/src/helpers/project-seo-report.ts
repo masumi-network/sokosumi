@@ -505,6 +505,17 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     role: "competitor" as const,
     scopePageUrls: [pageUrl],
     rank: row.rank,
+    ...(row.keywords?.length
+      ? {
+          keywords: row.keywords
+            .filter((entry) => entry.keyword.trim().length > 0)
+            .slice(0, 30)
+            .map((entry) => ({
+              keyword: entry.keyword.trim(),
+              position: entry.position,
+            })),
+        }
+      : {}),
     backlinks: null,
     referringDomains: row.referringDomains ?? null,
     source: row.source,

@@ -3,6 +3,8 @@ import { err, ok, type Result } from "neverthrow";
 import { extractNodeErrorMessageForLog } from "./node-error.js";
 import { createClient } from "./openapi/generated/registry/client/index.js";
 import {
+  type GetRegistryEntrySpecResponse,
+  getRegistryEntrySpec,
   type PostRegistryDiffResponse,
   type PostRegistryEntryData,
   type PostRegistryEntryResponse,
@@ -20,6 +22,8 @@ type RegistryEntryStatus = NonNullable<
 
 export type RegistryEntry =
   PostRegistryEntryResponse["data"]["entries"][number];
+
+export type RegistryEntrySpec = GetRegistryEntrySpecResponse["data"];
 
 export interface ListRegistryEntriesParams {
   cursorId?: string;
@@ -116,6 +120,35 @@ export function createRegistryClient(
         signal: options.signal,
       });
       return readEntries(response, apiKey);
+    },
+
+    /**
+     * The registry's cached, validated spec of one OpenApi, X402 or A2A
+     * entry. `null` when the registry has no such entry or the entry is a
+     * Standard one (both 404).
+     */
+    async getEntrySpec(
+      agentIdentifier: string,
+      options: RegistryClientRequestOptions = {},
+    ): Promise<Result<RegistryEntrySpec | null, string>> {
+      const result = await getRegistryEntrySpec({
+        client: client(),
+        query: { network, agentIdentifier },
+        signal: options.signal,
+      });
+      if (result.response?.status === 404) return ok(null);
+      if (
+        !result.data?.data ||
+        result.error ||
+        result.response?.status !== 200
+      ) {
+        return err(
+          result.error
+            ? extractNodeErrorMessageForLog(result.error, apiKey)
+            : "Unknown error",
+        );
+      }
+      return ok(result.data.data);
     },
   };
 }

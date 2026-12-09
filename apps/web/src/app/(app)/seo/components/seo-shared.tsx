@@ -3,22 +3,18 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
-import {
-  useSeoResultFormatter,
-  useSeoResultTranslations,
-} from "@/i18n/use-seo-result-translations";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useSeoResultFormatter } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import type { SeoPlanPriority } from "./seo-plan-message-model";
 
 export { SeoDate, SeoPeriod } from "./seo-date";
 
@@ -39,6 +35,8 @@ export const SEO_STACKED_TABLE_CLASS = [
   "max-sm:[&_tbody_tr]:grid max-sm:[&_tbody_tr]:grid-cols-2 max-sm:[&_tbody_tr]:gap-x-4 max-sm:[&_tbody_tr]:gap-y-2 max-sm:[&_tbody_tr]:px-3 max-sm:[&_tbody_tr]:py-3",
   "max-sm:[&_td]:min-w-0 max-sm:[&_td]:p-0 max-sm:[&_td]:text-left max-sm:[&_td]:whitespace-normal max-sm:[&_td:empty]:hidden",
   "max-sm:[&_td:first-child]:col-span-2 max-sm:[&_td:last-child:not(:empty)]:col-span-2",
+  // A number in the last column ends left of the floating Ask button, which sits over the page's end edge.
+  "sm:[&_tr>.text-right:last-child]:pe-14",
   "max-sm:[&_td[data-label]]:before:block max-sm:[&_td[data-label]]:before:text-xs max-sm:[&_td[data-label]]:before:font-normal max-sm:[&_td[data-label]]:before:text-muted-foreground max-sm:[&_td[data-label]]:before:content-[attr(data-label)]",
 ].join(" ");
 
@@ -104,13 +102,26 @@ export function seoMarketName(
     .join(" · ");
 }
 
-/** The lists of the Rankings tab; one shows at a time. */
+/** The lists of the legacy Rankings query param; kept for backwards-compatible links. */
 export const SEO_RANKINGS_SECTIONS = [
   "keywords",
   "ideas",
   "competitors",
+  "serp",
 ] as const;
 export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
+
+/** Sub-sections of the Keywords tab. */
+export const SEO_KEYWORD_SECTIONS = ["tracked", "ideas"] as const;
+export type SeoKeywordSection = (typeof SEO_KEYWORD_SECTIONS)[number];
+
+/** Sub-sections of the Competitors tab. */
+export const SEO_COMPETITOR_SECTIONS = ["product", "serp"] as const;
+export type SeoCompetitorSection = (typeof SEO_COMPETITOR_SECTIONS)[number];
+
+/** Sub-sections of the Actions tab. */
+export const SEO_ACTION_SECTIONS = ["fixes", "promotion"] as const;
+export type SeoActionSection = (typeof SEO_ACTION_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {
@@ -656,95 +667,45 @@ export function SeoNextStepRow({
   );
 }
 
-/** Orange marks what hurts search most (critical and high), grey marks low; the text beside the mark carries the name. */
-export const SEO_SEVERITY_MARK_CLASS: Record<
-  "critical" | "major" | "minor",
-  string
-> = {
-  critical: "bg-chart-2",
-  major: "bg-chart-2",
-  minor: "bg-chart-5",
-};
+const SKELETON_DELAY_MS = 150;
+const SKELETON_ROWS = ["first", "second"] as const;
 
 /**
- * How much an issue affects search: a dot and a quiet line of text. The title
- * and the action of a row stay its loudest marks. The hint says what the level means.
- * Labelled, the line says that the level is the severity of the issue the check found: beside the plan's own
- * rating of a step, a bare level read as that rating. The severity is a result of the check, so it is English
- * in every workspace.
+ * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
+ * panel's own colour. The short fade keeps a fast load from flashing it.
  */
-export function SeoSeverity({
-  severity,
-  labelled = false,
-}: {
-  severity: "critical" | "major" | "minor";
-  labelled?: boolean;
-}) {
-  const t = useSeoResultTranslations("App.Seo");
-  return (
-    <span
-      lang="en"
-      title={t(`severityHint.${severity}`)}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap",
-        severity === "critical"
-          ? "text-foreground font-medium"
-          : "text-muted-foreground",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "size-1.5 rounded-full",
-          SEO_SEVERITY_MARK_CLASS[severity],
-        )}
-      />
-      {labelled
-        ? `${t("issueSeverity.label")}: ${t(`issueSeverity.${severity}`)}`
-        : t(`severity.${severity}`)}
-    </span>
-  );
-}
-
-/** A quiet state label; the numbers and the next action stay the loudest marks. */
-export function SeoState({ children }: { children: ReactNode }) {
-  return (
-    <Badge
-      variant="outline"
-      className="text-muted-foreground whitespace-normal font-normal"
-    >
-      {children}
-    </Badge>
-  );
-}
-
-/**
- * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
- * rated its steps shows one; an unrated step shows no rating, and never reads as low.
- * Labelled, the line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
- * level read as that severity. The rating is a label of the app, so it is in the reader's language.
- */
-export function SeoPriority({
-  priority,
-  labelled = false,
-}: {
-  priority: SeoPlanPriority;
-  labelled?: boolean;
-}) {
+export function SeoTabSkeleton() {
   const t = useTranslations("App.Seo");
-  const locale = useLocale();
   return (
-    <span
-      lang={locale}
-      title={t(`planMessage.priorityHint.${priority}`)}
-      className={cn(
-        "shrink-0 whitespace-nowrap",
-        priority === "high" ? "font-medium" : "text-muted-foreground",
-      )}
+    <div
+      role="status"
+      className={cn(HOLDER_CLASS, "content-in space-y-3")}
+      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
     >
-      {labelled
-        ? `${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`
-        : t(`planMessage.priority.${priority}`)}
-    </span>
+      <span className="sr-only">{t("loading")}</span>
+      <Skeleton className="mx-2 mt-1 h-4 w-24" />
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
+        <Skeleton className="h-6 w-48 max-w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+      {SKELETON_ROWS.map((row) => (
+        <div
+          key={row}
+          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
+        >
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      ))}
+    </div>
   );
 }
+
+export {
+  SEO_SEVERITY_MARK_CLASS,
+  SeoPriority,
+  SeoSeverity,
+  SeoState,
+  SeoTooltip,
+} from "./seo-tooltip";

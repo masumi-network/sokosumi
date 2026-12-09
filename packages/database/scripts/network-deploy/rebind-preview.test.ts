@@ -324,3 +324,35 @@ describe("preview rebind gate", () => {
     },
   );
 });
+
+it.each(["busy", "refused", "unknown"] as const)(
+  "reports every role and exits 1 when stopped during %s preview rebind",
+  async (outcome) => {
+    const stop = new AbortController();
+    const lines: string[] = [];
+    const runSupervisor = vi
+      .spyOn(supervisor, "runDeploySupervisor")
+      .mockResolvedValue(0);
+    vi.spyOn(session, "withPlacement").mockImplementation(async () => {
+      stop.abort();
+      if (outcome === "unknown") throw new Error(canary);
+      if (outcome === "busy") return { outcome: "busy" };
+      return { outcome: "refused", reason: canary };
+    });
+    expect(
+      await runGuardedDeploy({
+        env: environment,
+        signal: stop.signal,
+        log: (line) => lines.push(line),
+      }),
+    ).toBe(1);
+    expect(runSupervisor).not.toHaveBeenCalled();
+    expect(lines).toEqual([
+      outcome,
+      "deployment outcome unknown",
+      "step=shared status=not-run",
+      "step=mainnet status=not-run",
+      "step=preprod status=not-run",
+    ]);
+  },
+);

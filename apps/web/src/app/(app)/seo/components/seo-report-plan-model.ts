@@ -242,7 +242,7 @@ export function seoReportPlan(
   const measuredPages = new Map(
     search?.pageDiscovery?.topClickedPages?.map((row) => [row.pageUrl, row]),
   );
-  const ordered = available
+  const sorted = available
     .map((item) => {
       let basis = priority(item, objective, goals);
       const control = evaluationFor(item);
@@ -271,6 +271,21 @@ export function seoReportPlan(
           ? (b.impressions ?? 0) - (a.impressions ?? 0)
           : 0),
     );
+  // A seasonal page due now has a deadline: the strongest one becomes step 2. The lead never changes for timing.
+  const due = sorted
+    .slice(1)
+    .reduce<(typeof sorted)[number] | undefined>(
+      (best, row) =>
+        row.timing?.due &&
+        row.strength > 0 &&
+        row.strength > (best?.strength ?? 0)
+          ? row
+          : best,
+      undefined,
+    );
+  const ordered = due
+    ? [sorted[0], due, ...sorted.slice(1).filter((row) => row !== due)]
+    : sorted;
   const first = ordered[0];
   if (!first) return null;
   const { item: lead, basis, control } = first;
@@ -345,10 +360,10 @@ export function seoReportPlan(
     exposure:
       search &&
       basis === "traffic" &&
-      first.strength === ordered[1]?.strength &&
+      first.strength === sorted[1]?.strength &&
       first.impressions &&
-      ordered[1]?.basis === "traffic" &&
-      first.impressions > (ordered[1].impressions ?? 0)
+      sorted[1]?.basis === "traffic" &&
+      first.impressions > (sorted[1].impressions ?? 0)
         ? { impressions: first.impressions, from: search.from, to: search.to }
         : undefined,
     compareOrder,

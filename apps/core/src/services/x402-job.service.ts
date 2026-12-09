@@ -121,8 +121,12 @@ export interface HireX402JobInput {
   /**
    * Repeats the caller's access check inside each serializable transaction
    * and returns the payer it reads now. A payer other than `owner` is a 409.
+   * `cents` is a floor before the 402, then its price.
    */
-  authorize?: (tx: Prisma.TransactionClient) => Promise<JobOwnerContext>;
+  authorize?: (
+    tx: Prisma.TransactionClient,
+    cents: bigint,
+  ) => Promise<JobOwnerContext>;
 }
 
 export interface HireX402JobResult {

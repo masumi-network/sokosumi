@@ -199,6 +199,8 @@ function SeoChatThread({
                 turn.author?.id === chat.viewerId ||
                 (!turn.author && chat.sharing === "personal")
               }
+              onAskAgain={() => void chat.send(turn.question)}
+              askAgainBusy={chat.busy}
             />
           ))}
           {chat.pending ? (

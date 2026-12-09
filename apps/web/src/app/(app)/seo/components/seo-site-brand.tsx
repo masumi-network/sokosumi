@@ -14,6 +14,7 @@ import {
 } from "./seo-brand-model";
 import { SeoBrandTermsEditor } from "./seo-brand-terms";
 import { SeoSection } from "./seo-shared";
+import { seoChartMarkers } from "./seo-statistics-model";
 import { SeoTrendChart } from "./seo-trend-chart";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -45,6 +46,10 @@ export function SeoSiteBrand({
   const bucket = split?.points[chosen] ? chosen : "branded";
   const points = split?.points[bucket] ?? [];
   const label = `${t(`siteTraffic.brandBuckets.${bucket}`)} · ${t(`siteTraffic.${metric}`)}`;
+  const searchTimeZone =
+    model.data.metrics.find((item) => item.source === "search_console")
+      ?.timeZone ?? "UTC";
+  const chartMarkers = seoChartMarkers(model.data, searchTimeZone);
   return (
     <SeoSection
       title={t("traffic.brandSplit")}
@@ -97,6 +102,7 @@ export function SeoSiteBrand({
                 unit="count"
                 unavailable={t("none")}
                 formatValue={(v) => format.number(v)}
+                markers={chartMarkers}
               />
             ) : (
               // No day totals and no listed query: the chart has no day to draw.
