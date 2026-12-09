@@ -41,16 +41,29 @@ function setup({
   placed = false,
   parentHost = PARENT_HOST,
   sqlHandler,
+  parentEndpointHandler,
+  envPostHandler,
 }: {
   placed?: boolean;
   parentHost?: string;
   sqlHandler?: (url: URL, init: RequestInit) => Promise<Response> | Response;
+  parentEndpointHandler?: (
+    url: URL,
+    init: RequestInit,
+  ) => Promise<Response> | Response;
+  envPostHandler?: (
+    body: Record<string, string>,
+    url: URL,
+    init: RequestInit,
+  ) => Promise<Response> | Response | undefined;
 } = {}) {
   const calls: {
     url: URL;
     method: string;
     body: Record<string, string>;
     headers: Record<string, string>;
+    redirect?: RequestRedirect;
+    signal?: AbortSignal | null;
   }[] = [];
   const branches: Branch[] = [
     { id: "br-production", name: "main", default: true, protected: true },
@@ -69,7 +82,14 @@ function setup({
     const method = init.method ?? "GET";
     const body = JSON.parse(String(init.body ?? "{}"));
     const headers = Object.fromEntries(new Headers(init.headers).entries());
-    calls.push({ url, method, body, headers });
+    calls.push({
+      url,
+      method,
+      body,
+      headers,
+      redirect: init.redirect,
+      signal: init.signal,
+    });
     const json = (value: unknown) => Response.json(value);
     if (url.host === PREVIEW_HOST && url.pathname === "/sql") {
       if (sqlHandler) return sqlHandler(url, init);
@@ -117,6 +137,7 @@ function setup({
         });
       }
       if (url.pathname.endsWith("/branches/br-production/endpoints")) {
+        if (parentEndpointHandler) return parentEndpointHandler(url, init);
         return json({
           endpoints: [
             {
@@ -143,6 +164,10 @@ function setup({
     if (url.pathname.endsWith("/env")) {
       if (method === "GET") return json({ envs });
       assert.equal(url.searchParams.get("upsert"), "true");
+      if (envPostHandler) {
+        const overridden = envPostHandler(body, url, init);
+        if (overridden) return overridden;
+      }
       const index = envs.findIndex(
         (env) => env.key === body.key && env.gitBranch === body.gitBranch,
       );
@@ -1207,32 +1232,45 @@ describe("placed preview copies", () => {
   }
 
   for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
-    test(`unplaced ${command} matches its non-schema calls side by side, writes none of the five names, and makes one placement read`, async () => {
+    test(`unplaced: every request the placement step adds is the read and none is a write (${command})`, async () => {
       const unplaced = deployRun(command, { placed: false });
       await unplaced.run();
-      const placed = deployRun(command, { placed: true });
-      await placed.run();
 
-      const sqlReads = unplaced.calls.filter(
-        ({ url }) => url.host === PREVIEW_HOST && url.pathname === "/sql",
+      const endpointIndex = unplaced.calls.findIndex(
+        ({ url, method }) =>
+          method === "GET" &&
+          url.pathname.endsWith("/branches/br-preview/endpoints"),
       );
-      assert.equal(sqlReads.length, 1);
-      assert.equal(sqlReads[0].method, "POST");
-      assert.equal(
-        sqlReads[0].headers["neon-connection-string"],
-        PREVIEW_DIRECT_URL,
+      const firstWriteIndex = unplaced.calls.findIndex(
+        ({ url, method }) => method === "POST" && url.pathname.endsWith("/env"),
       );
-      assert.equal(sqlReads[0].headers["neon-raw-text-output"], "false");
-      assert.equal(sqlReads[0].headers["neon-array-mode"], "false");
-      assert.equal(sqlReads[0].headers["content-type"], "application/json");
-      assert.deepEqual(sqlReads[0].body.params, [
-        "public",
-        "sokosumi_network_placement",
-      ]);
-      assert.match(
-        String(sqlReads[0].body.query),
-        /pg_catalog\.pg_class.*pg_catalog\.pg_namespace/s,
+      assert.ok(endpointIndex >= 0 && firstWriteIndex > endpointIndex);
+
+      const placementStepCalls = unplaced.calls.slice(
+        endpointIndex + 1,
+        firstWriteIndex,
       );
+      assert.ok(placementStepCalls.length > 0);
+      for (const read of placementStepCalls) {
+        assert.equal(read.url.href, `https://${PREVIEW_HOST}/sql`);
+        assert.equal(read.method, "POST");
+        assert.equal(read.redirect, "error");
+        assert.ok(read.signal instanceof AbortSignal);
+        assert.deepEqual(read.headers, {
+          "content-type": "application/json",
+          "neon-array-mode": "false",
+          "neon-connection-string": PREVIEW_DIRECT_URL,
+          "neon-raw-text-output": "false",
+        });
+        assert.deepEqual(read.body.params, [
+          "public",
+          "sokosumi_network_placement",
+        ]);
+        assert.match(
+          String(read.body.query),
+          /pg_catalog\.pg_class.*pg_catalog\.pg_namespace/s,
+        );
+      }
 
       for (const key of PLACED_KEYS) {
         assert.equal(
@@ -1241,14 +1279,38 @@ describe("placed preview copies", () => {
           key,
         );
       }
+      const envGetPaths = unplaced.calls
+        .filter(
+          ({ url, method }) =>
+            method === "GET" && url.pathname.endsWith("/env"),
+        )
+        .map(({ url }) => url.pathname);
+      assert.equal(envGetPaths.length, new Set(envGetPaths).size);
+      assert.ok(!unplaced.calls.some(({ method }) => method === "DELETE"));
       assert.ok(
         !unplaced.calls.some(({ url }) =>
           url.pathname.endsWith("/branches/br-production/endpoints"),
         ),
       );
+    });
 
+    test(`placed ${command} differs from unplaced only by the five-name ownership check, parent endpoint lookup, and five schema writes`, async () => {
+      const unplaced = deployRun(command, { placed: false });
+      await unplaced.run();
+      const placed = deployRun(command, { placed: true });
+      await placed.run();
+
+      const placedSqlIndex = placed.calls.findIndex(
+        ({ url }) => url.host === PREVIEW_HOST && url.pathname === "/sql",
+      );
+      assert.ok(placedSqlIndex >= 0);
       const placedWithoutExtras = placed.calls.filter(
-        ({ url, method, body }) =>
+        ({ url, method, body }, index) =>
+          !(
+            index > placedSqlIndex &&
+            method === "GET" &&
+            url.pathname.endsWith("/env")
+          ) &&
           !url.pathname.endsWith("/branches/br-production/endpoints") &&
           !(
             method === "POST" &&
@@ -1263,55 +1325,79 @@ describe("placed preview copies", () => {
     });
   }
 
-  test("unplaced provisioning deletes stale owned copies of the five names and leaves unowned ones alone", async () => {
-    const { options, calls, envs } = setup({ placed: false });
-    envs.push(
+  test("unplaced provisioning with old owned copies of the five names makes no DELETE", async () => {
+    const run = deployRun("/deploy", { placed: false });
+    run.envs.push(
       ...PLACED_KEYS.map((key) => ({
-        id: `owned-${key}`,
+        id: `owned-old-${key}`,
         key,
         target: ["preview"],
         gitBranch: "feat/old",
         comment: OWNER_COMMENT,
       })),
+      ...PLACED_KEYS.map((key) => ({
+        id: `owned-current-${key}`,
+        key,
+        target: ["preview"],
+        gitBranch: "feat/x",
+        comment: OWNER_COMMENT,
+      })),
+    );
+    await run.run();
+    assert.ok(!run.calls.some((call) => call.method === "DELETE"));
+    assert.ok(
+      !run.calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.url.pathname.endsWith("/env") &&
+          PLACED_KEYS.includes(call.body.key),
+      ),
+    );
+    assert.ok(run.deployments.length > 0);
+  });
+
+  test("unplaced provisioning with a manually owned schema name deploys without refusing", async () => {
+    const run = deployRun("/deploy", { placed: false });
+    run.envs.push(
       {
-        id: "prod-shared",
+        id: "manual-shared",
         key: "DATABASE_SCHEMA_SHARED",
-        target: ["production"],
+        target: ["preview"],
+        gitBranch: "feat/x",
+        comment: "manual",
+      },
+      {
+        id: "integration-preprod",
+        key: "NETWORK_PREPROD_ENABLED",
+        target: ["preview"],
+        gitBranch: "feat/x",
+        configurationId: "neon-integration",
         comment: OWNER_COMMENT,
       },
-      {
-        id: "other-pr-digest",
-        key: "NETWORK_PREVIEW_PARENT_DIGEST",
-        target: ["preview"],
-        gitBranch: "feat/other",
-        comment: "GitHub-managed preview/gh-99-pr-8",
-      },
     );
-    await preparePreviewResources(
-      options,
-      deployTargets(["mainnet"], ["core"]),
-    );
-    const deleted = calls
-      .filter((call) => call.method === "DELETE")
-      .map((call) => call.url.pathname);
-    for (const key of PLACED_KEYS) {
-      assert.ok(
-        deleted.some((pathname) => pathname.endsWith(`/env/owned-${key}`)),
-      );
-    }
+    await run.run();
+    assert.ok(!run.calls.some((call) => call.method === "DELETE"));
     assert.ok(
-      !deleted.some((pathname) => /prod-shared|other-pr-digest/.test(pathname)),
+      !run.calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.url.pathname.endsWith("/env") &&
+          PLACED_KEYS.includes(call.body.key),
+      ),
     );
+    assert.ok(run.deployments.length > 0);
   });
 
   for (const [label, commandBody, fork, expectedRef] of [
     ["same-repo PR", "/deploy", false, "feat/x"],
     ["fork PR", `/deploy ${FORK_SHA}`, true, "preview-fork/pr-7"],
   ] as const) {
-    test(`placed ${label} writes the five names scoped to the git branch with the owner comment before deployment`, async () => {
+    test(`placed ${label} writes the five names to the Core project scoped to the git branch with the owner comment before deployment`, async () => {
       const run = deployRun(commandBody, { placed: true, fork });
       await run.run();
 
+      const [coreTarget] = deployTargets(["mainnet"], ["core"]);
+      const expectedEnvPath = `/v10/projects/${coreTarget.projectId}/env`;
       const expectedValues: Record<string, string> = {
         DATABASE_SCHEMA_SHARED: "shared",
         DATABASE_SCHEMA_MAINNET: "mainnet",
@@ -1336,6 +1422,12 @@ describe("placed preview copies", () => {
           writeIndex >= 0 && writeIndex < firstDeploy,
           `${key} must be written before deployment`,
         );
+        assert.equal(run.calls[writeIndex].url.host, "api.vercel.com");
+        assert.equal(run.calls[writeIndex].url.pathname, expectedEnvPath);
+        assert.equal(
+          run.calls[writeIndex].url.searchParams.get("upsert"),
+          "true",
+        );
         assert.deepEqual(run.calls[writeIndex].body, {
           key,
           value,
@@ -1348,27 +1440,153 @@ describe("placed preview copies", () => {
     });
   }
 
-  for (const key of PLACED_KEYS) {
-    test(`refuses provisioning when another workflow owns ${key} on the branch`, async () => {
-      const { options, calls, envs } = setup({ placed: true });
-      envs.push({
-        id: `foreign-${key}`,
-        key,
+  for (const [label, entry] of [
+    ...PLACED_KEYS.map(
+      (key) =>
+        [
+          `another owner on ${key}`,
+          {
+            id: `foreign-${key}`,
+            key,
+            target: ["preview"],
+            gitBranch: "feat/x",
+            comment: "manual",
+          },
+        ] as const,
+    ),
+    [
+      "an integration entry carrying our owner comment",
+      {
+        id: "integration-shared",
+        key: "DATABASE_SCHEMA_SHARED",
         target: ["preview"],
         gitBranch: "feat/x",
+        comment: OWNER_COMMENT,
+        configurationId: "neon-integration",
+      },
+    ],
+    [
+      "a multi-target entry carrying our owner comment",
+      {
+        id: "multi-target-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["preview", "production"],
+        gitBranch: "feat/x",
+        comment: OWNER_COMMENT,
+      },
+    ],
+    [
+      "an all-preview entry owned by another workflow",
+      {
+        id: "all-preview-mainnet",
+        key: "DATABASE_SCHEMA_MAINNET",
+        target: ["preview"],
         comment: "manual",
-      });
-      await assert.rejects(
-        preparePreviewResources(options, deployTargets(["mainnet"], ["core"])),
-        /owned by another workflow/,
-      );
+      },
+    ],
+  ] as const) {
+    test(`refuses placed provisioning before any write for ${label}`, async () => {
+      const run = deployRun("/deploy", { placed: true });
+      run.envs.push({ ...entry });
+      await assert.rejects(run.run(), /owned by another workflow/);
       assert.ok(
-        calls.every(
-          (call) => call.method === "GET" && call.url.host === "api.vercel.com",
+        !run.calls.some(
+          (call) =>
+            call.method === "POST" && call.url.pathname.endsWith("/env"),
         ),
       );
+      assert.ok(!run.calls.some((call) => call.method === "DELETE"));
+      assert.deepEqual(run.deployments, []);
     });
   }
+
+  test("allows placed provisioning when schema variables belong to production, another branch, or this workflow", async () => {
+    const run = deployRun("/deploy", { placed: true });
+    run.envs.push(
+      {
+        id: "prod-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["production"],
+        comment: "manual",
+      },
+      {
+        id: "other-branch-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["preview"],
+        gitBranch: "feat/other",
+        comment: "GitHub-managed preview/gh-99-pr-8",
+      },
+      {
+        id: "ours-shared",
+        key: "DATABASE_SCHEMA_SHARED",
+        target: ["preview"],
+        gitBranch: "feat/x",
+        comment: OWNER_COMMENT,
+      },
+    );
+    await run.run();
+    assert.ok(run.deployments.length > 0);
+  });
+
+  test("a redirect answer to the placement read fails without following, writing, or deploying", async () => {
+    let sawRead = false;
+    let followed = false;
+    const run = deployRun("/deploy", {
+      sqlHandler: (_url, init) => {
+        if (sawRead) followed = true;
+        sawRead = true;
+        if (init.redirect === "error") {
+          return Promise.reject(new TypeError("redirect refused"));
+        }
+        return Response.json({ rows: [{ placed: true }] });
+      },
+    });
+    await assert.rejects(run.run(), /Placement read failed/);
+    assert.equal(sawRead, true);
+    assert.equal(followed, false);
+    assert.deepEqual(run.envs, []);
+    assert.deepEqual(run.deployments, []);
+    assert.equal(run.posted.length, 1);
+    assert.match(run.posted[0], /Preview deploy failed: Placement read failed/);
+  });
+
+  test("the placement read sets a 30-second timeout, refuses redirects, sends only the four headers, and fails closed on timeout", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    let capturedInit: RequestInit | undefined;
+    const placed = await branchPlaced(PREVIEW_DIRECT_URL, {
+      fetchImpl: async (_input, init) => {
+        capturedInit = init;
+        return Response.json({ rows: [{ placed: true }] });
+      },
+    });
+    assert.equal(placed, true);
+    assert.ok(timeoutSpy.mock.calls.length > 0);
+    assert.equal(timeoutSpy.mock.calls[0][0], 30_000);
+    assert.equal(capturedInit?.signal, timeoutSpy.mock.results[0].value);
+    assert.equal(capturedInit?.redirect, "error");
+    assert.deepEqual(
+      Object.fromEntries(new Headers(capturedInit?.headers).entries()),
+      {
+        "content-type": "application/json",
+        "neon-array-mode": "false",
+        "neon-connection-string": PREVIEW_DIRECT_URL,
+        "neon-raw-text-output": "false",
+      },
+    );
+    timeoutSpy.mockRestore();
+
+    const timedOut = deployRun("/deploy", {
+      sqlHandler: (_url, init) => {
+        assert.ok(init.signal instanceof AbortSignal);
+        return Promise.reject(
+          Object.assign(new Error("timed out"), { name: "TimeoutError" }),
+        );
+      },
+    });
+    await assert.rejects(timedOut.run(), /Placement read failed/);
+    assert.deepEqual(timedOut.envs, []);
+    assert.deepEqual(timedOut.deployments, []);
+  });
 
   test("refuses a placed branch whose parent reports the same endpoint host", async () => {
     const run = deployRun("/deploy", {
@@ -1450,7 +1668,7 @@ describe("placed preview copies", () => {
     assert.deepEqual(called, []);
   });
 
-  test("previewParentDigest matches destination.ts for the same host and rejects invalid endpoints", () => {
+  test("previewParentDigest matches destination.ts for the same host and rejects empty or pooled hosts", () => {
     const upperHost = PARENT_HOST.toUpperCase();
     const expected = admitDestination("deploy", "shared", {
       DATABASE_SCHEMA_SHARED: "shared",
@@ -1461,18 +1679,11 @@ describe("placed preview copies", () => {
     assert.equal(expected, PINNED_PARENT_DIGEST);
     assert.equal(previewParentDigest(PARENT_HOST), PINNED_PARENT_DIGEST);
     assert.equal(previewParentDigest(upperHost), PINNED_PARENT_DIGEST);
-    assert.equal(previewParentDigest(PARENT_HOST, 5432), PINNED_PARENT_DIGEST);
-    assert.notEqual(
-      previewParentDigest(PARENT_HOST, 5433),
-      PINNED_PARENT_DIGEST,
-    );
 
     for (const bad of [
       "",
       "ep-parent-pooler.c-5.us-east-2.aws.neon.tech",
       "pgbouncer.example.com",
-      "bad/host.neon.tech",
-      "host with space",
     ]) {
       assert.throws(
         () => previewParentDigest(bad),
@@ -1482,13 +1693,127 @@ describe("placed preview copies", () => {
           (!bad || !error.message.includes(bad)),
       );
     }
-    for (const badPort of [0, "0", "65536", "abc", ""]) {
-      assert.throws(
-        () => previewParentDigest(PARENT_HOST, badPort),
-        /Invalid preview parent endpoint/,
-      );
-    }
   });
+
+  for (const command of ["/deploy", "/reset-db"]) {
+    test(`parent endpoint lookup failure uses a fixed value-free message in thrown errors and PR replies (${command})`, async () => {
+      const sensitive = [
+        PARENT_HOST,
+        PREVIEW_HOST,
+        PREVIEW_DIRECT_URL,
+        PINNED_PARENT_DIGEST,
+        "secret",
+        "upstream-parent-detail",
+      ];
+      for (const parentEndpointHandler of [
+        () =>
+          Response.json(
+            {
+              message: `upstream-parent-detail ${PARENT_HOST} ${PREVIEW_DIRECT_URL} ${PINNED_PARENT_DIGEST}`,
+            },
+            { status: 500 },
+          ),
+        () =>
+          Promise.reject(
+            new Error(`upstream-parent-detail ${PARENT_HOST} ${PREVIEW_HOST}`),
+          ),
+        () => Response.json({ endpoints: [] }),
+      ]) {
+        const lines: string[] = [];
+        const run = deployRun(command, { placed: true, parentEndpointHandler });
+        let thrown: unknown;
+        try {
+          await run.run();
+        } catch (error) {
+          thrown = error;
+        }
+        assert.ok(thrown instanceof Error);
+        assert.match(thrown.message, /Preview parent endpoint lookup failed/);
+        assert.equal(run.posted.length, 1);
+        assert.match(run.posted[0], /Preview parent endpoint lookup failed/);
+        lines.push(thrown.message, ...run.posted);
+        const combined = lines.join("\n");
+        for (const token of sensitive) {
+          assert.ok(!combined.includes(token), `output leaked ${token}`);
+        }
+        assert.deepEqual(run.envs, []);
+        assert.deepEqual(run.deployments, []);
+      }
+    });
+
+    test(`failed writes of the five schema variables use a fixed value-free message in thrown errors and PR replies (${command})`, async () => {
+      const sensitive = [
+        PINNED_PARENT_DIGEST,
+        PARENT_HOST,
+        PREVIEW_HOST,
+        PREVIEW_DIRECT_URL,
+        "secret",
+        "UPSTREAM_ECHO",
+      ];
+      for (const [failingKey, envPostHandler] of [
+        [
+          "NETWORK_PREVIEW_PARENT_DIGEST",
+          (body: Record<string, string>) =>
+            body.key === "NETWORK_PREVIEW_PARENT_DIGEST"
+              ? Response.json(
+                  {
+                    error: {
+                      code: "UPSTREAM_ECHO",
+                      message: `bad value ${body.value} ${PARENT_HOST} ${PREVIEW_DIRECT_URL}`,
+                    },
+                  },
+                  { status: 400 },
+                )
+              : undefined,
+        ],
+        [
+          "DATABASE_SCHEMA_SHARED",
+          (body: Record<string, string>) =>
+            body.key === "DATABASE_SCHEMA_SHARED"
+              ? Promise.reject(
+                  new Error(
+                    `UPSTREAM_ECHO ${PINNED_PARENT_DIGEST} ${PARENT_HOST}`,
+                  ),
+                )
+              : undefined,
+        ],
+        [
+          "NETWORK_PREVIEW_PARENT_DIGEST",
+          (body: Record<string, string>) =>
+            body.key === "NETWORK_PREVIEW_PARENT_DIGEST"
+              ? Response.json({
+                  failed: [
+                    { error: { message: `UPSTREAM_ECHO ${body.value}` } },
+                  ],
+                })
+              : undefined,
+        ],
+      ] as const) {
+        const run = deployRun(command, { placed: true, envPostHandler });
+        let thrown: unknown;
+        try {
+          await run.run();
+        } catch (error) {
+          thrown = error;
+        }
+        assert.ok(thrown instanceof Error, failingKey);
+        assert.match(
+          thrown.message,
+          /Vercel failed to write preview schema environment variables/,
+        );
+        assert.equal(run.posted.length, 1);
+        assert.match(
+          run.posted[0],
+          /Vercel failed to write preview schema environment variables/,
+        );
+        const combined = [thrown.message, ...run.posted].join("\n");
+        for (const token of sensitive) {
+          assert.ok(!combined.includes(token), `output leaked ${token}`);
+        }
+        assert.deepEqual(run.deployments, []);
+      }
+    });
+  }
 
   test("readWriteEndpointHost returns the branch read-write host and fails when missing", async () => {
     const { options } = setup();

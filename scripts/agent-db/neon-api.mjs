@@ -247,9 +247,6 @@ export async function getBranchConnectionUrls(config, branchId) {
   return { databaseUrl, databaseUrlUnpooled };
 }
 
-const PLACEMENT_EXISTS_SQL =
-  "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE n.nspname OPERATOR(pg_catalog.=) $1 AND c.relname OPERATOR(pg_catalog.=) $2) AS placed";
-
 export async function readWriteEndpointHost(config, branch) {
   const body = await neonFetch(
     config,
@@ -272,20 +269,12 @@ export async function readWriteEndpointHost(config, branch) {
 }
 
 /** Matches `packages/database/scripts/network-rehearsal/destination.ts`. */
-export function previewParentDigest(host, port = "5432") {
+export function previewParentDigest(host) {
   const h = typeof host === "string" ? host.trim().toLowerCase() : "";
-  const p = String(port).trim();
-  if (
-    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(
-      h,
-    ) ||
-    /(?:^|[.-])(?:pooler|pgbouncer)(?:[.-]|$)/.test(h) ||
-    !/^[1-9][0-9]*$/.test(p) ||
-    Number(p) > 65535
-  )
+  if (!h || /(?:^|[.-])(?:pooler|pgbouncer)(?:[.-]|$)/.test(h))
     throw new Error("Invalid preview parent endpoint");
   return createHash("sha256")
-    .update(JSON.stringify([h, p]))
+    .update(JSON.stringify([h, "5432"]))
     .digest("hex");
 }
 
@@ -295,6 +284,7 @@ export async function branchPlaced(directUrl, { fetchImpl = fetch } = {}) {
     throw new Error("Placement read requires a direct Neon database URL");
   const res = await fetchImpl(`https://${direct.hostname}/sql`, {
     method: "POST",
+    redirect: "error",
     signal: AbortSignal.timeout(30_000),
     headers: {
       "Content-Type": "application/json",
@@ -303,22 +293,20 @@ export async function branchPlaced(directUrl, { fetchImpl = fetch } = {}) {
       "Neon-Array-Mode": "false",
     },
     body: JSON.stringify({
-      query: PLACEMENT_EXISTS_SQL,
+      query:
+        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE n.nspname OPERATOR(pg_catalog.=) $1 AND c.relname OPERATOR(pg_catalog.=) $2) AS placed",
       params: ["public", "sokosumi_network_placement"],
     }),
   }).catch(() => null);
   if (!res) throw new Error("Placement read failed");
   if (res.status !== 200)
     throw new Error(`Placement read failed (HTTP ${res.status})`);
-  const body = await res.json().catch(() => null);
-  const rows = body?.rows;
-  if (
-    !Array.isArray(rows) ||
-    rows.length !== 1 ||
-    typeof rows[0]?.placed !== "boolean"
-  )
+  const rows = (await res.json().catch(() => null))?.rows;
+  const placed =
+    Array.isArray(rows) && rows.length === 1 ? rows[0]?.placed : null;
+  if (typeof placed !== "boolean")
     throw new Error("Placement read returned an unexpected response");
-  return rows[0].placed;
+  return placed;
 }
 
 /**

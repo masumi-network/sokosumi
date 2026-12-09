@@ -1013,13 +1013,11 @@ export async function runPreviewDeployComment(options) {
         createDeployment,
         pollDeployment,
       }).catch((error) => {
-        if (prepared?.placed && error?.apps?.includes("core")) {
-          throw Object.assign(
-            new Error(`${error.message}. ${PLACED_PREVIEW_CORE_FAILURE_HINT}`),
-            { networks: error.networks, apps: error.apps },
-          );
-        }
-        throw error;
+        if (!prepared?.placed || !error?.apps?.includes("core")) throw error;
+        throw Object.assign(
+          new Error(`${error.message}. ${PLACED_PREVIEW_CORE_FAILURE_HINT}`),
+          { networks: error.networks, apps: error.apps },
+        );
       });
       await react("rocket");
       // Vercel comments only on PRs whose branch it built; a fork builds ours.
