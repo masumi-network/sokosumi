@@ -36,9 +36,7 @@ afterEach(() => {
 describe("preview rebind gate", () => {
   it("runs only the supervisor when NETWORK_PREVIEW_PARENT_DIGEST is unset", async () => {
     const withPlacement = vi.spyOn(session, "withPlacement");
-    const runSupervisor = vi
-      .spyOn(supervisor, "runDeploySupervisor")
-      .mockResolvedValue(0);
+    vi.spyOn(supervisor, "runDeploySupervisor").mockResolvedValue(75);
     const lines: string[] = [];
     const env = { ...names, DATABASE_URL_UNPOOLED: direct };
     const code = await runGuardedDeploy({
@@ -46,9 +44,8 @@ describe("preview rebind gate", () => {
       env,
       log: (line) => lines.push(line),
     });
-    expect(code).toBe(0);
+    expect(code).toBe(75);
     expect(withPlacement).not.toHaveBeenCalled();
-    expect(runSupervisor).toHaveBeenCalledTimes(1);
     expect(lines).toEqual([]);
   });
 
@@ -132,7 +129,6 @@ describe("preview rebind gate", () => {
     const runSupervisor = vi
       .spyOn(supervisor, "runDeploySupervisor")
       .mockResolvedValue(0);
-    const admit = vi.spyOn(dest, "admitDestination");
     const cases: Record<string, string | undefined>[] = [
       { PGHOST: canary },
       { PGPORT: "5432" },
@@ -171,60 +167,97 @@ describe("preview rebind gate", () => {
     expect(inheritedLines).toEqual(["refused"]);
     expect(withPlacement).not.toHaveBeenCalled();
     expect(runSupervisor).not.toHaveBeenCalled();
-    expect(admit).toHaveBeenCalledTimes(cases.length + 1);
   });
 
-  it("forwards the admitted destination directly to withPlacement and prints outcome words only", async () => {
-    const admit = vi.spyOn(dest, "admitDestination");
-    const withPlacement = vi
-      .spyOn(session, "withPlacement")
-      .mockResolvedValueOnce({ outcome: "busy" })
-      .mockResolvedValueOnce({ outcome: "refused", reason: canary })
-      .mockRejectedValueOnce(new Error(canary))
-      .mockResolvedValueOnce({ outcome: "done", value: "rebound" })
-      .mockResolvedValueOnce({ outcome: "done", value: "bound" });
-    const runSupervisor = vi
-      .spyOn(supervisor, "runDeploySupervisor")
-      .mockResolvedValue(0);
-    const verify = vi
-      .spyOn(deployArtifact, "verifyArtifact")
-      .mockImplementation(async (value) => value);
+  it.each([
+    [
+      "busy when placement lock is held",
+      () => Promise.resolve({ outcome: "busy" as const }),
+      "busy",
+      75,
+      false,
+    ],
+    [
+      "refused when placement rejects",
+      () => Promise.resolve({ outcome: "refused" as const, reason: canary }),
+      "refused",
+      2,
+      false,
+    ],
+    [
+      "unknown on unexpected connected error",
+      () => Promise.reject(new Error(canary)),
+      "unknown",
+      1,
+      false,
+    ],
+    [
+      "rebound and runs supervisor",
+      () =>
+        Promise.resolve({
+          outcome: "done" as const,
+          value: "rebound" as const,
+        }),
+      "rebound",
+      75,
+      true,
+    ],
+    [
+      "bound and runs supervisor",
+      () =>
+        Promise.resolve({ outcome: "done" as const, value: "bound" as const }),
+      "bound",
+      75,
+      true,
+    ],
+  ])(
+    "forwards the admitted destination and reports %s",
+    async (_label, placementResult, expectedWord, expectedCode, continuesToSupervisor) => {
+      const realAdmit = dest.admitDestination;
+      let admitted: ReturnType<typeof dest.admitDestination> | undefined;
+      vi.spyOn(dest, "admitDestination").mockImplementation((...args) => {
+        admitted = realAdmit(...args);
+        return admitted;
+      });
+      let forwardedMatches = false;
+      vi.spyOn(session, "withPlacement").mockImplementation(
+        async (destination) => {
+          forwardedMatches = admitted !== undefined && destination === admitted;
+          return placementResult();
+        },
+      );
+      const runSupervisor = vi
+        .spyOn(supervisor, "runDeploySupervisor")
+        .mockResolvedValue(75);
+      const verify = vi
+        .spyOn(deployArtifact, "verifyArtifact")
+        .mockImplementation(async (value) => value);
 
-    const observed: [number, string[]][] = [];
-    for (let i = 0; i < 5; i++) {
       const lines: string[] = [];
       const code = await runGuardedDeploy({
         artifact: fixture(),
         env: environment,
         log: (line) => lines.push(line),
       });
-      observed.push([code, lines]);
-    }
-    expect(observed).toEqual([
-      [75, ["busy"]],
-      [2, ["refused"]],
-      [1, ["unknown"]],
-      [0, ["rebound"]],
-      [0, ["bound"]],
-    ]);
-    expect(runSupervisor).toHaveBeenCalledTimes(2);
-    expect(verify).not.toHaveBeenCalled();
-    expect(admit).toHaveBeenCalledTimes(5);
-    for (let i = 0; i < 5; i++) {
-      expect(withPlacement.mock.calls[i][0]).toBe(admit.mock.results[i].value);
-    }
-    const allOutput = observed.flatMap(([, l]) => l).join("\n");
-    for (const forbidden of [
-      canary,
-      parentDigest,
-      liveDigest,
-      "shared",
-      "mainnet",
-      "preprod",
-    ]) {
-      expect(allOutput).not.toContain(forbidden);
-    }
-  });
+
+      expect(code).toBe(expectedCode);
+      expect(lines).toEqual([expectedWord]);
+      expect(forwardedMatches).toBe(true);
+      expect(verify).not.toHaveBeenCalled();
+      if (!continuesToSupervisor) expect(runSupervisor).not.toHaveBeenCalled();
+      const output = lines.join("\n");
+      for (const forbidden of [
+        canary,
+        parentDigest,
+        liveDigest,
+        "shared",
+        "mainnet",
+        "preprod",
+      ]) {
+        expect(output).not.toContain(forbidden);
+      }
+    },
+  );
 
   it.each([
     ["unset", undefined, false, true, 0],

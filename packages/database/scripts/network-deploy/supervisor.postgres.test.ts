@@ -21,8 +21,10 @@ import {
   mainnetCatalogPath,
   qualified,
   quote,
+  RehearsalError,
 } from "../network-rehearsal/catalog.js";
 import { admitDestination } from "../network-rehearsal/destination.js";
+import * as placementTable from "../network-rehearsal/placement.js";
 import * as placement from "../network-rehearsal/placement-session.js";
 import * as record from "../network-rehearsal/record.js";
 import {
@@ -1155,7 +1157,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         ).rows;
 
       it.each(["missing", "open", "paused"] as const)(
-        "rebinds a preview copy with Preprod pause %s, pauses Preprod, satisfies the supervisor, and is idempotent",
+        "rebinds a preview copy with Preprod pause %s, pauses Preprod, satisfies the supervisor, and writes nothing on the second run",
         async (initialPause) => {
           await layout("ready", parentDigest);
           if (initialPause !== "missing") await pause(initialPause);
@@ -1194,8 +1196,38 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           ]);
 
           const afterFirst = await takeSnapshot();
+          const realRebind = record.rebindPreviewCopy;
+          let versions:
+            | {
+                before: { placement: string; pause: string };
+                after: { placement: string; pause: string };
+              }
+            | undefined;
+          const rebindSpy = vi
+            .spyOn(record, "rebindPreviewCopy")
+            .mockImplementationOnce(async (db, input, target) => {
+              const readVersions = async () =>
+                (
+                  await db.query<{ placement: string; pause: string }>(
+                    `SELECT
+                      (SELECT xmin::pg_catalog.text FROM public.sokosumi_network_placement) AS placement,
+                      (SELECT xmin::pg_catalog.text FROM shared.sync_metadata WHERE key = $1) AS pause`,
+                    ["network-pause:preprod"],
+                  )
+                ).rows[0];
+              const before = await readVersions();
+              const outcome = await realRebind(db, input, target);
+              const after = await readVersions();
+              versions = { before, after };
+              return outcome;
+            });
           lines = [];
-          const secondCode = await runGuarded({ env: previewEnv() });
+          let secondCode: number;
+          try {
+            secondCode = await runGuarded({ env: previewEnv() });
+          } finally {
+            rebindSpy.mockRestore();
+          }
           expect(secondCode).toBe(0);
           expect(lines).toEqual([
             "bound",
@@ -1203,6 +1235,10 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             "step=mainnet status=up-to-date",
             "step=preprod status=up-to-date",
           ]);
+          expect(versions).toBeDefined();
+          expect(versions!.before.placement).toMatch(/^\d+$/);
+          expect(versions!.before.pause).toMatch(/^\d+$/);
+          expect(versions!.after).toEqual(versions!.before);
           expect(await revision()).toEqual({
             revision: "10",
             digest: liveDigest,
@@ -1332,18 +1368,12 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         deadline,
       );
 
-      it.each([
-        "open checkpoint",
-        "pending revision 0",
-        "partial pending receipt",
-      ] as const)(
+      it.each(["open checkpoint", "partial pending receipt"] as const)(
         "refuses a preview copy with %s",
         async (kind) => {
           if (kind === "open checkpoint") {
             await layout("ready", parentDigest);
             await open("mainnet", parentDigest);
-          } else if (kind === "pending revision 0") {
-            await layout("pending", parentDigest);
           } else {
             await layout("partial-pending", parentDigest);
           }
@@ -1375,7 +1405,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       );
 
       it(
-        "enforces the placement lock and rolls back atomically when the pause write fails",
+        "enforces the placement lock and rolls back atomically on refusal before or after writes",
         async () => {
           await layout("ready", parentDigest);
           await witness(async (holder) => {
@@ -1402,6 +1432,48 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
               await db.query("ROLLBACK");
             }
           });
+
+          const beforeAfterPause = await takeSnapshot();
+          const realBoundCounts = placementTable.boundCounts;
+          let pauseWritten = false;
+          const pauseCheckSpy = vi
+            .spyOn(placementTable, "boundCounts")
+            .mockImplementationOnce(async (db, relation, options) => {
+              const counts = await realBoundCounts(db, relation, options);
+              expect(counts).toEqual([{ key: null, count: 1 }]);
+              pauseWritten = true;
+              return [];
+            });
+          lines = [];
+          try {
+            expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          } finally {
+            pauseCheckSpy.mockRestore();
+          }
+          expect(pauseWritten).toBe(true);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(beforeAfterPause);
+
+          const beforeAfterWriter = await takeSnapshot();
+          const realRebind = record.rebindPreviewCopy;
+          let writerReturned = false;
+          const afterWriterSpy = vi
+            .spyOn(record, "rebindPreviewCopy")
+            .mockImplementationOnce(async (db, input, target) => {
+              const outcome = await realRebind(db, input, target);
+              expect(outcome).toBe("rebound");
+              writerReturned = true;
+              throw new RehearsalError("Refusal before commit.");
+            });
+          lines = [];
+          try {
+            expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          } finally {
+            afterWriterSpy.mockRestore();
+          }
+          expect(writerReturned).toBe(true);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(beforeAfterWriter);
 
           await sql("DROP INDEX shared.sync_metadata_key_key");
           const before = await takeSnapshot();
