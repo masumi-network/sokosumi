@@ -22,7 +22,12 @@ import {
   expectedCursorMove,
   seedCursorKeys,
 } from "./__tests__/__fixtures__/cursor-keys.js";
-import { interruptionCauses } from "./__tests__/__fixtures__/interruptions.js";
+import {
+  interruptionCauses,
+  lockTableRows,
+  type RecordedLockObservation,
+  samplerPolled,
+} from "./__tests__/__fixtures__/interruptions.js";
 import {
   buildAssetSplit,
   legacyKeys,
@@ -3496,6 +3501,127 @@ describe.skipIf(!databaseUrl)(
         },
         multiPassTimeout,
       );
+    });
+
+    describe("lock evidence", { timeout: 15_000 }, () => {
+      it("writes all lock observations to locks.json, ranks AccessExclusiveLock first in the report, and keeps dry-run fileless", async () => {
+        const database = await copy(`${prefix}_lock_evidence`);
+        const dryRunDir = join(output, randomUUID());
+        expect(await execute("dry-run", database, dryRunDir)).toBe(0);
+        await expect(readdir(dryRunDir)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+
+        const directory = join(output, randomUUID());
+        const runMove: Move = (db, time, ...rest) =>
+          move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === "Create schemas" || name === "Commit")
+                  await samplerPolled(admin, database);
+                return run();
+              }),
+            ...rest,
+          );
+        expect(await execute("run", database, directory, runMove)).toBe(0);
+
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        const lockSection = report
+          .split("## Longest observed locks")[1]
+          ?.split("\n## ")[0];
+        expect(lockSection).toContain("`locks.json`");
+        const tableRows = lockTableRows(report);
+        expect(tableRows).toHaveLength(10);
+
+        const rawLocks = await readFile(join(directory, "locks.json"), "utf8");
+        expect(rawLocks).not.toContain(base.password);
+        expect(rawLocks).not.toContain("fixture@example.invalid");
+        const locks = JSON.parse(rawLocks) as RecordedLockObservation[];
+        expect(Array.isArray(locks)).toBe(true);
+        expect(locks.length).toBeGreaterThan(tableRows.length);
+        for (const row of locks) {
+          expect(Object.keys(row).toSorted()).toEqual([
+            "first",
+            "granted",
+            "key",
+            "last",
+            "mode",
+            "relation",
+            "samples",
+            "wait_event",
+          ]);
+          expect(typeof row.key).toBe("string");
+          expect(typeof row.relation).toBe("string");
+          expect(typeof row.mode).toBe("string");
+          expect(typeof row.granted).toBe("boolean");
+          expect(
+            row.wait_event === null || typeof row.wait_event === "string",
+          ).toBe(true);
+          expect(typeof row.first).toBe("number");
+          expect(typeof row.last).toBe("number");
+          expect(typeof row.samples).toBe("number");
+        }
+
+        const accessExclusive = locks.filter(
+          (row) => row.mode === "AccessExclusiveLock",
+        );
+        expect(accessExclusive.length).toBeGreaterThan(0);
+        const longestExclusive = Math.max(
+          ...accessExclusive.map((row) => row.last - row.first),
+        );
+        const longerShare = locks.filter(
+          (row) =>
+            row.mode === "AccessShareLock" &&
+            row.last - row.first > longestExclusive,
+        );
+        expect(longerShare.length).toBeGreaterThan(tableRows.length);
+        expect(
+          tableRows.some(([, mode]) => mode === "AccessExclusiveLock"),
+        ).toBe(true);
+        expect(tableRows).toEqual(
+          locks
+            .toSorted(
+              (a, b) =>
+                Number(b.mode === "AccessExclusiveLock") -
+                  Number(a.mode === "AccessExclusiveLock") ||
+                b.last - b.first - (a.last - a.first),
+            )
+            .slice(0, 10)
+            .map((row) => [
+              row.relation,
+              row.mode,
+              row.granted ? "held" : `waiting (${row.wait_event ?? "sampled"})`,
+              (row.last - row.first).toFixed(1),
+              String(row.samples),
+            ]),
+        );
+      });
+
+      it("writes locks.json even when the run fails before commit", async () => {
+        const database = await copy(`${prefix}_lock_evidence_fail`);
+        const directory = join(output, randomUUID());
+        const runMove: Move = (db, time, ...rest) =>
+          move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === "Create schemas") {
+                  await samplerPolled(admin, database);
+                  await db.query("SELECT 1 / 0");
+                }
+                return run();
+              }),
+            ...rest,
+          );
+        expect(await execute("run", database, directory, runMove)).toBe(1);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toContain("`locks.json`");
+        const locks = JSON.parse(
+          await readFile(join(directory, "locks.json"), "utf8"),
+        ) as RecordedLockObservation[];
+        expect(locks.length).toBeGreaterThan(0);
+      });
     });
   },
 );

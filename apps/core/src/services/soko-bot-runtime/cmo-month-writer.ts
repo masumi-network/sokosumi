@@ -1796,6 +1796,16 @@ export async function writeCmoMonthPieces(
       }
       const prepared = mine.map((written) => {
         const piece = byId.get(written.id)!;
+        const prior = repairRefusals?.get(piece.id);
+        // Caption-only repair: keep the already-saved visual/style/script intact
+        // so Core never re-picks a style reference or regenerates paid media.
+        if (prior && !prior.needsEntry) {
+          return {
+            piece,
+            written,
+            plan: { kind: "direct", entry: null } as PreparedEntryWork,
+          };
+        }
         return { piece, written, plan: prepareEntryWork(piece, written) };
       });
       // Pre-fetch style candidates in parallel without mutating `usedStyles` or

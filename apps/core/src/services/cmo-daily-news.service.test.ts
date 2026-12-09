@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 import {
+  buildDailyNewsPacket,
   buildDailyNewsQueries,
   CMO_DAILY_NEWS_GROUNDING_MAX_AGE_MS,
   filterDailyNewsCandidates,
@@ -9,11 +11,26 @@ import {
 
 const hoisted = vi.hoisted(() => ({
   readCmoResearchJson: vi.fn(),
+  saveCmoResearchFile: vi.fn(),
+  readCmoIndustry: vi.fn(),
+  getBrandBrain: vi.fn(),
+  cusoDrive: vi.fn(),
 }));
 
 vi.mock("@/services/cmo-brand-media.service", () => ({
   readCmoResearchJson: hoisted.readCmoResearchJson,
-  saveCmoResearchFile: vi.fn(),
+  saveCmoResearchFile: hoisted.saveCmoResearchFile,
+}));
+vi.mock("@/services/cmo-industry.service", () => ({
+  CMO_BRAND_INDUSTRY_FOLDER: "Brand research/Industry",
+  readCmoIndustry: hoisted.readCmoIndustry,
+}));
+vi.mock("@/services/brand-brain.service", () => ({
+  getBrandBrain: hoisted.getBrandBrain,
+  parseBrandBrain: () => null,
+}));
+vi.mock("@/services/cuso-project-files.service", () => ({
+  cusoDrive: hoisted.cusoDrive,
 }));
 
 describe("cmo-daily-news.service", () => {
@@ -159,5 +176,118 @@ describe("cmo-daily-news.service", () => {
     });
 
     expect(await readRecentCmoDailyNewsLines("proj-1", now)).toEqual([]);
+  });
+
+  it("does not overwrite daily-news.json when all Exa queries fail with network errors", async () => {
+    const now = new Date("2026-12-08T10:00:00Z");
+    hoisted.readCmoResearchJson.mockResolvedValueOnce(null);
+    hoisted.readCmoIndustry.mockResolvedValueOnce({
+      industry: "Cardano NFT infrastructure",
+      buyer: "Web3 founders",
+      topics: [{ name: "CIP-68", why: "Metadata", itemIds: ["i1"] }],
+    });
+    hoisted.getBrandBrain.mockResolvedValueOnce(null);
+    hoisted.cusoDrive.mockResolvedValueOnce({});
+    hoisted.saveCmoResearchFile.mockClear();
+    expectCoreLog("warn", "Daily news search query failed", 2);
+
+    const res = await buildDailyNewsPacket({
+      cuso: {
+        projectId: "proj-1",
+        workspaceId: "ws-1",
+        businessName: "NMKR",
+      },
+      now,
+      search: async () => {
+        throw new Error("ETIMEDOUT");
+      },
+    });
+
+    expect(res).toEqual({ markdown: "", itemCount: 0, refreshed: false });
+    expect(hoisted.saveCmoResearchFile).not.toHaveBeenCalled();
+  });
+
+  it("merges prior <7d items with stable URL-hash IDs and prunes >7d items on refresh", async () => {
+    const now = new Date("2026-12-08T10:00:00Z");
+    hoisted.readCmoResearchJson.mockResolvedValueOnce({
+      data: {
+        version: 1,
+        fetchedAt: "2026-12-06T10:00:00Z",
+        items: [
+          {
+            id: "dn-yesterday",
+            headline: "Yesterday item within 7 days",
+            date: "2026-12-06",
+            fact: "Still valid for grounding.",
+            sourceTitle: "reuters.com",
+            sourceUrl: "https://reuters.com/tech/yesterday",
+          },
+          {
+            id: "dn-ancient",
+            headline: "Expired item over 7 days old",
+            date: "2026-11-20",
+            fact: "Should be pruned.",
+            sourceTitle: "reuters.com",
+            sourceUrl: "https://reuters.com/tech/ancient",
+          },
+        ],
+      },
+    });
+    hoisted.readCmoIndustry.mockResolvedValueOnce({
+      industry: "Cardano NFT infrastructure",
+      buyer: "Web3 founders",
+      topics: [{ name: "CIP-68", why: "Metadata", itemIds: ["i1"] }],
+    });
+    hoisted.getBrandBrain.mockResolvedValueOnce(null);
+    hoisted.cusoDrive.mockResolvedValueOnce({});
+    hoisted.saveCmoResearchFile.mockClear();
+
+    const res = await buildDailyNewsPacket({
+      cuso: {
+        projectId: "proj-1",
+        workspaceId: "ws-1",
+        businessName: "NMKR",
+      },
+      now,
+      search: async () => ({
+        results: [
+          {
+            title: "Fresh story today",
+            url: "https://coindesk.com/tech/fresh-today",
+            publishedDate: "2026-12-08",
+            passages: [
+              "Fresh verified passage with concrete industry numbers for buyers.",
+            ],
+          },
+        ],
+        costUsd: 0.01,
+      }),
+      distill: (async () => ({
+        output: {
+          items: [
+            {
+              url: "https://coindesk.com/tech/fresh-today",
+              headline: "Fresh story today",
+              fact: "Fresh verified passage with concrete industry numbers.",
+              whyItMatters: "Matters to buyers.",
+            },
+          ],
+        },
+      })) as never,
+    });
+
+    expect(res.refreshed).toBe(true);
+    expect(res.itemCount).toBe(1);
+    expect(hoisted.saveCmoResearchFile).toHaveBeenCalledTimes(1);
+    const savedBuf = hoisted.saveCmoResearchFile.mock.calls[0]?.[2] as Buffer;
+    const saved = JSON.parse(savedBuf.toString("utf8")) as {
+      items: { id: string; sourceUrl: string }[];
+    };
+    expect(saved.items).toHaveLength(2);
+    expect(saved.items[0]?.id).toMatch(/^dn-[a-f0-9]{8}$/);
+    expect(saved.items.map((item) => item.sourceUrl)).toEqual([
+      "https://coindesk.com/tech/fresh-today",
+      "https://reuters.com/tech/yesterday",
+    ]);
   });
 });

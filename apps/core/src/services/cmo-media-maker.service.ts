@@ -2078,7 +2078,7 @@ export async function advanceCmoMedia(
             : null;
         for (const attempt of attempts) {
           if (capacity <= 0) break;
-          const accepted = await start(context, drive, {
+          const outcome = await start(context, drive, {
             piece,
             slot,
             layout,
@@ -2099,9 +2099,16 @@ export async function advanceCmoMedia(
             logoFileId: styleMeta?.logoFileId ?? null,
             previousFailure,
           });
-          // A refusal (credits, the hourly limit) stops starting, never
-          // attaching: finished pictures further down still go on their posts.
-          capacity = accepted ? capacity - 1 : 0;
+          // Account/service refusals (credits, rate limit, 5xx) stop starting
+          // further jobs; deterministic per-piece 4xx skips only this piece so
+          // later pieces in the month are not starved.
+          if (outcome === "started") {
+            capacity -= 1;
+          } else if (outcome === "stop") {
+            capacity = 0;
+          } else {
+            break;
+          }
         }
       }
     } catch (error) {
@@ -2427,7 +2434,13 @@ export async function hasLiveCmoMediaJob(
   );
 }
 
-/** Starts one job; false when the studio refused (credits, the limit). */
+type StartMediaOutcome = "started" | "stop" | "skip";
+
+/**
+ * Starts one job: `"started"` when accepted, `"stop"` on account/service-wide
+ * refusals (402 credits, 429 rate limit, 5xx), or `"skip"` on per-piece 4xx
+ * errors so later pieces in the month are not starved.
+ */
 async function start(
   context: MediaContext,
   drive: { workspaceId: string; userId: string },
@@ -2449,7 +2462,7 @@ async function start(
     /** Why a prior attempt failed QA, fed into retries and remakes. */
     previousFailure?: string | null;
   },
-): Promise<boolean> {
+): Promise<StartMediaOutcome> {
   const { piece, slot, action } = input;
   const idempotencyKey = jobKey(
     context.versionId,
@@ -2482,10 +2495,10 @@ async function start(
         music: vs?.music ?? true,
         broll: vs?.broll ?? true,
       });
-      return true;
+      return "started";
     }
     if (action.step === "short") {
-      if (!action.sourceAssetId || !piece.shortFormat) return true;
+      if (!action.sourceAssetId || !piece.shortFormat) return "skip";
       await createShortVideoJob({
         ...scope,
         format: piece.shortFormat,
@@ -2500,10 +2513,10 @@ async function start(
           fileIds: input.references,
         },
       });
-      return true;
+      return "started";
     }
     if (action.step === "video") {
-      if (!action.sourceAssetId) return true;
+      if (!action.sourceAssetId) return "skip";
       const regenNote = piece.mediaRegenNote?.trim();
       await createVideoJob({
         ...scope,
@@ -2512,7 +2525,7 @@ async function start(
         settings: { durationSeconds: 5 },
         sourceAssetId: action.sourceAssetId,
       });
-      return true;
+      return "started";
     }
     await ensureImageCatalogFresh();
     // A styled picture's try picks its model: the next one after a refusal,
@@ -2585,7 +2598,7 @@ async function start(
       referenceLibraryIds: style ? [style] : [],
       parentAssetId: null,
     });
-    return true;
+    return "started";
   } catch (error) {
     if (!(error instanceof HTTPException)) throw error;
     // The refusal can name the prompt, so only its status and name.
@@ -2602,7 +2615,52 @@ async function start(
       // One entry per piece: a month can refuse several on one event.
       { cmoPieces: [{ id: piece.id, failure: messageSafeErrorFields(error) }] },
     );
-    return false;
+    const shouldStop =
+      error.status === 402 || error.status === 429 || error.status >= 500;
+    if (!shouldStop) {
+      // Persist a FAILED attempt row so cmoSlotAction / cmoMediaState counts
+      // this deterministic 4xx refusal instead of leaving the piece "making" forever.
+      const kind =
+        action.step === "talking"
+          ? "TALKING_VIDEO"
+          : action.step === "video" || action.step === "short"
+            ? "IMAGE_TO_VIDEO"
+            : "GENERATE";
+      await prisma.projectImageJob
+        .create({
+          data: {
+            projectId: scope.projectId,
+            workspaceId: scope.workspaceId,
+            requestedByUserId: scope.userId,
+            kind,
+            model: "cmo-refused",
+            prompt: piece.visual?.trim() || piece.title,
+            settings: {},
+            referenceAssetIds: [],
+            status: "FAILED",
+            error: `HTTP ${error.status}`,
+            idempotencyKey,
+          },
+        })
+        .catch((insertError: unknown) => {
+          recordCoreWarning(
+            {
+              operation: "cmo_media",
+              sokoBot: { id: context.cuso.sokoBotId },
+            },
+            {
+              message: "Could not record failed CMO media attempt row",
+              why: "Persisting a FAILED ProjectImageJob row after a 4xx refusal threw",
+              fix: "The piece will be retried on the next sync; inspect failure if this repeats.",
+            },
+            {
+              pieceId: piece.id,
+              failure: messageSafeErrorFields(insertError),
+            },
+          );
+        });
+    }
+    return shouldStop ? "stop" : "skip";
   }
 }
 
@@ -2741,10 +2799,11 @@ async function attachFile(
         planning: true,
       },
     });
+  const isAttachableStatus = (status: string) =>
+    status === "DRAFT" || status === "NEEDS_APPROVAL" || status === "SCHEDULED";
   let post = await readAttachablePost();
-  // Cuso may schedule a post before its picture is made; it still gets it.
-  if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
-    return false;
+  // Cuso may schedule a post (or leave it awaiting approval) before its picture is made; it still gets it.
+  if (!post || !isAttachableStatus(post.status)) return false;
   let media = parseSocialPostMedia(post.media, post.id);
   if (media.some((item) => item.pathname === file.pathname)) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
@@ -2779,8 +2838,7 @@ async function attachFile(
       }
       if (tryIndex === 0) {
         post = await readAttachablePost();
-        if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
-          return false;
+        if (!post || !isAttachableStatus(post.status)) return false;
         media = parseSocialPostMedia(post.media, post.id);
         if (media.some((item) => item.pathname === file.pathname)) return true;
         continue;

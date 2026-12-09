@@ -14104,7 +14104,7 @@ export const X402JobHireSchema = {
         chargedCredits: {
             type: 'number',
             example: 2,
-            description: 'The credits this hire charged. 0 where no credits apply.'
+            description: 'The credits this hire charged. 0 where no credits apply. On a repeat: 0 once the charge was refunded.'
         },
         httpStatus: {
             type: [
