@@ -1244,6 +1244,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   soko_bots_my_activity: {},
   soko_bots_my_usage: {},
   soko_bots_my_stats: {},
+  soko_bots_my_decisions: {},
   soko_bots_my_turns: { limit: 10 },
   soko_bots_ask_mine: {
     body: { clientTurnId: "mcp-1", message: "What is due this week?" },

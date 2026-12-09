@@ -103,6 +103,13 @@ vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => {
     getNetworkCoreClient: () => coreClient,
   };
 });
+// No Soko Bot decision waits unless a test says otherwise.
+vi.mock("@sokosumi/core-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/core-client")>()),
+  listMySokoBotDecisions: async () => ({
+    data: { data: { decisions: [], total: 0 } },
+  }),
+}));
 vi.mock("@/lib/utils/data-room.client", () => ({
   fetchWaitingDataRoomQuestions: (...args: unknown[]) =>
     fetchWaitingQuestionsMock(...args),

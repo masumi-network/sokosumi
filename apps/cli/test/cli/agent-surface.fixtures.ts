@@ -3342,6 +3342,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /soko-bots/me/stats": {
     argv: [...API, "soko-bots", "my-stats"],
   },
+  "GET /soko-bots/me/decisions": {
+    argv: [...API, "soko-bots", "my-decisions"],
+  },
   "GET /soko-bots/me/turns": {
     argv: [...API, "soko-bots", "my-turns"],
   },

@@ -18916,6 +18916,16 @@ export type UpdateSokoBotScheduleRequest = {
     };
 };
 
+export type SokoBotWaitingDecisions = {
+    decisions: Array<SokoBotWaitingDecision>;
+    total: number;
+};
+
+export type SokoBotWaitingDecision = SokoBotPendingDecision & {
+    sokoBotId: string;
+    sokoBotName: string | null;
+};
+
 export type ResolveSokoBotDecisionRequest = {
     resolution: 'ACCEPT' | 'REJECT';
 };
@@ -110777,6 +110787,49 @@ export type UpdateMySokoBotScheduleResponses = {
 };
 
 export type UpdateMySokoBotScheduleResponse = UpdateMySokoBotScheduleResponses[keyof UpdateMySokoBotScheduleResponses];
+
+export type ListMySokoBotDecisionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/soko-bots/me/decisions';
+};
+
+export type ListMySokoBotDecisionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListMySokoBotDecisionsError = ListMySokoBotDecisionsErrors[keyof ListMySokoBotDecisionsErrors];
+
+export type ListMySokoBotDecisionsResponses = {
+    /**
+     * Soko Bot decisions waiting on you
+     */
+    200: {
+        data: SokoBotWaitingDecisions;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListMySokoBotDecisionsResponse = ListMySokoBotDecisionsResponses[keyof ListMySokoBotDecisionsResponses];
 
 export type ResolveMySokoBotDecisionData = {
     body?: ResolveSokoBotDecisionRequest;

@@ -15,6 +15,7 @@ import { NotificationCenterRow } from "@/components/notifications/notification-c
 import { useNeedsYouDataRoomQuestions } from "@/components/notifications/notification-data-room-questions";
 import { NotificationEmptyState } from "@/components/notifications/notification-empty-state";
 import { NotificationOlderBoundaryRow } from "@/components/notifications/notification-older-boundary-row";
+import { useNeedsYouSokoBotDecisions } from "@/components/notifications/notification-soko-bot-decisions";
 import { useNeedsYouTasks } from "@/components/notifications/notification-waiting-tasks";
 import {
   usePageListSearch,
@@ -69,6 +70,8 @@ export function NotificationCenterList({
   const { notice } = useAccountNotice();
   const { data: waitingQuestions, isLoading: isLoadingWaitingQuestions } =
     useNeedsYouDataRoomQuestions();
+  const { data: waitingDecisions, isLoading: isLoadingWaitingDecisions } =
+    useNeedsYouSokoBotDecisions();
   const {
     notifications,
     unreadCount,
@@ -252,8 +255,8 @@ export function NotificationCenterList({
       );
     }
 
-    // On Needs you an account notice, a waiting Task or a data room
-    // question above the list already gives the frame something to say, and
+    // On Needs you an account notice, a waiting Task, a data room question
+    // or a Soko Bot decision above the list already gives the frame something to say, and
     // "Nothing needs you" under it would read as a contradiction. The other
     // views show none. While those are still loading, the answer is not
     // known yet.
@@ -262,8 +265,10 @@ export function NotificationCenterList({
       (notice !== null ||
         isLoadingWaitingTasks ||
         isLoadingWaitingQuestions ||
+        isLoadingWaitingDecisions ||
         (waitingTasks?.count ?? 0) > 0 ||
-        (waitingQuestions?.pages[0]?.total ?? 0) > 0)
+        (waitingQuestions?.pages[0]?.total ?? 0) > 0 ||
+        (waitingDecisions?.total ?? 0) > 0)
     ) {
       return null;
     }

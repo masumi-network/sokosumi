@@ -21,6 +21,7 @@ import mountUpdateMySokoBotBoardFollowing, {
 import mountResolveMySokoBotDecision, {
   mountById as mountResolveSokoBotDecision,
 } from "./me/decisions/[decisionId]/post.js";
+import mountListMySokoBotDecisions from "./me/decisions/get.js";
 import mountArchiveMySokoBot, {
   mountById as mountArchiveSokoBot,
 } from "./me/delete.js";
@@ -112,6 +113,7 @@ mountResetMySokoBotMemory(app);
 mountCreateMySokoBotSchedule(app);
 mountUpdateMySokoBotSchedule(app);
 mountDeleteMySokoBotSchedule(app);
+mountListMySokoBotDecisions(app);
 mountResolveMySokoBotDecision(app);
 mountGetMySokoBotIntegrations(app);
 mountGetIntegrationsCatalog(app);

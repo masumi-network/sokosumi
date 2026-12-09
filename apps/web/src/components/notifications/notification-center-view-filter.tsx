@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { type ReactNode, useRef } from "react";
 import { useNeedsYouDataRoomQuestions } from "@/components/notifications/notification-data-room-questions";
+import { useNeedsYouSokoBotDecisions } from "@/components/notifications/notification-soko-bot-decisions";
 import { useNeedsYouTasks } from "@/components/notifications/notification-waiting-tasks";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAccountNotice } from "@/contexts/account-notice-provider";
@@ -50,7 +51,8 @@ interface NotificationCenterViewFilterProps {
  * request it stands for is answered. An account notice is one of those
  * requests: it lives on Needs you, so it counts on that tab, and so does
  * each Task waiting on the reader, by the number Home shows, and each
- * unanswered question in the reader's data rooms. The push primer
+ * unanswered question in the reader's data rooms, and each Soko Bot
+ * decision waiting on them. The push primer
  * does not: it is an offer, and a blocked or iPhone browser would carry the
  * count for good.
  */
@@ -64,10 +66,12 @@ export function NotificationCenterViewFilter({
   const { notice } = useAccountNotice();
   const { data: waitingTasks } = useNeedsYouTasks();
   const { data: waitingQuestions } = useNeedsYouDataRoomQuestions();
+  const { data: waitingDecisions } = useNeedsYouSokoBotDecisions();
   const needsYouCount =
     needsActionCount +
     (waitingTasks?.count ?? 0) +
     (waitingQuestions?.pages[0]?.total ?? 0) +
+    (waitingDecisions?.total ?? 0) +
     (notice !== null ? 1 : 0);
   const listRef = useRef<HTMLDivElement>(null);
 

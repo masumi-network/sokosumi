@@ -122,6 +122,9 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.Projects.Wizard",
   "App.Projects.column",
   "App.Sidebar",
+  // Needs you lists Soko Bot decisions with the chat's decision card.
+  "App.SokoBot.Chat.decision",
+  "App.SokoBot.Chat.tools",
   "App.Tables.attach",
   "App.Tasks.Actions",
   "App.Tasks.Away",

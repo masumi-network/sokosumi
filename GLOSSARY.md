@@ -323,7 +323,7 @@ One chronological list of the user's notifications, shown in the header panel an
 _Avoid_: Inbox, activity feed (unless intentionally renaming the product surface), clear or delete (when meaning a reader removing notifications)
 
 **Needs you**:
-The Notification Center view that lists only Notifications whose request is still open on the record they point at: a task or job paused on input, a pending vendor grant or coworker access request. Answering the request is what removes a row; reading it does not. One row per waiting record, the newest.
+The Notification Center view that lists only Notifications whose request is still open on the record they point at: a task or job paused on input, a pending vendor grant or coworker access request. Above them it lists the open asks that are not Notifications: Tasks waiting on the reader, unanswered data room questions, and Pending decisions of the reader's own Soko Bot or ones they asked a shared bot for. Answering the request is what removes a row; reading it does not. One row per waiting record, the newest.
 _Avoid_: Actionable inbox, to-do (this is a lens over Notifications, not a task list), unread (a read row still needs the reader until answered)
 
 **Mentions** (Notification Center view):

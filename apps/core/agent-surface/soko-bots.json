@@ -29,6 +29,10 @@
       "cli": "soko-bots my-stats",
       "mcp": "soko_bots_my_stats"
     },
+    "GET /soko-bots/me/decisions": {
+      "cli": "soko-bots my-decisions",
+      "mcp": "soko_bots_my_decisions"
+    },
     "GET /soko-bots/me/turns": {
       "cli": "soko-bots my-turns",
       "mcp": "soko_bots_my_turns"

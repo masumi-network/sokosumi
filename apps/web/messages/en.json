@@ -909,6 +909,14 @@
         "byline": "{who} about {document} in {room}",
         "action": "Answer",
         "showOlder": "Show older questions"
+      },
+      "SokoBotDecisions": {
+        "heading": "{count, plural, one {# Soko Bot request needs your okay} other {# Soko Bot requests need your okay}}",
+        "loadError": "Could not load what your Soko Bots asked",
+        "byline": "{bot} asks",
+        "unnamedBot": "Your Soko Bot",
+        "openChat": "Open chat",
+        "openChatLabel": "Open the chat with {bot}"
       }
     },
     "HashValue": {

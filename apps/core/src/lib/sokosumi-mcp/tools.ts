@@ -2871,6 +2871,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Get your personal Soko Bot's daily stats: unprompted turns used today against the limit, whether it is paused, and its recent checks.",
   },
   {
+    name: "soko_bots_my_decisions",
+    operation: "GET /soko-bots/me/decisions",
+    description:
+      "List the Soko Bot decisions waiting on you in this workspace (your own bot's and those you asked a shared bot for), newest first. A person accepts or rejects them in Sokosumi.",
+  },
+  {
     name: "soko_bots_my_turns",
     operation: "GET /soko-bots/me/turns",
     description:

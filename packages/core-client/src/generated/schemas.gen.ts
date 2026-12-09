@@ -79416,6 +79416,53 @@ export const UpdateSokoBotScheduleRequestSchema = {
     additionalProperties: false
 } as const;
 
+export const SokoBotWaitingDecisionsSchema = {
+    type: 'object',
+    properties: {
+        decisions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SokoBotWaitingDecision'
+            }
+        },
+        total: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'decisions',
+        'total'
+    ]
+} as const;
+
+export const SokoBotWaitingDecisionSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/SokoBotPendingDecision'
+        },
+        {
+            type: 'object',
+            properties: {
+                sokoBotId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                sokoBotName: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'sokoBotId',
+                'sokoBotName'
+            ]
+        }
+    ]
+} as const;
+
 export const ResolveSokoBotDecisionRequestSchema = {
     type: 'object',
     properties: {

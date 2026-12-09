@@ -2416,6 +2416,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "GET /soko-bots/me/stats",
   },
   {
+    command: "soko-bots my-decisions",
+    usage: "",
+    operation: "GET /soko-bots/me/decisions",
+  },
+  {
     command: "soko-bots my-turns",
     usage: "",
     operation: "GET /soko-bots/me/turns",

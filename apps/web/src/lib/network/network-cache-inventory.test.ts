@@ -1054,6 +1054,10 @@ src/components/notifications/notification-center-view-filter.tsx#NotificationCen
 src/components/notifications/notification-data-room-questions.tsx#NotificationDataRoomQuestions|query-wrapper|useNeedsYouDataRoomQuestions|1
 src/components/notifications/notification-data-room-questions.tsx#useNeedsYouDataRoomQuestions|query-wrapper|needsYouDataRoomQuestionsQueryOptions|1
 src/components/notifications/notification-data-room-questions.tsx#useNeedsYouDataRoomQuestions|query|useInfiniteQuery|1
+src/components/notifications/notification-soko-bot-decisions.tsx#useNeedsYouSokoBotDecisions|query|useQuery|1
+src/components/notifications/notification-soko-bot-decisions.tsx#useNeedsYouSokoBotDecisions|query-wrapper|needsYouSokoBotDecisionsQueryOptions|1
+src/components/notifications/notification-soko-bot-decisions.tsx#NotificationSokoBotDecisions|query-wrapper|useNeedsYouSokoBotDecisions|1
+src/components/notifications/notification-soko-bot-decisions.tsx#NotificationSokoBotDecisions/<callback>/<callback>|query-client|invalidateQueries|1
 src/components/notifications/notification-waiting-tasks.tsx#WaitingTaskAnswer|query|useQuery|1
 src/components/ui/document-viewer.tsx#DocumentPdfBody/<callback>/<callback>|fetch|fetch|1
 src/components/ui/document-viewer.tsx#DocumentTextBody/<callback>|fetch|fetch|1
@@ -1216,6 +1220,9 @@ src/queries/drive.ts#invalidateDrive|query-client|getQueryCache|1
 src/queries/drive.ts#invalidateDrive|query-client|invalidateQueries|1
 src/queries/drive.ts#invalidateDrive|query-client|setQueryData|1
 src/queries/needs-you-data-room-questions.ts#needsYouDataRoomQuestionsQueryOptions|query|infiniteQueryOptions|1
+src/queries/needs-you-soko-bot-decisions.ts#needsYouSokoBotDecisionsQueryOptions|query|queryOptions|1
+src/components/notifications/notification-center-view-filter.tsx#NotificationCenterViewFilter|query-wrapper|useNeedsYouSokoBotDecisions|1
+src/components/notifications/notification-center-list.tsx#NotificationCenterList|query-wrapper|useNeedsYouSokoBotDecisions|1
 src/queries/preferences.ts#getMyPreferencesQueryOptions|query|queryOptions|1
 src/queries/push-devices.ts#clearPushDeviceSnapshot|query-client|cancelQueries|1
 src/queries/push-devices.ts#clearPushDeviceSnapshot|query-client|setQueryData|1

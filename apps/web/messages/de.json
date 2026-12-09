@@ -893,6 +893,14 @@
         "byline": "{who} zu {document} in {room}",
         "action": "Antworten",
         "showOlder": "Ältere Fragen anzeigen"
+      },
+      "SokoBotDecisions": {
+        "heading": "{count, plural, one {# Anfrage deines Soko Bots braucht dein Okay} other {# Anfragen deiner Soko Bots brauchen dein Okay}}",
+        "loadError": "Die Anfragen deiner Soko Bots konnten nicht geladen werden",
+        "byline": "{bot} fragt",
+        "unnamedBot": "Dein Soko Bot",
+        "openChat": "Chat öffnen",
+        "openChatLabel": "Chat mit {bot} öffnen"
       }
     },
     "HashValue": {
