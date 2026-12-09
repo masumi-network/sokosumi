@@ -13,7 +13,6 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ProjectScopeMarker } from "@/app/components/project-scope/project-scope-marker";
 import { seoMonitorPlanText } from "@/app/seo/components/seo-monitor-text";
-import TaskDetailLoading from "@/app/tasks/[taskId]/loading";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskScheduleActions } from "@/app/tasks/components/task-schedule-actions";
 import { TaskScheduleStateBadge } from "@/app/tasks/components/task-schedule-state-badge";
@@ -48,6 +47,7 @@ import { taskService } from "@/lib/services/task.service";
 import { taskScheduleService } from "@/lib/services/task-schedule.service";
 import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
+import TaskScheduleDetailLoading from "./loading";
 
 const UPCOMING_RUNS_LIMIT = 10;
 // ponytail: one max page, then drop CANCELED. Page further if a schedule can cancel more than 100 future runs.
@@ -81,7 +81,7 @@ export default function TaskScheduleDetailPage({
   params,
 }: TaskScheduleDetailPageProps) {
   return (
-    <Suspense fallback={<TaskDetailLoading />}>
+    <Suspense fallback={<TaskScheduleDetailLoading />}>
       <TaskScheduleDetailContent params={params} />
     </Suspense>
   );
