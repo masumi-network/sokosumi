@@ -37,9 +37,6 @@ if (!preflight.ok) {
 
 export default {
   schema: "prisma",
-  migrations: {
-    path: "prisma/migrations",
-  },
   datasource: {
     // Prefer non-pooler URL for migrate deploy (Neon DDL via PgBouncer fails).
     // Vercel Neon integration injects DATABASE_URL_UNPOOLED automatically

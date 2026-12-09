@@ -47,8 +47,6 @@ const KEYWORDS = "FROM|JOIN|INTO|UPDATE|USING|TABLE|TRUNCATE|ONLY|REFERENCES";
  * ends in `/` is a folder; any other matches that one file.
  */
 const EXCLUDED: Record<string, string> = {
-  "packages/database/prisma/migrations/":
-    "applied migrations are fixed text; ticket 19 rewrites the trigger and function bodies",
   "packages/database/network-migrations/":
     "generated baselines; Prisma's per-schema search_path resolves their bare names",
   "packages/database/scripts/split-network-layout.sh":
@@ -232,10 +230,11 @@ describe("unqualified table names in raw SQL", () => {
     const included = `${excluded}.ts`;
     expect(withoutExcluded([excluded, included])).toEqual([included]);
 
+    // The legacy tree is gone: a folder planted there is scanned like any other.
+    const planted = "packages/database/prisma/migrations/x/migration.sql";
+    expect(withoutExcluded([planted])).toEqual([planted]);
+
     const files = sourceFiles();
-    expect(files.some((file) => file.includes("/prisma/migrations/"))).toBe(
-      false,
-    );
     expect(
       files.filter(
         (file) => !SCANNED.some((folder) => file.startsWith(folder)),
