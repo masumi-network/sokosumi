@@ -1,7 +1,7 @@
 /**
  * A person puts a table on a Project, or takes it off, through the table's own
  * metadata update. Only an open Project of the same workspace is accepted, and
- * a bot kept to one Project never moves a table out of it.
+ * no Coworker or Soko Bot changes it.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,6 +18,8 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 const userId = randomUUID();
+// Workspace.userId is unique: the foreign workspace needs its own owner.
+const otherUserId = randomUUID();
 const workspaceId = randomUUID();
 const otherWorkspaceId = randomUUID();
 const actor: TableActor = {
@@ -51,18 +53,21 @@ describe.runIf(enabled)("table Project on PostgreSQL", () => {
   let foreignProjectId = "";
 
   beforeAll(async () => {
-    await prisma.user.create({
-      data: {
-        id: userId,
-        name: "Table project test",
-        email: `table-project-${userId}@sokosumi.test`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
+    for (const id of [userId, otherUserId])
+      await prisma.user.create({
+        data: {
+          id,
+          name: "Table project test",
+          email: `table-project-${id}@sokosumi.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
     await prisma.workspace.create({ data: { id: workspaceId, userId } });
-    await prisma.workspace.create({ data: { id: otherWorkspaceId, userId } });
+    await prisma.workspace.create({
+      data: { id: otherWorkspaceId, userId: otherUserId },
+    });
     projectId = (
       await prisma.project.create({ data: { workspaceId, name: "Launch" } })
     ).id;
@@ -82,7 +87,9 @@ describe.runIf(enabled)("table Project on PostgreSQL", () => {
     await prisma.workspace.deleteMany({
       where: { id: { in: [workspaceId, otherWorkspaceId] } },
     });
-    await prisma.user.deleteMany({ where: { id: userId } });
+    await prisma.user.deleteMany({
+      where: { id: { in: [userId, otherUserId] } },
+    });
   });
 
   it("puts a table on a Project, lists it there, and takes it off again", async () => {
@@ -135,14 +142,14 @@ describe.runIf(enabled)("table Project on PostgreSQL", () => {
     expect(unchanged.projectId).toBeNull();
   });
 
-  it("keeps a Project-scoped bot from moving a table out of its Project", async () => {
+  it("keeps a Soko Bot from changing a table's Project", async () => {
     const table = await newTable();
     await expect(
-      mutateDataTable({ ...actor, projectScope: projectId }, table.id, {
-        key: randomUUID(),
-        version: table.version,
-        projectId: null,
-      }),
-    ).rejects.toThrow("bot's own Project");
+      mutateDataTable(
+        { ...actor, actorKind: "sokoBot", projectScope: projectId },
+        table.id,
+        { key: randomUUID(), version: table.version, projectId: null },
+      ),
+    ).rejects.toThrow("Only a person");
   });
 });

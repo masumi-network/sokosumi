@@ -10,10 +10,12 @@ export const PROJECT_TABLES_SHOWN = 5;
  * from its own menu (Project…), so the empty state says where that is.
  */
 export function ProjectTables({
+  projectId,
   tables,
   formatDate,
   labels,
 }: {
+  projectId: string;
   tables: DataTableSummary[];
   formatDate: (value: Date) => string;
   labels: { title: string; empty: string; open: string; all: string };
@@ -51,7 +53,11 @@ export function ProjectTables({
         <p className="text-muted-foreground text-sm">{labels.empty}</p>
       )}
       <Link
-        href="/tables"
+        href={
+          tables.length > PROJECT_TABLES_SHOWN
+            ? `/tables?projectId=${encodeURIComponent(projectId)}`
+            : "/tables"
+        }
         className="text-muted-foreground hover:text-foreground inline-flex min-h-6 items-center text-sm underline-offset-4 hover:underline"
       >
         {tables.length > PROJECT_TABLES_SHOWN ? labels.all : labels.open}

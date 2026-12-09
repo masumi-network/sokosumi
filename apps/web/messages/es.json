@@ -13348,9 +13348,11 @@
         "menu": "Proyecto…",
         "title": "Asignar esta tabla a un proyecto",
         "description": "La tabla aparece en la vista general del proyecto, para que todo el equipo del proyecto la encuentre allí.",
-        "label": "Proyecto",
         "open": "Abrir {name}",
-        "loadFailed": "No se pudieron cargar los proyectos. Cierra e inténtalo de nuevo."
+        "chosen": "En {name}",
+        "none": "Sin proyecto",
+        "clear": "Quitar del proyecto",
+        "showAll": "Mostrar tablas de todos los proyectos"
       }
     },
     "ProjectScope": {

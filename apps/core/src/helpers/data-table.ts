@@ -476,7 +476,7 @@ export async function mutateDataTable(
   input: z.infer<typeof tableMutationSchema> & {
     /** Columns to delete, with their values; named, so a column left out of `columns` by mistake is never lost. */
     removeColumnIds?: string[];
-    /** Puts the table on an open Project of its workspace; null takes it off. Person route only, not a bot tool. */
+    /** Puts the table on an open Project of its workspace; null takes it off. A person only, never a bot tool. */
     projectId?: string | null;
   },
   complete?: TableOperationCompletion,
@@ -486,13 +486,10 @@ export async function mutateDataTable(
     ...(input.projectId !== undefined && { projectId: input.projectId }),
   };
   const removed = new Set(input.removeColumnIds ?? []);
-  // A bot kept to one Project never moves a table out of it.
-  if (
-    actor.projectScope &&
-    body.projectId !== undefined &&
-    body.projectId !== actor.projectScope
-  )
-    throw forbidden("This table stays in the bot's own Project");
+  // Only a person picks a table's Project; the PATCH route checks the
+  // credential, this keeps any other caller to the same rule.
+  if (body.projectId !== undefined && actor.actorKind !== "user")
+    throw forbidden("Only a person can change a table's Project");
   if (await scopeForTask(actor, id, prisma))
     throw forbidden("Selected-row tasks cannot change table metadata");
   if (

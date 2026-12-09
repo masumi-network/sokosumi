@@ -13348,9 +13348,11 @@
         "menu": "Project…",
         "title": "Put this table on a project",
         "description": "The table shows on the project's Overview, so everyone on the project finds it there.",
-        "label": "Project",
         "open": "Open {name}",
-        "loadFailed": "Projects could not be loaded. Close and try again."
+        "chosen": "On {name}",
+        "none": "Not on a project",
+        "clear": "Remove from project",
+        "showAll": "Show tables from every project"
       }
     },
     "ProjectScope": {

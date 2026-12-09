@@ -3,11 +3,14 @@ import { tableMutationSchema } from "@sokosumi/utils";
 import { mutateDataTable } from "@/helpers/data-table";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { requireUserAuthContext } from "@/middleware/auth";
 import { dataTableSchema } from "@/schemas/data-table.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { tableActor } from "./context";
 
 const route = withCoworkerContextHeaderParameters(
@@ -29,7 +32,7 @@ const route = withCoworkerContextHeaderParameters(
             schema: tableMutationSchema.extend({
               projectId: z.uuid().nullable().optional().openapi({
                 description:
-                  "Puts the table on an open Project of this workspace; null takes it off.",
+                  "Puts the table on an open Project of this workspace; null takes it off. A person only: Coworkers and Soko Bots get 403. A CMO Project, as either end, gets 409 cmo_project_read_only.",
               }),
             }),
           },
@@ -41,7 +44,9 @@ const route = withCoworkerContextHeaderParameters(
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
       404: jsonErrorResponse("Not found"),
-      409: jsonErrorResponse("Conflict"),
+      409: jsonErrorResponse(
+        "Conflict, or cmo_project_read_only when projectId moves the table onto or off a CMO Project",
+      ),
       422: jsonErrorResponse("Invalid table input"),
     },
   }),
@@ -49,13 +54,19 @@ const route = withCoworkerContextHeaderParameters(
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const actor = await tableActor(c);
-    return ok(
-      c,
-      await mutateDataTable(
-        actor,
-        c.req.valid("param").id,
-        c.req.valid("json"),
-      ),
-    );
+    const { id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    if (body.projectId !== undefined) {
+      // Which Project a table belongs to is a person's call, never an agent's.
+      requireUserAuthContext(c.var.authContext);
+      // CMO Projects are read-only (ADR 0066): a table moves neither onto nor off one.
+      const current = await prisma.dataTable.findFirst({
+        where: { id, workspaceId: actor.workspaceId },
+        select: { projectId: true },
+      });
+      for (const projectId of [body.projectId, current?.projectId])
+        if (projectId) await requireNotCmoProject(projectId, actor.workspaceId);
+    }
+    return ok(c, await mutateDataTable(actor, id, body));
   });
 }

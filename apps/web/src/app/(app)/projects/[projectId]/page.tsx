@@ -175,6 +175,7 @@ export default async function ProjectDetailPage({
 
           {tables ? (
             <ProjectTables
+              projectId={project.id}
               tables={tables}
               formatDate={(value) =>
                 formatter.dateTime(value, PROJECT_LINE_DATE)

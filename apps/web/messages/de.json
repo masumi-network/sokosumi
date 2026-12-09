@@ -13348,9 +13348,11 @@
         "menu": "Projekt…",
         "title": "Tabelle einem Projekt zuordnen",
         "description": "Die Tabelle erscheint in der Übersicht des Projekts, damit alle im Projekt sie dort finden.",
-        "label": "Projekt",
         "open": "{name} öffnen",
-        "loadFailed": "Projekte konnten nicht geladen werden. Schließe den Dialog und versuche es erneut."
+        "chosen": "In {name}",
+        "none": "In keinem Projekt",
+        "clear": "Aus Projekt entfernen",
+        "showAll": "Tabellen aus allen Projekten zeigen"
       }
     },
     "ProjectScope": {

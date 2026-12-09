@@ -30,6 +30,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { ProjectScopeMenu } from "@/app/components/project-scope/project-scope-menu";
 import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { EmptyState } from "@/components/common/empty-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -220,13 +221,15 @@ function TableWorkspace({
   const [dialog, setDialog] = useState<
     "views" | "history" | "enrich" | "rename" | "archive" | "project" | null
   >(null);
-  const [projectChoice, setProjectChoice] = useState(table.projectId ?? "");
-  const projects = useQuery({
-    queryKey: ["table-project-options", table.workspaceId],
-    enabled: dialog === "project",
-    queryFn: () => dataTableService.projects(),
-  });
+  // The Project and version the dialog opened on: Save sends that version, so
+  // a move someone else made meanwhile is refused, never silently undone.
+  const [projectEdit, setProjectEdit] = useState<{
+    version: number;
+    from: string | null;
+    to: string | null;
+  } | null>(null);
   const project = useSelectedScopeProject(table.projectId);
+  const chosenProject = useSelectedScopeProject(projectEdit?.to ?? null);
   // What the archive dialog was opened to do. Polling can change
   // `archivedAt` while the dialog is open; the dialog keeps its action.
   const [archiving, setArchiving] = useState(true);
@@ -975,7 +978,11 @@ function TableWorkspace({
             {!table.archivedAt && (
               <DropdownMenuItem
                 onClick={() => {
-                  setProjectChoice(table.projectId ?? "");
+                  setProjectEdit({
+                    version: table.version,
+                    from: table.projectId,
+                    to: table.projectId,
+                  });
                   setDialog("project");
                 }}
               >
@@ -1467,37 +1474,35 @@ function TableWorkspace({
                       : t("tableSettings")}
             </DialogDescription>
           </DialogHeader>
-          {dialog === "project" && (
-            <div className="grid gap-2">
-              <Label htmlFor="table-project-choice">{t("project.label")}</Label>
-              <select
-                id="table-project-choice"
-                className={withEditableTextSize(
-                  "bg-background h-10 rounded-md border px-3 py-2",
-                )}
-                value={projectChoice}
-                onChange={(event) => setProjectChoice(event.target.value)}
-                disabled={pending || projects.isPending}
-              >
-                <option value="">{t("noProject")}</option>
-                {/* The current Project stays choosable even past the first page or once closed. */}
-                {project &&
-                  !projects.data?.some((p) => p.id === project.id) && (
-                    <option value={project.id}>{project.name}</option>
-                  )}
-                {projects.data
-                  ?.filter((p) => !p.closedAt || p.id === table.projectId)
-                  .map((p) => (
-                    <option value={p.id} key={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
-              {projects.isError && (
-                <p role="alert" className="text-destructive text-sm">
-                  {t("project.loadFailed")}
+          {dialog === "project" && projectEdit && (
+            <div className="grid gap-3">
+              <ProjectScopeMenu
+                selectedProjectId={projectEdit.to}
+                onSelect={(id) => setProjectEdit({ ...projectEdit, to: id })}
+                excludeCmo
+                className="max-h-80 rounded-md border"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="min-w-0 text-sm">
+                  {projectEdit.to
+                    ? t("project.chosen", {
+                        name: chosenProject?.name ?? "…",
+                      })
+                    : t("project.none")}
                 </p>
-              )}
+                {projectEdit.to && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11 md:min-h-8"
+                    onClick={() => setProjectEdit({ ...projectEdit, to: null })}
+                  >
+                    {t("project.clear")}
+                  </Button>
+                )}
+              </div>
+              {/* The header's Project chip hides below md; this is the phone's way there. */}
               {project && (
                 <Link
                   href={`/projects/${project.id}`}
@@ -1929,13 +1934,14 @@ function TableWorkspace({
                         );
                       else if (
                         dialog === "project" &&
-                        projectChoice !== (table.projectId ?? "")
+                        projectEdit &&
+                        projectEdit.to !== projectEdit.from
                       )
                         await mutate(
                           "project",
                           {
-                            version: table.version,
-                            projectId: projectChoice || null,
+                            version: projectEdit.version,
+                            projectId: projectEdit.to,
                           },
                           (body) => dataTableService.update(table.id, body),
                         );

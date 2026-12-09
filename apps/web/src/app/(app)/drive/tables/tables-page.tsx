@@ -1,12 +1,14 @@
 "use client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { MoreHorizontal, Search, Table2 } from "lucide-react";
+import { FolderKanban, MoreHorizontal, Search, Table2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
+import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -39,6 +41,9 @@ export function TablesPage() {
   const workspaceId = session?.session.activeOrganizationId ?? null;
   const [value, setValue] = useState("");
   const [archived, setArchived] = useState(false);
+  // A Project's Overview links here with its id: only that Project's tables.
+  const [projectId, setProjectId] = useQueryState("projectId");
+  const project = useSelectedScopeProject(projectId);
   const [search] = useDebounce(
     value.trim(),
     getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
@@ -47,12 +52,13 @@ export function TablesPage() {
   const cursor = pages[pages.length - 1];
   const query = useQuery({
     enabled: !!session,
-    queryKey: ["data-tables", workspaceId, archived, search, cursor],
+    queryKey: ["data-tables", workspaceId, archived, search, cursor, projectId],
     queryFn: () =>
       dataTableService.list({
         archived: archived ? "true" : "false",
         cursor,
         search: search || undefined,
+        projectId: projectId ?? undefined,
       }),
     staleTime: 0,
     placeholderData: keepPreviousData,
@@ -80,6 +86,25 @@ export function TablesPage() {
         <h1 className="text-base font-semibold tracking-tight">
           {t("tables")}
         </h1>
+        {projectId && (
+          <span className="bg-accent inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full ps-2.5 pe-1 text-xs">
+            <FolderKanban aria-hidden className="size-3 shrink-0" />
+            <span className="max-w-32 truncate md:max-w-56">
+              {project?.name ?? "…"}
+            </span>
+            <button
+              type="button"
+              aria-label={t("project.showAll")}
+              onClick={() => {
+                void setProjectId(null);
+                setPages([]);
+              }}
+              className="text-tertiary hover:text-foreground hover:bg-quinary hit-area grid size-4 place-items-center rounded-full"
+            >
+              <X aria-hidden className="size-3" />
+            </button>
+          </span>
+        )}
         <div className="flex-1" />
         <label className="bg-accent flex h-7 w-40 items-center gap-1.5 rounded-md px-2 md:w-56">
           <Search aria-hidden className="text-muted-foreground size-3.5" />
