@@ -96,12 +96,13 @@ import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
  * are. Production then makes the posts as for any approved month.
  */
 
-/** The strong model (owner, 2026-11-25: never Haiku or Sonnet for this). */
-export const CMO_MONTH_CALENDAR_MODEL = "openai/gpt-6.2-sol";
-/** Fast model for supporting and syndicated channel chunks (matching cmo-month-writer). */
-export const CMO_MONTH_CALENDAR_SUPPORTING_MODEL = "openai/gpt-6-luna";
-const PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
-const SUPPORTING_PRICE = { input: 0.4 / 1e6, output: 1.6 / 1e6 };
+/** Primary month-calendar model (owner, 2026-12-09: DeepSeek V4.1 Flash). */
+export const CMO_MONTH_CALENDAR_MODEL = "deepseek/deepseek-v4.1-flash";
+/** Supporting/syndicated channel model (unified on DeepSeek V4.1 Flash). */
+export const CMO_MONTH_CALENDAR_SUPPORTING_MODEL =
+  "deepseek/deepseek-v4.1-flash";
+const PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
+const SUPPORTING_PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
 /** Posts one call writes: a network's week, two calls for X at the top plan. */
 const SLOTS_PER_CHUNK = 24;
 /** Calls at once; the rest queue behind them. */
@@ -817,7 +818,7 @@ async function writeSlots(
             options.storyAssignments,
           ),
           output: Output.object({ schema: writtenSchema }),
-          maxOutputTokens: 16_000,
+          maxOutputTokens: 24_000,
           abortSignal: AbortSignal.timeout(timeoutMs),
         }).catch(rethrowAiGatewayFailure);
         const usage = gatewayCallUsage(call as never);
