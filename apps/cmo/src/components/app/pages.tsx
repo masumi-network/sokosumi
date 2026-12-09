@@ -22,7 +22,7 @@ import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
 import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
-import type { View } from "../../lib/views";
+import { cusoPath, type View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
@@ -881,7 +881,7 @@ export function SettingsPage({
             </span>
             <a
               className="button button-secondary button-small"
-              href="/pictures"
+              href={cusoPath("pictures", overview.projectId)}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
