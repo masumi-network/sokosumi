@@ -960,6 +960,61 @@ describe("SEO Traffic sub tabs", () => {
       "true",
     );
     expect(screen.getByRole("heading", { name: "Top queries" })).toBeVisible();
+    cleanup();
+    // A link from before the split names the Breakdown tab, which is Markets now.
+    const split = twoPageWorkspace();
+    split.searchBreakdown = {
+      observationId: "c6b8a2c4-5b8e-4f0e-9a51-1f2f8a3f7c11",
+      propertyId: "sc-domain:example.com",
+      from: "2026-10-01",
+      to: "2026-10-28",
+      observedAt: new Date("2026-10-29T00:00:00Z"),
+      devices: {
+        rowLimit: 250,
+        truncated: false,
+        rows: [
+          {
+            key: "mobile",
+            clicks: 3,
+            impressions: 40,
+            ctr: 0.075,
+            averagePosition: null,
+          },
+        ],
+      },
+    };
+    renderTraffic(split, "&trafficView=breakdown");
+    expect(screen.getByRole("tab", { name: "Markets" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("says on Pages that the live read failed, not that Search Console is missing", async () => {
+    beforeTraffic = async () => {
+      throw new Error("Core is down");
+    };
+    renderTraffic(seoTestWorkspace(), "&trafficView=pages", true);
+    expect(
+      await screen.findByText(messages.App.Seo.siteTraffic.failed),
+    ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Pages" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.queryByText(messages.App.Seo.siteTraffic.unavailable),
+    ).toBeNull();
+  });
+
+  it("shows a lone Overview as the page, not as the panel of a tab that is not there", () => {
+    renderTraffic(seoTestWorkspace());
+    expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
+    // Every panel names an element that is on the page.
+    for (const panel of screen.queryAllByRole("tabpanel"))
+      expect(
+        document.getElementById(panel.getAttribute("aria-labelledby") ?? ""),
+      ).not.toBeNull();
   });
 
   it("opens the whole section from its View all, and moves between sub tabs with the arrow keys", async () => {

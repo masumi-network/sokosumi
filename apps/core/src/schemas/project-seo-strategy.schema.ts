@@ -176,10 +176,10 @@ const seoStrategyGroup = z.object({
 });
 const strategyGroupsMax = 1000;
 
-/** The strategy results of a site audit that Core keeps. The helper checks each URL at import. */
 /** The site audit names a few brand terms; a longer list is not a brand. */
 export const SEO_DETECTED_BRAND_TERM_LIMIT = 10;
 
+/** The strategy results of a site audit that Core keeps. The helper checks each URL at import. */
 const seoStrategyFields = z.object({
   markets: seoMarkets.optional(),
   marketNote: seoMarketNote.optional(),

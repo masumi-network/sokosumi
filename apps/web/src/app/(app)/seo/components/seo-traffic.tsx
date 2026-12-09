@@ -100,7 +100,13 @@ function SeoTrafficContent({
       : "site");
   const [viewChoice, setViewChoice] = useQueryState(
     "trafficView",
-    parseAsStringLiteral(SEO_TRAFFIC_VIEWS).withOptions({ history: "push" }),
+    // Links from before the split name the old Breakdown tab, which is Markets now.
+    parseAsStringLiteral([
+      ...SEO_TRAFFIC_VIEWS,
+      "breakdown",
+    ] as const).withOptions({
+      history: "push",
+    }),
   );
   const viewList = useRef<HTMLDivElement>(null);
   const [urls, setUrls] = useState<string[]>();
@@ -160,8 +166,8 @@ function SeoTrafficContent({
     livePages: canChooseScope,
   });
   // A link to a sub tab whose section has no data now opens the Overview.
-  const view =
-    viewChoice && views.includes(viewChoice) ? viewChoice : "overview";
+  const chosen = viewChoice === "breakdown" ? "markets" : viewChoice;
+  const view = chosen && views.includes(chosen) ? chosen : "overview";
   const labels: Record<SeoTrafficView, string> = {
     overview: t("traffic.views.overview"),
     queries: t("traffic.views.queries"),
@@ -378,7 +384,19 @@ function SeoTrafficContent({
             ))}
           </TabsList>
         ) : null}
-        <TabsContent value="overview">{overview}</TabsContent>
+        <TabsContent
+          value="overview"
+          // Without a tab row the Overview is the page, not a panel of a tab no element names.
+          {...(views.length > 1
+            ? {}
+            : {
+                role: undefined,
+                "aria-labelledby": undefined,
+                tabIndex: undefined,
+              })}
+        >
+          {overview}
+        </TabsContent>
         <TabsContent value="queries">
           <SeoSearchQueries model={model} />
         </TabsContent>
@@ -387,8 +405,21 @@ function SeoTrafficContent({
             <SeoSiteTrafficPages report={live} />
           ) : loading ? (
             <SeoSiteTrafficSkeleton />
+          ) : tooMany ? (
+            // The saved top pages are the whole site's, not the pages picked.
+            <p role="status" className="text-muted-foreground text-sm">
+              {t("selectPagesLimit", { count: SEO_MAX_PAGES })}
+            </p>
           ) : seoTopPagesRows(model.data) ? (
             <SeoTopPages model={model} />
+          ) : retry && !live ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <p role="status">{t("siteTraffic.failed")}</p>
+              <Button size="sm" variant="outline" onClick={() => void retry()}>
+                <RefreshCw className="size-3.5" aria-hidden />
+                {t("retry")}
+              </Button>
+            </div>
           ) : (
             <p role="status" className="text-muted-foreground text-sm">
               {t(live ? "siteTraffic.noRows" : "siteTraffic.unavailable")}
