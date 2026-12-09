@@ -815,9 +815,10 @@ describe("Cuso on every page", () => {
     expect(css).not.toMatch(/\.cuso-(poses|rig|figure)[^{]*\{[^}]*animation/);
   });
 
-  it("steps back while a sheet or dialog is open", () => {
-    expect(css).toMatch(
-      /\.app:has\(\.sheet-scrim, \[role="dialog"\]\) \.cuso-figure \{[^}]*opacity: 0/,
+  it("stays on his stage while a sheet or dialog is open", () => {
+    // The sheet opens on the far side; hiding him only read as a glitch.
+    expect(css).not.toMatch(
+      /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
   });
 });

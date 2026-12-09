@@ -156,7 +156,7 @@ it("says a post didn't go out, and why when it is open", async () => {
   );
 });
 
-it("marks this week and what goes out today, and tints a post's words with its network", async () => {
+it("marks this week and what goes out today, and shows an X post as X does", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   await act(async () =>
     root.render(
@@ -185,7 +185,10 @@ it("marks this week and what goes out today, and tints a post's words with its n
   expect(slipped?.querySelector(".cal-when-today")?.textContent).toBe(
     "Today 09:00",
   );
-  expect(slipped?.querySelector(".cal-words")?.classList).toContain("net-x");
+  // Who posts it, then its words, as the X timeline shows a post.
+  expect(slipped?.querySelector(".x-post-who b")?.textContent).toBeTruthy();
+  expect(slipped?.querySelector(".x-post-text")?.textContent).toBeTruthy();
+  expect(slipped?.querySelector(".cal-words")).toBeNull();
 });
 
 it("says a post X paused is retrying, and never asks the owner to raise a cap", async () => {

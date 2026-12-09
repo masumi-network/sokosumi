@@ -12,6 +12,7 @@ import {
   Clock,
   Lightbulb,
   Loader2,
+  Maximize2,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -22,7 +23,7 @@ import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
 import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
-import { BusinessMark, businessDisplayName } from "./business-mark";
+import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
 import { DraftText } from "./draft-text";
 import { withoutLabel } from "./showcases";
@@ -64,6 +65,7 @@ export function EntrySheet({
   position,
   onPrev,
   onNext,
+  openIn,
   overview,
   state,
   onEdit,
@@ -94,6 +96,8 @@ export function EntrySheet({
   position?: { index: number; total: number };
   onPrev?: () => void;
   onNext?: () => void;
+  /** Where the piece opens in full, from a sheet on another page ("Open in Calendar"). */
+  openIn?: { label: string; onOpen: () => void };
 }) {
   const filed = Boolean(entry.fileId && !entry.draft);
   const loadFiledText = useMemo(
@@ -191,6 +195,17 @@ export function EntrySheet({
                 <ChevronRight size={16} />
               </button>
             </span>
+          ) : null}
+          {openIn ? (
+            <button
+              type="button"
+              className="sheet-close"
+              onClick={openIn.onOpen}
+              aria-label={openIn.label}
+              title={openIn.label}
+            >
+              <Maximize2 size={15} />
+            </button>
           ) : null}
           <button
             type="button"
@@ -461,20 +476,6 @@ function PieceMedia({ entry, media }: { entry: Entry; media?: Media }) {
   return media?.kind === "image" ? (
     <img className="post-media" src={media.url} alt={entry.title} />
   ) : null;
-}
-
-/** "cal.com" → "cal": the handle a network shows under the name. */
-function handleOf(overview: CmoOverview, channel: string): string {
-  const account = overview.channels.find(
-    (item) => item.provider.toLowerCase() === channel,
-  );
-  if (account?.handle) return account.handle.replace(/^@/, "");
-  try {
-    const host = new URL(overview.websiteUrl).hostname.replace(/^www\./, "");
-    return host.split(".")[0] ?? host;
-  } catch {
-    return overview.businessName.toLowerCase().replace(/\W+/g, "");
-  }
 }
 
 /**
