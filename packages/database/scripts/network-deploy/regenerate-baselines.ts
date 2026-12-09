@@ -26,6 +26,11 @@ import {
 
 class Refusal extends Error {}
 
+// A first run has no committed entry to move aside or put back.
+const absent = (error: NodeJS.ErrnoException) => {
+  if (error.code !== "ENOENT") throw error;
+};
+
 // This process runs these from the working tree; the rest come from the archive.
 const loadedInputs = sourceInputs.filter((path) => /\.(ts|json)$/.test(path));
 
@@ -142,9 +147,23 @@ export async function regenerateBaselines(
       `${JSON.stringify({ commit, inputs, legacyCount, postgres: version }, null, 2)}\n`,
     );
     await mkdir(target, { recursive: true });
-    for (const entry of ["shared", "network", "source.json"]) {
-      await rm(join(target, entry), { recursive: true, force: true });
-      await rename(join(out, entry), join(target, entry));
+    const committed = join(work, "committed");
+    await mkdir(committed);
+    const entries = ["shared", "network", "source.json"];
+    let movedAside = 0;
+    try {
+      for (const entry of entries) {
+        await rename(join(target, entry), join(committed, entry)).catch(absent);
+        movedAside++;
+        await rename(join(out, entry), join(target, entry));
+      }
+    } catch (error) {
+      // On a failed move, put every committed entry back before the work folder goes.
+      for (const entry of entries.slice(0, movedAside)) {
+        await rm(join(target, entry), { recursive: true, force: true });
+        await rename(join(committed, entry), join(target, entry)).catch(absent);
+      }
+      throw error;
     }
     log(
       `${legacyCount} legacy migrations became 2 histories named ${name} in ${baselineDirectory}`,

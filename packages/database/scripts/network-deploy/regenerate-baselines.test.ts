@@ -64,12 +64,17 @@ async function snapshot(directory: string) {
   return files;
 }
 
-async function writeHistories(outDir: string, name: string) {
-  for (const side of ["shared", "network"]) {
+async function writeHistories(
+  outDir: string,
+  name: string,
+  sides = ["shared", "network"],
+  text = "",
+) {
+  for (const side of sides) {
     await mkdir(join(outDir, side, "migrations", name), { recursive: true });
     await writeFile(
       join(outDir, side, "migrations", name, "migration.sql"),
-      `-- ${side}\n`,
+      `-- ${side}${text}\n`,
     );
   }
 }
@@ -132,6 +137,35 @@ it("keeps the committed baselines byte-unchanged when generation fails", async (
   await expect(regenerate()).rejects.toThrow("generation failed");
   expect(await snapshot(root)).toEqual(before);
   expect(server.close).toHaveBeenCalled();
+});
+
+it("puts every committed entry back and fails when a move into the target fails", async () => {
+  const target = join(root, baselineDirectory);
+  await writeHistories(
+    target,
+    "20260101000000_baseline",
+    undefined,
+    " committed",
+  );
+  await writeFile(join(target, "source.json"), "committed\n");
+  const before = await snapshot(root);
+  // The output lacks the Network history, so moving it into the target fails.
+  vi.mocked(generateBaselines).mockImplementation((_db, outDir, name) =>
+    writeHistories(outDir, name, ["shared"]),
+  );
+  await expect(regenerate()).rejects.toThrow("ENOENT");
+  expect(await snapshot(root)).toEqual(before);
+});
+
+it("refreshes both committed histories", async () => {
+  const target = join(root, baselineDirectory);
+  await writeHistories(target, "20260101000000_baseline", undefined, " old");
+  await regenerate();
+  const after = await snapshot(target);
+  for (const side of ["shared", "network"])
+    expect(
+      after[`/${side}/migrations/20260101000000_baseline/migration.sql`],
+    ).toBe(`-- ${side}\n`);
 });
 
 it("gives byte-equal output on a second run and keeps the first run's name", async () => {
