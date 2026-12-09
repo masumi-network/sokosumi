@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { OtherWorkspaceRoomsLive } from "@/components/chat/use-other-workspace-rooms";
-import { SidebarProvider } from "@/components/ui/sidebar";
 import QueryProvider from "@/contexts/query-provider";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
 import { APP_SHELL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
@@ -10,6 +9,7 @@ import { APP_SHELL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { AppShellLoadingFrame } from "./components/app-shell-loading-frame";
 import { AuthSessionGuard } from "./components/auth-session-guard";
 import AuthenticatedAppFrame from "./components/authenticated-app-frame";
+import { NavPrototypeSidebarProvider } from "./components/nav-prototype/nav-prototype-sidebar-provider.client";
 import { SidebarPanelProvider } from "./components/sidebar/components/sidebar-context-panel";
 import { SidebarBootScript } from "./components/sidebar-boot-script";
 
@@ -38,7 +38,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
           {/* Applies the hidden-sidebar preference to the streamed shell before
             paint; SidebarProvider takes over at hydration. */}
           <SidebarBootScript />
-          <SidebarProvider
+          <NavPrototypeSidebarProvider
             // Cookie preference restored client-side (boot script before paint,
             // SidebarProvider at hydration) so this layout stays sync for
             // Instant Nav.
@@ -57,7 +57,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 <AuthenticatedAppFrame>{children}</AuthenticatedAppFrame>
               </Suspense>
             </SidebarPanelProvider>
-          </SidebarProvider>
+          </NavPrototypeSidebarProvider>
         </AuthSessionGuard>
       </QueryProvider>
     </ClientMessageBoundary>

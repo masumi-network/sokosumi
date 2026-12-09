@@ -241,6 +241,16 @@ describe("AuthenticatedAppFrame live chat rooms reader placement", () => {
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
 }));
+// PROTOTYPE nav variants: not under test here.
+vi.mock("@/app/components/nav-prototype/nav-prototype-switcher.client", () => ({
+  NavPrototypeSwitcher: () => null,
+}));
+vi.mock("@/app/components/nav-prototype/nav-palette.client", () => ({
+  NavPalette: () => null,
+}));
+vi.mock("@/app/components/nav-prototype/section-tabs.client", () => ({
+  SectionTabs: () => null,
+}));
 
 vi.mock(
   "@/app/components/workspace-switcher/workspace-switcher-menu.client",

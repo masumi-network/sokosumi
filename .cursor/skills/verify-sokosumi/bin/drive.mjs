@@ -162,6 +162,47 @@ const JOURNEYS = {
       await shot("ads-landing");
     },
   },
+  // PROTOTYPE (branch prototype/nav-variants): every nav variant on Calendar and Company.
+  "nav-variants": {
+    about:
+      "Nav prototype: each ?nav= variant on /calendar and /company (--state open|collapsed|flyout|palette|sheet)",
+    async run({ page, shot }) {
+      const state = flag("--state") || "open";
+      const only = flag("--variants");
+      const variants = only ? only.split(",") : ["current", "a", "b", "c", "d"];
+      if (args.includes("--org")) {
+        await open(page, "/calendar");
+        await page.getByText("Personal", { exact: true }).first().click();
+        await page.getByText("Alice Fixture Org").first().click();
+        await page.waitForTimeout(4000);
+      }
+      for (const v of variants) {
+        for (const p of ["/calendar", "/company"]) {
+          await open(page, `${p}?nav=${v}`);
+          await page.waitForTimeout(2500);
+          if (state === "collapsed") {
+            await page.keyboard.press("Meta+b");
+            await page.waitForTimeout(800);
+          }
+          if (state === "flyout") {
+            await page.locator("[data-global-rail] button").nth(4).hover();
+            await page.waitForTimeout(900);
+          }
+          if (state === "palette") {
+            await page.keyboard.press("Meta+k");
+            await page.waitForTimeout(900);
+          }
+          if (state === "sheet") {
+            await page.locator("#app-sidebar-toggle").click();
+            await page.waitForTimeout(900);
+          }
+          await shot(`${v}-${p.slice(1)}-${state}`);
+          if (state !== "open") await page.keyboard.press("Escape");
+          if (state === "collapsed") await page.keyboard.press("Meta+b");
+        }
+      }
+    },
+  },
   route: {
     about: "Screenshot any route: route --path /some/path",
     async run({ page, shot }) {

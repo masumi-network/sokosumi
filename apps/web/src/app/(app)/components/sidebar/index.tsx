@@ -107,7 +107,10 @@ export default function Sidebar({
       <SidebarContent className="min-h-0 w-full flex-1">
         {/* Grow with nav content (no min-h-0 shrink) so SidebarContent can scroll. */}
         <div className="flex w-full flex-col gap-0">
-          <SidebarContextPanel chats={chatList}>
+          <SidebarContextPanel
+            chats={chatList}
+            access={{ newsletterEnabled, companyManage }}
+          >
             {/* The project scope titles the nav groups it scopes; the chat
               area after them is outside it. */}
             <Suspense fallback={null}>

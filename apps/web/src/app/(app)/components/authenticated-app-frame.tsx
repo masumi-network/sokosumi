@@ -43,6 +43,9 @@ import { AuthSessionHydrator } from "./auth-session-hydrator.client";
 import { CoreNetworkHydrator } from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
+import { NavPalette } from "./nav-prototype/nav-palette.client";
+import { NavPrototypeSwitcher } from "./nav-prototype/nav-prototype-switcher.client";
+import { SectionTabs } from "./nav-prototype/section-tabs.client";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
 import { NoticeDialogProvider } from "./notice-dialog-context";
 import { NotificationToaster } from "./notification-toaster.client";
@@ -225,6 +228,14 @@ export default async function AuthenticatedAppFrame({
                               </Suspense>
                             </SidebarAccountRow>
                             <GlobalRail />
+                            {/* PROTOTYPE nav variants (branch prototype/nav-variants). */}
+                            <Suspense fallback={null}>
+                              <NavPrototypeSwitcher />
+                              <NavPalette
+                                newsletterEnabled={newsletterEnabled}
+                                companyManage={companyManage}
+                              />
+                            </Suspense>
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
                               activeOrganizationId={activeOrganizationId}
@@ -288,6 +299,12 @@ export default async function AuthenticatedAppFrame({
                                     <SocialProviderAvailabilityProvider
                                       enabledProviders={enabledSocialProviders}
                                     >
+                                      <Suspense fallback={null}>
+                                        <SectionTabs
+                                          newsletterEnabled={newsletterEnabled}
+                                          companyManage={companyManage}
+                                        />
+                                      </Suspense>
                                       <AppMobileChrome>
                                         {children}
                                       </AppMobileChrome>

@@ -84,6 +84,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  forceCompact = false,
   className,
   style,
   children,
@@ -92,6 +93,8 @@ function SidebarProvider({
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** PROTOTYPE nav variant B: the sidebar overlays at every width. */
+  forceCompact?: boolean;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
@@ -107,7 +110,7 @@ function SidebarProvider({
   // preference: it lasts until the window grows again and never reaches the
   // cookie, so a laptop is not left collapsed by a detour through a small one.
   const [compactOpen, setCompactOpen] = React.useState(false);
-  const isCompact = useIsSidebarCompact();
+  const isCompact = useIsSidebarCompact() || forceCompact;
   const open = openProp ?? (isCompact ? compactOpen : _open);
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {

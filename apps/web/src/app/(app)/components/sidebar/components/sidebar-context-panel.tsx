@@ -29,6 +29,11 @@ import {
   SIDEBAR_ROW_LABEL_CLASS,
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
+import { NavTree } from "../../nav-prototype/nav-tree.client";
+import {
+  type DestinationAccess,
+  useNavVariant,
+} from "../../nav-prototype/nav-variant";
 import { type SidebarSection, sidebarSection } from "./sidebar-sections";
 
 const PanelContext = createContext<{
@@ -80,13 +85,33 @@ export function useSidebarPanel() {
 export function SidebarContextPanel({
   chats,
   children,
+  access = { newsletterEnabled: false, companyManage: false },
 }: {
   chats: ReactNode;
   children: ReactNode;
+  /** PROTOTYPE variant A lists every group's rows itself. */
+  access?: DestinationAccess;
 }) {
   const { section, selectSection } = useSidebarPanel();
   const { isMobile } = useSidebar();
   const showChats = section === "chats";
+
+  if (useNavVariant() === "a") {
+    return (
+      <div id="app-sidebar-panel">
+        <NavTree
+          current={section}
+          access={access}
+          chats={
+            <>
+              <SidebarChatHome />
+              {chats}
+            </>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div id="app-sidebar-panel">
