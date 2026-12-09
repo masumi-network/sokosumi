@@ -41,9 +41,10 @@ import {
   seoIsOnlyPrimary,
   seoMarketName,
 } from "./seo-shared";
-import { seoQueryPeriod } from "./seo-statistics-model";
+import { seoChartMarkers, seoQueryPeriod } from "./seo-statistics-model";
 import { SeoKeywordDemand } from "./seo-strategy";
 import type { SeoStrategyGroup } from "./seo-strategy-model";
+import { SeoTooltip } from "./seo-tooltip";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export function SeoKeywordRow({
@@ -143,13 +144,7 @@ export function SeoKeywordRow({
         );
       })()
     : null;
-  // Lead with ranked devices first so the user's eye lands on the actual Google position immediately.
-  const positionLines = reads.length
-    ? keywordPositions(reads).toSorted(
-        (left, right) =>
-          Number(left.position === null) - Number(right.position === null),
-      )
-    : [];
+  const positionLines = reads.length ? keywordPositions(reads) : [];
   const cellSaysEmpty =
     read.state === "empty" &&
     !read.truncated &&
@@ -228,12 +223,18 @@ export function SeoKeywordRow({
                         ? `${deviceLabel}: #${format.number(line.position)}`
                         : `${deviceLabel}: ${outsideText}`
                       : undefined;
+                    const notInTopTooltip =
+                      tooltip ??
+                      (line.checkedResults
+                        ? t("tooltips.rankNotInTop", {
+                            checked: line.checkedResults,
+                          })
+                        : undefined);
                     const DeviceIcon =
                       line.device === "mobile" ? Smartphone : Monitor;
                     return (
                       <span
                         key={line.device ?? "all"}
-                        title={tooltip}
                         className="inline-flex items-center gap-1 whitespace-nowrap"
                       >
                         {line.device ? (
@@ -246,35 +247,33 @@ export function SeoKeywordRow({
                           </>
                         ) : null}
                         {line.position !== null ? (
-                          <SeoRankPill position={line.position} />
-                        ) : line.device ? (
-                          <span className="text-muted-foreground text-xs">
-                            <span className="sr-only">{outsideText}</span>
-                            <span aria-hidden>
-                              {line.checkedResults
-                                ? `>${line.checkedResults}`
-                                : "—"}
-                            </span>
-                          </span>
+                          <SeoRankPill
+                            position={line.position}
+                            tooltip={tooltip}
+                          />
                         ) : (
-                          <span className="text-muted-foreground text-xs">
-                            {outsideText}
-                          </span>
+                          // "Not in top 17" in words on every device: a ">17" needed its tooltip, and touch has none.
+                          <SeoTooltip content={notInTopTooltip}>
+                            <span className="text-muted-foreground cursor-default text-xs">
+                              {outsideText}
+                            </span>
+                          </SeoTooltip>
                         )}
                       </span>
                     );
                   })}
                 </div>
                 {olderDay && compactOlderDay ? (
-                  <p
-                    title={`${result("observed")}: ${dayOf(olderDay)}`}
-                    className="text-muted-foreground text-xs whitespace-nowrap"
+                  <SeoTooltip
+                    content={`${result("observed")}: ${dayOf(olderDay)}`}
                   >
-                    <span className="sr-only">{result("observed")}: </span>
-                    <time dateTime={new Date(olderDay).toISOString()}>
-                      {compactOlderDay}
-                    </time>
-                  </p>
+                    <p className="text-muted-foreground w-fit cursor-default text-xs whitespace-nowrap">
+                      <span className="sr-only">{result("observed")}: </span>
+                      <time dateTime={new Date(olderDay).toISOString()}>
+                        {compactOlderDay}
+                      </time>
+                    </p>
+                  </SeoTooltip>
                 ) : null}
               </div>
             ) : queries && average?.averagePosition ? (
@@ -404,6 +403,7 @@ export function SeoKeywordRow({
                   series={history}
                   snapshots={snapshots}
                   marks={marks}
+                  markers={seoChartMarkers(model.data, "UTC")}
                 />
               ) : null}
             </div>

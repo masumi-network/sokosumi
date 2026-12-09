@@ -1173,6 +1173,7 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
               httpStatus: 200,
               contentType: "application/json",
               body: '{"summary":"second writer"}',
+              settlementTxHash: null,
             },
           );
           await waiterOf(first);

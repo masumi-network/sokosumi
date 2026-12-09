@@ -167,7 +167,10 @@
     "src/services/task-x402-payment-charge-link.postgres.test.ts",
     "src/services/task-x402-payment-spend.postgres.test.ts",
     "src/services/x402-job-guards.postgres.test.ts",
+    "src/services/agent-sync.x402-spec.postgres.test.ts",
+    "src/services/soko-bot-runtime/x402-calls.postgres.test.ts",
     "src/services/x402-job-payer.postgres.test.ts",
+    "src/services/x402-job-settlement.postgres.test.ts",
     "src/services/x402-job.postgres.test.ts"
   ]
 }

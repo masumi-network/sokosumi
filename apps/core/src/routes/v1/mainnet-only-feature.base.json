@@ -13,13 +13,13 @@
     },
     "project_seo_read": {
       "status": 200,
-      "statementCount": 41,
+      "statementCount": 42,
       "providers": [],
       "concurrentReads": true
     },
     "project_seo_write": {
       "status": 200,
-      "statementCount": 66,
+      "statementCount": 67,
       "providers": [],
       "concurrentReads": true
     },

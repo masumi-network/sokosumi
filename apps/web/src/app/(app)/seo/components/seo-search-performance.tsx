@@ -4,34 +4,29 @@ import type {
   ProjectSeoMetric,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
-import { ChevronRight } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, useId, useState } from "react";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { cn } from "@/lib/utils";
-import { SeoAgentFigures } from "./seo-agent-figures";
-import { SeoDemandChart } from "./seo-demand-chart";
-import { seoWindowDays } from "./seo-performance-model";
 import {
-  type AuditMetricKey,
-  auditMetrics,
-  SeoPropertyPerformance,
-} from "./seo-property-performance";
+  ArrowRight,
+  ArrowUpDown,
+  Eye,
+  type LucideIcon,
+  MousePointerClick,
+  Percent,
+  Search,
+} from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+import { type ReactNode, useId } from "react";
+import { Button } from "@/components/ui/button";
+import { SeoAgentFigures } from "./seo-agent-figures";
+import { seoWindowDays } from "./seo-performance-model";
+import { type AuditMetricKey, auditMetrics } from "./seo-property-performance";
 import {
   latestSeoMeasurements,
-  seoChartMarkers,
+  seoMeasuredPeriod,
   seoReportedPeriod,
   type seoSearchTraffic,
 } from "./seo-statistics-model";
-import { seoKeywordDemand, seoSummary } from "./seo-summary-model";
-import { SeoTrendChart } from "./seo-trend-chart";
+import { SeoTooltip } from "./seo-tooltip";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
-
-const DEMAND_ROWS = 5;
-/** Sparse count series (e.g. a handful of click days over 90 days) render cleaner as discrete bars than triangle spikes. */
-const SPARSE_COUNT_MAX_ACTIVE_DAYS = 10;
-/** Minimum daily impressions for a CTR reading to be treated as representative rather than low-volume noise. */
-const LOW_VOLUME_MIN_IMPRESSIONS = 10;
 
 const AUDIT_TO_METRIC_KEYS: Record<AuditMetricKey, readonly string[]> = {
   clicks: ["clicks"],
@@ -40,6 +35,20 @@ const AUDIT_TO_METRIC_KEYS: Record<AuditMetricKey, readonly string[]> = {
   // Core stores daily Search Console average position under key "position".
   averagePosition: ["position", "average_position"],
 };
+
+const METRIC_ICON: Record<AuditMetricKey, LucideIcon> = {
+  clicks: MousePointerClick,
+  impressions: Eye,
+  ctr: Percent,
+  averagePosition: ArrowUpDown,
+};
+
+const METRIC_TOOLTIP_KEY = {
+  clicks: "tooltips.kpiClicks",
+  impressions: "tooltips.kpiImpressions",
+  ctr: "tooltips.kpiCtr",
+  averagePosition: "metrics.average_position_tooltip",
+} as const satisfies Record<AuditMetricKey, string>;
 
 type AuditSearchConsoleEvidence = NonNullable<
   ProjectSeoWorkspace["auditSearchConsole"]
@@ -64,10 +73,42 @@ export function seoSyncedSearchSeries(
   return byKey;
 }
 
+function resolveKpiTotals(
+  auditReport: AuditSearchConsoleEvidence | undefined,
+  syncedMetrics: ProjectSeoMetric[],
+): Record<AuditMetricKey, number | null> | null {
+  if (auditReport?.propertyTotals) {
+    return {
+      clicks: auditReport.propertyTotals.clicks,
+      impressions: auditReport.propertyTotals.impressions,
+      ctr: auditReport.propertyTotals.ctr,
+      averagePosition: auditReport.propertyTotals.averagePosition,
+    };
+  }
+  const totals: Record<AuditMetricKey, number | null> = {
+    clicks: null,
+    impressions: null,
+    ctr: null,
+    averagePosition: null,
+  };
+  let hasAny = false;
+  for (const [auditKey] of auditMetrics) {
+    const candidates = AUDIT_TO_METRIC_KEYS[auditKey];
+    const found = syncedMetrics.find((metric) =>
+      candidates.includes(metric.key),
+    );
+    if (found && found.value !== null) {
+      totals[auditKey] = found.value;
+      hasAny = true;
+    }
+  }
+  return hasAny ? totals : null;
+}
+
 /**
- * Single-column Search performance hero card on the Agent tab:
- * header with period and chart switch, keyword summary chips, unified 4-up KPI tab strip
- * directly attached to the area-line search metric (or keyword demand) chart, and optional run-diff footer.
+ * Search overview as a plain section of the agent's plan bubble: what the figures cover and their window, the one
+ * Traffic link, a 4-up KPI strip, keyword summary chips, and an optional run-diff footer. The plan's report picker
+ * names the audit and its day, so this section names neither.
  */
 export function SeoSearchPerformance({
   model,
@@ -85,403 +126,154 @@ export function SeoSearchPerformance({
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const searchId = useId();
-  const syncedSeries = seoSyncedSearchSeries(model);
-  const selectableKeys = new Set<AuditMetricKey>(
-    Object.keys(syncedSeries) as AuditMetricKey[],
+
+  const syncedMetrics = latestSeoMeasurements(model.data.metrics).filter(
+    (metric) =>
+      metric.source === "search_console" && metric.coverage !== "unavailable",
   );
-  const [pickedMetric, setPickedMetric] = useState<AuditMetricKey>("clicks");
-  const [showLowVolumeCtr, setShowLowVolumeCtr] = useState(false);
-  const activeMetricKey: AuditMetricKey | null = syncedSeries[pickedMetric]
-    ? pickedMetric
-    : syncedSeries.clicks
-      ? "clicks"
-      : ((Object.keys(syncedSeries)[0] as AuditMetricKey | undefined) ?? null);
-  const activeSeries = activeMetricKey
-    ? syncedSeries[activeMetricKey]
-    : undefined;
-  const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
-  const activeMetricLabelKey =
-    auditMetrics.find(([key]) => key === activeMetricKey)?.[1] ?? "clicks";
-  const hasGraphic = Boolean(activeSeries || demand.rows.length);
-  const showingTrend = Boolean(activeSeries);
+  const kpiTotals = resolveKpiTotals(auditReport, syncedMetrics);
 
   const isoDay = (value: Date | string) =>
     new Date(value).toISOString().slice(0, 10);
-  const auditWindow = auditReport
+  const periodWindow = auditReport
     ? { from: isoDay(auditReport.from), to: isoDay(auditReport.to) }
-    : null;
-  const searchThrough = auditWindow
-    ? null
-    : (traffic?.period.to ??
-      seoReportedPeriod(
-        latestSeoMeasurements(model.data.metrics).filter(
-          (metric) =>
-            metric.source === "search_console" &&
-            metric.key === "clicks" &&
-            metric.coverage !== "unavailable",
-        ),
-      )?.to ??
-      (activeSeries ? seoReportedPeriod([activeSeries])?.to : null) ??
-      null);
-  const dataEnd = auditWindow?.to ?? searchThrough;
-  const day = (value: string) =>
-    format.dateTime(new Date(`${value}T12:00:00Z`), {
-      dateStyle: "medium",
-      timeZone: "UTC",
-    });
-  const dateRangeLabel = (from: string, to: string) =>
-    format.dateTimeRange(
-      new Date(`${from}T12:00:00Z`),
-      new Date(`${to}T12:00:00Z`),
-      { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" },
-    );
-  const seriesPeriod = activeSeries ? seoReportedPeriod([activeSeries]) : null;
-  const lastSeriesDay = seriesPeriod?.to ?? null;
-  const kpiPeriodLabel = auditWindow
-    ? t("agent.periodWithDays", {
-        range: dateRangeLabel(auditWindow.from, auditWindow.to),
-        days: Math.max(1, seoWindowDays(auditWindow)),
-      })
-    : undefined;
-  const dailyRangeLabel = seriesPeriod
-    ? t("agent.dailyRangeWithDays", {
-        range: dateRangeLabel(seriesPeriod.from, seriesPeriod.to),
-        days: Math.max(1, seoWindowDays(seriesPeriod)),
+    : (traffic?.period ??
+      seoMeasuredPeriod(syncedMetrics) ??
+      seoReportedPeriod(syncedMetrics));
+  const periodLabel = periodWindow
+    ? t("agent.periodLast", {
+        days: Math.max(1, seoWindowDays(periodWindow)),
+        date: format.dateTime(new Date(`${periodWindow.to}T12:00:00Z`), {
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        }),
       })
     : null;
+  // Where the figures come from: the whole property when the audit read it, or the synced pages in view. The
+  // Traffic tab reads other days, so its figures differ.
+  const sourceLabel = kpiTotals
+    ? auditReport?.propertyTotals
+      ? t("agent.kpiSourceAudit")
+      : t("agent.kpiSourcePages")
+    : null;
 
-  const seriesDateNote =
-    showingTrend &&
-    (dailyRangeLabel || (lastSeriesDay && lastSeriesDay !== searchThrough)) ? (
-      <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        {dailyRangeLabel ? (
-          <span
-            data-testid="seo-chart-period-label"
-            className="bg-senary border-border text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium tabular-nums"
-          >
-            {dailyRangeLabel}
-          </span>
-        ) : lastSeriesDay && lastSeriesDay !== searchThrough ? (
-          <span>{t("agent.searchThrough", { day: day(lastSeriesDay) })}</span>
-        ) : null}
-      </div>
-    ) : null;
-
-  // Build lightweight per-day volume lookups (plain objects, no Map cache) for low-volume CTR guardrails.
-  const impressionsByDate: Record<string, number> = {};
-  for (const point of syncedSeries.impressions?.points ?? []) {
-    if (point.value !== null) impressionsByDate[point.date] = point.value;
-  }
-  const clicksByDate: Record<string, number> = {};
-  for (const point of syncedSeries.clicks?.points ?? []) {
-    if (point.value !== null) clicksByDate[point.date] = point.value;
-  }
-
-  let ctrLowVolumeCount = 0;
-  let ctrNormalVolumeCount = 0;
-  const ctrMeasuredDates: Record<string, true> = {};
-  if (activeMetricKey === "ctr" && activeSeries) {
-    for (const point of activeSeries.points) {
-      if (point.value === null) continue;
-      ctrMeasuredDates[point.date] = true;
-      const impressions = impressionsByDate[point.date];
-      if (impressions === undefined || impressions <= 0) continue;
-      if (impressions < LOW_VOLUME_MIN_IMPRESSIONS) ctrLowVolumeCount += 1;
-      else ctrNormalVolumeCount += 1;
+  const formatKpiValue = (value: number | null, key: AuditMetricKey) => {
+    if (value === null) return t("none");
+    if (key === "ctr") {
+      return format.number(value, {
+        style: "percent",
+        maximumFractionDigits: 1,
+      });
     }
-  }
-  const canFilterLowVolumeCtr =
-    activeMetricKey === "ctr" &&
-    ctrLowVolumeCount > 0 &&
-    ctrNormalVolumeCount >= 2;
-  const ctrHiddenDates: Record<string, true> = {};
-  const plottedPoints =
-    activeSeries && canFilterLowVolumeCtr && !showLowVolumeCtr
-      ? activeSeries.points.map((point) => {
-          const impressions = impressionsByDate[point.date];
-          if (
-            point.value !== null &&
-            impressions !== undefined &&
-            impressions > 0 &&
-            impressions < LOW_VOLUME_MIN_IMPRESSIONS
-          ) {
-            ctrHiddenDates[point.date] = true;
-            return { ...point, value: null };
-          }
-          return point;
-        })
-      : (activeSeries?.points ?? []);
-
-  const formatCtrUnavailable =
-    canFilterLowVolumeCtr && !showLowVolumeCtr
-      ? (date: string) =>
-          ctrHiddenDates[date] ? t("agent.ctrHiddenLowVolume") : t("none")
-      : undefined;
-
-  const positionMeasuredDates: Record<string, true> = {};
-  if (activeMetricKey === "averagePosition" && activeSeries) {
-    for (const point of activeSeries.points) {
-      if (point.value !== null) positionMeasuredDates[point.date] = true;
+    if (key === "averagePosition") {
+      return format.number(value, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
     }
-  }
+    return format.number(value, { maximumFractionDigits: 0 });
+  };
 
-  const formatPointDetail =
-    activeMetricKey === "ctr"
-      ? (date: string) => {
-          if (!ctrMeasuredDates[date]) return null;
-          const impressions = impressionsByDate[date];
-          const clicks = clicksByDate[date];
-          if (
-            impressions === undefined ||
-            clicks === undefined ||
-            impressions <= 0
-          ) {
-            return null;
-          }
-          const base = t("agent.ctrPointRatio", {
-            clicks: format.number(clicks),
-            impressions: format.number(impressions),
-          });
-          return impressions < LOW_VOLUME_MIN_IMPRESSIONS &&
-            !ctrHiddenDates[date]
-            ? t("agent.ctrPointLowVolume", { ratio: base })
-            : base;
-        }
-      : activeMetricKey === "averagePosition"
-        ? (date: string) => {
-            if (!positionMeasuredDates[date]) return null;
-            const impressions = impressionsByDate[date];
-            if (impressions === undefined || impressions <= 0) return null;
-            const count = format.number(impressions);
-            return impressions < LOW_VOLUME_MIN_IMPRESSIONS
-              ? t("agent.positionPointLowVolume", { impressions: count })
-              : t("agent.positionPointImpressions", { impressions: count });
-          }
-        : undefined;
-
-  const { keywords: rankedSummary } = seoSummary(model.data);
-  const positionFootnote =
-    activeMetricKey === "averagePosition" ? (
-      <div
-        data-testid="seo-position-rankings-note"
-        className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
-      >
-        <span>{t("agent.positionRankingsPrompt")}</span>
-        <button
-          type="button"
-          data-testid="seo-position-open-rankings"
-          onClick={() => {
-            model.setKeywordSearch("");
-            void model.setFilters({
-              tab: "rankings",
-              rankings: "keywords",
-              keywordStatus: rankedSummary?.found ? "ranked" : "all",
-            });
-          }}
-          className="text-foreground hover:bg-accent border-border focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
-        >
-          {rankedSummary?.found
-            ? t("agent.positionOpenRanked", { count: rankedSummary.found })
-            : t("agent.positionOpenRankings")}
-          <ChevronRight
-            aria-hidden
-            className="text-muted-foreground size-3 shrink-0"
-          />
-        </button>
-      </div>
-    ) : null;
-
-  const ctrFootnote =
-    activeMetricKey === "ctr" && ctrLowVolumeCount > 0 ? (
-      <div
-        data-testid="seo-ctr-low-volume-note"
-        className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
-      >
-        <span>
-          {canFilterLowVolumeCtr
-            ? showLowVolumeCtr
-              ? t("agent.ctrLowVolumeShowing", {
-                  count: ctrLowVolumeCount,
-                  min: LOW_VOLUME_MIN_IMPRESSIONS,
-                })
-              : t("agent.ctrLowVolumeHidden", {
-                  count: ctrLowVolumeCount,
-                  min: LOW_VOLUME_MIN_IMPRESSIONS,
-                })
-            : t("agent.ctrLowVolumeWarning", {
-                min: LOW_VOLUME_MIN_IMPRESSIONS,
-              })}
-        </span>
-        {canFilterLowVolumeCtr ? (
-          <button
-            type="button"
-            data-testid="seo-ctr-low-volume-toggle"
-            aria-pressed={showLowVolumeCtr}
-            onClick={() => setShowLowVolumeCtr((current) => !current)}
-            className="text-foreground hover:bg-accent border-border focus-visible:ring-ring inline-flex cursor-pointer items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
-          >
-            {showLowVolumeCtr
-              ? t("agent.ctrHideLowVolume")
-              : t("agent.ctrShowAllDays")}
-          </button>
-        ) : null}
-      </div>
-    ) : null;
-
-  const formatMetricValue = (value: number, unit: ProjectSeoMetric["unit"]) =>
-    unit === "ratio"
-      ? format.number(value, { style: "percent", maximumFractionDigits: 1 })
-      : format.number(value, {
-          minimumFractionDigits: unit === "position" ? 1 : 0,
-          maximumFractionDigits: unit === "count" ? 0 : 1,
-        });
-
-  const activeSeriesLabel = t(`metrics.${activeMetricLabelKey}`);
-  const showSeriesHeading = Boolean(
-    showingTrend && activeSeries && !auditReport?.propertyTotals,
-  );
-  // Highlight site changes and completed/verified actions on the hero chart rather than raw audit runs,
-  // which already have their own Checks timeline directly above.
-  const actionChartMarkers = activeSeries
-    ? seoChartMarkers(model.data, activeSeries.timeZone).filter(
-        (marker) => marker.kind !== "audit",
-      )
-    : [];
-  const activeCountDays =
-    activeSeries?.unit === "count"
-      ? activeSeries.points.filter((point) => (point.value ?? 0) > 0).length
-      : 0;
-  const chartVariant =
-    activeSeries?.unit === "count" &&
-    activeCountDays <= SPARSE_COUNT_MAX_ACTIVE_DAYS
-      ? "default"
-      : "area";
-
-  const plotContent = hasGraphic ? (
-    <div className="min-w-0 space-y-2.5">
-      {showSeriesHeading || seriesDateNote ? (
-        <div
-          className={cn(
-            "flex flex-wrap items-center gap-x-4 gap-y-1",
-            showSeriesHeading && "justify-between",
-          )}
-        >
-          {showSeriesHeading ? (
-            <p aria-hidden className="text-foreground text-xs font-medium">
-              {activeSeriesLabel}
-            </p>
-          ) : null}
-          {seriesDateNote}
-        </div>
-      ) : null}
-      <div
-        key={`${showingTrend ? "trend" : "demand"}:${activeMetricKey ?? "none"}`}
-        className="content-in min-w-0"
-      >
-        {showingTrend && activeSeries ? (
-          <SeoTrendChart
-            key={activeSeries.id}
-            series={activeSeries}
-            label={activeSeriesLabel}
-            points={plottedPoints}
-            unit={activeSeries.unit}
-            unavailable={t("none")}
-            formatUnavailable={formatCtrUnavailable}
-            formatValue={(value) => formatMetricValue(value, activeSeries.unit)}
-            formatPointDetail={formatPointDetail}
-            positionNote={
-              activeMetricKey === "averagePosition"
-                ? t("agent.positionExplainer", {
-                    min: LOW_VOLUME_MIN_IMPRESSIONS,
-                  })
-                : undefined
-            }
-            footnote={ctrFootnote ?? positionFootnote}
-            markers={actionChartMarkers}
-            compact
-            variant={chartVariant}
-            groupPendingMarkers
-            interactiveUpdates
-            hideUpdatesAsOf
-          />
-        ) : (
-          <SeoDemandChart
-            demand={demand}
-            compact
-            onOpenKeyword={(keyword) => {
-              // The Rankings tab opens filtered to the keyword.
-              model.setKeywordSearch(keyword);
-              void model.setFilters({ tab: "rankings", rankings: "keywords" });
-            }}
-          />
-        )}
-      </div>
-    </div>
-  ) : null;
+  const openTraffic = () => {
+    void model.setFilters({ tab: "traffic" });
+  };
 
   return (
     <section
       aria-labelledby={searchId}
-      className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 p-4 sm:p-5")}
+      data-testid="seo-plan-search"
+      // The same plain section as the keyword demand below it: a rule above, no card inside the bubble.
+      className="border-border min-w-0 space-y-4 border-t pt-7"
     >
-      <div
-        data-testid={hasGraphic ? "seo-agent-graphics" : undefined}
-        className="min-w-0 space-y-4"
-      >
-        {/* Row 1: Title + period subtitle on the left, keyword summary chips on the right. */}
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
-          <div className="min-w-0 space-y-0.5">
-            <h3
-              id={searchId}
-              className="text-foreground text-sm font-semibold tracking-tight"
-            >
-              {t("agent.searchPerformance")}
-            </h3>
-            {dataEnd ? (
-              <p className="text-muted-foreground text-xs break-words">
-                {auditWindow
-                  ? t("agent.searchWindow", {
-                      from: day(auditWindow.from),
-                      to: day(auditWindow.to),
-                    })
-                  : t("agent.searchThrough", {
-                      day: day(searchThrough ?? ""),
-                    })}
-              </p>
-            ) : null}
-          </div>
-          <SeoAgentFigures
-            model={model}
-            traffic={traffic}
-            periodId={periodId}
-            trafficLead={false}
-          />
-        </div>
-
-        {/* Row 2: Unified Search Console KPI tab bar directly attached to the active chart plot. */}
-        {auditReport?.propertyTotals ? (
-          <SeoPropertyPerformance
-            evidence={auditReport}
-            tray
-            activeKey={showingTrend ? activeMetricKey : null}
-            selectableKeys={selectableKeys}
-            selectHint={t("agent.selectMetricHint")}
-            periodLabel={kpiPeriodLabel}
-            onSelectKey={setPickedMetric}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 space-y-1">
+          <h4
+            id={searchId}
+            className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
           >
-            {plotContent}
-          </SeoPropertyPerformance>
-        ) : plotContent ? (
-          <div className="border-border min-w-0 border-t pt-3">
-            {plotContent}
-          </div>
-        ) : null}
-
-        {/* Row 3: Optional comparison with the prior check. */}
-        {planDiff ? (
-          <div className="border-border min-w-0 border-t pt-3">{planDiff}</div>
-        ) : null}
+            <Search
+              aria-hidden
+              className="text-muted-foreground size-4 shrink-0"
+            />
+            <span>{t("agent.searchOverview")}</span>
+          </h4>
+          {sourceLabel || periodLabel ? (
+            <p className="text-muted-foreground text-xs leading-relaxed tabular-nums">
+              {sourceLabel ? <span>{sourceLabel}</span> : null}
+              {sourceLabel && periodLabel ? " · " : null}
+              {periodLabel ? (
+                <span data-testid="seo-kpi-period-pill">{periodLabel}</span>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-testid="seo-open-traffic"
+          onClick={openTraffic}
+          className="text-muted-foreground hover:text-foreground -me-1.5 h-7 gap-1 px-1.5 text-xs has-[>svg]:px-1.5 max-sm:-ms-1.5 max-sm:h-auto max-sm:min-h-11"
+        >
+          {t("agent.openTraffic")}
+          <ArrowRight aria-hidden className="size-3.5 shrink-0" />
+        </Button>
       </div>
+
+      {/* A compact 4-up KPI summary strip. The tiles are figures, not links: "Open traffic trends" above is
+          the one way to Traffic. A focusable label keeps each metric's explanation in reach of the keyboard. */}
+      {kpiTotals ? (
+        <div
+          data-testid="seo-kpi-strip"
+          // The figures stand on the bubble itself: no box around them, a rule between them on a wide screen.
+          className="divide-border grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-0 sm:divide-x"
+        >
+          {auditMetrics.map(([key, label]) => {
+            const MetricIcon = METRIC_ICON[key];
+            return (
+              <div
+                key={key}
+                data-testid={`seo-kpi-tile-${key}`}
+                className="min-w-0 sm:px-3 sm:first:ps-0"
+              >
+                {/* On a phone the label wraps: a cut "Average posit..." says nothing. */}
+                <span className="flex min-w-0 items-start gap-1.5 sm:items-center">
+                  <MetricIcon
+                    aria-hidden
+                    className="text-muted-foreground size-3.5 shrink-0 max-sm:mt-px"
+                  />
+                  <SeoTooltip content={t(METRIC_TOOLTIP_KEY[key])}>
+                    <span
+                      // The tooltip opens on focus: the one keyboard way to the explanation, now the tile is no button.
+                      tabIndex={0}
+                      className="text-muted-foreground focus-visible:ring-ring min-w-0 cursor-default rounded-sm text-xs font-medium outline-none focus-visible:ring-2 sm:truncate"
+                    >
+                      {t(`metrics.${label}`)}
+                    </span>
+                  </SeoTooltip>
+                </span>
+                <span className="text-foreground mt-0.5 block text-base font-semibold tracking-tight tabular-nums sm:text-lg">
+                  {formatKpiValue(kpiTotals[key], key)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Keyword summary chips: each opens the tab that lists them. */}
+      <SeoAgentFigures
+        model={model}
+        traffic={traffic}
+        periodId={periodId}
+        trafficLead={false}
+      />
+
+      {/* Optional comparison with the prior check. */}
+      {planDiff ? (
+        <div className="border-border min-w-0 border-t pt-3">{planDiff}</div>
+      ) : null}
     </section>
   );
 }

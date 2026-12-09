@@ -3413,6 +3413,93 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
       spy.mockRestore();
     }
   });
+
+  it("prefers postWriterModel across all channel roles and keeps low reasoningEffort for plan stand-ins", async () => {
+    const version = {
+      profile: "cmo" as const,
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true as const,
+      postWriterModel: "deepseek/deepseek-v4.1-flash",
+    };
+
+    for (const role of ["primary", "supporting", "syndicated", "side", null]) {
+      expect(cmoWriterModelConfig(version, role)).toEqual({
+        modelId: "deepseek/deepseek-v4.1-flash",
+        reasoningEffort: "low",
+        chunkTimeoutMs: 85_000,
+      });
+    }
+
+    // Non-CMO versions ignore postWriterModel.
+    expect(
+      cmoWriterModelConfig({
+        model: "openai/gpt-6-luna",
+        postWriterModel: "deepseek/deepseek-v4.1-flash",
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+
+    const sokoBot = await import("@sokosumi/soko-bot");
+    const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");
+    const spy = vi.spyOn(sokoBot, "getSokoBotVersion").mockReturnValue({
+      ...baseVersion,
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+      postWriterModel: "deepseek/deepseek-v4.1-flash",
+    });
+    try {
+      m.referenceFindMany.mockResolvedValue([]);
+      const p1 = piece("ds-1", { claim: "Unique industry angle." });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [p1] },
+          pending: [p1],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...strategy,
+            calendar: [{ ...p1, draft: "DeepSeek draft." }],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: { pieces: [written("ds-1", { draft: "DeepSeek draft." })] },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+
+      await writeCmoMonthPieces(runtime() as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v25",
+        },
+      } as never);
+
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "agent",
+          model: "deepseek/deepseek-v4.1-flash",
+        }),
+      );
+      const chunkCall = m.generateText.mock.calls.at(-1)?.[0];
+      expect(chunkCall?.providerOptions?.openai).toEqual({
+        reasoningEffort: "low",
+      });
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({
+            modelId: "deepseek/deepseek-v4.1-flash",
+          }),
+        }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 // 2026-11-25: an optional key made OpenAI's strict structured output refuse

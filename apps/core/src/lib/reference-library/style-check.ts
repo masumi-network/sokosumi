@@ -10,12 +10,13 @@ import {
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 
 /**
- * Reads both images closely enough to catch a faint headline and a crowded
- * logo corner (Haiku 4.5 passed both in the NMKR trial); under a cent a read.
+ * Vision QA model for generated pictures: DeepSeek V4.1 Flash matched Sonnet 5.5
+ * on headline/palette/copy/defect checks in the 2026-12-09 bake-off at ~85% lower
+ * cost with zero data retention and no training enforced via the Gateway.
  */
-export const STYLE_CHECK_MODEL = "anthropic/claude-sonnet-5.5";
+export const STYLE_CHECK_MODEL = "deepseek/deepseek-v4.1-flash";
 /** Its list price per token, for when the Gateway reports no cost. */
-const PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
+const PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
 const CHECK_PX = 1024;
 
 const verdictSchema = z.object({
@@ -138,6 +139,9 @@ export async function checkStyledPicture(input: {
     // A ChatGPT plan run checks on the plan's model instead of the Gateway.
     model:
       localChatGptPlanModel(STYLE_CHECK_MODEL) ?? gateway(STYLE_CHECK_MODEL),
+    providerOptions: {
+      gateway: { zeroDataRetention: true, disallowPromptTraining: true },
+    },
     output: Output.object({ schema: verdictSchema }),
     system:
       RUBRIC +

@@ -172,6 +172,7 @@ export function registrySyncRevision(version: number): RegistryEntry {
     apiBaseUrl: "https://seller.example",
     openApiSpecUrl: null,
     x402ResourcesUrl: null,
+    specFormat: null,
     A2A: null,
     supersedesAgentIdentifier: null,
     supersededByAgentIdentifier: null,

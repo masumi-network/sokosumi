@@ -39,6 +39,7 @@ import type {
 } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
 import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
+import { listTrackedCompetitors } from "./competitors.service";
 import { requestProjectSeoAnalysisBatch } from "./project-seo-analysis-batch";
 import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
 import {
@@ -330,6 +331,12 @@ export async function requestProjectSeoAnalysisInTransaction(
           input.setupGoal,
         )
       : undefined;
+  const seedCompetitors =
+    input.kind === "audit_full" && projectId
+      ? (await listTrackedCompetitors(projectId, tx)).flatMap((row) =>
+          row.websiteUrl ? [row.websiteUrl] : [],
+        )
+      : [];
   const packet = seoTaskPacket(
     input,
     pageUrls,
@@ -337,6 +344,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     context,
     options.lightAuditPrice,
     options.excludePageUrls,
+    seedCompetitors,
   );
   const task = await createTaskForActor(
     {
