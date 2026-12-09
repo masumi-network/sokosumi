@@ -4,6 +4,7 @@ set -euo pipefail
 port=$1
 if [[ ${2:-} != container && $(uname -s) == Linux ]]; then
   container="deploy-tls-$(openssl rand -hex 8)"
+  echo "CONTAINER $container" >&2
   owned=$(docker run --detach --name "$container" --user postgres --entrypoint sleep \
     --network host --volume "$0:/fixture.sh:ro" pgvector/pgvector:pg17 infinity)
   trap 'docker rm --force "$owned" >/dev/null' EXIT
