@@ -33,6 +33,7 @@ import {
   roles,
 } from "./artifact.js";
 import { runDeployChild } from "./child.js";
+import { runGuardedDeploy } from "./rebind-preview.js";
 import { runDeploySupervisor } from "./supervisor.js";
 
 const fixtures = join(import.meta.dirname, "__fixtures__");
@@ -95,6 +96,13 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     const destination = () => admitDestination("deploy", "shared", env);
     const run = (options?: Parameters<typeof runDeploySupervisor>[0]) =>
       runDeploySupervisor({
+        artifact,
+        env,
+        log: (line) => lines.push(line),
+        ...options,
+      });
+    const runGuarded = (options?: Parameters<typeof runGuardedDeploy>[0]) =>
+      runGuardedDeploy({
         artifact,
         env,
         log: (line) => lines.push(line),
@@ -179,12 +187,15 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       }
       artifact = buildArtifact(join(dir, "shared"), join(dir, "network"));
     }
-    async function layout(stage: "ready" | "pending" | "unrecorded" = "ready") {
+    async function layout(
+      stage: "ready" | "pending" | "unrecorded" | "partial-pending" = "ready",
+      endpointDigest?: string,
+    ) {
       await witness(async (db) => {
         await db.query(
           "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
         );
-        const target = destination();
+        const target = endpointDigest ? { endpointDigest } : destination();
         const previous = await record.readPlacement(db, target);
         await db.query(`CREATE TABLE ${ledger("public")}(id varchar(36) PRIMARY KEY,
         checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
@@ -200,7 +211,15 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           );
         }
         await db.query(
-          'CREATE TABLE shared.sync_metadata(key text PRIMARY KEY, "cursorId" text)',
+          `CREATE TABLE shared.sync_metadata(
+            id text NOT NULL PRIMARY KEY,
+            key text NOT NULL,
+            "lastSyncedAt" timestamp(3) NOT NULL,
+            "updatedAt" timestamp(3) NOT NULL,
+            "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "cursorId" text
+          );
+          CREATE UNIQUE INDEX sync_metadata_key_key ON shared.sync_metadata(key)`,
         );
         if (stage !== "unrecorded") {
           const runId = randomUUID();
@@ -211,9 +230,13 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             indexes: [],
             functions: [],
           });
-          if (stage === "ready") {
+          if (stage === "ready" || stage === "partial-pending") {
             let revision = 0;
-            for (const role of roles) {
+            const sealed =
+              stage === "partial-pending"
+                ? (["shared", "mainnet"] as const)
+                : roles;
+            for (const role of sealed) {
               const step = { destination: target, runId, role };
               await record.checkpoint(db, String(revision++), {
                 ...step,
@@ -268,16 +291,22 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     }
     async function pause(cursor: string | null) {
       await sql(
-        'INSERT INTO shared.sync_metadata(key,"cursorId") VALUES ($1,$2)',
-        ["network-pause:preprod", cursor],
+        'INSERT INTO shared.sync_metadata(id,key,"cursorId","lastSyncedAt","updatedAt") VALUES ($1,$2,$3,now(),now())',
+        [randomUUID(), "network-pause:preprod", cursor],
       );
     }
-    async function open(role: Role) {
+    async function resetFence() {
+      await sql(
+        'INSERT INTO shared.sync_metadata(id,key,"lastSyncedAt","updatedAt") VALUES ($1,$2,now(),now())',
+        [randomUUID(), "network-reset:preprod"],
+      );
+    }
+    async function open(role: Role, endpointDigest?: string) {
       await witness(async (db) => {
         await db.query(
           "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
         );
-        const target = destination();
+        const target = endpointDigest ? { endpointDigest } : destination();
         const state = record.boundPlacement(
           await record.readPlacement(db, target),
         );
@@ -517,10 +546,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             : createTable,
         );
         await pause("paused");
-        if (kind === "reset")
-          await sql(
-            "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
-          );
+        if (kind === "reset") await resetFence();
         if (kind === "ledger") await unfinished("preprod");
         expect(await run()).toBe(0);
         expect(lines).toContain("step=preprod status=deferred");
@@ -544,9 +570,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         await layout();
         await history(null);
         if (mode !== "missing") await pause(mode === "null" ? null : mode);
-        await sql(
-          "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
-        );
+        await resetFence();
         expect(await run()).toBe(1);
         expect(await applied("mainnet")).toBe(true);
         expect(await applied("preprod")).toBe(false);
@@ -644,9 +668,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             },
             delaysMs: [10],
             wait: async () => {
-              await sql(
-                "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
-              );
+              await resetFence();
             },
           }),
         ).toBe(cursor === "paused" ? 0 : 1);
@@ -1106,5 +1128,290 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       },
       deadline,
     );
+
+    describe("preview copy rebind", () => {
+      const parentDigest = digest(JSON.stringify(["parent.invalid", "5432"]));
+      const otherDigest = digest(JSON.stringify(["other.invalid", "5432"]));
+      const previewEnv = (
+        parent: string = parentDigest,
+        extra: Record<string, string | undefined> = {},
+      ) => ({
+        ...env,
+        NETWORK_PREVIEW_PARENT_DIGEST: parent,
+        ...extra,
+      });
+      const revision = async () =>
+        (
+          await sql(
+            "SELECT revision::text AS revision, payload->'bindings'->>'endpointDigest' AS digest FROM public.sokosumi_network_placement",
+          )
+        ).rows[0] as { revision: string; digest: string };
+      const pauseRow = async () =>
+        (
+          await sql(
+            'SELECT key, "cursorId" FROM shared.sync_metadata WHERE key=$1',
+            ["network-pause:preprod"],
+          )
+        ).rows;
+
+      it.each(["missing", "open", "paused"] as const)(
+        "rebinds a preview copy with Preprod pause %s, pauses Preprod, satisfies the supervisor, and is idempotent",
+        async (initialPause) => {
+          await layout("ready", parentDigest);
+          if (initialPause !== "missing") await pause(initialPause);
+          const beforeState = await witness(async (db) => {
+            await db.query(
+              "SET search_path=pg_catalog; SET row_security=off; BEGIN",
+            );
+            try {
+              return await record.readPlacement(db, destination());
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          });
+          expect(beforeState).toEqual({
+            state: "invalid",
+            check: "binding endpointDigest",
+          });
+
+          const firstCode = await runGuarded({ env: previewEnv() });
+          expect(firstCode).toBe(0);
+          expect(lines).toEqual([
+            "rebound",
+            "step=shared status=up-to-date",
+            "step=mainnet status=up-to-date",
+            "step=preprod status=up-to-date",
+          ]);
+          const liveDigest = destination().endpointDigest;
+          expect(lines.join("\n")).not.toContain(parentDigest);
+          expect(lines.join("\n")).not.toContain(liveDigest);
+          expect(await revision()).toEqual({
+            revision: "10",
+            digest: liveDigest,
+          });
+          expect(await pauseRow()).toEqual([
+            { key: "network-pause:preprod", cursorId: "paused" },
+          ]);
+
+          const afterFirst = await takeSnapshot();
+          lines = [];
+          const secondCode = await runGuarded({ env: previewEnv() });
+          expect(secondCode).toBe(0);
+          expect(lines).toEqual([
+            "bound",
+            "step=shared status=up-to-date",
+            "step=mainnet status=up-to-date",
+            "step=preprod status=up-to-date",
+          ]);
+          expect(await revision()).toEqual({
+            revision: "10",
+            digest: liveDigest,
+          });
+          expect(await takeSnapshot()).toBe(afterFirst);
+        },
+        deadline,
+      );
+
+      it(
+        "sends no rebind query and runs the supervisor unchanged when the variable is unset",
+        async () => {
+          await layout("ready", parentDigest);
+          const beforeCopy = await takeSnapshot();
+          expect(await runGuarded()).toBe(2);
+          expect(lines[0]).toBe("step=shared status=refused placement");
+          expect(await takeSnapshot()).toBe(beforeCopy);
+          expect(await pauseRow()).toEqual([]);
+
+          const freshDb = "supervisor_" + randomUUID().replaceAll("-", "");
+          await admin.query("CREATE DATABASE " + quote(freshDb));
+          try {
+            const previousDb = database;
+            const previousEnv = env;
+            database = freshDb;
+            env = {
+              ...names,
+              DATABASE_URL_UNPOOLED: env.DATABASE_URL_UNPOOLED!.replace(
+                `/${previousDb}?`,
+                `/${freshDb}?`,
+              ),
+            };
+            await layout("ready");
+            await pause("open");
+            const beforeLive = await takeSnapshot();
+            lines = [];
+            expect(await runGuarded()).toBe(0);
+            expect(lines).toEqual([
+              "step=shared status=up-to-date",
+              "step=mainnet status=up-to-date",
+              "step=preprod status=up-to-date",
+            ]);
+            expect(await pauseRow()).toEqual([
+              { key: "network-pause:preprod", cursorId: "open" },
+            ]);
+            expect(await takeSnapshot()).toBe(beforeLive);
+            database = previousDb;
+            env = previousEnv;
+          } finally {
+            await admin.query(
+              "DROP DATABASE " + quote(freshDb) + " WITH (FORCE)",
+            );
+          }
+        },
+        deadline,
+      );
+
+      it(
+        "refuses when the stored endpoint digest does not match the parent digest",
+        async () => {
+          await layout("ready", parentDigest);
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv(otherDigest) })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it(
+        "refuses when the live endpoint digest equals the parent digest",
+        async () => {
+          await layout("ready");
+          const liveDigest = destination().endpointDigest;
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv(liveDigest) })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          await witness(async (db) => {
+            await db.query(
+              "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+            );
+            try {
+              await expect(
+                record.rebindPreviewCopy(
+                  db,
+                  { parentDigest: liveDigest },
+                  destination(),
+                ),
+              ).rejects.toThrow("Destination matches parent endpoint.");
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          });
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it.each([
+        "namespaces.mainnet",
+        "membership.mainnet",
+        "splitLedgerOids.mainnet",
+        "ledgerOid",
+      ] as const)(
+        "refuses and writes nothing when %s differs alongside endpointDigest",
+        async (kind) => {
+          await layout("ready", parentDigest);
+          if (kind === "namespaces.mainnet")
+            await sql(
+              "ALTER SCHEMA mainnet RENAME TO temp; CREATE SCHEMA mainnet; ALTER TABLE temp._prisma_migrations SET SCHEMA mainnet; ALTER TABLE temp.sentinel SET SCHEMA mainnet; DROP SCHEMA temp",
+            );
+          if (kind === "membership.mainnet")
+            await sql("CREATE TABLE mainnet.extra(id integer)");
+          if (kind === "splitLedgerOids.mainnet")
+            await sql(
+              `ALTER TABLE ${ledger("mainnet")} RENAME TO prior; CREATE TABLE ${ledger("mainnet")} (LIKE mainnet.prior INCLUDING ALL)`,
+            );
+          if (kind === "ledgerOid")
+            await sql(
+              `ALTER TABLE ${ledger("public")} RENAME TO prior; CREATE TABLE ${ledger("public")} (LIKE public.prior INCLUDING ALL)`,
+            );
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it.each([
+        "open checkpoint",
+        "pending revision 0",
+        "partial pending receipt",
+      ] as const)(
+        "refuses a preview copy with %s",
+        async (kind) => {
+          if (kind === "open checkpoint") {
+            await layout("ready", parentDigest);
+            await open("mainnet", parentDigest);
+          } else if (kind === "pending revision 0") {
+            await layout("pending", parentDigest);
+          } else {
+            await layout("partial-pending", parentDigest);
+          }
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it.each(["old-public", "unrecorded-split"] as const)(
+        "refuses %s without creating a placement table or writing anything",
+        async (kind) => {
+          if (kind === "unrecorded-split") await layout("unrecorded");
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(
+            (
+              await sql(
+                "SELECT to_regclass('public.sokosumi_network_placement') IS NULL AS absent",
+              )
+            ).rows[0].absent,
+          ).toBe(true);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it(
+        "enforces the placement lock and rolls back atomically when the pause write fails",
+        async () => {
+          await layout("ready", parentDigest);
+          await witness(async (holder) => {
+            await holder.query("SELECT pg_catalog.pg_advisory_lock(40,45)");
+            try {
+              const before = await takeSnapshot();
+              expect(await runGuarded({ env: previewEnv() })).toBe(75);
+              expect(lines).toEqual(["busy"]);
+              expect(await takeSnapshot()).toBe(before);
+            } finally {
+              await holder.query("SELECT pg_catalog.pg_advisory_unlock(40,45)");
+            }
+          });
+
+          await witness(async (db) => {
+            await db.query(
+              "SET search_path=pg_catalog; SET row_security=off; BEGIN",
+            );
+            try {
+              await expect(
+                record.rebindPreviewCopy(db, { parentDigest }, destination()),
+              ).rejects.toThrow("Placement lock and catalog path required.");
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          });
+
+          await sql("DROP INDEX shared.sync_metadata_key_key");
+          const before = await takeSnapshot();
+          lines = [];
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+    });
   },
 );
