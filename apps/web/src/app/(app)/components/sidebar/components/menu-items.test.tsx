@@ -3,6 +3,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { pathnameRef, searchRef, routerPrefetchMock } = vi.hoisted(() => ({
@@ -21,45 +22,24 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
-vi.mock("@/components/ui/sheet", () => ({
-  SheetClose: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
+vi.mock("@/components/ui/sheet", async () => {
+  const { Slot } = await import("radix-ui");
+  return {
+    SheetClose: ({
+      asChild: _asChild,
+      ...props
+    }: ComponentProps<typeof Slot.Root> & { asChild?: boolean }) => (
+      <Slot.Root {...props} />
+    ),
+  };
+});
 
-// The real module under the overrides, so `SidebarRowSlot` — the shared
-// leading slot every row sits its mark in — is the one the app ships.
+// Only mock the viewport. The real sidebar primitives pass the leading
+// icon slot and the active state through to the rendered link.
 vi.mock("@/components/ui/sidebar", async () => ({
   ...(await vi.importActual<typeof import("@/components/ui/sidebar")>(
     "@/components/ui/sidebar",
   )),
-  SidebarGroup: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  SidebarGroupContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  SidebarMenu: ({ children }: { children: React.ReactNode }) => (
-    <ul>{children}</ul>
-  ),
-  SidebarMenuButton: ({
-    children,
-    onClick,
-    asChild: _asChild,
-    isActive: _isActive,
-    ...props
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    asChild?: boolean;
-    isActive?: boolean;
-  }) => (
-    <button type="button" onClick={onClick} {...props}>
-      {children}
-    </button>
-  ),
-  // Props ride through, so the separator item keeps its own `<li>` markup.
-  SidebarMenuItem: ({ children, ...props }: { children: React.ReactNode }) => (
-    <li {...props}>{children}</li>
-  ),
   useSidebar: () => ({ isMobile: sidebarIsMobile }),
 }));
 
@@ -250,13 +230,8 @@ describe("MenuItems", () => {
   });
 });
 
-/** The destinations a nav heading folds, in order, by its `aria-controls`. */
-function destinationsUnder(heading: string) {
-  const button = screen.getByRole("button", { name: heading });
-  const group = document.getElementById(
-    button.getAttribute("aria-controls") ?? "",
-  );
-  if (!group) return [];
+function destinationsUnder(label: string) {
+  const group = screen.getByRole("navigation", { name: label });
   return within(group)
     .getAllByRole("link")
     .map((link) => link.textContent);
@@ -269,7 +244,7 @@ describe("MenuItems groups", () => {
     searchRef.current = "";
   });
 
-  it("files each destination under its Agents, Records, Company or Marketing heading", () => {
+  it("lists destinations in each section's named navigation landmark", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
@@ -327,34 +302,19 @@ describe("MenuItems groups", () => {
     ]);
   });
 
-  it("shows only the active section heading", () => {
-    renderMenu(true, false);
+  it.each([false, true])(
+    "names the Company landmark without a title row (mobile: %s)",
+    (isMobile) => {
+      pathnameRef.current = "/company/holidays";
+      renderMenu(true, isMobile, false, true);
 
-    const headings = screen
-      .getAllByRole("button", { name: /^groups\./ })
-      .map((button) => button.textContent);
-    expect(headings).toEqual(["groups.work"]);
-  });
-
-  it("folds a group from its heading and opens it again", () => {
-    pathnameRef.current = "/studio";
-    renderMenu(true, false);
-    const heading = screen.getByRole("button", { name: "groups.marketing" });
-    expect(heading).toHaveAttribute("aria-expanded", "true");
-
-    fireEvent.click(heading);
-
-    expect(heading).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: "contentStudio" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "social" })).toBeNull();
-
-    fireEvent.click(heading);
-
-    expect(heading).toHaveAttribute("aria-expanded", "true");
-    expect(
-      screen.getByRole("link", { name: "contentStudio" }),
-    ).toBeInTheDocument();
-  });
+      const nav = screen.getByRole("navigation", { name: "groups.company" });
+      expect(screen.queryByText("groups.company")).toBeNull();
+      expect(within(nav).getAllByRole("link")[0]).toHaveTextContent(
+        "companyOverview",
+      );
+    },
+  );
 
   // Soko Bot is current on its own page only; the team's Agents page has its
   // own row, and so does a shared bot's console (/soko-bots redirects there).
@@ -525,6 +485,21 @@ describe("MenuItems current destination", () => {
     pathnameRef.current = "/tasks/task-1";
     renderMenu();
     expect(markedHrefs()).toEqual(["/tasks"]);
+  });
+
+  it.each([
+    ["/company/holidays", "companyHolidays"],
+    ["/company/fundraising", "companyFundraising"],
+  ])("highlights only the current Company row on %s", (path, label) => {
+    pathnameRef.current = path;
+    renderMenu(true, false, false, true);
+
+    expect(markedHrefs()).toEqual([path]);
+    expect(
+      screen
+        .getAllByRole("link")
+        .filter((link) => link.dataset.active === "true"),
+    ).toEqual([screen.getByRole("link", { name: label })]);
   });
 
   // A route no destination owns has nothing open.
