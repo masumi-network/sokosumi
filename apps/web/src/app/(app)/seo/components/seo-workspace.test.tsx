@@ -411,7 +411,7 @@ describe("SEO report archiving", () => {
 });
 
 describe("SEO workspace integration", () => {
-  it("opens market evidence in standalone Rankings with no keyword rows", async () => {
+  it("shows market evidence on the Traffic tab rather than Competitors", async () => {
     const workspace = { ...seoTestCheckedAudit(), projectId: null };
     workspace.observations[0].pageMarketEvidence = {
       regionalVersions: [
@@ -422,18 +422,13 @@ describe("SEO workspace integration", () => {
       "fetch",
       vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
     );
-    renderWorkspace(workspace, "?tab=keywords");
+    renderWorkspace(workspace, "?tab=competitors");
     expect(
-      screen.queryByRole("region", { name: "Markets to investigate" }),
+      screen.queryByRole("heading", { name: "Markets and countries" }),
     ).toBeNull();
-    await userEvent.click(screen.getByRole("tab", { name: "Actions" }));
-    await userEvent.click(
-      screen.getByRole("button", { name: /^Promotion/, pressed: false }),
-    );
-    const markets = within(
-      await screen.findByRole("region", { name: "Markets to investigate" }),
-    );
-    expect(markets.getByText("Germany · German")).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Traffic" }));
+    const marketsCard = await screen.findByTestId("seo-markets-card");
+    expect(within(marketsCard).getByText("Germany · German")).toBeVisible();
   });
 
   it("offers report files for earlier imported runs without an analysis in the current window", async () => {
