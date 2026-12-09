@@ -1438,6 +1438,14 @@ function RoomView({
           .slice(from)
           .find((message) => message.deletedAt == null) ?? null);
   }, [displayMessages, unreadDivider]);
+  // Above the room's first message nothing read sits over it, so the line
+  // would separate nothing (a new chat's only message). The open still lands there.
+  const drawnUnreadDividerId =
+    unreadDividerMessage &&
+    (transcript.oldestHasMore ||
+      unreadDividerMessage.id !== displayMessages[0]?.id)
+      ? unreadDividerMessage.id
+      : null;
   // Message rows with a boundary row wherever history is missing. Day
   // separators still read across a gap; continuation chrome does not.
   const transcriptRows = useMemo(
@@ -2673,7 +2681,7 @@ function RoomView({
         // inside the box the virtualizer measures. Collapsed through, they
         // land outside the item and the list ends up taller than it thinks.
         <div className="min-w-0 flow-root">
-          {message.id === unreadDividerMessage?.id ? (
+          {message.id === drawnUnreadDividerId ? (
             <UnreadDivider
               dayLabel={
                 showDaySeparator

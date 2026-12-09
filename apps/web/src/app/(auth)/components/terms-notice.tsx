@@ -12,7 +12,8 @@ function legalLink(href: string) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="underline hover:text-foreground"
+      // One line per link: a phone broke "Terms / of Service" mid-name.
+      className="whitespace-nowrap underline hover:text-foreground"
     >
       {chunks}
     </Link>
