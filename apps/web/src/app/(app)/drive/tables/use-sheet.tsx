@@ -452,8 +452,10 @@ export function useSheet({
               "sheet-insert-move",
             )
           : [row];
-      // Remembered, so Undo finds the row before the refetch lists it.
-      applied(remember(placed.filter(Boolean)));
+      // Remembered, so Undo finds the row before the refetch lists it. Only
+      // a row added last is shown at once; a placed one waits for the read.
+      const saved = remember(placed.filter(Boolean));
+      if (where === "end") applied(saved);
       const step = [{ rowId: id, columnId: null, before: true, after: false }];
       undo.push(step);
       bump();
