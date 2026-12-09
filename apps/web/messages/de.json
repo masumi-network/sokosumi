@@ -2692,6 +2692,7 @@
           "dueNowHint": "Der Task ist unterwegs",
           "createdTasks": "Erstellte Tasks",
           "noCreatedTasks": "Noch keine Tasks erstellt.",
+          "firstTaskArrives": "Noch keine Tasks. Der erste kommt am {datetime}.",
           "properties": "Eigenschaften",
           "state": "Status",
           "rule": "Wiederholung",

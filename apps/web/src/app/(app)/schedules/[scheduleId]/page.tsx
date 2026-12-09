@@ -242,7 +242,13 @@ async function TaskScheduleDetailContent({
               </h2>
               {createdTasks.tasks.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                  {t("Detail.noCreatedTasks")}
+                  {schedule.state === TaskScheduleState.ACTIVE &&
+                  nextRun &&
+                  !dueAt
+                    ? t("Detail.firstTaskArrives", {
+                        datetime: nextRun.schedule,
+                      })
+                    : t("Detail.noCreatedTasks")}
                 </p>
               ) : (
                 <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>

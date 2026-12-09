@@ -2692,6 +2692,7 @@
           "dueNowHint": "Its task is on the way",
           "createdTasks": "Tasks created",
           "noCreatedTasks": "No tasks created yet.",
+          "firstTaskArrives": "No tasks yet. The first one arrives {datetime}.",
           "properties": "Properties",
           "state": "State",
           "rule": "Repeats",
