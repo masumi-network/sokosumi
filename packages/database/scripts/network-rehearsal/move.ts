@@ -34,6 +34,7 @@ import {
   sokoBotScheduleTagsGate,
   summarizeTable,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
@@ -855,6 +856,14 @@ export async function move(
         return rows;
       },
     );
+    const historyBefore = await time(
+      "Compare TASK History amounts on today's layout",
+      () => taskHistoryAmountsGate(db, layouts.public),
+    );
+    if (!historyBefore.pass)
+      throw new RehearsalError(
+        `${historyBefore.name}: ${historyBefore.detail}`,
+      );
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -988,6 +997,14 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
+      const historyAfter = await time(
+        "Compare TASK History amounts on Mainnet's schema",
+        () => taskHistoryAmountsGate(db, layouts.split),
+      );
+      if (!historyAfter.pass)
+        throw new RehearsalError(
+          `${historyAfter.name}: ${historyAfter.detail}`,
+        );
       const bodies = await applyBodies(db, time, split);
       const keys = await time("Rename Network cursor keys", () =>
         renameCursorKeys(db),
