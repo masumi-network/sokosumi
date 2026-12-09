@@ -77,7 +77,6 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.Channels.UnreadNav",
   "App.Channels.Visibility",
   "App.Channels.archivedChannels",
-  "App.Channels.chats",
   "App.Channels.coworkerBadge",
   "App.Channels.createChannel",
   "App.Channels.directMessages",
