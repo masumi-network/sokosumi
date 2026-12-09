@@ -12,6 +12,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  PLACED_PREVIEW_CORE_FAILURE_HINT,
   preparePreviewResources,
   previewMetadata,
   vercelErrorDetail,
@@ -990,7 +991,8 @@ export async function runPreviewDeployComment(options) {
           sha: pullRequest.head.sha,
         });
       }
-      await (options.prepareResources ?? preparePreviewResources)(
+      const prepare = options.prepareResources ?? preparePreviewResources;
+      const prepared = await prepare(
         {
           ...options,
           repoId: repoId ?? pullRequest.base.repo.id,
@@ -1010,6 +1012,12 @@ export async function runPreviewDeployComment(options) {
         fetchImpl,
         createDeployment,
         pollDeployment,
+      }).catch((error) => {
+        if (!prepared?.placed || !error?.apps?.includes("core")) throw error;
+        throw Object.assign(
+          new Error(`${error.message}. ${PLACED_PREVIEW_CORE_FAILURE_HINT}`),
+          { networks: error.networks, apps: error.apps },
+        );
       });
       await react("rocket");
       // Vercel comments only on PRs whose branch it built; a fork builds ours.

@@ -20,6 +20,7 @@ import {
   waitForOperations,
 } from "../agent-db/neon-api.mjs";
 import {
+  PLACED_PREVIEW_CORE_FAILURE_HINT,
   preparePreviewResources,
   previewBranchName,
   readPreviewNeonConfigs,
@@ -202,6 +203,7 @@ async function runResetCommand(options, command, usage) {
       // network cannot leave the first one reset.
       const targets = [];
       let checking;
+      let prepared;
       try {
         for (const { network, config } of readPreviewNeonConfigs(
           neonEnv,
@@ -220,7 +222,7 @@ async function runResetCommand(options, command, usage) {
           assertPreviewBranchResettable(branch);
           targets.push({ network, neon, branch });
         }
-        await (options.prepareResources ?? preparePreviewResources)(
+        prepared = await (options.prepareResources ?? preparePreviewResources)(
           {
             ...options,
             repoId: repoId ?? pullRequest.base.repo.id,
@@ -312,8 +314,12 @@ async function runResetCommand(options, command, usage) {
           error?.apps?.includes("core") === false
             ? `Core ran the migrations. Comment \`${DEPLOY_EXAMPLES.run}\` to deploy again.`
             : `If the migration step failed in the build log, fix the migration first. Then comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`;
+        const hint =
+          prepared?.placed && error?.apps?.includes("core")
+            ? ` ${PLACED_PREVIEW_CORE_FAILURE_HINT}`
+            : "";
         throw new Error(
-          `\`${branchName}\` was reset on ${networks.join(", ")}, but the ${command.redeploy} failed: ${errorSentence(error)} ${next}`,
+          `\`${branchName}\` was reset on ${networks.join(", ")}, but the ${command.redeploy} failed: ${errorSentence(error)} ${next}${hint}`,
         );
       }
 
