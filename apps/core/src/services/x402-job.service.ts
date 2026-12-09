@@ -78,7 +78,10 @@ import {
   replayWithPayment,
   type X402ResourceCall,
 } from "@/services/x402-job.resource";
-import { recordReplay } from "@/services/x402-job.terminal";
+import {
+  recordReplay,
+  X402_JOB_REPLAY_BUDGET_MS,
+} from "@/services/x402-job.terminal";
 import { verifySignedX402 } from "@/services/x402-signed-verify";
 
 /**
@@ -87,9 +90,11 @@ import { verifySignedX402 } from "@/services/x402-signed-verify";
  * the payer and creates the Job in one transaction, then replays the call
  * with the signed header and records the answer on the Job.
  *
- * No refunds: every failure before the debit charges nothing and creates no
- * Job. After the debit the charge stands, and a failed replay is a FAILED
- * Job. The signed header is never stored, logged or returned.
+ * Every failure before the debit charges nothing and creates no Job. After
+ * the debit the charge stands, and a failed replay is a FAILED Job. The
+ * debit is refunded only when the payment node later reports the payment
+ * never settled on chain. The signed header is never stored, logged or
+ * returned.
  */
 
 /** Only v2 demands are paid; v1 has no trusted domain binding here. */
@@ -126,12 +131,35 @@ export interface HireX402JobResult {
   network: Network;
   /** The 402 price in credits. On a repeat: the stored charge. */
   quotedCredits: number;
+  /** On a repeat: 0 once the debit was refunded. */
   chargedCredits: number;
   /** The paid call's status and Content-Type; null on a repeat or no answer. */
   httpStatus: number | null;
   contentType: string | null;
   /** What the Job stores as its result. */
   result: string | null;
+}
+
+/**
+ * Stores the seller's reported settlement tx hash on the Job. Best effort: a
+ * hint for support, which the node's verdict replaces.
+ */
+async function recordSettlementHint(
+  scope: NetworkScope,
+  jobId: string,
+  txHash: string,
+): Promise<void> {
+  try {
+    await scope.networkDb.job.updateMany({
+      where: { id: jobId, x402SettlementTxHash: null },
+      data: { x402SettlementTxHash: txHash },
+    });
+  } catch (error) {
+    Sentry.captureException(error, {
+      tags: { error_type: "x402_job_settlement_hint_write_failed" },
+      extra: { jobId },
+    });
+  }
 }
 
 /** A repeat answers with what the Job stores; the call is not made again. */
@@ -146,7 +174,8 @@ function repeatResult(
     job,
     network,
     quotedCredits: credits,
-    chargedCredits: credits,
+    // The node reported the payment as never settled, and the debit came back.
+    chargedCredits: job.x402UnsettledAt !== null ? 0 : credits,
     httpStatus: null,
     contentType: null,
     result: job.events.at(0)?.result ?? null,
@@ -527,7 +556,11 @@ async function hireAdmitted(
     cost: { cents },
     jobId,
     idempotencyKey,
+    attemptId: signResult.value.attemptId,
   };
+  // Taken before the Job exists, so the replay deadline is never later than
+  // the one counted from the Job's createdAt.
+  const replayDeadlineMs = Date.now() + X402_JOB_REPLAY_BUDGET_MS;
   let created: boolean;
   try {
     created = await serializableTransaction(async (tx) => {
@@ -559,12 +592,19 @@ async function hireAdmitted(
     waitUntil(notifyLowBalanceAfterCharge(billed, scope));
   }
 
-  // 11. The paid call. The charge stands whatever the answer.
-  const replay = await replayWithPayment(call, verified.replayHeader, [
-    verified.authorization.signature,
-    verified.authorization.nonce,
-  ]);
+  // 11. The paid call. The charge stands until the payment node reports that
+  // the payment was never settled (x402-job-settlement.service.ts).
+  const replay = await replayWithPayment(
+    call,
+    verified.replayHeader,
+    [verified.authorization.signature, verified.authorization.nonce],
+    replayDeadlineMs,
+    verified.authorization.validBefore.getTime(),
+  );
   const terminal = await recordReplay(scope, jobId, agentId, replay);
+  if (replay.settlementTxHash !== null) {
+    await recordSettlementHint(scope, jobId, replay.settlementTxHash);
+  }
 
   const job = await readX402Job(scope, idempotencyKey);
   if (!job) throw internalServerError("The x402 Job was not read back");
