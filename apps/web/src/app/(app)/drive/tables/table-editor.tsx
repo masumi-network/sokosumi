@@ -1506,7 +1506,7 @@ function TableWorkspace({
               {project && (
                 <Link
                   href={`/projects/${project.id}`}
-                  className="text-muted-foreground hover:text-foreground w-fit text-sm underline underline-offset-4"
+                  className="text-muted-foreground hover:text-foreground inline-flex min-h-11 w-fit items-center text-sm underline underline-offset-4 md:min-h-6"
                 >
                   {t("project.open", { name: project.name })}
                 </Link>

@@ -1,6 +1,6 @@
 "use client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { FolderKanban, MoreHorizontal, Search, Table2, X } from "lucide-react";
+import { FolderKanban, MoreHorizontal, Search, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
 import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { Button } from "@/components/ui/button";
+import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -94,19 +95,15 @@ export function TablesPage() {
           {t("tables")}
         </h1>
         {projectId && (
-          <span className="bg-accent inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full ps-2.5 pe-1 text-xs">
+          <span className="bg-accent inline-flex min-w-0 items-center gap-1.5 rounded-full ps-2.5 text-xs">
             <FolderKanban aria-hidden className="size-3 shrink-0" />
-            <span className="max-w-32 truncate md:max-w-56">
+            <span className="max-w-24 truncate md:max-w-56">
               {project?.name ?? "…"}
             </span>
-            <button
-              type="button"
+            <ChipRemoveButton
               aria-label={t("project.showAll")}
               onClick={() => void setProjectId(null)}
-              className="text-tertiary hover:text-foreground hover:bg-quinary hit-area grid size-4 place-items-center rounded-full"
-            >
-              <X aria-hidden className="size-3" />
-            </button>
+            />
           </span>
         )}
         <div className="flex-1" />
