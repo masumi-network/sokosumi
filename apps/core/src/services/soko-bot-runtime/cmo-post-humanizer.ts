@@ -65,6 +65,8 @@ export interface HumanizerPieceContext {
   format: string;
   title: string;
   brief: string;
+  /** Compact excerpt from the crawled site page this piece covers, when available. */
+  productContext?: string;
   angle?: CmoCalendarEntry["angle"];
   isOffer: boolean;
   isTalkingVideo: boolean;
@@ -214,6 +216,11 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       `id: ${piece.id}`,
       `channel: ${ctx.channel} | format: ${ctx.format} | voice: ${voiceProfile} | offer: ${ctx.isOffer ? "yes" : "no"}${ctx.angle ? ` | angle: ${ctx.angle}` : ""}`,
       `source brief (facts only, no fabrication): ${ctx.brief}`,
+      ...(ctx.productContext
+        ? [
+            `product page reference (for fact-checking existing mechanics ONLY; do NOT add new facts from here): ${ctx.productContext}`,
+          ]
+        : []),
     ];
     if (piece.draft?.trim()) {
       lines.push(`draft:\n${piece.draft.trim()}`);
