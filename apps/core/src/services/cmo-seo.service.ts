@@ -409,7 +409,7 @@ export async function saveCmoSeoSuggestions(
     kind: string,
     key: string,
   ): Promise<{ id: string | null } | { refusal: string }> => {
-    const select = { id: true, status: true } as const;
+    const select = { id: true, status: true, source: true } as const;
     const row =
       (suggestion.id
         ? await prisma.projectSeoSuggestion.findFirst({
@@ -425,6 +425,14 @@ export async function saveCmoSeoSuggestions(
     if (row?.status === "dismissed")
       return {
         refusal: `"${suggestion.title}": the owner skipped this one, so it was not saved. Suggest something else.`,
+      };
+    if (row && row.status !== "open")
+      return {
+        refusal: `"${suggestion.title}": this suggestion is already ${row.status} and cannot be overwritten. Suggest something new instead.`,
+      };
+    if (row?.source === "audit")
+      return {
+        refusal: `"${suggestion.title}": audit findings are managed by the weekly audit and cannot be overwritten directly. Suggest a separate change instead.`,
       };
     if (row) return { id: row.id };
     if (open + added >= OPEN_SUGGESTIONS_MAX)
@@ -714,6 +722,11 @@ export async function requestCmoArticleDraft(
     where: { id, projectId: cuso.projectId, kind: "article" },
   });
   if (!row) throw new CmoNotFoundError("Article not found");
+  if (row.status !== "open") {
+    throw new CmoConflictError(
+      `This article is already ${row.status} and cannot be rewritten`,
+    );
+  }
   return startCmoTurn(cuso, target.userId, {
     clientTurnId: `cmo:seo-draft:${id}:${Date.now()}`,
     message: [
