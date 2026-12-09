@@ -1,5 +1,6 @@
 import type { ContactMapPlace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
+import { mapEmptyState } from "@/app/contacts/contacts-view";
 import { clusterPlaces } from "./contacts-map";
 
 function place(label: string, x: number, people: number): ContactMapPlace {
@@ -33,5 +34,31 @@ describe("clusterPlaces", () => {
       { x: 0, places: ["Zurich", "Milan"] },
       { x: 500, places: ["Tokyo"] },
     ]);
+  });
+});
+
+describe("mapEmptyState", () => {
+  const none = { places: [], unplaced: 0, pending: 0, withoutLocation: 0 };
+
+  it("counts filter matches without a location instead of saying nobody matches", () => {
+    expect(mapEmptyState({ ...none, withoutLocation: 1 }, true)).toBe(
+      "noLocation",
+    );
+    expect(mapEmptyState({ ...none, withoutLocation: 3 }, false)).toBe(
+      "noLocation",
+    );
+  });
+
+  it("says nobody matches only when the filter matched nobody", () => {
+    expect(mapEmptyState(none, true)).toBe("noMatch");
+    expect(mapEmptyState(none, false)).toBe("empty");
+    expect(mapEmptyState({ ...none, unplaced: 2 }, true)).toBe("unplaced");
+  });
+
+  it("shows the map once anyone is placed or still being placed", () => {
+    expect(mapEmptyState({ ...none, pending: 1 }, true)).toBeNull();
+    expect(
+      mapEmptyState({ ...none, places: [place("Zurich", 0, 1)] }, true),
+    ).toBeNull();
   });
 });
