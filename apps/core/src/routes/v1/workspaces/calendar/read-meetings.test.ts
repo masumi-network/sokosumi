@@ -298,6 +298,43 @@ describe("readMeetings", () => {
     expect(fetchEvents).toHaveBeenCalledTimes(2);
   });
 
+  it("never serves events more than five minutes after the provider fetch, across instances", async () => {
+    vi.useFakeTimers();
+    try {
+      // A Redis that honours PX the way the real one does.
+      const store = new Map<string, { value: string; expiresAt: number }>();
+      getRedisClientMock.mockReturnValue({
+        status: "ready",
+        get: vi.fn(async (key: string) => {
+          const entry = store.get(key);
+          return entry && entry.expiresAt > Date.now() ? entry.value : null;
+        }),
+        set: vi.fn(
+          async (key: string, value: string, _px: string, ttl: number) => {
+            store.set(key, { value, expiresAt: Date.now() + ttl });
+            return "OK";
+          },
+        ),
+      });
+
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+
+      // Another instance reads the shared copy just before it expires...
+      vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
+      clearMeetingsCache();
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+
+      // ...and must not keep it for a fresh five minutes from that hit.
+      vi.advanceTimersByTime(2 * 1000);
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails open when Redis is unavailable or throws", async () => {
     getRedisClientMock.mockReturnValue({
       status: "ready",

@@ -19,7 +19,6 @@ import {
   pageInMemory,
 } from "./read-shared.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const AGENDA_STATUSES = ["idea", "draft", "scheduled"];
 const LIVE_SOCIAL_CHANNELS = Object.keys(CMO_CHANNELS).filter(
   (channel) => socialPostProvider(channel) !== null,
@@ -51,15 +50,9 @@ export const readMarketing: CalendarReader = async (ctx) => {
   const projectFilter = options.projectId
     ? PrismaRaw.sql`AND p.id = ${options.projectId}::uuid`
     : PrismaRaw.empty;
-  // Pad by one day on both ends so every IANA time zone (UTC-12..UTC+14) is covered
-  // before exact instant filtering in JS.
-  const minDate = new Date(query.from.getTime() - DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-  const maxDate = new Date(query.to.getTime() + DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-  // Pre-filter in SQL so strategies with no non-social pieces in range never
+  // No date bound here: `plannedAt` rolls an impossible date (2026-02-31 is
+  // March 3), so only it decides the range, in JS below.
+  // Pre-filter in SQL so strategies with no non-social pieces never
   // transfer their plan JSONB over the wire; surviving rows still go through
   // whole-plan `parseMarketingPlan` validation below.
   const rows = await prisma.$queryRaw<MarketingStrategyCandidateRow[]>`
@@ -90,8 +83,6 @@ export const readMarketing: CalendarReader = async (ctx) => {
             AND COALESCE(entry->>'socialPostId', '') = ''
             AND LOWER(TRIM(COALESCE(entry->>'status', ''))) != 'skipped'
             AND NOT (LOWER(TRIM(COALESCE(entry->>'channel', ''))) = ANY(${LIVE_SOCIAL_CHANNELS}::text[]))
-            AND TRIM(COALESCE(entry->>'date', '')) >= ${minDate}
-            AND TRIM(COALESCE(entry->>'date', '')) <= ${maxDate}
         )
     )
     SELECT

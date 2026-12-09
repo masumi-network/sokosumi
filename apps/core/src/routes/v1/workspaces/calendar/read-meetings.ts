@@ -36,13 +36,24 @@ export function isCalendarProvider(value: string): value is CalendarProvider {
 const CACHE_TTL_MS = 5 * 60 * 1000;
 /** Google and Outlook both page; one page of this size covers a 90-day range for most calendars. */
 const EVENTS_PER_READ = 250;
-const REDIS_KEY_PREFIX = "calendar:meetings:v1:";
+// v2 stores `{ expiresAt, events }`; v1 held a bare array.
+const REDIS_KEY_PREFIX = "calendar:meetings:v2:";
 /** Cap shared Redis cache ops so a hung connection cannot stall a calendar read slot. */
 const REDIS_CACHE_TIMEOUT_MS = 150;
 
+/**
+ * Each copy carries the expiry of the provider fetch it came from, local and
+ * shared alike: a hit never extends it, so what anyone sees is at most five
+ * minutes older than the provider.
+ */
+interface CachedEvents {
+  expiresAt: number;
+  events: SokoBotCalendarEvent[];
+}
+
 const eventCache = new Map<
   string,
-  { at: number; events: Promise<SokoBotCalendarEvent[]> }
+  { expiresAt: number; events: Promise<SokoBotCalendarEvent[]> }
 >();
 
 /** Forget what was read, for one connection after a write or for all. */
@@ -77,14 +88,20 @@ async function withRedisTimeout<T>(
 
 async function readCachedEventsFromRedis(
   redisKey: string,
-): Promise<SokoBotCalendarEvent[] | null> {
+): Promise<CachedEvents | null> {
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return null;
   try {
     const raw = await withRedisTimeout(redis.get(redisKey), null);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as SokoBotCalendarEvent[]) : null;
+    const parsed = JSON.parse(raw) as Partial<CachedEvents> | null;
+    if (
+      typeof parsed?.expiresAt !== "number" ||
+      parsed.expiresAt <= Date.now() ||
+      !Array.isArray(parsed.events)
+    )
+      return null;
+    return { expiresAt: parsed.expiresAt, events: parsed.events };
   } catch {
     return null;
   }
@@ -92,13 +109,15 @@ async function readCachedEventsFromRedis(
 
 async function writeCachedEventsToRedis(
   redisKey: string,
-  events: SokoBotCalendarEvent[],
+  cached: CachedEvents,
 ): Promise<void> {
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return;
+  const ttl = cached.expiresAt - Date.now();
+  if (ttl <= 0) return;
   try {
     await withRedisTimeout(
-      redis.set(redisKey, JSON.stringify(events), "PX", CACHE_TTL_MS),
+      redis.set(redisKey, JSON.stringify(cached), "PX", ttl),
       null,
     );
   } catch {
@@ -135,7 +154,7 @@ function cachedEvents(
   // Core instance reads fresh, not only the one whose cache was cleared.
   const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
   const hit = eventCache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.events;
+  if (hit && Date.now() < hit.expiresAt) return hit.events;
   const redisKey = `${REDIS_KEY_PREFIX}${key}`;
   const integration: ActiveIntegration = {
     id: row.id,
@@ -145,19 +164,30 @@ function cachedEvents(
     connectorUserId: row.connectorUserId,
     cursor: row.cursor,
   };
-  const events = readCachedEventsFromRedis(redisKey)
+  // Provisional until we know which fetch the events come from.
+  const entry = {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    events: Promise.resolve([] as SokoBotCalendarEvent[]),
+  };
+  entry.events = readCachedEventsFromRedis(redisKey)
     .then(async (shared) => {
-      if (shared) return shared;
+      if (shared) {
+        entry.expiresAt = shared.expiresAt;
+        return shared.events;
+      }
+      // Stamped before the request, so the window never outlasts the provider's answer.
+      const expiresAt = Date.now() + CACHE_TTL_MS;
       const fetched = await fetchCalendarEvents(integration, {
         from,
         to,
         limit: EVENTS_PER_READ,
       });
-      await writeCachedEventsToRedis(redisKey, fetched);
+      entry.expiresAt = expiresAt;
+      await writeCachedEventsToRedis(redisKey, { expiresAt, events: fetched });
       return fetched;
     })
     .catch((error: unknown) => {
-      eventCache.delete(key);
+      if (eventCache.get(key) === entry) eventCache.delete(key);
       recordCoreWarning(
         { operation: "calendar_meetings_read", connectionId: row.id },
         {
@@ -169,8 +199,8 @@ function cachedEvents(
       );
       return [] as SokoBotCalendarEvent[];
     });
-  eventCache.set(key, { at: Date.now(), events });
-  return events;
+  eventCache.set(key, entry);
+  return entry.events;
 }
 
 /**

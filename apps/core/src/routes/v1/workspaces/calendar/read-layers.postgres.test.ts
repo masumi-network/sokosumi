@@ -552,6 +552,51 @@ describe.runIf(enabled)("Calendar Layer visibility and entry details", () => {
     }
   });
 
+  it("places an impossible plan date where plannedAt rolls it, as before", async () => {
+    // A canonical 2026-02-31 piece is March 3; no SQL date bound may drop it first.
+    const strategy = await prisma.marketingStrategy.create({
+      data: {
+        projectId,
+        approvedAt: FROM,
+        approvedByUserId: world.memberId,
+        plan: {
+          month: "2026-02",
+          summary: "Plan with a rolled-over date",
+          goals: ["Grow"],
+          pillars: [],
+          channels: [],
+          calendar: [
+            {
+              id: "feb-31",
+              title: "Rolled newsletter piece",
+              channel: "newsletter",
+              format: "newsletter",
+              date: "2026-02-31",
+              time: "09:00",
+              status: "draft",
+            },
+          ],
+        },
+      },
+    });
+    try {
+      const result = await read({
+        types: ["marketing"],
+        from: "2026-03-03T00:00:00.000Z",
+        to: "2026-03-04T00:00:00.000Z",
+      });
+      expect(result.items).toEqual([
+        expect.objectContaining({
+          kind: "marketingPiece",
+          entryId: "feb-31",
+          scheduledAt: "2026-03-03T09:00:00.000Z",
+        }),
+      ]);
+    } finally {
+      await prisma.marketingStrategy.delete({ where: { id: strategy.id } });
+    }
+  });
+
   it("drops an approved Marketing strategy when any calendar entry fails plan validation", async () => {
     const validEntry = {
       id: "valid-in-range",
