@@ -19,5 +19,4 @@ export interface CreateSokosumiOptions {
   openRouterApiKey?: string;
   openRouterHttpReferer?: string;
   openRouterAppTitle?: string;
-  openRouterMaxOutputTokens?: number;
 }

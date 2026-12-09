@@ -1516,8 +1516,6 @@ export const SOKO_BOT_PLAN_STEP_STATUSES = [
   "blocked",
   "skipped",
 ] as const;
-export type SokoBotPlanStepStatus =
-  (typeof SOKO_BOT_PLAN_STEP_STATUSES)[number];
 
 /**
  * update_plan on a planLoop version. Bounded so the stored plan stays well

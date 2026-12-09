@@ -224,7 +224,6 @@ export {
 } from "./proactive.js";
 export {
   type BrandBrain,
-  type BrandBrainPatch,
   brandBrainPatchSchema,
   brandBrainSchema,
   CMO_AIDA_STAGES,
@@ -254,7 +253,6 @@ export {
   cmoApplyLogSchema,
   cmoApplyOpSchema,
   cmoBrandProfileSchema,
-  cmoCalendarAfterPayment,
   cmoCalendarEntrySchema,
   cmoMonthWriterSchema,
   cmoSearchAdSchema,
@@ -360,7 +358,6 @@ export {
   SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES,
   type SokoBotDecisionTarget,
   type SokoBotPlanLoopUpdatePlanInput,
-  type SokoBotPlanStepStatus,
   type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
