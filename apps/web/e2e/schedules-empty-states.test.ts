@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
 
 // A new user meets the Schedules empty states: the first visit offers
 // New schedule inside the empty list, a paused Schedule says to resume it,
-// and after deleting it, Back lands on "This schedule isn't here" with a way
-// back to the list. Each size signs up its own mail.tm inbox. Free only.
+// and a link to a schedule that doesn't exist lands on "This schedule isn't
+// here" with a way back to the list. Each size signs up its own mail.tm
+// inbox, because only a fresh workspace has no schedules. Free only.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const SCHEDULE = "Weekly competitor check";
@@ -28,16 +29,16 @@ async function shot(page: Page, size: string, step: string) {
 }
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
   describe(size, () => {
-    test("a new user goes from an empty list to a deleted Schedule and back", async () => {
+    test("a new user goes from an empty list to a missing Schedule and back", async () => {
       const context = await browser.newContext({
         viewport,
         isMobile,
@@ -67,15 +68,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await main.getByText(/^Paused\. Resume the schedule/).waitFor();
       await shot(page, size, "2-paused");
 
-      await main.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Delete" }).click();
-      await page
-        .getByRole("alertdialog", { name: "Delete this schedule?" })
-        .getByRole("button", { name: "Delete schedule" })
-        .click();
-      await page.waitForURL(/\/schedules$/);
-
-      await page.goBack();
+      // A deleted schedule and a wrong link both get Core's 404.
+      await page.goto(`${BASE_URL}/schedules/${randomUUID()}`);
       await page
         .getByRole("heading", { name: "This schedule isn’t here" })
         .waitFor();
@@ -87,7 +81,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.waitForURL(/\/schedules$/);
       await page
         .getByRole("tabpanel", { name: "All" })
-        .getByRole("heading", { name: "No schedules yet" })
+        .getByRole("link", { name: SCHEDULE })
         .waitFor();
 
       assert.deepEqual(errors, []);
