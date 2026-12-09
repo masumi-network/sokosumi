@@ -188,7 +188,8 @@ describe("CreateOrganizationWizard", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(opener).toHaveFocus();
+    // Radix moves focus on close after a timeout; wait for it.
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it("does not complete when dismissed before create", async () => {

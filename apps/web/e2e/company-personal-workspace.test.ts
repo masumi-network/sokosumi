@@ -66,9 +66,11 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await wizard.waitFor();
       await page.keyboard.press("Escape");
       await wizard.waitFor({ state: "hidden" });
-      assert.ok(
-        await create.evaluate((button) => button === document.activeElement),
-        "closing the wizard did not return focus to its button",
+      // Radix moves focus on close after a timeout; wait for it.
+      await page.waitForFunction(
+        (button) => button === document.activeElement,
+        await create.elementHandle(),
+        { timeout: 5_000 },
       );
       await context.close();
       assert.deepEqual(errors, []);
