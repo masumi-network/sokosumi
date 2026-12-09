@@ -413,8 +413,15 @@ export function useSheet({
       });
     }, "sheet-move");
   }
-  /** A blank row above or below the cursor row, or at the end. */
-  function insertRow(where: "above" | "below" | "end") {
+  /**
+   * A row above or below the cursor row, or at the end: blank, or holding
+   * `values`. A `label` toasts with Undo.
+   */
+  function insertRow(
+    where: "above" | "below" | "end",
+    values: Record<string, Value> = {},
+    label?: string,
+  ) {
     if (readOnly) return;
     const at = sel?.focus.row ?? rows.length - 1;
     const id = crypto.randomUUID();
@@ -425,11 +432,9 @@ export function useSheet({
           ? rows[at - 1]
           : rows[at];
     void run(async () => {
-      const [row] = await send(
-        { insert: [{ id, values: {} }] },
-        "sheet-insert",
-      );
+      const [row] = await send({ insert: [{ id, values }] }, "sheet-insert");
       // The new row lands last; a second write puts it where it was asked.
+      // If that fails, the row leaves again rather than stay at the end.
       const placed =
         where !== "end" && row
           ? await send(
@@ -443,7 +448,13 @@ export function useSheet({
                 ],
               },
               "sheet-insert-move",
-            )
+            ).catch(async (error: unknown) => {
+              await send(
+                { patch: [{ id, version: row.version, archived: true }] },
+                "sheet-insert-undo",
+              ).catch(() => undefined);
+              throw error;
+            })
           : [row];
       applied(placed.filter(Boolean));
       undo.push([{ rowId: id, columnId: null, before: true, after: false }]);
@@ -451,7 +462,24 @@ export function useSheet({
       const index =
         where === "end" ? rows.length : where === "above" ? at : at + 1;
       setSel(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      if (label)
+        toast(label, {
+          action: { label: t("undo"), onClick: () => revert("undo") },
+        });
     }, "sheet-insert");
+  }
+  /** A copy of the cursor row right below it; Last updated is Core's own. */
+  function duplicateRow() {
+    const row = sel && rows[sel.focus.row];
+    if (!row || row.archivedAt) return;
+    const values = Object.fromEntries(
+      columns
+        .filter((column) => column.type !== "last_updated")
+        .flatMap((column) =>
+          column.id in row.values ? [[column.id, row.values[column.id]]] : [],
+        ),
+    );
+    insertRow("below", values, t("rowDuplicated"));
   }
 
   function startEdit(initial?: string) {
@@ -705,6 +733,7 @@ export function useSheet({
       redo: () => revert("redo"),
       deleteRows,
       insertRow,
+      duplicateRow,
       moveRows,
     },
     /** Spread on the focusable grid root. */

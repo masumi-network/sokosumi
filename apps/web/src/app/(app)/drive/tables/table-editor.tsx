@@ -1283,6 +1283,9 @@ function TableWorkspace({
           <ContextMenuItem onSelect={() => sheet.actions.insertRow("below")}>
             {t("sheet.insertBelow")}
           </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.duplicateRow}>
+            {t("sheet.duplicateRow")}
+          </ContextMenuItem>
           <ContextMenuItem
             disabled={!!sort || filters.length > 0}
             onSelect={() => sheet.actions.moveRows("up")}

@@ -19,20 +19,25 @@ const rows = [1, 2, 3].map((n) => ({
   archivedAt: null,
 })) as unknown as TableRow[];
 
-function setup() {
+function setup(
+  cols: TableColumn[] = columns,
+  failed: (error: unknown) => void = (error) => {
+    throw error;
+  },
+) {
   const send = vi.fn(async () => rows);
   const live = { rows };
   const el = document.createElement("div");
   const hook = renderHook(() =>
     useSheet({
       rows,
-      columns,
+      columns: cols,
       readOnly: false,
       canMoveRows: true,
       hasMore: false,
       getRows: () => live.rows,
       run: async (action) => {
-        await action();
+        await action().catch(failed);
       },
       send,
       addColumns: async () => {},
@@ -112,5 +117,55 @@ describe("useSheet", () => {
     };
     expect(body.patch[0].values).toEqual({ a: "New" });
     expect(hook.result.current.selection?.focus.row).toBe(1);
+  });
+  it("duplicates the cursor row right below it, and undoes it", async () => {
+    const { hook, send, key } = setup();
+    send.mockImplementation(async () => [rows[1]]);
+    key("ArrowDown");
+    await act(async () => hook.result.current.actions.duplicateRow());
+    const [insert, move] = send.mock.calls.map(
+      (call) => (call as unknown[])[0],
+    );
+    expect(insert).toEqual({
+      insert: [{ id: expect.any(String), values: { a: "Item 2", b: 20 } }],
+    });
+    expect(move).toEqual({
+      patch: [
+        {
+          id: (insert as { insert: { id: string }[] }).insert[0].id,
+          version: 1,
+          afterRowId: "r2",
+        },
+      ],
+    });
+    expect(hook.result.current.canUndo).toBe(true);
+    expect(hook.result.current.selection?.focus.row).toBe(2);
+  });
+  it("leaves Last updated to Core when duplicating", async () => {
+    const { hook, send } = setup([
+      ...columns,
+      { id: "u", name: "Updated", type: "last_updated" } as TableColumn,
+    ]);
+    await act(async () => hook.result.current.actions.duplicateRow());
+    const insert = (send.mock.calls[0] as unknown[])[0] as {
+      insert: { values: object }[];
+    };
+    expect(insert.insert[0].values).toEqual({ a: "Item 1", b: 10 });
+  });
+  it("takes a placed copy away again when the move fails", async () => {
+    const failed = vi.fn();
+    const { hook, send } = setup(columns, failed);
+    send
+      .mockImplementationOnce(async () => [rows[0]])
+      .mockRejectedValueOnce(new Error("conflict"))
+      .mockImplementationOnce(async () => []);
+    await act(async () => hook.result.current.actions.duplicateRow());
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+    expect(send).toHaveBeenCalledTimes(3);
+    const undoBody = (send.mock.calls[2] as unknown[])[0] as {
+      patch: { archived: boolean }[];
+    };
+    expect(undoBody.patch[0].archived).toBe(true);
+    expect(hook.result.current.canUndo).toBe(false);
   });
 });
