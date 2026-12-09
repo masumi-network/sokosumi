@@ -2,11 +2,10 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, Suspense, useState } from "react";
+import { Suspense } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
-import { Collapsible } from "@/components/ui/collapsible";
 import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
@@ -18,14 +17,9 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import {
-  SIDEBAR_ROW_CLASS,
   SIDEBAR_ROW_LABEL_CLASS,
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
-import {
-  SidebarSectionContent,
-  SidebarSectionTrigger,
-} from "@/components/ui/sidebar-section";
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
@@ -83,6 +77,7 @@ function ScopedMenuItems({
   const markFeatureSeen = useMarkFeatureSeen();
 
   const { section: group } = useSidebarPanel();
+  if (group === "chats") return null;
 
   function renderItem({
     key,
@@ -163,17 +158,12 @@ function ScopedMenuItems({
   }
 
   return (
-    // `px-2` here rather than on the item, so a nav row's `SidebarMenuItem`
-    // is the same box a Chat row's is.
-    <SidebarGroup className="w-full px-2 py-0">
-      {/* 4px over Work, so the first heading sits just under the project
-          title it hangs from. The 8px under the last group stacks on the
-          Chats group's own 8px: that wider gap is what separates the
-          project-scoped nav from the workspace-wide chats from md, where the
-          scope's hairline is gone. */}
-      <SidebarGroupContent className="pt-1 pb-2">
-        {group !== "chats" ? (
-          <MenuGroup key={group} title={t(`groups.${group}`)}>
+    <nav aria-label={t(`groups.${group}`)}>
+      {/* Keep the padding on the group so destination rows share the
+          same inset and top spacing as the Chats panel's rows. */}
+      <SidebarGroup>
+        <SidebarGroupContent>
+          <SidebarMenu className="gap-0">
             {destinations
               .filter(
                 (destination) =>
@@ -183,35 +173,10 @@ function ScopedMenuItems({
                   (companyManage || !destination.requiresCompanyManage),
               )
               .map(renderItem)}
-          </MenuGroup>
-        ) : null}
-        {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
-      </SidebarGroupContent>
-    </SidebarGroup>
-  );
-}
-
-/**
- * A nav group under its heading, which folds it. Open on every load: the
- * state is in memory only, so a group folded away comes back on reload.
- */
-function MenuGroup({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(true);
-
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <div className={SIDEBAR_ROW_CLASS}>
-        <SidebarSectionTrigger title={title} />
-      </div>
-      <SidebarSectionContent>
-        <SidebarMenu className="gap-0">{children}</SidebarMenu>
-      </SidebarSectionContent>
-    </Collapsible>
+          </SidebarMenu>
+          {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </nav>
   );
 }
