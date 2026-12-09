@@ -7,7 +7,8 @@ import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
 
 // A new user opens You > Help. Support writes an email, and a browser with no
-// mail app does nothing on the tap, so the row shows the address itself.
+// mail app does nothing on the tap, so the row shows the address and a copy
+// button that keyboard users reach with Tab.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 
@@ -27,9 +28,12 @@ afterAll(() => browser.close());
 
 for (const { name: size, ...viewport } of PROJECTS) {
   describe(size, () => {
-    test("Help shows the support address", async () => {
+    test("Help shows and copies the support address", async () => {
       const mailbox = await createMailbox();
-      const context = await browser.newContext({ viewport });
+      const context = await browser.newContext({
+        viewport,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
       const page = await context.newPage();
       page.setDefaultTimeout(60_000);
       const errors: string[] = [];
@@ -65,7 +69,28 @@ for (const { name: size, ...viewport } of PROJECTS) {
 
       const support = page.getByTestId("you-help-support");
       await support.waitFor();
-      assert.match(await support.innerText(), /info@sokosumi\.com/);
+      const address = support.getByText("info@sokosumi.com", { exact: true });
+      assert.equal(
+        await address.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        true,
+        "the address is cut off",
+      );
+
+      // Keyboard path: Tab from the Support row lands on its copy button.
+      await support.focus();
+      await page.keyboard.press("Tab");
+      const copy = page.getByRole("button", { name: "Copy support address" });
+      assert.equal(
+        await copy.evaluate((el) => el === document.activeElement),
+        true,
+        "Tab after Support reaches the copy button",
+      );
+      await page.keyboard.press("Enter");
+      await page.getByText("Support address copied").waitFor();
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        "info@sokosumi.com",
+      );
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 1,
       );
