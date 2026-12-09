@@ -9281,6 +9281,7 @@
             "testButton": "API-Key testen",
             "works": "Funktioniert. Dieser API-Key handelt als {name} ({email}).",
             "refused": "Sokosumi hat diesen API-Key abgelehnt (HTTP {status}). Erstelle einen neuen API-Key und versuche es erneut.",
+            "unavailable": "Sokosumi konnte den API-Key gerade nicht prüfen (HTTP {status}). Versuche es gleich noch einmal.",
             "failed": "Der API-Key konnte nicht getestet werden. Prüfe deine Verbindung und versuche es erneut."
           }
         },

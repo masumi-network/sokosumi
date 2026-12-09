@@ -68,6 +68,39 @@ describe("ApiKeyTryIt", () => {
     ).toHaveAttribute("role", "status");
   });
 
+  it("does not blame the key for a Core error", async () => {
+    renderTryIt(
+      vi.fn<TestApiKey>().mockResolvedValue({
+        ok: false,
+        error: { code: "INTERNAL_SERVER_ERROR", status: 500 },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Test key" }));
+
+    expect(
+      await screen.findByText(
+        "Sokosumi could not check the key right now (HTTP 500). Try again in a moment.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/Create a new key/)).toBeNull();
+  });
+
+  it("keeps the key view when the test request itself fails", async () => {
+    renderTryIt(
+      vi.fn<TestApiKey>().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Test key" }));
+
+    expect(
+      await screen.findByText(
+        "Unable to test the key. Check your connection and try again.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(screen.getByRole("button", { name: "Test key" })).toBeEnabled();
+  });
+
   it("asks to retry when Core cannot be reached", async () => {
     renderTryIt(
       vi.fn<TestApiKey>().mockResolvedValue({

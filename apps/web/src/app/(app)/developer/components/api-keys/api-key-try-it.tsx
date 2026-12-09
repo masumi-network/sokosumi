@@ -13,6 +13,7 @@ import { API_KEY_READ_COMMAND, apiKeyCurlCommand } from "./utils";
 type TestOutcome =
   | { kind: "works"; name: string; email: string }
   | { kind: "refused"; status: number }
+  | { kind: "unavailable"; status: number }
   | { kind: "failed" };
 
 export function ApiKeyTryIt({
@@ -34,11 +35,16 @@ export function ApiKeyTryIt({
 
   const handleTest = () => {
     startTesting(async () => {
-      const result = await testApiKey({ apiKey });
-      if (result.ok) {
+      // A rejected action must not reach the error boundary: it would take
+      // the only view of the one-time key with it.
+      const result = await testApiKey({ apiKey }).catch(() => null);
+      const status = result?.ok === false ? result.error.status : undefined;
+      if (result?.ok) {
         setOutcome({ kind: "works", ...result.value });
-      } else if (result.error.status) {
-        setOutcome({ kind: "refused", status: result.error.status });
+      } else if (status === 401 || status === 403) {
+        setOutcome({ kind: "refused", status });
+      } else if (status) {
+        setOutcome({ kind: "unavailable", status });
       } else {
         setOutcome({ kind: "failed" });
       }
@@ -82,9 +88,11 @@ export function ApiKeyTryIt({
             ? t("works", { name: outcome.name, email: outcome.email })
             : outcome?.kind === "refused"
               ? t("refused", { status: outcome.status })
-              : outcome?.kind === "failed"
-                ? t("failed")
-                : null}
+              : outcome?.kind === "unavailable"
+                ? t("unavailable", { status: outcome.status })
+                : outcome?.kind === "failed"
+                  ? t("failed")
+                  : null}
         </p>
       </div>
     </section>

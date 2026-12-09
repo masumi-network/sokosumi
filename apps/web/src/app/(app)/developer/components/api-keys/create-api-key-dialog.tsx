@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
+import { cn } from "@/lib/utils";
 
 import { ApiKeySuccessDisplay } from "./api-key-success-display";
 import type { CreateApiKeyDialogProps, CreateApiKeyRequest } from "./types";
@@ -107,7 +108,10 @@ export function CreateApiKeyDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className={lockedOpen ? "[&>button]:hidden" : undefined}
+        className={cn(
+          "app-scrollbar max-h-[90dvh] overflow-y-auto overscroll-contain",
+          lockedOpen && "[&>button]:hidden",
+        )}
         onEscapeKeyDown={(event) => {
           if (lockedOpen) {
             event.preventDefault();

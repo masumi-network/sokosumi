@@ -9317,6 +9317,7 @@
             "testButton": "Test key",
             "works": "Works. This key acts as {name} ({email}).",
             "refused": "Sokosumi refused this key (HTTP {status}). Create a new key and try again.",
+            "unavailable": "Sokosumi could not check the key right now (HTTP {status}). Try again in a moment.",
             "failed": "Unable to test the key. Check your connection and try again."
           }
         },

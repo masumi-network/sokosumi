@@ -73,6 +73,19 @@ describe("testApiKeyAction", () => {
     });
   });
 
+  it("keeps a Core error apart from a refused key", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ error: "InternalServerError" }, { status: 500 }),
+    );
+
+    const result = await testApiKeyAction({ apiKey: "soko_mainnet_abc" });
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: "INTERNAL_SERVER_ERROR", status: 500 },
+    });
+  });
+
   it("reports a failure when Core cannot be reached", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
 
@@ -80,7 +93,7 @@ describe("testApiKeyAction", () => {
 
     expect(result).toEqual({
       ok: false,
-      error: { code: "INTERNAL_SERVER_ERROR" },
+      error: { code: "INTERNAL_SERVER_ERROR", status: undefined },
     });
   });
 });

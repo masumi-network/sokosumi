@@ -47,12 +47,16 @@ export const testApiKeyAction = withSession<
       );
     }
     // No response means Core was never reached (the client does not throw).
+    // Only 401/403 say the key itself was refused; any other status is Core's.
+    const status = response?.status;
     return toActionResult(
-      err(
-        response
-          ? { code: CommonErrorCode.UNAUTHORIZED, status: response.status }
-          : { code: CommonErrorCode.INTERNAL_SERVER_ERROR },
-      ),
+      err({
+        code:
+          status === 401 || status === 403
+            ? CommonErrorCode.UNAUTHORIZED
+            : CommonErrorCode.INTERNAL_SERVER_ERROR,
+        status,
+      }),
     );
   } catch {
     return toActionResult(err({ code: CommonErrorCode.INTERNAL_SERVER_ERROR }));

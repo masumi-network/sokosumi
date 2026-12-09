@@ -71,5 +71,10 @@ describe("CreateApiKeyDialog", () => {
       await screen.findByRole("heading", { name: "Try it" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Test key" })).toBeEnabled();
+    // Short screens scroll the dialog so Done stays reachable.
+    expect(screen.getByRole("dialog")).toHaveClass(
+      "max-h-[90dvh]",
+      "overflow-y-auto",
+    );
   });
 });

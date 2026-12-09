@@ -9281,6 +9281,7 @@
             "testButton": "Probar clave",
             "works": "Funciona. Esta clave actúa como {name} ({email}).",
             "refused": "Sokosumi rechazó esta clave (HTTP {status}). Crea una clave nueva y vuelve a intentarlo.",
+            "unavailable": "Sokosumi no pudo comprobar la clave ahora (HTTP {status}). Vuelve a intentarlo en un momento.",
             "failed": "No se pudo probar la clave. Comprueba tu conexión y vuelve a intentarlo."
           }
         },
