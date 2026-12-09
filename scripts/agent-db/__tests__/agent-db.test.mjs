@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, vi } from "vitest";
 import { NETWORK_TO_SHARED_KEYS } from "../../../apps/core/src/lib/db/crossing-keys.ts";
-import { admitDestination } from "../../../packages/database/scripts/network-rehearsal/destination.ts";
 import {
   applyUrlsToProcessEnv,
   readUrlsFile,
@@ -32,6 +31,7 @@ import {
 } from "../names.mjs";
 import {
   findBranchByName,
+  previewParentDigest,
   readNeonConfig,
   resetPreviewBranchToParent,
   resolveParentBranch,
@@ -1675,12 +1675,8 @@ describe("agent database migration placement", () => {
   ) {
     const repoRoot = await mkdtemp(path.join(tmpdir(), "agent-placement-"));
     await mkdir(path.join(repoRoot, "packages/database"), { recursive: true });
-    const expectedDigest = admitDestination("deploy", "shared", {
-      DATABASE_SCHEMA_SHARED: "shared",
-      DATABASE_SCHEMA_MAINNET: "mainnet",
-      DATABASE_SCHEMA_PREPROD: "preprod",
-      DATABASE_URL_UNPOOLED: `postgresql://role:secret@${parentHost}/db`,
-    }).endpointDigest;
+    // CI's preview-resources.test.ts pins this helper to database admission.
+    const expectedDigest = previewParentDigest(parentHost);
     const exitCode = process.exitCode;
     t.onTestFinished(async () => {
       process.exitCode = exitCode;
@@ -1798,6 +1794,11 @@ describe("agent database migration placement", () => {
           Object.keys(expectedOptions.env).sort(),
         );
         assert.deepEqual(options, expectedOptions);
+        if (placed)
+          assert.notEqual(
+            options.env.NETWORK_PREVIEW_PARENT_DIGEST,
+            previewParentDigest(AGENT_HOST),
+          );
         assert.deepEqual(
           args,
           placed
