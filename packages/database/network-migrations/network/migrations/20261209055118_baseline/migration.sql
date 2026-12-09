@@ -202,7 +202,10 @@ CREATE TABLE "Job" (
   "creatorUserId" text,
   "creatorCoworkerId" text,
   "creatorSokoBotId" uuid,
-  "x402IdempotencyKey" character varying(300)
+  "x402IdempotencyKey" character varying(300),
+  "x402AttemptId" character varying(100),
+  "x402UnsettledAt" timestamp(3) without time zone,
+  "x402SettlementTxHash" character varying(66)
 );
 
 CREATE TABLE "Tag" (
@@ -1292,6 +1295,8 @@ CREATE UNIQUE INDEX "Job_transactionId_key" ON "Job" USING btree ("transactionId
 CREATE INDEX "Job_workspaceId_createdAt_idx" ON "Job" USING btree ("workspaceId", "createdAt" DESC);
 
 CREATE INDEX "Job_workspaceId_idx" ON "Job" USING btree ("workspaceId");
+
+CREATE UNIQUE INDEX "Job_x402AttemptId_key" ON "Job" USING btree ("x402AttemptId");
 
 CREATE UNIQUE INDEX "Job_x402IdempotencyKey_key" ON "Job" USING btree ("x402IdempotencyKey");
 
