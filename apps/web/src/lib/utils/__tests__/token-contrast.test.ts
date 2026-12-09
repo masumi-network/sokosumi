@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { contrastOf, GLOBALS_CSS, THEMES } from "@/test/theme-tokens";
+import {
+  contrastOf,
+  GLOBALS_CSS,
+  luminanceOf,
+  THEMES,
+} from "@/test/theme-tokens";
 
 /**
  * The Masumi Family guide (5.2) fixes the palette; 5.11 fixes the floors. Where
@@ -22,6 +27,9 @@ const PAIRS: [string, string, number][] = [
   ["primary-foreground", "primary", TEXT],
   ["primary-foreground", "primary-hover", TEXT],
   ["sidebar-primary-foreground", "sidebar-primary", TEXT],
+  ["sidebar-accent-foreground", "sidebar-hover", TEXT],
+  ["tertiary-foreground", "sidebar-hover", TEXT],
+  ["muted-foreground", "sidebar-hover", TEXT],
   ["secondary-foreground", "secondary", TEXT],
   ["background-muted", "foreground", TEXT],
   ["input", "background", NON_TEXT],
@@ -53,6 +61,14 @@ describe("token contrast", () => {
       expect(block).toMatch(new RegExp(`--primary:\\s*${rest};`, "i"));
       expect(block).toMatch(new RegExp(`--status-working:\\s*${rest};`, "i"));
       expect(block).toMatch(/--primary-hover:\s*#ff51ff;/i);
+    });
+
+    it(`${theme}: --sidebar-hover sits strictly between --sidebar and --sidebar-accent`, () => {
+      const rest = luminanceOf(block, "sidebar");
+      const hover = luminanceOf(block, "sidebar-hover");
+      const selected = luminanceOf(block, "sidebar-accent");
+      expect(hover).toBeGreaterThan(Math.min(rest, selected));
+      expect(hover).toBeLessThan(Math.max(rest, selected));
     });
   }
 

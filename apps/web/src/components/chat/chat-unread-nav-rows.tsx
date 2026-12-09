@@ -47,7 +47,7 @@ import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-targe
  * icon buttons beside it do.
  */
 const UNREADS_CHIP_CLASS =
-  "text-muted-foreground border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
+  "text-muted-foreground border-sidebar-border hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
 
 interface ChatUnreadsFilterChipProps {
   /** The All unreads filter: the list below shows only rooms with unread. */
