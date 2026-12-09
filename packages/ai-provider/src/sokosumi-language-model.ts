@@ -215,7 +215,7 @@ async function streamOpenRouter(
     model: modelIdentifier,
     input: responsesInput,
     stream: true,
-    max_output_tokens: config.openRouterMaxOutputTokens ?? 4096,
+    max_output_tokens: 4096,
     ...(tools.length > 0 ? { tools } : {}),
   };
 

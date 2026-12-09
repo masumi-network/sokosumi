@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { isLinkedInPage, postsAsPerson } from "@/helpers/linkedin-person";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -19,7 +19,7 @@ import {
   resetEvalLaneForSokoBot,
 } from "./eval-lanes.service";
 
-const mainnetSchedules = createNetworkScope("mainnet").networkDb;
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -168,6 +168,21 @@ describe.skipIf(!enabled)("eval lanes", () => {
   it("prepares the lane for a run and pauses it after", async () => {
     const [lane] = await ensureEvalLanes(1);
     if (!lane) throw new Error("no lane");
+    const botsBefore = await prisma.sokoBot.findMany({
+      where: { id: { in: [lane.sokoBotId, lane.cusoBotId] } },
+      select: {
+        id: true,
+        versionId: true,
+        proactivePaused: true,
+        proactiveDailyLimit: true,
+      },
+    });
+    // Worker databases keep eval lanes between files; restore the bot settings.
+    onTestFinished(async () => {
+      for (const { id, ...settings } of botsBefore) {
+        await prisma.sokoBot.update({ where: { id }, data: settings });
+      }
+    });
     await prepareEvalLane(lane, { sokoBot: "v33", cuso: "cmo-v1" });
     const cuso = await prisma.sokoBot.findUniqueOrThrow({
       where: { id: lane.cusoBotId },
@@ -179,7 +194,7 @@ describe.skipIf(!enabled)("eval lanes", () => {
     });
     expect(sokoBot.proactivePaused).toBe(true);
     expect(sokoBot.versionId).toBe("v33");
-    const balance = await prisma.creditBucket.count({
+    const balance = await mainnetDb.creditBucket.count({
       where: { organizationId: lane.organizationId },
     });
     expect(balance).toBeGreaterThan(0);
@@ -198,7 +213,7 @@ describe.skipIf(!enabled)("eval lanes", () => {
     const [lane] = await ensureEvalLanes(1);
     if (!lane) throw new Error("no lane");
     await resetEvalLaneForSokoBot(lane);
-    const rhythms = await mainnetSchedules.sokoBotSchedule.count({
+    const rhythms = await mainnetDb.sokoBotSchedule.count({
       where: {
         sokoBotId: lane.sokoBotId,
         enabled: true,
@@ -218,7 +233,7 @@ describe.skipIf(!enabled)("eval lanes", () => {
         prompt: "Check the board.",
       });
     expect(
-      await mainnetSchedules.sokoBotSchedule.count({
+      await mainnetDb.sokoBotSchedule.count({
         where: { sokoBotId: lane.sokoBotId, enabled: true, systemKey: null },
       }),
     ).toBe(4);

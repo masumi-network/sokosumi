@@ -20,6 +20,7 @@ import {
   publicSeoPayloadSchema,
 } from "@/helpers/project-seo-report";
 import { SEO_SERPS_NOT_READ } from "@/helpers/project-seo-report-serps";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { seoChatContext } from "@/lib/seo/chat-context";
@@ -143,6 +144,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
+const mainnetDb = createNetworkScope("mainnet").networkDb;
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -210,11 +213,11 @@ describe.skipIf(!enabled)(
       });
       // A paid check needs a balance that covers its ceiling (seo-credit-gate.postgres.test.ts).
       const credits = 10_000n * 10n ** 10n;
-      const topUp = await prisma.transaction.create({
+      const topUp = await mainnetDb.transaction.create({
         data: { amount: credits, userId },
         select: { id: true },
       });
-      await prisma.creditBucket.create({
+      await mainnetDb.creditBucket.create({
         data: { amount: credits, userId, sourceTransactionId: topUp.id },
       });
     });
@@ -238,8 +241,8 @@ describe.skipIf(!enabled)(
       getEnv().SEO_ANALYSIS_DISPATCH_ENABLED = previousDispatchEnabled;
       getEnv().SEO_ANALYSIS_EXECUTOR = previousExecutor;
       await prisma.task.deleteMany({ where: { workspaceId } });
-      await prisma.creditBucket.deleteMany({ where: { userId } });
-      await prisma.transaction.deleteMany({ where: { userId } });
+      await mainnetDb.creditBucket.deleteMany({ where: { userId } });
+      await mainnetDb.transaction.deleteMany({ where: { userId } });
       await prisma.workspace.deleteMany({
         where: { id: { in: [workspaceId, otherWorkspaceId] } },
       });
@@ -1374,7 +1377,7 @@ describe.skipIf(!enabled)(
             }),
           );
         const transactions = () =>
-          prisma.transaction.count({ where: { userId } });
+          mainnetDb.transaction.count({ where: { userId } });
         const before = await transactions();
         read.mockResolvedValueOnce({ siteEntry: [] });
         const rejected = await start();

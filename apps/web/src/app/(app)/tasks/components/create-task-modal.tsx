@@ -220,7 +220,6 @@ interface CreateTaskModalProps {
   coworkerOptions: CoworkerOption[];
   /** Omit to load workspace projects after open (agents gallery). Pass `[]` to show an empty chip without fetching. */
   projectOptions?: ProjectFilterOption[];
-  lockProjectSelection?: boolean;
   defaultProjectId?: string | null;
   /** A caller that passes this owns the create data (agent names and
    *  design.md) and the modal does not load it itself. */
@@ -236,7 +235,6 @@ interface CreateTaskModalProps {
 export function CreateTaskModal({
   coworkerOptions,
   projectOptions,
-  lockProjectSelection = false,
   defaultProjectId,
   agentNameById: agentNameByIdProp,
   initialDesignMdAttachment: initialDesignMdAttachmentProp = null,
@@ -392,7 +390,6 @@ export function CreateTaskModal({
           }}
           coworkerOptions={coworkerOptions}
           projectOptions={resolvedProjectOptions}
-          lockProjectSelection={lockProjectSelection}
           agentNameById={agentNameById}
           initialDesignMdAttachment={initialDesignMdAttachment}
           initialValues={{

@@ -13,17 +13,10 @@ export const AssistantSeedContext = createContext<string>("soko-bot");
 export const AssistantImageContext = createContext<string | null>(null);
 
 export function AssistantAvatar({
-  size = "sm",
   expression,
-  animated = false,
-  className,
 }: {
-  size?: "sm" | "lg";
   /** Eyes override; omit for the orb's resting look. */
   expression?: OrbExpression;
-  /** Live canvas (one rAF loop); use for a single hero orb only. */
-  animated?: boolean;
-  className?: string;
 }) {
   const t = useTranslations("App.SokoBot.Chat");
   const seed = useContext(AssistantSeedContext);
@@ -32,15 +25,13 @@ export function AssistantAvatar({
     <BotFace
       imageUrl={imageUrl}
       seed={seed}
-      orbSize={size === "lg" ? 160 : 64}
-      animate={animated}
+      orbSize={64}
       expression={expression}
       alt={t("avatarAlt")}
       className={cn(
         // Only the orb gets a ring, as in room chat; a picture stands alone.
         !imageUrl && "ring-border ring-1",
-        size === "lg" ? "size-20" : "size-8",
-        className,
+        "size-8",
       )}
     />
   );

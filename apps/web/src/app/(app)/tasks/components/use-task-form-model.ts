@@ -76,7 +76,6 @@ export function useTaskFormModel(
     initialValues,
     initialDesignMdAttachment,
     projectOptions,
-    lockProjectSelection = false,
     defaultProjectId = null,
     onCancel,
     onSuccess,
@@ -96,7 +95,7 @@ export function useTaskFormModel(
   const tNewTask = useTranslations("App.Tasks.NewTask");
   const formatter = useFormatter();
   const hasProjectSelection = projectOptions !== undefined;
-  const shouldShowProjectSelect = hasProjectSelection && !lockProjectSelection;
+  const shouldShowProjectSelect = hasProjectSelection;
   // A copy is reviewed in full before it exists: its name, its assignee
   // (Unassigned included), and it stays a Draft. It takes the source's tags in
   // Core, so it asks for no tag suggestions.
