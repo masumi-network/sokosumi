@@ -4,7 +4,6 @@ import {
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import { generateText, Output } from "ai";
-import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import prisma from "@/lib/db/prisma";
 import { emitCoreWarning } from "@/lib/evlog";
@@ -14,7 +13,6 @@ import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import { compactBrandBrain } from "@/services/brand-brain.service";
 import {
-  CMO_BRAND_MEDIA_FOLDER,
   readCmoResearchJson,
   saveCmoResearchFile,
 } from "@/services/cmo-brand-media.service";
@@ -34,6 +32,20 @@ import {
 } from "@/services/cmo-seo-research.service";
 import type { CmoSitePage } from "@/services/cmo-site-index";
 import { readCmoSitePages } from "@/services/cmo-site-pages.service";
+import {
+  type CmoStoryApproach,
+  type CmoStoryBankOutput,
+  type CmoStoryIdea,
+  cmoStoryApproachSchema,
+  cmoStoryBankOutputSchema,
+  cmoStoryIdeaSchema,
+  isCmoUserSitePage,
+  normalizeCmoSitePath,
+  type PersistedSlotAssignment,
+  persistedSlotAssignmentSchema,
+  persistedStoryBankSchema,
+  storyBankStoragePath,
+} from "@/services/cmo-story-bank-schema";
 import { cusoDrive } from "@/services/cuso-project-files.service";
 import { parseSocialPostPlanning } from "@/services/marketing-strategy.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
@@ -85,7 +97,6 @@ const MIN_VALID_IDEAS = 4;
 const DAY_MS = 86_400_000;
 
 const DASH_RE = /\s*[—–]\s*/g;
-const USER_PAGE_PREFIX_RE = /^a\s+user'?s\s+page\s*:/i;
 const RESEARCH_ID_RE = /^i\d{1,4}$/;
 const INTERNAL_ID_RE = /\b(?:i\d{1,4}|dn\d{1,2})\b/g;
 const NUMBER_TOKEN_RE = /\d+(?:[.,]\d+)?/g;
@@ -142,57 +153,18 @@ const COMPETITOR_KIND_PRIORITY: Record<string, number> = {
   social: 60,
 };
 
-/**
- * Pass A intentionally excludes `social-proof` so Core's rotated proof-point
- * seeds stay intact on every social-proof slot ("each proof in at most two posts").
- */
-export const cmoStoryApproachSchema = z.enum([
-  "educational",
-  "product-led",
-  "promotional",
-]);
-export type CmoStoryApproach = z.infer<typeof cmoStoryApproachSchema>;
-
-/**
- * Every key is required (no `.optional()`) so OpenAI strict structured output
- * accepts the schema without rejecting missing keys in `required[]`.
- */
-export const cmoStoryIdeaSchema = z.object({
-  id: z.string(),
-  pillar: z.string(),
-  approach: cmoStoryApproachSchema,
-  week1Only: z.boolean(),
-  headline: z.string(),
-  coreStance: z.string(),
-  groundedFacts: z.array(z.string()),
-  sitePaths: z.array(z.string()),
-  sourceIds: z.array(z.string()),
-  subAngles: z.array(z.string()),
-});
-export type CmoStoryIdea = z.infer<typeof cmoStoryIdeaSchema>;
-
-export const cmoStoryBankOutputSchema = z.object({
-  rejectedTrivia: z.array(z.string()),
-  bigIdeas: z.array(cmoStoryIdeaSchema),
-});
-export type CmoStoryBankOutput = z.infer<typeof cmoStoryBankOutputSchema>;
-
-const persistedSlotAssignmentSchema = z.object({
-  ideaId: z.string(),
-  subAngleIndex: z.number().int().min(0),
-});
-export type PersistedSlotAssignment = z.infer<
-  typeof persistedSlotAssignmentSchema
->;
-
-const persistedStoryBankSchema = z.object({
-  version: z.number().int().default(1),
-  createdAt: z.string(),
-  bigIdeas: z.array(cmoStoryIdeaSchema),
-  slotAssignments: z
-    .record(z.string(), persistedSlotAssignmentSchema)
-    .default({}),
-});
+export {
+  type CmoStoryApproach,
+  type CmoStoryBankOutput,
+  type CmoStoryIdea,
+  cmoStoryApproachSchema,
+  cmoStoryBankOutputSchema,
+  cmoStoryIdeaSchema,
+  type PersistedSlotAssignment,
+  persistedSlotAssignmentSchema,
+  persistedStoryBankSchema,
+  storyBankStoragePath,
+};
 
 export interface CmoStoryBank {
   createdAt: string;
@@ -250,22 +222,7 @@ function cleanText(text: string, max: number): string {
   return text.replace(DASH_RE, ", ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-function normalizeSitePath(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed =
-      trimmed.startsWith("http://") || trimmed.startsWith("https://")
-        ? new URL(trimmed)
-        : new URL(
-            trimmed.startsWith("/") ? trimmed : `/${trimmed}`,
-            "https://example.invalid",
-          );
-    return parsed.pathname.replace(/\/+$/, "") || "/";
-  } catch {
-    return null;
-  }
-}
+const normalizeSitePath = normalizeCmoSitePath;
 
 function takeWithinCharBudget(
   lines: readonly string[],
@@ -324,7 +281,7 @@ export function selectCmoStorySitePages(
     }))
     .filter((entry): entry is typeof entry & { path: string } => {
       if (!entry.path) return false;
-      if (USER_PAGE_PREFIX_RE.test(entry.page.summary?.trim() ?? "")) {
+      if (isCmoUserSitePage(entry.page)) {
         return false;
       }
       return Boolean(entry.summary || entry.page.facts.length > 0);
@@ -361,20 +318,6 @@ export function selectCmoStorySitePages(
   }));
   for (const item of items) knownPaths.add(item.path);
   return { items, lines: keptLines, knownPaths };
-}
-
-function storyBankStoragePath(versionId: string): {
-  relativePath: string;
-  folder: string;
-  filename: string;
-} {
-  const safeId = versionId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "v";
-  const filename = `story-bank-${safeId}.json`;
-  return {
-    relativePath: `Strategy/${filename}`,
-    folder: `${CMO_BRAND_MEDIA_FOLDER}/Strategy`,
-    filename,
-  };
 }
 
 async function readCompetitorSignalLines(

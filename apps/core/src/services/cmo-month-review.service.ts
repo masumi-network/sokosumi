@@ -5,6 +5,7 @@ import {
   type CmoCalendarEntry,
   type CmoPillar,
   cmoRevisedWritingSkills,
+  cmoUsesEditorialCraft,
   getSokoBotVersion,
   judgedWritingRules,
   type MarketingStrategyPlan,
@@ -36,6 +37,13 @@ import {
   CMO_SHARE_TOLERANCE,
   samePillar,
 } from "@/services/cmo-plan-review.service";
+import {
+  buildJevBatchProductReference,
+  CMO_PRODUCT_CONTEXT_REVIEW_MAX_PAGES,
+  CMO_PRODUCT_CONTEXT_REVIEW_TIMEOUT_MS,
+  type LoadedCmoProductContext,
+  loadCmoProductContextForBatch,
+} from "@/services/cmo-product-context.service";
 import type { CmoSitePage } from "@/services/cmo-site-index";
 import { readCmoSitePages } from "@/services/cmo-site-pages.service";
 import { isMarketingFilePiece } from "@/services/marketing-strategy.service";
@@ -247,6 +255,8 @@ export interface CmoMadePiece {
   story?: string;
   /** First comment attached to the Social post, when present. */
   firstComment?: string;
+  /** Parent video entry id for cross-posted videoOf copies so product context inherits cleanly. */
+  videoOf?: string;
   /** Cross-posted videoOf copy: graded for skill/voice/counted rules, skipped from pillar shares. */
   skipPillar?: boolean;
   /** What Core's count found wrong in the whole text. */
@@ -490,7 +500,7 @@ async function madePieces(
         ...(claim ? { claim: claim.slice(0, 300) } : {}),
         ...(story ? { story: story.slice(0, 400) } : {}),
         ...(firstComment ? { firstComment: firstComment.slice(0, 500) } : {}),
-        ...(entry.videoOf ? { skipPillar: true } : {}),
+        ...(entry.videoOf ? { videoOf: entry.videoOf, skipPillar: true } : {}),
         problems: [
           ...cmoCountedProblems(entry.channel, entry.format, text),
           ...extraCopyProblems({
@@ -789,6 +799,13 @@ const attemptedResearchByFacts = new WeakMap<
   object,
   { sitePages: boolean; industry: boolean }
 >();
+const rawSitePagesByFacts = new WeakMap<object, readonly CmoSitePage[]>();
+
+function isFullSitePage(
+  page: Pick<CmoSitePage, "url" | "title" | "facts">,
+): page is CmoSitePage {
+  return "noteFileId" in page && "summary" in page;
+}
 
 export function cmoBrandFacts(
   brain: BrandBrain,
@@ -913,6 +930,10 @@ export function cmoBrandFacts(
       sitePages: "sitePages" in extra,
       industry: "industry" in extra,
     });
+    const fullPages = (extra.sitePages ?? []).filter(isFullSitePage);
+    if (fullPages.length > 0) {
+      rawSitePagesByFacts.set(facts, fullPages);
+    }
   }
   return facts;
 }
@@ -946,6 +967,8 @@ export async function readCmoMonth(input: {
   pillars: readonly CmoPillar[];
   voice: BrandBrain["voice"] | null;
   facts?: CmoBrandFacts | null;
+  /** Optional crawled site-page excerpts shared with Step 5A so Jev stays grounded. */
+  productContext?: LoadedCmoProductContext | null;
   pieces: readonly CmoMadePiece[];
   maxConcurrency?: number;
   retryDelayMs?: number;
@@ -975,6 +998,9 @@ export async function readCmoMonth(input: {
 
   const runBatch = async (batch: CmoMadePiece[]) => {
     const pieceRules = batch.map((piece) => rulesForPiece(piece));
+    const { productReference, pagePathsByPieceId } =
+      buildJevBatchProductReference(batch, input.productContext);
+    const hasProductReference = Object.keys(productReference).length > 0;
     const hasExtras = (piece: CmoMadePiece) =>
       Boolean(
         piece.script ||
@@ -987,6 +1013,9 @@ export async function readCmoMonth(input: {
         const subject = hasExtras(piece)
           ? `piece ${index} (its visible public copy: text plus any script, hookLine, slideHeadlines and firstComment; ignore artist visualDirection notes)`
           : `the text of piece ${index}`;
+        const factsInstructions = hasProductReference
+          ? `Is ${subject} free of fabricated or contradicted facts compared with brandFacts, productReference, and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in brandFacts, productReference, or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, stories, opinions, metaphors, and creative hooks without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by those sources.`
+          : `Is ${subject} free of fabricated or contradicted facts compared with brandFacts and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in either brandFacts or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, stories, opinions, metaphors, and creative hooks without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by either source.`;
         return [
           ...(pillars.length > 0 && !piece.skipPillar
             ? [
@@ -1027,7 +1056,7 @@ export async function readCmoMonth(input: {
                   `facts${index}`,
                   {
                     type: "boolean",
-                    instructions: `Is ${subject} free of fabricated or contradicted facts compared with brandFacts and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in either brandFacts or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, stories, opinions, metaphors, and creative hooks without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by either source.`,
+                    instructions: factsInstructions,
                   },
                 ] satisfies [string, JevQuestion],
               ]
@@ -1039,23 +1068,28 @@ export async function readCmoMonth(input: {
       pillars: pillars.map((pillar) => pillar.name),
       ...(voice ? { brandVoice: voice } : {}),
       ...(facts ? { brandFacts: facts } : {}),
-      pieces: batch.map((piece, index) => ({
-        piece: index,
-        network: piece.channel,
-        format: piece.format,
-        title: piece.title,
-        text: piece.text,
-        ...(piece.brief ? { approvedBrief: piece.brief.slice(0, 600) } : {}),
-        ...(piece.claim ? { approvedClaim: piece.claim.slice(0, 300) } : {}),
-        ...(piece.story ? { approvedStory: piece.story.slice(0, 400) } : {}),
-        ...(piece.script ? { script: piece.script } : {}),
-        ...(piece.hookLine ? { hookLine: piece.hookLine } : {}),
-        ...(piece.slideHeadlines?.length
-          ? { slideHeadlines: piece.slideHeadlines }
-          : {}),
-        ...(piece.slides?.length ? { slides: piece.slides } : {}),
-        ...(piece.firstComment ? { firstComment: piece.firstComment } : {}),
-      })),
+      ...(hasProductReference ? { productReference } : {}),
+      pieces: batch.map((piece, index) => {
+        const pagePaths = pagePathsByPieceId.get(piece.id);
+        return {
+          piece: index,
+          network: piece.channel,
+          format: piece.format,
+          title: piece.title,
+          text: piece.text,
+          ...(piece.brief ? { approvedBrief: piece.brief.slice(0, 600) } : {}),
+          ...(piece.claim ? { approvedClaim: piece.claim.slice(0, 300) } : {}),
+          ...(piece.story ? { approvedStory: piece.story.slice(0, 400) } : {}),
+          ...(pagePaths?.length ? { pagePaths } : {}),
+          ...(piece.script ? { script: piece.script } : {}),
+          ...(piece.hookLine ? { hookLine: piece.hookLine } : {}),
+          ...(piece.slideHeadlines?.length
+            ? { slideHeadlines: piece.slideHeadlines }
+            : {}),
+          ...(piece.slides?.length ? { slides: piece.slides } : {}),
+          ...(piece.firstComment ? { firstComment: piece.firstComment } : {}),
+        };
+      }),
     };
     const collected = new Map<string, JevAnswer>();
     let batchCost = 0;
@@ -1352,6 +1386,10 @@ async function enrichFactsForVersion(
     sitePages: attempted?.sitePages || needSite,
     industry: attempted?.industry || needIndustry,
   });
+  const cachedPages = site?.pages ?? rawSitePagesByFacts.get(facts);
+  if (cachedPages && cachedPages.length > 0) {
+    rawSitePagesByFacts.set(enriched, cachedPages);
+  }
   return enriched;
 }
 
@@ -1365,6 +1403,8 @@ async function enrichFactsForVersion(
 export async function advanceCmoMonthReview(input: {
   sokoBotId: string;
   projectId?: string;
+  /** Bot version id so cmo-v32+ receives product-page context while cmo-v31 and older stay unchanged. */
+  versionId?: string | null;
   businessName: string;
   version: { id: string; monthReview: unknown };
   strategy: Pick<MarketingStrategyPlan, "pillars" | "calendar">;
@@ -1504,12 +1544,32 @@ export async function advanceCmoMonthReview(input: {
     toCheck.length > 0
       ? await enrichFactsForVersion(version.id, input.facts, input.projectId)
       : input.facts;
+  const reviewSitePages = facts ? (rawSitePagesByFacts.get(facts) ?? []) : [];
+  const reviewUsesProductContext =
+    input.versionId === undefined
+      ? cmoUsesEditorialCraft(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills)
+      : cmoUsesEditorialCraft(getSokoBotVersion(input.versionId).skills);
+  const productContext =
+    reviewUsesProductContext &&
+    toCheck.length > 0 &&
+    reviewSitePages.length > 0 &&
+    input.projectId
+      ? await loadCmoProductContextForBatch({
+          projectId: input.projectId,
+          strategyVersionId: version.id,
+          pieces: toCheck,
+          sitePages: reviewSitePages,
+          maxPages: CMO_PRODUCT_CONTEXT_REVIEW_MAX_PAGES,
+          timeoutMs: CMO_PRODUCT_CONTEXT_REVIEW_TIMEOUT_MS,
+        }).catch(() => null)
+      : null;
   const read =
     toCheck.length > 0
       ? await readCmoMonth({
           pillars: strategy.pillars,
           voice: input.voice,
           facts,
+          productContext,
           pieces: toCheck,
         })
       : { pieces: {}, writing: {}, costUsd: 0 };
