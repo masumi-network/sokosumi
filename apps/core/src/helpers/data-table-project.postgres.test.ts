@@ -4,7 +4,8 @@
  * no Coworker or Soko Bot changes it.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { conflict } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import {
   createDataTable,
@@ -12,6 +13,16 @@ import {
   mutateDataTable,
   type TableActor,
 } from "./data-table";
+
+// Stands in for a live Cuso: the lock's own rule is tested with it. Here it
+// proves the move checks both ends inside the write's transaction.
+const cmo = vi.hoisted(() => ({ projectId: "", calls: [] as unknown[][] }));
+vi.mock("@/services/cmo-cuso.service", () => ({
+  requireNotCmoProject: async (...args: unknown[]) => {
+    cmo.calls.push(args);
+    if (args[0] === cmo.projectId) throw conflict("CMO Project is read-only");
+  },
+}));
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -51,6 +62,7 @@ describe.runIf(enabled)("table Project on PostgreSQL", () => {
   let projectId = "";
   let closedProjectId = "";
   let foreignProjectId = "";
+  let cmoProjectId = "";
 
   beforeAll(async () => {
     for (const id of [userId, otherUserId])
@@ -76,6 +88,10 @@ describe.runIf(enabled)("table Project on PostgreSQL", () => {
         data: { workspaceId, name: "Old", closedAt: new Date() },
       })
     ).id;
+    cmoProjectId = (
+      await prisma.project.create({ data: { workspaceId, name: "CMO" } })
+    ).id;
+    cmo.projectId = cmoProjectId;
     foreignProjectId = (
       await prisma.project.create({
         data: { workspaceId: otherWorkspaceId, name: "Elsewhere" },
@@ -140,6 +156,37 @@ describe.runIf(enabled)("table Project on PostgreSQL", () => {
       where: { id: table.id },
     });
     expect(unchanged.projectId).toBeNull();
+  });
+
+  it("moves a table neither onto nor off a CMO Project, checked in the write", async () => {
+    const table = await newTable();
+    cmo.calls.length = 0;
+    await expect(
+      mutateDataTable(actor, table.id, {
+        key: randomUUID(),
+        version: table.version,
+        projectId: cmoProjectId,
+      }),
+    ).rejects.toThrow("read-only");
+    // The transaction client, not the shared one: the check sees the write's state.
+    expect(cmo.calls[0]?.[2]).toBeDefined();
+    expect(cmo.calls[0]?.[2]).not.toBe(prisma);
+
+    await prisma.dataTable.update({
+      where: { id: table.id },
+      data: { projectId: cmoProjectId },
+    });
+    await expect(
+      mutateDataTable(actor, table.id, {
+        key: randomUUID(),
+        version: table.version,
+        projectId: null,
+      }),
+    ).rejects.toThrow("read-only");
+    const kept = await prisma.dataTable.findUniqueOrThrow({
+      where: { id: table.id },
+    });
+    expect(kept.projectId).toBe(cmoProjectId);
   });
 
   it("keeps a Soko Bot from changing a table's Project", async () => {

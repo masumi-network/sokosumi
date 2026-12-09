@@ -36,6 +36,7 @@ import {
   tableColumnSchema,
   tableRowSchema,
 } from "@/schemas/data-table.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 
 export interface TableActor {
   workspaceId: string;
@@ -578,6 +579,13 @@ export async function mutateDataTable(
         }
       }
       if (removed.size) await removeColumns(tx, table, [...removed]);
+      // CMO Projects are read-only (ADR 0066): a table moves neither onto
+      // nor off one. Checked in the write's transaction, on the table as
+      // loaded here, so a Cuso that starts meanwhile cannot be missed.
+      if (body.projectId !== undefined)
+        for (const projectId of [body.projectId, table.projectId])
+          if (projectId)
+            await requireNotCmoProject(projectId, actor.workspaceId, tx);
       if (
         body.projectId &&
         !(await tx.project.findFirst({

@@ -48,7 +48,14 @@ export function TablesPage() {
     value.trim(),
     getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
   );
-  const [pages, setPages] = useState<string[]>([]);
+  // Cursors belong to the list they came from: a Project filter's cursor
+  // never pages the workspace list, however the filter changed.
+  const [paging, setPaging] = useState<{
+    projectId: string | null;
+    pages: string[];
+  }>({ projectId, pages: [] });
+  const pages = paging.projectId === projectId ? paging.pages : [];
+  const setPages = (next: string[]) => setPaging({ projectId, pages: next });
   const cursor = pages[pages.length - 1];
   const query = useQuery({
     enabled: !!session,
@@ -95,10 +102,7 @@ export function TablesPage() {
             <button
               type="button"
               aria-label={t("project.showAll")}
-              onClick={() => {
-                void setProjectId(null);
-                setPages([]);
-              }}
+              onClick={() => void setProjectId(null)}
               className="text-tertiary hover:text-foreground hover:bg-quinary hit-area grid size-4 place-items-center rounded-full"
             >
               <X aria-hidden className="size-3" />
@@ -232,6 +236,8 @@ export function TablesPage() {
               <Button
                 size="sm"
                 variant="outline"
+                // A cursor from the list shown before this one would skip rows.
+                disabled={query.isPlaceholderData}
                 onClick={() =>
                   setPages([...pages, query.data?.nextCursor ?? ""])
                 }

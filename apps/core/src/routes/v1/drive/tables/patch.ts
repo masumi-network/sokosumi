@@ -3,14 +3,12 @@ import { tableMutationSchema } from "@sokosumi/utils";
 import { mutateDataTable } from "@/helpers/data-table";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { dataTableSchema } from "@/schemas/data-table.schema";
-import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { tableActor } from "./context";
 
 const route = withCoworkerContextHeaderParameters(
@@ -56,17 +54,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const actor = await tableActor(c);
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
-    if (body.projectId !== undefined) {
-      // Which Project a table belongs to is a person's call, never an agent's.
-      requireUserAuthContext(c.var.authContext);
-      // CMO Projects are read-only (ADR 0066): a table moves neither onto nor off one.
-      const current = await prisma.dataTable.findFirst({
-        where: { id, workspaceId: actor.workspaceId },
-        select: { projectId: true },
-      });
-      for (const projectId of [body.projectId, current?.projectId])
-        if (projectId) await requireNotCmoProject(projectId, actor.workspaceId);
-    }
+    // Which Project a table belongs to is a person's call, never an agent's.
+    // The CMO lock (ADR 0066) runs inside the write, in mutateDataTable.
+    if (body.projectId !== undefined) requireUserAuthContext(c.var.authContext);
     return ok(c, await mutateDataTable(actor, id, body));
   });
 }
