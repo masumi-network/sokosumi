@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, escapeIdentifier as ident } from "pg";
 import placement from "../../prisma/network-tables.json" with { type: "json" };
+import { applyBaselines } from "../network-deploy/apply-baselines.js";
 
 const databaseDir = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -177,19 +178,10 @@ export class ReplayFixture {
       process.env.BASELINE_REPLAY === "real"
     ) {
       assert.ok(shared && network, "both real baseline configs are required");
-      for (const [schema, config] of [
-        ["shared", shared],
-        ["mainnet", network],
-        ["preprod", network],
-      ]) {
-        const url = new URL(target);
-        url.searchParams.set("schema", schema);
-        run(
-          "pnpm",
-          ["exec", "prisma", "migrate", "deploy", "--config", config],
-          url,
-        );
-      }
+      applyBaselines(target, (args, url) => run("pnpm", args, url), {
+        shared,
+        network,
+      });
     } else {
       const split = await this.create(legacy.pathname.slice(1));
       run("bash", ["scripts/split-network-layout.sh", split.href], split);

@@ -200,6 +200,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       "scripts/network-deploy/recovery.postgres.test.ts",
       "scripts/network-deploy/bootstrap.postgres.test.ts",
       "scripts/network-deploy/resolve-move.postgres.test.ts",
+      "scripts/network-deploy/apply-baselines.postgres.test.ts",
     ];
     assert.ok(
       steps.includes(
