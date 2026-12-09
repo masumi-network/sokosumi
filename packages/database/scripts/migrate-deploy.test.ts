@@ -1,19 +1,148 @@
-import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as childProcessModule from "node:child_process";
+import { execFile } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   MIGRATE_DEPLOY_RETRY_DELAYS_MS,
   migrateDeployWithRetry,
 } from "../src/helpers/migrate-deploy-retry.js";
 import { PLACED_MARKER, runDeployAttempt } from "./migrate-deploy.js";
 
+let onSpawnChild: ((child: childProcessModule.ChildProcess) => void) | null =
+  null;
+
+vi.mock("node:child_process", async () => {
+  const actual =
+    await vi.importActual<typeof childProcessModule>("node:child_process");
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args);
+      onSpawnChild?.(child);
+      return child;
+    },
+  };
+});
+
+const execFileAsync = promisify(execFile);
+const packageRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const tsxBin = path.join(packageRoot, "node_modules/.bin/tsx");
+const deployScript = path.join(packageRoot, "scripts/migrate-deploy.ts");
+const childDeadline = 30_000;
+
 const PLACED_LINES = [
   "legacy deploy refused: placed database",
   "This database already uses the Network layout. Merge main into this branch after the Network switch has merged, then deploy again.",
 ].join("\n");
 
+function createControlledPrisma() {
+  const dir = mkdtempSync(path.join(tmpdir(), "sokosumi-legacy-check-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const recordPath = path.join(dir, "migrate-started");
+  const prismaPath = path.join(dir, "prisma");
+  writeFileSync(
+    prismaPath,
+    `#!${process.execPath}
+const fs = require("node:fs");
+const net = require("node:net");
+
+if (process.argv[2] !== "db") {
+  fs.writeFileSync(${JSON.stringify(recordPath)}, "started");
+  process.exit(0);
+}
+
+const mode = process.env.CHECK_MODE;
+if (mode === "stdout-marker") {
+  process.stdout.end("Error: ERROR: " + ${JSON.stringify(PLACED_MARKER)} + "\\n", () => {
+    process.exit(1);
+  });
+} else if (mode === "signal") {
+  process.kill(process.pid, "SIGKILL");
+} else if (mode === "early-marker-then-more") {
+  const trailing = "more check output\\n".repeat(16_384);
+  process.stdout.end(
+    "Error: ERROR: " + ${JSON.stringify(PLACED_MARKER)} + "\\n" + trailing,
+    () => {
+      process.exit(1);
+    },
+  );
+} else if (mode === "split-marker") {
+  const chunks = JSON.parse(process.env.CHECK_CHUNKS ?? "[]");
+  const socket = net.createConnection(
+    Number(process.env.CHECK_CONTROL_PORT),
+    "127.0.0.1",
+  );
+  let index = 0;
+  let pending = "";
+  socket.on("data", (data) => {
+    pending += data.toString("utf8");
+    while (pending.includes("\\n")) {
+      pending = pending.slice(pending.indexOf("\\n") + 1);
+      if (index < chunks.length) {
+        process.stdout.write(chunks[index++]);
+      } else {
+        socket.end();
+        process.stdout.end(() => process.exit(1));
+      }
+    }
+  });
+} else {
+  process.exit(1);
+}
+`,
+  );
+  chmodSync(prismaPath, 0o755);
+  return { dir, recordPath };
+}
+
+async function runEntryWithControlledPrisma(
+  stubDir: string,
+  extraEnv: Record<string, string>,
+) {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined) env[k] = v;
+  }
+  env.PATH = `${stubDir}${path.delimiter}${env.PATH ?? ""}`;
+  Object.assign(env, extraEnv);
+  try {
+    const { stdout, stderr } = await execFileAsync(tsxBin, [deployScript], {
+      cwd: packageRoot,
+      env,
+      timeout: childDeadline,
+    });
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    const failure = error as {
+      code?: number | string;
+      stdout?: string;
+      stderr?: string;
+    };
+    return {
+      code: typeof failure.code === "number" ? failure.code : 1,
+      stdout: failure.stdout ?? "",
+      stderr: failure.stderr ?? "",
+    };
+  }
+}
+
 describe("legacy migrate deploy entry", () => {
   afterEach(() => {
+    onSpawnChild = null;
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("the committed placement read carries the entry's marker", () => {
@@ -270,4 +399,123 @@ describe("legacy migrate deploy entry", () => {
     expect(placedWaits).toEqual(MIGRATE_DEPLOY_RETRY_DELAYS_MS.slice(0, 1));
     expect(errors).toHaveBeenCalledWith(PLACED_LINES);
   });
+
+  it(
+    "refuses with the two refusal lines and never starts migrate deploy when the placed marker arrives on stdout",
+    async () => {
+      const { dir, recordPath } = createControlledPrisma();
+      const result = await runEntryWithControlledPrisma(dir, {
+        CHECK_MODE: "stdout-marker",
+      });
+
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(`${PLACED_LINES}\n`);
+      expect(existsSync(recordPath)).toBe(false);
+    },
+    childDeadline,
+  );
+
+  it(
+    "treats a placement check ended by a signal as a failed read and never starts migrate deploy",
+    async () => {
+      const { dir, recordPath } = createControlledPrisma();
+      const result = await runEntryWithControlledPrisma(dir, {
+        CHECK_MODE: "signal",
+      });
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).not.toContain("legacy deploy refused");
+      expect(existsSync(recordPath)).toBe(false);
+    },
+    childDeadline,
+  );
+
+  it(
+    "refuses when the placed marker arrives in an early stdout chunk followed by more output",
+    async () => {
+      const { dir, recordPath } = createControlledPrisma();
+      const result = await runEntryWithControlledPrisma(dir, {
+        CHECK_MODE: "early-marker-then-more",
+      });
+
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(`${PLACED_LINES}\n`);
+      expect(existsSync(recordPath)).toBe(false);
+    },
+    childDeadline,
+  );
+
+  it(
+    "refuses when the placed marker is split across multiple stdout chunks",
+    async () => {
+      const { dir, recordPath } = createControlledPrisma();
+      const chunks = [
+        "Error: ERROR: SOKOSUMI_LEGACY_",
+        "DEPLOY_PLACED_",
+        "DATABASE\n",
+      ];
+      const expectedLengths = chunks.map(
+        (_, i) => chunks.slice(0, i + 1).join("").length,
+      );
+
+      let controlSocket: Socket | null = null;
+      const server = createServer((socket) => {
+        controlSocket = socket;
+        socket.write("next\n");
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      onTestFinished(() => {
+        controlSocket?.destroy();
+        return new Promise<void>((resolve) => server.close(() => resolve()));
+      });
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+
+      // Register after the entry attaches its stdout listener so each chunk is
+      // processed by the entry before the child writes the next one.
+      let received = "";
+      let acked = 0;
+      onSpawnChild = (child) => {
+        onSpawnChild = null;
+        queueMicrotask(() => {
+          child.stdout?.on("data", (chunk: Buffer) => {
+            received += chunk.toString("utf8");
+            while (
+              acked < expectedLengths.length &&
+              received.length >= expectedLengths[acked]
+            ) {
+              acked += 1;
+              controlSocket?.write("next\n");
+            }
+          });
+        });
+      };
+
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.stubEnv("PATH", `${dir}${path.delimiter}${process.env.PATH ?? ""}`);
+      vi.stubEnv("CHECK_MODE", "split-marker");
+      vi.stubEnv("CHECK_CONTROL_PORT", String(port));
+      vi.stubEnv("CHECK_CHUNKS", JSON.stringify(chunks));
+
+      const code = await migrateDeployWithRetry({
+        run: () => runDeployAttempt(),
+        wait: vi.fn(async () => {}),
+        log: vi.fn(),
+        delaysMs: [1, 2],
+      });
+
+      expect(code).toBe(1);
+      expect(stdout).not.toHaveBeenCalled();
+      expect(stderr).not.toHaveBeenCalled();
+      expect(errors).toHaveBeenCalledWith(PLACED_LINES);
+      expect(existsSync(recordPath)).toBe(false);
+    },
+    childDeadline,
+  );
 });
