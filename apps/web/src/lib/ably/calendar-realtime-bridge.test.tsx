@@ -1,5 +1,5 @@
 import { act, render } from "@testing-library/react";
-import { type ReactNode, StrictMode } from "react";
+import { Activity, type ReactNode, StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ably/realtime-channel-environment", () => ({
@@ -9,25 +9,41 @@ vi.mock("@/lib/ably/realtime-channel-environment", () => ({
   }),
 }));
 
-const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
-  interface TestChannel {
-    attach: ReturnType<typeof vi.fn>;
-    detach: ReturnType<typeof vi.fn>;
-    subscribe: ReturnType<typeof vi.fn>;
-    unsubscribe: ReturnType<typeof vi.fn>;
-  }
+type ConnectionListener = (change: {
+  previous: string;
+  current: string;
+}) => void;
+type MessageListener = (message: { data: unknown }) => void;
 
-  const channels = new Map<string, TestChannel>();
-  const attachResults = new Map<string, Promise<unknown>>();
-  const subscribeResults = new Map<string, Promise<unknown>>();
-  const authorize = vi.fn();
-  return {
-    ablyState: {
-      attachResults,
-      authorize,
-      channels,
-      subscribeResults,
-      client: {
+interface TestChannel {
+  attach: ReturnType<typeof vi.fn>;
+  detach: ReturnType<typeof vi.fn>;
+  subscribe: ReturnType<typeof vi.fn>;
+  unsubscribe: ReturnType<typeof vi.fn>;
+  activeListeners: Map<string, Set<MessageListener>>;
+}
+
+interface TestClient {
+  auth: { authorize: ReturnType<typeof vi.fn> };
+  channels: { get: (name: string) => TestChannel };
+  connection: {
+    state: string;
+    on: ReturnType<typeof vi.fn>;
+    off: ReturnType<typeof vi.fn>;
+    activeListeners: Set<ConnectionListener>;
+  };
+}
+
+const { ablyState, createTestClient, refreshMock, replaceMock } = vi.hoisted(
+  () => {
+    const channels = new Map<string, TestChannel>();
+    const attachResults = new Map<string, Promise<unknown>>();
+    const subscribeResults = new Map<string, Promise<unknown>>();
+    const authorize = vi.fn();
+
+    function createClient(): TestClient {
+      const activeListeners = new Set<ConnectionListener>();
+      return {
         auth: { authorize },
         channels: {
           get: (name: string) => {
@@ -35,13 +51,27 @@ const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
             if (existing) {
               return existing;
             }
-            const channel = {
+            const channelListeners = new Map<string, Set<MessageListener>>();
+            const channel: TestChannel = {
               attach: vi.fn(() => attachResults.get(name) ?? Promise.resolve()),
               detach: vi.fn(() => Promise.resolve()),
               subscribe: vi.fn(
-                () => subscribeResults.get(name) ?? Promise.resolve(),
+                (eventName: string, listener: MessageListener) => {
+                  let listeners = channelListeners.get(eventName);
+                  if (!listeners) {
+                    listeners = new Set();
+                    channelListeners.set(eventName, listeners);
+                  }
+                  listeners.add(listener);
+                  return subscribeResults.get(name) ?? Promise.resolve();
+                },
               ),
-              unsubscribe: vi.fn(),
+              unsubscribe: vi.fn(
+                (eventName: string, listener: MessageListener) => {
+                  channelListeners.get(eventName)?.delete(listener);
+                },
+              ),
+              activeListeners: channelListeners,
             };
             channels.set(name, channel);
             return channel;
@@ -49,15 +79,31 @@ const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
         },
         connection: {
           state: "connected",
-          on: vi.fn(),
-          off: vi.fn(),
+          on: vi.fn((listener: ConnectionListener) => {
+            activeListeners.add(listener);
+          }),
+          off: vi.fn((listener: ConnectionListener) => {
+            activeListeners.delete(listener);
+          }),
+          activeListeners,
         },
+      };
+    }
+
+    return {
+      ablyState: {
+        attachResults,
+        authorize,
+        channels,
+        subscribeResults,
+        client: createClient(),
       },
-    },
-    refreshMock: vi.fn(),
-    replaceMock: vi.fn(),
-  };
-});
+      createTestClient: createClient,
+      refreshMock: vi.fn(),
+      replaceMock: vi.fn(),
+    };
+  },
+);
 
 vi.mock("ably/react", () => ({
   useAbly: () => ablyState.client,
@@ -90,11 +136,20 @@ function eventHandler(channelName: string, eventName: string) {
 
 /** Moves the fake Ably connection to `current`, as the client reports it. */
 function emitConnection(previous: string, current: string) {
-  const listener = ablyState.client.connection.on.mock.calls.at(
-    -1,
-  )?.[0] as (change: { previous: string; current: string }) => void;
   ablyState.client.connection.state = current;
-  listener({ previous, current });
+  for (const listener of [...ablyState.client.connection.activeListeners]) {
+    listener({ previous, current });
+  }
+}
+
+function activeChannelListenerCount(channelName: string): number {
+  const channel = ablyState.channels.get(channelName);
+  if (!channel) return 0;
+  let total = 0;
+  for (const listeners of channel.activeListeners.values()) {
+    total += listeners.size;
+  }
+  return total;
 }
 
 function renderBridge() {
@@ -139,10 +194,10 @@ describe("CalendarRealtimeBridge", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
-    ablyState.client.connection.state = "connected";
     ablyState.channels.clear();
     ablyState.attachResults.clear();
     ablyState.subscribeResults.clear();
+    ablyState.client = createTestClient();
     ablyState.authorize.mockResolvedValue({
       capability: JSON.stringify({
         [CALENDAR_CHANNEL]: ["subscribe"],
@@ -266,8 +321,8 @@ describe("CalendarRealtimeBridge", () => {
     expect(refreshMock).toHaveBeenCalledOnce();
   });
 
-  it("does not refresh a fresh page under StrictMode's double mount", async () => {
-    render(
+  it("does not refresh a fresh page under StrictMode's double mount and cleans up every listener", async () => {
+    const { unmount } = render(
       <StrictMode>
         <CalendarRealtimeBridge
           currentUserId={USER_ID}
@@ -279,10 +334,38 @@ describe("CalendarRealtimeBridge", () => {
     await flushAuthorization();
 
     expect(refreshMock).not.toHaveBeenCalled();
+
+    const { connection } = ablyState.client;
+    const controlChannel = ablyState.channels.get(CONTROL_CHANNEL);
+    const calendarChannel = ablyState.channels.get(CALENDAR_CHANNEL);
+    expect(connection.on).toHaveBeenCalledTimes(2);
+    expect(connection.off).toHaveBeenCalledTimes(1);
+    expect(connection.off).toHaveBeenCalledWith(
+      connection.on.mock.calls[0]?.[0],
+    );
+    expect(connection.activeListeners.size).toBe(1);
+    expect(controlChannel?.subscribe).toHaveBeenCalledTimes(2);
+    expect(controlChannel?.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(activeChannelListenerCount(CONTROL_CHANNEL)).toBe(1);
+    expect(calendarChannel?.subscribe).toHaveBeenCalledTimes(1);
+    expect(calendarChannel?.unsubscribe).toHaveBeenCalledTimes(0);
+    expect(activeChannelListenerCount(CALENDAR_CHANNEL)).toBe(1);
+
+    unmount();
+
+    expect(connection.off).toHaveBeenCalledTimes(2);
+    expect(connection.off).toHaveBeenLastCalledWith(
+      connection.on.mock.calls[1]?.[0],
+    );
+    expect(connection.activeListeners.size).toBe(0);
+    expect(controlChannel?.unsubscribe).toHaveBeenCalledTimes(2);
+    expect(activeChannelListenerCount(CONTROL_CHANNEL)).toBe(0);
+    expect(calendarChannel?.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(activeChannelListenerCount(CALENDAR_CHANNEL)).toBe(0);
   });
 
-  it("does not refresh on an unrelated re-render", async () => {
-    const { rerender } = renderBridge();
+  it("does not refresh on an unrelated re-render and releases every listener on unmount", async () => {
+    const { rerender, unmount } = renderBridge();
     await flushAuthorization();
     rerender(
       <CalendarRealtimeBridge
@@ -293,10 +376,186 @@ describe("CalendarRealtimeBridge", () => {
     );
     await flushAuthorization();
 
+    const { connection } = ablyState.client;
+    const controlChannel = ablyState.channels.get(CONTROL_CHANNEL);
+    const calendarChannel = ablyState.channels.get(CALENDAR_CHANNEL);
     expect(refreshMock).not.toHaveBeenCalled();
+    expect(connection.on).toHaveBeenCalledTimes(1);
+    expect(connection.off).toHaveBeenCalledTimes(0);
+    expect(connection.activeListeners.size).toBe(1);
+    expect(controlChannel?.subscribe).toHaveBeenCalledTimes(1);
+    expect(controlChannel?.unsubscribe).toHaveBeenCalledTimes(0);
+    expect(calendarChannel?.subscribe).toHaveBeenCalledTimes(1);
+    expect(calendarChannel?.unsubscribe).toHaveBeenCalledTimes(0);
+
+    unmount();
+
+    expect(connection.off).toHaveBeenCalledTimes(1);
+    expect(connection.off).toHaveBeenCalledWith(
+      connection.on.mock.calls[0]?.[0],
+    );
+    expect(connection.activeListeners.size).toBe(0);
+    expect(controlChannel?.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(activeChannelListenerCount(CONTROL_CHANNEL)).toBe(0);
+    expect(calendarChannel?.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(activeChannelListenerCount(CALENDAR_CHANNEL)).toBe(0);
   });
 
-  it.each(["disconnected", "suspended"])(
+  it("ignores connected-to-connected updates such as token reauthorization", async () => {
+    renderBridge();
+    await flushAuthorization();
+    expect(ablyState.authorize).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    // Ably emits a same-state `update` event (`connected -> connected`) on
+    // reauthorization; treating it as a recovery would cause a refresh loop.
+    emitConnection("connected", "connected");
+    await flushAuthorization();
+
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(ablyState.authorize).toHaveBeenCalledTimes(1);
+
+    // A real drop followed by reconnect still refreshes once, and a
+    // connected-to-connected reauth update afterwards stays quiet.
+    emitConnection("connected", "failed");
+    emitConnection("failed", "connecting");
+    emitConnection("connecting", "connected");
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    emitConnection("connected", "connected");
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes when a cached Activity is hidden during initial attach and later revealed", async () => {
+    const controlAttached = deferred();
+    ablyState.subscribeResults.set(CONTROL_CHANNEL, controlAttached.promise);
+
+    const { rerender } = render(
+      <Activity mode="visible">
+        <CalendarRealtimeBridge
+          currentUserId={USER_ID}
+          workspaceId={WORKSPACE_ID}
+          onInvalidated={vi.fn()}
+        />
+      </Activity>,
+    );
+    await flushAuthorization();
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    // Hide while the initial control-channel attach has not resolved yet.
+    rerender(
+      <Activity mode="hidden">
+        <CalendarRealtimeBridge
+          currentUserId={USER_ID}
+          workspaceId={WORKSPACE_ID}
+          onInvalidated={vi.fn()}
+        />
+      </Activity>,
+    );
+    expect(ablyState.client.connection.activeListeners.size).toBe(0);
+    expect(activeChannelListenerCount(CONTROL_CHANNEL)).toBe(0);
+
+    ablyState.subscribeResults.delete(CONTROL_CHANNEL);
+    rerender(
+      <Activity mode="visible">
+        <CalendarRealtimeBridge
+          currentUserId={USER_ID}
+          workspaceId={WORKSPACE_ID}
+          onInvalidated={vi.fn()}
+        />
+      </Activity>,
+    );
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes under StrictMode when a cached Activity is hidden during initial attach and later revealed", async () => {
+    const controlAttached = deferred();
+    ablyState.subscribeResults.set(CONTROL_CHANNEL, controlAttached.promise);
+    const bridge = (
+      <CalendarRealtimeBridge
+        currentUserId={USER_ID}
+        workspaceId={WORKSPACE_ID}
+        onInvalidated={vi.fn()}
+      />
+    );
+
+    const { rerender, unmount } = render(
+      <StrictMode>
+        <Activity mode="visible">{bridge}</Activity>
+      </StrictMode>,
+    );
+    await flushAuthorization();
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    rerender(
+      <StrictMode>
+        <Activity mode="hidden">{bridge}</Activity>
+      </StrictMode>,
+    );
+    await flushAuthorization();
+    expect(ablyState.client.connection.activeListeners.size).toBe(0);
+    expect(activeChannelListenerCount(CONTROL_CHANNEL)).toBe(0);
+
+    ablyState.subscribeResults.delete(CONTROL_CHANNEL);
+    rerender(
+      <StrictMode>
+        <Activity mode="visible">{bridge}</Activity>
+      </StrictMode>,
+    );
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    unmount();
+    expect(ablyState.client.connection.activeListeners.size).toBe(0);
+    expect(activeChannelListenerCount(CONTROL_CHANNEL)).toBe(0);
+    expect(activeChannelListenerCount(CALENDAR_CHANNEL)).toBe(0);
+  });
+
+  it.each(["disconnected", "suspended", "failed"])(
+    "refreshes once on recovery when the shared client starts in %s before subscribe",
+    async (dropped) => {
+      ablyState.client.connection.state = dropped;
+      renderBridge();
+      await flushAuthorization();
+      expect(refreshMock).not.toHaveBeenCalled();
+
+      emitConnection(dropped, "connecting");
+      emitConnection("connecting", "connected");
+      await flushAuthorization();
+
+      expect(refreshMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("refreshes once on recovery when the shared client was already retrying before subscribe", async () => {
+    // Earlier mount observes the shared client drop and start retrying.
+    ablyState.client.connection.state = "disconnected";
+    const first = renderBridge();
+    await flushAuthorization();
+    emitConnection("disconnected", "connecting");
+    first.unmount();
+
+    // A new hook instance subscribes while the shared client is already in
+    // `connecting` after that drop; completing the reconnect still refreshes.
+    expect(ablyState.client.connection.state).toBe("connecting");
+    renderBridge();
+    await flushAuthorization();
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    emitConnection("connecting", "connected");
+    await flushAuthorization();
+
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it.each(["disconnected", "suspended", "failed"])(
     "refreshes once when a first connect follows %s",
     async (dropped) => {
       ablyState.client.connection.state = "connecting";

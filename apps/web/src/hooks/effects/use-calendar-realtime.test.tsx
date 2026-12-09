@@ -9,21 +9,19 @@ vi.mock("@/lib/ably/realtime-channel-environment", () => ({
   }),
 }));
 
-const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
-  interface TestChannel {
-    attach: ReturnType<typeof vi.fn>;
-    detach: ReturnType<typeof vi.fn>;
-    subscribe: ReturnType<typeof vi.fn>;
-    unsubscribe: ReturnType<typeof vi.fn>;
-  }
+const { ablyState, createTestClient, refreshMock, replaceMock } = vi.hoisted(
+  () => {
+    interface TestChannel {
+      attach: ReturnType<typeof vi.fn>;
+      detach: ReturnType<typeof vi.fn>;
+      subscribe: ReturnType<typeof vi.fn>;
+      unsubscribe: ReturnType<typeof vi.fn>;
+    }
 
-  const channels = new Map<string, TestChannel>();
-  const authorize = vi.fn();
-  return {
-    ablyState: {
-      authorize,
-      channels,
-      client: {
+    const channels = new Map<string, TestChannel>();
+    const authorize = vi.fn();
+    function createClient() {
+      return {
         auth: { authorize },
         channels: {
           get: (name: string) => {
@@ -46,12 +44,21 @@ const { ablyState, refreshMock, replaceMock } = vi.hoisted(() => {
           on: vi.fn(),
           off: vi.fn(),
         },
+      };
+    }
+
+    return {
+      ablyState: {
+        authorize,
+        channels,
+        client: createClient(),
       },
-    },
-    refreshMock: vi.fn(),
-    replaceMock: vi.fn(),
-  };
-});
+      createTestClient: createClient,
+      refreshMock: vi.fn(),
+      replaceMock: vi.fn(),
+    };
+  },
+);
 
 vi.mock("ably/react", () => ({
   useAbly: () => ablyState.client,
@@ -96,6 +103,7 @@ describe("useCalendarRealtime", () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     ablyState.channels.clear();
+    ablyState.client = createTestClient();
     ablyState.authorize.mockResolvedValue({
       capability: JSON.stringify({
         [CALENDAR_CHANNEL_A]: ["subscribe"],

@@ -80,6 +80,27 @@ function getServerSnapshot(): boolean {
   return false;
 }
 
+const INITIAL_CONNECTION_STATES = new Set(["initialized", "connecting"]);
+const establishedOrDroppedClients = new WeakSet<object>();
+
+/**
+ * Records that an Ably client has reached `connected` or entered a dropped/
+ * terminal state, so any later `connecting -> connected` transition on the same
+ * client is recognized as a recovery rather than its first connect.
+ */
+export function recordAblyConnectionState(
+  client: object,
+  state: string | undefined,
+): void {
+  if (state && !INITIAL_CONNECTION_STATES.has(state)) {
+    establishedOrDroppedClients.add(client);
+  }
+}
+
+export function hasAblyClientConnectedOrDropped(client: object): boolean {
+  return establishedOrDroppedClients.has(client);
+}
+
 export function useAblyConnectionHealthy(): boolean {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

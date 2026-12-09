@@ -9,8 +9,12 @@ import {
 import type * as Ably from "ably";
 import { useAbly } from "ably/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { z } from "zod";
+import {
+  hasAblyClientConnectedOrDropped,
+  recordAblyConnectionState,
+} from "@/lib/ably/ably-connection-health-store";
 import { authorizeAbly } from "@/lib/ably/authorize.client";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import {
@@ -33,11 +37,6 @@ const calendarAccessRevokedEventSchema = z.object({
 });
 
 const CALENDAR_REFRESH_COALESCE_MS = 50;
-const DROPPED_STATES: ReadonlySet<Ably.ConnectionState> = new Set([
-  "disconnected",
-  "suspended",
-  "failed",
-]);
 const CALENDAR_AUTH_RETRY_MS = 5_000;
 
 function hasSubscribeCapability(
@@ -76,6 +75,7 @@ export interface UseCalendarRealtimeOptions {
   onInvalidated: () => void;
 }
 
+// Synchronizes the active workspace calendar with Ably realtime invalidation and access-revocation channels.
 export function useCalendarRealtime({
   currentUserId,
   workspaceId,
@@ -84,24 +84,65 @@ export function useCalendarRealtime({
 }: UseCalendarRealtimeOptions): void {
   const ably = useAbly();
   const router = useRouter();
-  const onAccessRevokedRef = useRef(onAccessRevoked);
-  onAccessRevokedRef.current = onAccessRevoked;
-  const onInvalidatedRef = useRef(onInvalidated);
-  onInvalidatedRef.current = onInvalidated;
-  // Set when a live subscription is dropped (an Activity hide, a workspace
-  // switch): the next run may have missed an invalidation and refreshes. A
-  // fresh mount, and StrictMode's replay before anything subscribed, do not.
-  const missedEvents = useRef(false);
+  const notifyAccessRevoked = useEffectEvent(() => {
+    onAccessRevoked?.();
+  });
+  const notifyInvalidated = useEffectEvent(() => {
+    onInvalidated();
+  });
+  const lifecycleRef = useRef<{
+    renderSeq: number;
+    mountedRenderSeq: number;
+    lastScope: {
+      ably: Ably.Realtime;
+      currentUserId: string;
+      workspaceId: string;
+    } | null;
+    replayPending: boolean;
+    needsResync: boolean;
+  }>({
+    renderSeq: 0,
+    mountedRenderSeq: 0,
+    lastScope: null,
+    replayPending: false,
+    needsResync: false,
+  });
+  lifecycleRef.current.renderSeq += 1;
 
   useEffect(() => {
+    const lifecycle = lifecycleRef.current;
+    const sameScope =
+      lifecycle.lastScope !== null &&
+      lifecycle.lastScope.ably === ably &&
+      lifecycle.lastScope.currentUserId === currentUserId &&
+      lifecycle.lastScope.workspaceId === workspaceId;
+    // StrictMode's mount replay runs cleanup and setup synchronously back-to-back
+    // with the same scope and render sequence; an Activity hide either outlives
+    // the mount microtask or re-renders on reveal, even if hidden before attach.
+    const isStrictReplay =
+      lifecycle.replayPending &&
+      sameScope &&
+      lifecycle.renderSeq === lifecycle.mountedRenderSeq;
+    lifecycle.replayPending = false;
+    if (lifecycle.lastScope !== null && !isStrictReplay) {
+      lifecycle.needsResync = true;
+    }
+    lifecycle.lastScope = { ably, currentUserId, workspaceId };
+    lifecycle.mountedRenderSeq = lifecycle.renderSeq;
+
     let cancelled = false;
+    let settled = false;
     let revoked = false;
     let calendarSubscribed = false;
-    let live = false;
     let controlSubscribed = false;
     let syncGeneration = 0;
     let refreshTimeout: ReturnType<typeof setTimeout> | undefined;
     let retryTimeout: ReturnType<typeof setTimeout> | undefined;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        settled = true;
+      }
+    });
     const calendarChannelName = makeWorkspaceCalendarChannelName(
       workspaceId,
       currentUserId,
@@ -133,7 +174,7 @@ export function useCalendarRealtime({
       }
 
       // Reject pending pages immediately without discarding an open editor.
-      onInvalidatedRef.current();
+      notifyInvalidated();
       if (!refreshTimeout) {
         refreshTimeout = setTimeout(() => {
           refreshTimeout = undefined;
@@ -163,7 +204,7 @@ export function useCalendarRealtime({
       clearTimeout(refreshTimeout);
       refreshTimeout = undefined;
       detachCalendar();
-      onAccessRevokedRef.current?.();
+      notifyAccessRevoked();
       router.replace("/");
       router.refresh();
     }
@@ -264,9 +305,8 @@ export function useCalendarRealtime({
       if (cancelled || revoked || generation !== syncGeneration) {
         return;
       }
-      live = true;
-      missedEvents.current = false;
-      if (resync) {
+      if (resync || lifecycle.needsResync) {
+        lifecycle.needsResync = false;
         router.refresh();
       }
     }
@@ -299,25 +339,29 @@ export function useCalendarRealtime({
     // after it loaded. Accepted gap: a change committed between the server
     // render and the subscription shows on the next focus, visibility,
     // reconnect or invalidation (docs/agents/web-ui.md, Realtime refreshes).
-    void syncAccess(missedEvents.current);
+    void syncAccess(lifecycle.needsResync);
 
     const handleRecovery = () => {
       void syncAccess(true);
     };
-    // The first connect of a fresh client is not a recovery: nothing was
-    // missed. A connect after a drop, or after an earlier connect, is.
-    let connectedBefore = ably.connection.state === "connected";
-    let dropped = DROPPED_STATES.has(ably.connection.state);
+    // Keep recovery history per Ably client so a drop that began before this
+    // hook subscribed still refreshes once on recovery; ignore same-state
+    // updates such as token reauthorization (`connected -> connected`).
+    recordAblyConnectionState(ably, ably.connection.state);
     const handleConnectionState = (change: Ably.ConnectionStateChange) => {
-      if (DROPPED_STATES.has(change.current)) {
-        dropped = true;
+      if (change.current === change.previous) {
         return;
       }
-      if (change.current !== "connected") return;
-      const recovered = connectedBefore || dropped;
-      connectedBefore = true;
-      dropped = false;
-      if (recovered) handleRecovery();
+      recordAblyConnectionState(ably, change.previous);
+      if (change.current !== "connected") {
+        recordAblyConnectionState(ably, change.current);
+        return;
+      }
+      const recovered = hasAblyClientConnectedOrDropped(ably);
+      recordAblyConnectionState(ably, change.current);
+      if (recovered) {
+        handleRecovery();
+      }
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -331,7 +375,17 @@ export function useCalendarRealtime({
     ably.connection.on(handleConnectionState);
 
     return () => {
-      if (live) missedEvents.current = true;
+      if (settled) {
+        lifecycle.needsResync = true;
+      } else {
+        lifecycle.replayPending = true;
+        queueMicrotask(() => {
+          if (lifecycle.replayPending) {
+            lifecycle.replayPending = false;
+            lifecycle.needsResync = true;
+          }
+        });
+      }
       cancelled = true;
       revoked = true;
       syncGeneration += 1;
@@ -342,11 +396,13 @@ export function useCalendarRealtime({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       ably.connection.off(handleConnectionState);
       detachCalendar();
-      controlChannel.unsubscribe(
-        CALENDAR_ACCESS_REVOKED_EVENT_NAME,
-        handleAccessRevoked,
-      );
-      safeDetachChannel(controlChannel);
+      if (controlSubscribed) {
+        controlChannel.unsubscribe(
+          CALENDAR_ACCESS_REVOKED_EVENT_NAME,
+          handleAccessRevoked,
+        );
+        safeDetachChannel(controlChannel);
+      }
     };
   }, [ably, currentUserId, router, workspaceId]);
 }

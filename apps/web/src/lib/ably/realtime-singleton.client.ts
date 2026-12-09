@@ -7,6 +7,7 @@ import { getNotificationServiceWorkerUrl } from "@/lib/utils/notification-servic
 
 import { getOrCreateAblyClientInstanceId } from "./ably-client-instance-id";
 import {
+  recordAblyConnectionState,
   reportAblyAuthOk,
   reportAblyConnectionConnected,
 } from "./ably-connection-health-store";
@@ -239,9 +240,17 @@ export function getAblyRealtimeClient(): Ably.Realtime {
   setGlobalAblyRealtimeClient(realtimeClient);
   const connection = realtimeClient.connection;
   if (typeof connection?.on === "function") {
-    const publishConnectionConnected = () => {
+    const publishConnectionConnected = (
+      change?: Ably.ConnectionStateChange,
+    ) => {
       if (getGlobalAblyRealtimeClient() !== realtimeClient) {
         return;
+      }
+      if (change) {
+        recordAblyConnectionState(realtimeClient, change.previous);
+        recordAblyConnectionState(realtimeClient, change.current);
+      } else {
+        recordAblyConnectionState(realtimeClient, connection.state);
       }
       reportAblyConnectionConnected(connection.state === "connected");
     };
