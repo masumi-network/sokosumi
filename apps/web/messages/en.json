@@ -12926,6 +12926,7 @@
       },
       "connections": {
         "title": "Connected calendars",
+        "back": "Back to calendar",
         "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
         "none": "Optional: connect Google Calendar or Outlook for your Soko Bot and those meetings show here too.",
         "connect": "Open your Soko Bot",

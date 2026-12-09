@@ -64,6 +64,11 @@ interface NavDestination extends MenuItemConfig {
   exact?: true;
   /** Left off the phone sheet, which reaches the page another way. */
   desktopOnly?: true;
+  /**
+   * Only on the phone sheet. On desktop the rail icon opens the page and the
+   * column holds the page's own controls, so a row would repeat the rail.
+   */
+  mobileOnly?: true;
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
@@ -126,7 +131,9 @@ export const NAV_DESTINATIONS = [
     group: "work",
   },
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
-  // the views are a switch in its toolbar, its filters sit under this row.
+  // the views are a switch in its toolbar, its filters fill the desktop
+  // column. On desktop the rail icon opens it and "Manage" under Calendars
+  // opens the connections, so both rows are the phone sheet's only.
   {
     key: "calendar",
     href: "/calendar",
@@ -134,6 +141,7 @@ export const NAV_DESTINATIONS = [
     Icon: CalendarRange,
     group: "calendar",
     exact: true,
+    mobileOnly: true,
     prefetchContent: true,
   },
   {
@@ -143,6 +151,7 @@ export const NAV_DESTINATIONS = [
     Icon: Link2,
     group: "calendar",
     exact: true,
+    mobileOnly: true,
   },
   // Workspace-wide like Files, so it is not scoped to the reader's project.
   {
@@ -300,6 +309,7 @@ export function visibleSidebarDestinations(
   return destinations.filter(
     (destination) =>
       !(isMobile && destination.desktopOnly) &&
+      (isMobile || !destination.mobileOnly) &&
       (newsletterEnabled || !destination.requiresNewsletter) &&
       (companyManage || !destination.requiresCompanyManage),
   );
