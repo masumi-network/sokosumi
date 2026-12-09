@@ -38,6 +38,7 @@ export function CreateApiKeyDialog({
   onOpenChange,
   onSuccess,
   createApiKey,
+  testApiKey,
 }: CreateApiKeyDialogProps) {
   const t = useTranslations("App.Account.ApiKeys");
   const [createdKey, setCreatedKey] = useState<string | null>(null);
@@ -127,6 +128,7 @@ export function CreateApiKeyDialog({
           <ApiKeySuccessDisplay
             apiKey={createdKey}
             onClose={handleSuccessClose}
+            testApiKey={testApiKey}
           />
         ) : (
           <>

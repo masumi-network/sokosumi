@@ -9305,6 +9305,19 @@
             "title": "New API key created",
             "description": "Your new API key has been created successfully.",
             "doneButton": "Done"
+          },
+          "TryIt": {
+            "title": "Try it",
+            "description": "Check the key works before you build on it.",
+            "steps": {
+              "readKey": "1. Paste the key when your terminal waits. It stays out of your shell history.",
+              "curl": "2. Ask Sokosumi who the key acts as",
+              "cli": "3. Or check it with the Sokosumi CLI"
+            },
+            "testButton": "Test key",
+            "works": "Works. This key acts as {name} ({email}).",
+            "refused": "Sokosumi refused this key (HTTP {status}). Create a new key and try again.",
+            "failed": "Unable to test the key. Check your connection and try again."
           }
         },
         "DeleteDialog": {

@@ -1,6 +1,8 @@
 import type { useTranslations } from "next-intl";
 
 import type { ActionResultDto } from "@/lib/actions/action-result";
+import type { ApiKeyIdentity } from "@/lib/actions/api-key/action";
+import type { ActionError } from "@/lib/actions/errors/action-error";
 import type { authClient } from "@/lib/auth/auth.client";
 
 export type ApiKeyRecord = NonNullable<
@@ -73,6 +75,8 @@ export interface CreateApiKeyDialogProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: (result: CreateApiKeyResult) => void;
   createApiKey: (data: CreateApiKeyRequest) => Promise<CreateApiKeyResult>;
+  /** Personal keys only: Coworker keys cannot read `/users/me`. */
+  testApiKey?: TestApiKey;
 }
 
 export interface DeleteApiKeyDialogProps {
@@ -83,9 +87,14 @@ export interface DeleteApiKeyDialogProps {
   deleteApiKey: (data: DeleteApiKeyRequest) => Promise<boolean>;
 }
 
+export type TestApiKey = (request: {
+  apiKey: string;
+}) => Promise<ActionResultDto<ApiKeyIdentity, ActionError>>;
+
 export interface ApiKeySuccessDisplayProps {
   apiKey: string;
   onClose: () => void;
+  testApiKey?: TestApiKey;
 }
 
 export type TranslationFunction = ReturnType<typeof useTranslations>;

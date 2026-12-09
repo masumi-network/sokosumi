@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { joinCoreApiPath } from "@/lib/clients/utils/core-api-base-url.shared";
+
 import type { ApiKeyRecord, TranslationFunction } from "./types";
 
 export function createApiKeySchema(t: TranslationFunction) {
@@ -59,4 +61,12 @@ export function lastUsedAt(apiKey: ApiKeyRecord): Date | null {
 export function usedInLastWeek(apiKey: ApiKeyRecord, now: number): boolean {
   const at = lastUsedAt(apiKey);
   return at !== null && now - at.getTime() < RECENT_USE_MS;
+}
+
+/** `read -s` keeps the pasted key off the screen and out of shell history. */
+export const API_KEY_READ_COMMAND =
+  "read -rs SOKOSUMI_API_KEY && export SOKOSUMI_API_KEY";
+
+export function apiKeyCurlCommand(coreApiBaseUrl: string): string {
+  return `curl -H "Authorization: Bearer $SOKOSUMI_API_KEY" ${joinCoreApiPath(coreApiBaseUrl, "/users/me")}`;
 }

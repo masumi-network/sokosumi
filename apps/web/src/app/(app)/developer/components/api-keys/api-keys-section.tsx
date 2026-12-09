@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { testApiKeyAction } from "@/lib/actions/api-key/action";
 
 import { ApiKeysHeader } from "./api-keys-header";
 import { ApiKeysList } from "./api-keys-list";
@@ -82,6 +83,7 @@ export function ApiKeysSection() {
           onOpenChange={dialogState.createDialog.setOpen}
           onSuccess={handleCreateSuccess}
           createApiKey={create}
+          testApiKey={testApiKeyAction}
         />
 
         <DeleteApiKeyDialog

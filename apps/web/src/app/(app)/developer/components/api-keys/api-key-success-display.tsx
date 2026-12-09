@@ -12,11 +12,13 @@ import {
 } from "@/components/ui/dialog";
 import { useClipboard } from "@/hooks/use-clipboard";
 
+import { ApiKeyTryIt } from "./api-key-try-it";
 import type { ApiKeySuccessDisplayProps } from "./types";
 
 export function ApiKeySuccessDisplay({
   apiKey,
   onClose,
+  testApiKey,
 }: ApiKeySuccessDisplayProps) {
   const t = useTranslations("App.Account.ApiKeys");
   const { copied, copy } = useClipboard({
@@ -53,6 +55,10 @@ export function ApiKeySuccessDisplay({
             </div>
           </button>
         </div>
+
+        {testApiKey ? (
+          <ApiKeyTryIt apiKey={apiKey} testApiKey={testApiKey} />
+        ) : null}
 
         <DialogFooter>
           <Button onClick={onClose}>

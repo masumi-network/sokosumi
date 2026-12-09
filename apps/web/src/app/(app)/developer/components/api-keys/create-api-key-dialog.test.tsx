@@ -42,5 +42,34 @@ describe("CreateApiKeyDialog", () => {
 
     expect(await screen.findByText("coworker_secret")).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    // Coworker keys pass no tester: /users/me refuses them.
+    expect(screen.queryByRole("heading", { name: "Try it" })).toBeNull();
+  });
+
+  it("offers Try it for a personal key", async () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <CreateApiKeyDialog
+          open
+          onOpenChange={() => {}}
+          onSuccess={() => {}}
+          createApiKey={async () => ({
+            ok: true,
+            value: { key: "soko_mainnet_secret" },
+          })}
+          testApiKey={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Production" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Try it" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Test key" })).toBeEnabled();
   });
 });
