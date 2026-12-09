@@ -38,11 +38,14 @@ function scriptTaskFixture() {
   const { tasks } = JSON.parse(
     readFileSync(path.join(ROOT, "turbo.json"), "utf8"),
   );
+  const { packageManager } = JSON.parse(
+    readFileSync(path.join(ROOT, "package.json"), "utf8"),
+  );
   const files: Record<string, string> = {
     "package.json": JSON.stringify({
       name: "fixture",
       private: true,
-      packageManager: "pnpm@12.23.0",
+      packageManager,
       scripts: Object.fromEntries(
         SCRIPT_TASKS.map((task) => [task, "node scan.mjs"]),
       ),
