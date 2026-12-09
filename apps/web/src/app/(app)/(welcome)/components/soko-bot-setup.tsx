@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { GradientBackground } from "@/components/gradient-background";
 import { Button } from "@/components/ui/button";
 import { SOKO_BOT_FROM_HOME_ROUTE } from "@/lib/soko-bot/constants";
 
 /**
- * `/` for a user without a personal Soko Bot: the way into its setup.
+ * `/` for a user without a personal Soko Bot: the way into its setup, and
+ * `fileDrop` for what they can do with their own files meanwhile.
  */
-export async function SokoBotSetup() {
+export async function SokoBotSetup({ fileDrop }: { fileDrop?: ReactNode }) {
   const t = await getTranslations("App.Chat.Landing.SokoBotSetup");
 
   return (
@@ -26,6 +28,7 @@ export async function SokoBotSetup() {
         <Button asChild variant="primary" size="lg">
           <Link href={SOKO_BOT_FROM_HOME_ROUTE}>{t("cta")}</Link>
         </Button>
+        {fileDrop ? <div className="w-full text-start">{fileDrop}</div> : null}
       </div>
     </div>
   );

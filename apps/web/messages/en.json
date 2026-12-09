@@ -1823,6 +1823,25 @@
           "openBot": "Open {name}'s page",
           "welcome": "{name} sent you a welcome"
         },
+        "FileDrop": {
+          "title": "Bring a file",
+          "hint": "Drop a spreadsheet, photo, recording or any file here. It's saved in Files, and you see what Sokosumi can do with it.",
+          "choose": "Choose a file",
+          "saved": "Saved in Files",
+          "savedNamed": "{name} is saved in Files.",
+          "can": {
+            "table": "Make it a table you can sort, filter and share with your team.",
+            "document": "Open it as a document to read and edit it here.",
+            "image": "Open it to crop it for Instagram, TikTok, LinkedIn and other networks.",
+            "recording": "Open it and choose Transcribe to get what was said as text.",
+            "file": "Open it here, or find it any time in Files."
+          },
+          "open": "Open",
+          "showInFiles": "Show in Files",
+          "another": "Bring another file",
+          "duplicate": "Files already has a file with this name. Rename yours and try again.",
+          "failed": "This file could not be saved. Files takes files up to 100 MB of common types."
+        },
         "SokoBotSetup": {
           "title": "Get your Soko Bot",
           "intro": "It runs your Tasks, mail and calendar for you.",

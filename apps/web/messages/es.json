@@ -1823,6 +1823,25 @@
           "openBot": "Abrir la página de {name}",
           "welcome": "{name} te envió una bienvenida"
         },
+        "FileDrop": {
+          "title": "Trae un archivo",
+          "hint": "Suelta aquí una hoja de cálculo, una foto, una grabación o cualquier archivo. Se guarda en Archivos y ves lo que Sokosumi puede hacer con él.",
+          "choose": "Elegir un archivo",
+          "saved": "Guardado en Archivos",
+          "savedNamed": "{name} está guardado en Archivos.",
+          "can": {
+            "table": "Conviértelo en una tabla que puedes ordenar, filtrar y compartir con tu equipo.",
+            "document": "Ábrelo como documento para leerlo y editarlo aquí.",
+            "image": "Ábrela para recortarla para Instagram, TikTok, LinkedIn y otras redes.",
+            "recording": "Ábrela y elige Transcribir para tener lo que se dijo como texto.",
+            "file": "Ábrelo aquí o encuéntralo cuando quieras en Archivos."
+          },
+          "open": "Abrir",
+          "showInFiles": "Mostrar en Archivos",
+          "another": "Traer otro archivo",
+          "duplicate": "Archivos ya tiene un archivo con este nombre. Cambia el nombre del tuyo e inténtalo de nuevo.",
+          "failed": "No se pudo guardar este archivo. Archivos acepta tipos comunes de hasta 100 MB."
+        },
         "SokoBotSetup": {
           "title": "Consigue tu Soko Bot",
           "intro": "Se ocupa de tus tareas, tu correo y tu calendario.",

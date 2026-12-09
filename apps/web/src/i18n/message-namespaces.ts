@@ -193,6 +193,12 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Chat.Chat",
     "App.Chat.Landing",
     "App.Chat.SokoBot",
+    // Home's Bring a file card opens a file in the Files viewer, with its actions.
+    "App.Documents.openAsDocument",
+    "App.Drive.Crop",
+    "App.Drive.Files",
+    "App.Drive.GoogleSheet",
+    "App.Drive.Transcript",
     "App.Tables",
   ],
   company: [

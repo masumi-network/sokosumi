@@ -15,6 +15,7 @@ import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.clie
 import { projectService } from "@/lib/services/project.service";
 import { isWorkspaceReady, WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
 
+import { HomeFileDrop } from "./components/home-file-drop.client";
 import { countOverdue, loadMyDay, MyDay } from "./components/my-day";
 import { SokoBotHome, SokoBotHomeFeed } from "./components/soko-bot-home";
 import {
@@ -75,6 +76,10 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
     redirect(WORKSPACE_GATE_PATH);
   }
   const { activeOrganizationId, userId, userName, now } = gate;
+  // Saved to the active workspace's Files, with or without a Soko Bot.
+  const fileDrop = (
+    <HomeFileDrop organizationId={activeOrganizationId ?? null} />
+  );
   // In an org the day is the team's; in a personal workspace, the user's.
   // In an org the greeting talks about the team, so count the whole
   // workspace rather than only the caller's own tasks.
@@ -207,6 +212,7 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           // holds Job, grant and access asks, and asks from other workspaces.
           needsYouCount={needsYou?.total ?? null}
           myDay={myDay}
+          fileDrop={fileDrop}
           // Below the fold: it streams in after the greeting and composer.
           // Its own boundary: a failed day leaves the greeting and composer.
           feed={
@@ -253,7 +259,7 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
   return (
     <>
       {landingNotice(<RefreshPrefetchedPage />)}
-      <SokoBotSetup />
+      <SokoBotSetup fileDrop={fileDrop} />
     </>
   );
 }

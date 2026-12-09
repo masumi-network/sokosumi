@@ -1823,6 +1823,25 @@
           "openBot": "Seite von {name} öffnen",
           "welcome": "{name} hat dir eine Begrüßung geschickt"
         },
+        "FileDrop": {
+          "title": "Datei mitbringen",
+          "hint": "Leg hier eine Tabelle, ein Foto, eine Aufnahme oder eine beliebige Datei ab. Sie wird in Dateien gespeichert, und du siehst, was Sokosumi damit machen kann.",
+          "choose": "Datei auswählen",
+          "saved": "In Dateien gespeichert",
+          "savedNamed": "{name} ist in Dateien gespeichert.",
+          "can": {
+            "table": "Mach daraus eine Tabelle, die du sortieren, filtern und mit deinem Team teilen kannst.",
+            "document": "Öffne sie als Dokument, um sie hier zu lesen und zu bearbeiten.",
+            "image": "Öffne es, um es für Instagram, TikTok, LinkedIn und andere Netzwerke zuzuschneiden.",
+            "recording": "Öffne sie und wähle Transkribieren, um das Gesagte als Text zu erhalten.",
+            "file": "Öffne sie hier oder finde sie jederzeit in Dateien."
+          },
+          "open": "Öffnen",
+          "showInFiles": "In Dateien zeigen",
+          "another": "Weitere Datei mitbringen",
+          "duplicate": "In Dateien gibt es schon eine Datei mit diesem Namen. Benenne deine um und versuch es noch einmal.",
+          "failed": "Diese Datei konnte nicht gespeichert werden. Dateien nimmt gängige Dateitypen bis 100 MB."
+        },
         "SokoBotSetup": {
           "title": "Hol dir deinen Soko Bot",
           "intro": "Er kümmert sich um deine Aufgaben, Mails und deinen Kalender.",

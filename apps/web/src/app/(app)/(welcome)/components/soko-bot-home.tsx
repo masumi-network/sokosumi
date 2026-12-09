@@ -46,6 +46,8 @@ interface SokoBotHomeProps {
   needsYouCount?: number | null;
   /** The reader's Tasks due today or overdue, first; nothing when none are. */
   myDay?: ReactNode;
+  /** Bring a file: drop one and see what Sokosumi can do with it. */
+  fileDrop?: ReactNode;
   /** {@link SokoBotHomeFeed}, below My day. It streams in after the
    * greeting and composer paint. */
   feed?: ReactNode;
@@ -88,6 +90,7 @@ export async function SokoBotHome({
   inOrganization = false,
   needsYouCount = null,
   myDay,
+  fileDrop,
   feed,
 }: SokoBotHomeProps) {
   const [t, tStats] = await Promise.all([
@@ -159,6 +162,7 @@ export async function SokoBotHome({
     >
       <div className="flex flex-col gap-10">
         {myDay}
+        {fileDrop}
         {feed}
       </div>
     </SokoBotHomeComposer>
