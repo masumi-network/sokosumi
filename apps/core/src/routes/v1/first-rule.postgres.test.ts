@@ -18,7 +18,8 @@
  * (name and value) with only the run-specific values replaced (see
  * `makeNormalizer`: a timestamp the run generated, a generated secret, a
  * generated id by its first position in the answer, a cookie's value). The
- * rows are `count(*)` per table name after the whole run.
+ * rows are `count(*)` per schema-qualified table after the whole run, minus
+ * the same count on the state's copy before the run.
  *
  * Not the same person: a platform admin (`canUsePreprodInWorkspace`). Its one
  * differing field is pinned in its own test.
@@ -569,8 +570,12 @@ interface StateRun {
   unknownParameters: Set<string>;
   /** `credential` -> status of its `GET /v1/users/me` (the Coworker's own read). */
   proof: Record<string, number>;
+  /** Rows the run wrote: after the run minus before it, by `schema.table`. */
   rows: Record<string, number>;
+  preprodRowsBefore: Record<string, number>;
   preprodRows: Record<string, number>;
+  /** State A only: columns of the seeded reference rows that differ from the split database's before alignment. */
+  seededDifferences: string[];
   sharedPreprodRows: Record<string, number>;
   requests: number;
   unexpectedHosts: string[];
@@ -736,12 +741,74 @@ async function countRows(url: string, schemas: string[]) {
       const { rows: counted } = await client.query<{ n: string }>(
         `SELECT count(*) AS n FROM "${s}"."${t}"`,
       );
-      counts[`${schemas.length === 1 ? "" : ""}${t}`] = Number(counted[0]?.n);
+      counts[`${s}.${t}`] = Number(counted[0]?.n);
     }
     return counts;
   } finally {
     await client.end();
   }
+}
+
+// Build-time values: state A's database and the split database are two separate builds.
+const SEEDED_REFERENCE = {
+  table: "vendor",
+  columns: ["createdAt", "updatedAt"],
+};
+
+/**
+ * Gives state A's copy the split database's stored values of the two
+ * build-time columns of the seeded reference rows, and returns every other
+ * column (or row) in which those rows differed before that.
+ */
+async function alignSeededReferenceRows(todayUrl: string, splitUrl: string) {
+  const read = async (url: string, schema: string) => {
+    const client = new Client({ connectionString: url });
+    await client.connect();
+    try {
+      const { rows } = await client.query<Record<string, unknown>>(
+        `SELECT * FROM "${schema}"."${SEEDED_REFERENCE.table}" ORDER BY id`,
+      );
+      return rows;
+    } finally {
+      await client.end();
+    }
+  };
+  const split = await read(splitUrl, "shared");
+  const today = await read(todayUrl, "public");
+  const differences: string[] = [];
+  if (split.length === 0) differences.push("no seeded rows");
+  const byId = new Map(today.map((row) => [String(row.id), row]));
+  if (byId.size !== split.length) differences.push("row count");
+  for (const row of split) {
+    const other = byId.get(String(row.id));
+    if (!other) {
+      differences.push(`${String(row.id)}: missing`);
+      continue;
+    }
+    for (const column of new Set([
+      ...Object.keys(row),
+      ...Object.keys(other),
+    ])) {
+      if (SEEDED_REFERENCE.columns.includes(column)) continue;
+      if (JSON.stringify(row[column]) !== JSON.stringify(other[column])) {
+        differences.push(`${String(row.id)}.${column}`);
+      }
+    }
+  }
+  const client = new Client({ connectionString: todayUrl });
+  await client.connect();
+  try {
+    const [first, second] = SEEDED_REFERENCE.columns;
+    for (const row of split) {
+      await client.query(
+        `UPDATE "public"."${SEEDED_REFERENCE.table}" SET "${first}" = $1, "${second}" = $2 WHERE id = $3`,
+        [row[first as string], row[second as string], row.id],
+      );
+    }
+  } finally {
+    await client.end();
+  }
+  return differences;
 }
 
 async function sharedPreprodRows(url: string, schema: string) {
@@ -783,7 +850,9 @@ async function runState(
     unknownParameters: new Set(),
     proof: {},
     rows: {},
+    preprodRowsBefore: {},
     preprodRows: {},
+    seededDifferences: [],
     sharedPreprodRows: {},
     requests: 0,
     unexpectedHosts: [],
@@ -796,9 +865,21 @@ async function runState(
     mintedKeyStatuses: [],
     transactionExportNetwork: null,
   };
+  const schemas =
+    spec.layout === "today" ? ["public"] : ["public", "shared", "mainnet"];
   // Taken before the world is seeded: a timestamp the run generates lies after it.
   const runStart = Date.now();
   try {
+    if (onSplitLayout && spec.layout === "today" && OWN_TEMPLATE) {
+      run.seededDifferences = await alignSeededReferenceRows(
+        copy.url,
+        OWN_TEMPLATE,
+      );
+    }
+    const rowsBefore = await countRows(copy.url, schemas);
+    if (spec.layout === "split") {
+      run.preprodRowsBefore = await countRows(copy.url, ["preprod"]);
+    }
     const { app, apiV1, preAuthenticatedRequests } = await loadState(
       spec,
       copy.url,
@@ -1206,9 +1287,13 @@ async function runState(
     run.unexpectedHosts = [...outside.unexpectedHosts];
     run.calls = [...outside.calls];
     await closePools();
-    const schemas =
-      spec.layout === "today" ? ["public"] : ["public", "shared", "mainnet"];
-    run.rows = await countRows(copy.url, schemas);
+    const rowsAfter = await countRows(copy.url, schemas);
+    for (const table of new Set([
+      ...Object.keys(rowsBefore),
+      ...Object.keys(rowsAfter),
+    ])) {
+      run.rows[table] = (rowsAfter[table] ?? 0) - (rowsBefore[table] ?? 0);
+    }
     if (spec.layout === "split") {
       run.preprodRows = await countRows(copy.url, ["preprod"]);
       run.sharedPreprodRows = await sharedPreprodRows(copy.url, "shared");
@@ -1338,13 +1423,34 @@ function explainDifferences(base: StateRun, other: StateRun) {
   };
 }
 
+/** The tables the run wrote to, by `schema.table`; a today-layout `public.t` is named by the one split schema that holds `t`. */
+function rowsWritten(run: StateRun, layoutOf: StateRun): Map<string, number> {
+  const splitName = (key: string) => {
+    if (run.spec.layout === layoutOf.spec.layout) return key;
+    const table = key.slice(key.indexOf(".") + 1);
+    const holders = Object.keys(layoutOf.rows).filter(
+      (other) =>
+        !other.startsWith("public.") &&
+        other.slice(other.indexOf(".") + 1) === table,
+    );
+    return holders.length === 1 ? (holders[0] as string) : key;
+  };
+  return new Map(
+    Object.entries(run.rows)
+      .filter(([, delta]) => delta !== 0)
+      .map(([key, delta]) => [splitName(key), delta]),
+  );
+}
+
 function rowsThatDiffer(base: StateRun, other: StateRun) {
-  return [...new Set([...Object.keys(base.rows), ...Object.keys(other.rows)])]
-    .filter((table) => base.rows[table] !== other.rows[table])
+  const a = rowsWritten(base, other);
+  const b = rowsWritten(other, other);
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .filter((table) => a.get(table) !== b.get(table))
     .map((table) => ({
       table,
-      [base.spec.name]: base.rows[table],
-      [other.spec.name]: other.rows[table],
+      [base.spec.name]: a.get(table),
+      [other.spec.name]: b.get(table),
     }));
 }
 
@@ -1603,17 +1709,23 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         .slice(1)
         .map(({ name }) => name),
     )("leaves the rows of state A in state %s", (name) => {
+      expect(rowsWritten(stateRun("A"), stateRun("A")).size).toBeGreaterThan(0);
       expect(rowsThatDiffer(stateRun("A"), stateRun(name))).toEqual([]);
     });
+
+    it.runIf(onSplitLayout)(
+      "seeds state A's reference rows as the split database does, apart from their two build-time timestamps",
+      () => {
+        expect(stateRun("A").seededDifferences).toEqual([]);
+      },
+    );
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
       "writes nothing to Preprod in state %s (row 10)",
       (name) => {
         const state = stateRun(name);
-        expect(
-          Object.entries(state.preprodRows).filter(([, count]) => count > 0),
-        ).toEqual([]);
-        expect(Object.keys(state.preprodRows).length).toBeGreaterThan(0);
+        expect(Object.keys(state.preprodRowsBefore).length).toBeGreaterThan(0);
+        expect(state.preprodRows).toEqual(state.preprodRowsBefore);
         expect(
           Object.entries(state.sharedPreprodRows).filter(
             ([, count]) => count > 0,
