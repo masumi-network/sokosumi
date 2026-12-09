@@ -148,12 +148,17 @@ export function validateHumanizedPiece(input: {
   }
 
   if (original.script?.trim() && rewritten.script !== null) {
+    const origScript = original.script.trim();
     const nextScript = rewritten.script.trim();
     if (!nextScript) return "empty_script";
     if (DASH_RE.test(nextScript)) return "dash_in_script";
     if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
+    const enforcesSpokenBounds =
+      context.isTalkingVideo ||
+      (origScript.length >= TALKING_VIDEO_SCRIPT_MIN_LENGTH &&
+        origScript.length <= TALKING_VIDEO_SCRIPT_MAX_LENGTH);
     if (
-      context.isTalkingVideo &&
+      enforcesSpokenBounds &&
       (nextScript.length < TALKING_VIDEO_SCRIPT_MIN_LENGTH ||
         nextScript.length > TALKING_VIDEO_SCRIPT_MAX_LENGTH)
     ) {
