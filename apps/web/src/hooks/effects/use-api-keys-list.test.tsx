@@ -1,4 +1,3 @@
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,42 +93,6 @@ describe("useApiKeysList", () => {
 
     expect(result.current.error).toBe("Could not load keys");
     expect(toast.error).toHaveBeenCalledTimes(2);
-  });
-
-  it("maps Network refusals to their translated key while keeping loadError for unrelated failures", async () => {
-    listMock
-      .mockResolvedValueOnce({
-        data: null,
-        error: {
-          kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
-          status: 403,
-          message: "Preprod is switched off",
-        },
-      })
-      .mockResolvedValueOnce({
-        data: null,
-        error: {
-          status: 403,
-          message: "Forbidden",
-        },
-      });
-    const t = (messageKey: "Messages.loadError" | NetworkAuthErrorMessageKey) =>
-      messageKey;
-
-    const { result } = renderHook(() => useApiKeysList(t));
-
-    await waitFor(() => {
-      expect(result.current.isInitialLoading).toBe(false);
-    });
-    expect(result.current.error).toBe("Messages.preprodOff");
-    expect(toast.error).toHaveBeenCalledWith("Messages.preprodOff");
-
-    await act(async () => {
-      await result.current.refresh();
-    });
-
-    expect(result.current.error).toBe("Messages.loadError");
-    expect(toast.error).toHaveBeenCalledWith("Messages.loadError");
   });
 
   it("re-runs the initial load when the translator identity changes and keeps non-initial refresh silent on isInitialLoading", async () => {

@@ -128,8 +128,15 @@ describe("real authClient Network refusal parsing", () => {
   });
 
   it("preserves kind on code-less 403/400 JSON bodies across apiKey methods", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
+    let activeHandler:
+      | ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>)
+      | null = null;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!activeHandler) {
+        throw new Error("Unexpected fetch before test case setup");
+      }
+      return activeHandler(input, init);
+    });
 
     const { authClient } = await import("@/lib/auth/auth.client");
 
@@ -182,24 +189,35 @@ describe("real authClient Network refusal parsing", () => {
     ] as const;
 
     for (const testCase of cases) {
-      fetchMock.mockClear();
-      fetchMock.mockResolvedValueOnce(
-        new Response(JSON.stringify(testCase.body), {
-          status: testCase.status,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      let matchedRequest = false;
+      activeHandler = async (input, init) => {
+        const requestUrl =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        const pathname = new URL(requestUrl).pathname;
+        if (
+          !matchedRequest &&
+          pathname === testCase.expectedPath &&
+          init?.method === testCase.expectedMethod &&
+          init?.credentials === "include"
+        ) {
+          matchedRequest = true;
+          return new Response(JSON.stringify(testCase.body), {
+            status: testCase.status,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        throw new Error(
+          `Unexpected request: ${init?.method ?? "GET"} ${pathname}`,
+        );
+      };
 
       const result = await testCase.invoke();
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [
-        string,
-        RequestInit,
-      ];
-      expect(new URL(requestUrl).pathname).toBe(testCase.expectedPath);
-      expect(requestInit.method).toBe(testCase.expectedMethod);
-      expect(requestInit.credentials).toBe("include");
+      expect(matchedRequest).toBe(true);
       expect(result.data).toBeNull();
       expect(result.error).toMatchObject({
         kind: testCase.body.kind,

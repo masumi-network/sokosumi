@@ -58,6 +58,16 @@ function makeWrapper(locale: "en" | "de") {
   };
 }
 
+function getRequestPathname(input: RequestInfo | URL): string {
+  const url =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  return new URL(url).pathname;
+}
+
 describe("useApiKeys with real authClient and stubbed fetch", () => {
   const fetchMock = vi.fn();
   let useApiKeys: typeof import("./use-api-keys").useApiKeys;
@@ -110,11 +120,27 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
 
     for (const testCase of cases) {
       vi.clearAllMocks();
-      fetchMock.mockResolvedValueOnce(
-        jsonResponse(
-          { kind: testCase.kind, message: testCase.rawMessage },
-          testCase.status,
-        ),
+      let matchedCreate = false;
+      let unexpectedRequest: string | null = null;
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const pathname = getRequestPathname(input);
+          if (
+            !matchedCreate &&
+            pathname === "/auth/api-key/create" &&
+            init?.method === "POST" &&
+            init?.credentials === "include" &&
+            init?.body === JSON.stringify({ name: "Key" })
+          ) {
+            matchedCreate = true;
+            return jsonResponse(
+              { kind: testCase.kind, message: testCase.rawMessage },
+              testCase.status,
+            );
+          }
+          unexpectedRequest = `${init?.method ?? "GET"} ${pathname}`;
+          throw new Error(`Unexpected request: ${unexpectedRequest}`);
+        },
       );
 
       let createResult:
@@ -124,7 +150,9 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
         createResult = await result.current.create({ name: "Key" });
       });
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(matchedCreate).toBe(true);
+      expect(unexpectedRequest).toBeNull();
+      expect(result.current.error).toBeNull();
       expect(createResult).toEqual({
         ok: false,
         error: { message: testCase.expected },
@@ -135,7 +163,7 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
     }
   });
 
-  it("rolls back optimistic update, clears pending lock, and translates Network refusals on update and delete", async () => {
+  it("rolls back optimistic update and releases the pending lock after a Network refusal", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ apiKeys: [makeApiKey("key-1")], total: 1 }, 200),
     );
@@ -170,7 +198,45 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
       enMessages.App.Account.ApiKeys.Messages.preprodAccessRequired,
     );
 
-    // Pending lock cleared: a second update on the same key proceeds.
+    // Releasing the pending lock lets a second update on the same key reach authClient and commit.
+    vi.clearAllMocks();
+    const disabledKey = { ...makeApiKey("key-1"), enabled: false };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(disabledKey, 200))
+      .mockResolvedValueOnce(
+        jsonResponse({ apiKeys: [disabledKey], total: 1 }, 200),
+      );
+
+    let retryUpdateOk = false;
+    await act(async () => {
+      retryUpdateOk = await result.current.update({
+        keyId: "key-1",
+        enabled: false,
+      });
+    });
+
+    expect(retryUpdateOk).toBe(true);
+    expect(result.current.apiKeys[0]?.enabled).toBe(false);
+    expect(toast.success).toHaveBeenCalledWith(
+      enMessages.App.Account.ApiKeys.Messages.updateSuccess.replace(
+        "{action}",
+        "disabled",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("translates Network refusal on delete without showing success", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ apiKeys: [makeApiKey("key-1")], total: 1 }, 200),
+    );
+    const { result } = renderHook(() => useApiKeys(), {
+      wrapper: makeWrapper("en"),
+    });
+    await waitFor(() => {
+      expect(result.current.isInitialLoading).toBe(false);
+    });
+
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
         {
@@ -180,6 +246,7 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
         400,
       ),
     );
+
     let deleteOk = true;
     await act(async () => {
       deleteOk = await result.current.delete({ keyId: "key-1" });
@@ -192,7 +259,7 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("renders translated list refusal in German locale and clears initial loading", async () => {
+  it("renders translated list refusal in German locale, clears initial loading, and falls back to loadError on unrelated refresh failure", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
         {
@@ -216,6 +283,22 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
     );
     expect(toast.error).toHaveBeenCalledWith(
       deMessages.App.Account.ApiKeys.Messages.preprodOff,
+    );
+
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ message: "Forbidden" }, 403),
+    );
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.error).toBe(
+      deMessages.App.Account.ApiKeys.Messages.loadError,
+    );
+    expect(toast.error).toHaveBeenCalledWith(
+      deMessages.App.Account.ApiKeys.Messages.loadError,
     );
   });
 
