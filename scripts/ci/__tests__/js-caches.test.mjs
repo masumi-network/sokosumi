@@ -195,6 +195,15 @@ describe("Merge queue", () => {
 });
 
 describe("preview command window variable", () => {
+  it("passes the variable only to the comment and reset-db jobs", async () => {
+    const yaml = await readRepoFile(
+      ".github",
+      "workflows",
+      "preview-deploy.yml",
+    );
+    assert.equal(yaml.match(/NETWORK_SWITCH_WINDOW_UNTIL/g)?.length, 4);
+  });
+
   for (const [job, script] of [
     ["comment", "vercel-deploy.mjs preview"],
     ["reset-db", "preview-db-reset.mjs"],
@@ -210,13 +219,26 @@ describe("preview command window variable", () => {
         /^    env:\n      NETWORK_SWITCH_WINDOW_UNTIL: \$\{\{ vars\.NETWORK_SWITCH_WINDOW_UNTIL \}\}/m,
       );
     });
-    it(`${job} adds no dependency, installation, or secret`, async () => {
+    it(`${job} keeps its permissions, dependencies, installation, and secrets`, async () => {
       const yaml = await readRepoFile(
         ".github",
         "workflows",
         "preview-deploy.yml",
       );
       const block = jobBlock(yaml, job);
+      const permissions = block.match(/^    permissions:\n((?: {6}.*\n)*)/m);
+      assert.ok(permissions);
+      assert.deepEqual(
+        permissions[1]
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line && !line.startsWith("#")),
+        [
+          `contents: ${job === "comment" ? "write" : "read"}`,
+          "pull-requests: write",
+          "issues: write",
+        ],
+      );
       assert.doesNotMatch(block, /^    needs:/m);
       assert.deepEqual(
         [...block.matchAll(/uses: (.+)/g)].map((match) => match[1]),

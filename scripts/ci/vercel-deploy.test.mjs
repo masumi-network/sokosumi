@@ -2593,7 +2593,14 @@ describe("preview window credential ordering", () => {
     "schedule",
     "workflow_dispatch",
   ]) {
-    for (const value of [undefined, "", "2026-12-09T11:42Z", "invalid"]) {
+    for (const value of [
+      undefined,
+      "",
+      "2026-12-09T11:42Z",
+      "invalid",
+      " ",
+      "\n",
+    ]) {
       it(`${eventName} with ${JSON.stringify(value)} reads the Vercel token only when its path is not paused`, async () => {
         const paused = eventName === "issue_comment" && Boolean(value);
         const directory = mkdtempSync(path.join(tmpdir(), "preview-window-"));

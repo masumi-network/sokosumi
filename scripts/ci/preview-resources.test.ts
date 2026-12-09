@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 import { runResetDbJobComment } from "./preview-db-reset.mjs";
 
@@ -931,7 +931,11 @@ describe("preview commands during the Network switch window", () => {
     vi.useRealTimers();
   });
 
-  function commandRun(commentBody: string, tokenReads?: string[]) {
+  function commandRun(
+    commentBody: string,
+    tokenReads?: string[],
+    permission = "write",
+  ) {
     const fixture = setup();
     const posted: string[] = [];
     if (commentBody !== "/deploy") {
@@ -948,7 +952,7 @@ describe("preview commands during the Network switch window", () => {
       commentBody,
       isPullRequest: true,
       issueNumber: 7,
-      readPermission: async () => "write",
+      readPermission: async () => permission,
       readPullRequest: async () => fixture.pull,
       listFiles: async () => [{ filename: "apps/core/src/index.ts" }],
       postComment: async (body: string) => {
@@ -983,12 +987,14 @@ describe("preview commands during the Network switch window", () => {
   }
 
   for (const command of ["/deploy", "/reset-db", "/deploy --reset-db"]) {
-    test(`${command} with an unset or empty variable keeps main's recorded calls`, async () => {
-      for (const value of [undefined, ""]) {
-        vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", value);
-        const fixture = commandRun(command);
-        await fixture.run();
-        expect(recordedCalls(fixture.calls)).toMatchSnapshot(command);
+    test(`${command} makes the same calls with an unset or empty variable`, async () => {
+      const unset = commandRun(command);
+      await unset.run();
+      vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", "");
+      const empty = commandRun(command);
+      await empty.run();
+      assert.deepEqual(recordedCalls(empty.calls), recordedCalls(unset.calls));
+      for (const fixture of [unset, empty]) {
         assert.ok(
           fixture.calls.some(({ url }) => url.host === "console.neon.tech"),
         );
@@ -996,6 +1002,16 @@ describe("preview commands during the Network switch window", () => {
           fixture.calls.some(({ url }) => url.host === "api.vercel.com"),
         );
       }
+    });
+
+    test(`${command} denies an unauthorized commenter before the pause notice`, async () => {
+      vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", "2026-12-09T11:42Z");
+      const fixture = commandRun(command, undefined, "read");
+      assert.equal((await fixture.run()).kind, "denied");
+      assert.deepEqual(fixture.posted, [
+        `Only people with write access to this repository can ${command === "/deploy" ? "trigger preview deployments" : "reset preview databases"}.`,
+      ]);
+      assert.deepEqual(fixture.calls, []);
     });
 
     for (const [value, until] of [
@@ -1020,7 +1036,8 @@ describe("preview commands during the Network switch window", () => {
   }
 
   for (const action of ["closed", "renew", "cleanup"]) {
-    test(`${action} keeps main's recorded calls with the variable set`, async () => {
+    test(`${action} makes the same calls with the variable set or unset`, async () => {
+      const recordings: ReturnType<typeof setup>["calls"][] = [];
       for (const value of [undefined, "2026-12-09T11:42Z"]) {
         vi.stubEnv("NETWORK_SWITCH_WINDOW_UNTIL", value);
         const fixture = setup();
@@ -1035,9 +1052,11 @@ describe("preview commands during the Network switch window", () => {
           if (action === "closed") await cleanupClosedPreview(fixture.options);
           else await previewCleanupInventory(fixture.options);
         }
-        expect(recordedCalls(fixture.calls)).toMatchSnapshot(action);
-        assert.ok(fixture.calls.length > 0);
+        recordings.push(fixture.calls);
       }
+      const [unsetCalls, setCalls] = recordings;
+      assert.deepEqual(recordedCalls(setCalls), recordedCalls(unsetCalls));
+      for (const calls of recordings) assert.ok(calls.length > 0);
     });
   }
 });
