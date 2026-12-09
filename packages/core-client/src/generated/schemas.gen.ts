@@ -62107,6 +62107,23 @@ export const ProjectSeoRunDiffSchema = {
             type: 'integer',
             minimum: 0
         },
+        actions: {
+            type: 'object',
+            properties: {
+                newCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                solvedCount: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'newCount',
+                'solvedCount'
+            ]
+        },
         notCheckedAgain: {
             type: 'integer',
             minimum: 0

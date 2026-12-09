@@ -15126,6 +15126,10 @@ export type ProjectSeoRunDiff = {
         severity: 'critical' | 'major' | 'minor';
     }>;
     stillOpenCount: number;
+    actions?: {
+        newCount: number;
+        solvedCount: number;
+    };
     notCheckedAgain: number;
     notCheckedBefore: number;
     numbers: {
