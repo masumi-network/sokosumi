@@ -919,4 +919,48 @@ describe("resolveCmoStoryBank", () => {
 
     expect(result).toEqual({ bank: null, costUsd: 0 });
   });
+
+  it("never truncates coreStance mid-word and preserves full two-sentence stances up to 260 chars", () => {
+    const twoSentenceStance =
+      "Technical teams should not have to replace their existing agents to adopt Cuso. Connect them through CLI and MCP, use the terminal to inspect the calendar, and keep publishing approval with the founder.";
+    const overlongStance =
+      "First sentence explains the core workflow clearly for technical teams adopting Cuso across six channels. Second sentence explains how every agent reads one shared Brand Brain and calendar from the terminal. Third sentence pushes past the 260-character budget with trailing extra commentary about approvals.";
+
+    const sanitized = sanitizeCmoStoryBank(
+      {
+        rejectedTrivia: [],
+        bigIdeas: [
+          makeIdea({
+            id: "S1",
+            headline: "Keep Your Stack and Your Veto",
+            coreStance: twoSentenceStance,
+            groundedFacts: [],
+            sitePaths: [],
+            sourceIds: [],
+          }),
+          makeIdea({
+            id: "S2",
+            headline: "Share Context Across Every Agent",
+            coreStance: overlongStance,
+            groundedFacts: [],
+            sitePaths: [],
+            sourceIds: [],
+          }),
+        ],
+      },
+      {
+        plan: makePlan(),
+        knownSitePaths: new Set(),
+        knownResearchIds: new Set(),
+      },
+    );
+
+    expect(sanitized.bigIdeas[0]?.coreStance).toBe(twoSentenceStance);
+    const trimmed = sanitized.bigIdeas[1]?.coreStance ?? "";
+    expect(trimmed.length).toBeLessThanOrEqual(260);
+    // Snaps cleanly at sentence boundary rather than chopping mid-word.
+    expect(trimmed).toMatch(/\.$/);
+    expect(trimmed).toContain("from the terminal.");
+    expect(trimmed).not.toContain("Third sentence");
+  });
 });

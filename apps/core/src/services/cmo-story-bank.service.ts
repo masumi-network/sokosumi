@@ -219,7 +219,25 @@ export interface AssignedCmoStory {
 }
 
 function cleanText(text: string, max: number): string {
-  return text.replace(DASH_RE, ", ").replace(/\s+/g, " ").trim().slice(0, max);
+  const normalized = text.replace(DASH_RE, ", ").replace(/\s+/g, " ").trim();
+  if (normalized.length <= max) return normalized;
+  const slice = normalized.slice(0, max);
+  const sentenceEnd = Math.max(
+    slice.lastIndexOf(". "),
+    slice.lastIndexOf("! "),
+    slice.lastIndexOf("? "),
+  );
+  if (sentenceEnd >= Math.floor(max * 0.6)) {
+    return slice.slice(0, sentenceEnd + 1).trim();
+  }
+  const wordEnd = slice.lastIndexOf(" ");
+  if (wordEnd >= Math.floor(max * 0.5)) {
+    return slice
+      .slice(0, wordEnd)
+      .replace(/[,;:\-]+$/, "")
+      .trim();
+  }
+  return slice.trim();
 }
 
 const normalizeSitePath = normalizeCmoSitePath;
@@ -1023,7 +1041,7 @@ export function sanitizeCmoStoryBank(
     const headline = cleanText(idea.headline.replace(INTERNAL_ID_RE, ""), 90);
     const coreStance = cleanText(
       idea.coreStance.replace(INTERNAL_ID_RE, ""),
-      180,
+      260,
     );
     if (!headline || !coreStance) continue;
     // Drop the whole idea if headline or coreStance invents an ungrounded number.
@@ -1041,7 +1059,7 @@ export function sanitizeCmoStoryBank(
     const groundedFacts = [
       ...new Set(
         idea.groundedFacts
-          .map((fact) => cleanText(fact.replace(INTERNAL_ID_RE, ""), 170))
+          .map((fact) => cleanText(fact.replace(INTERNAL_ID_RE, ""), 220))
           .filter(
             (fact) =>
               Boolean(fact) && hasOnlyGroundedNumbers(fact, packetNumbers),
@@ -1073,7 +1091,7 @@ export function sanitizeCmoStoryBank(
     const subAngles = [
       ...new Set(
         idea.subAngles
-          .map((sub) => cleanText(sub.replace(INTERNAL_ID_RE, ""), 120))
+          .map((sub) => cleanText(sub.replace(INTERNAL_ID_RE, ""), 140))
           .filter(
             (sub) => Boolean(sub) && hasOnlyGroundedNumbers(sub, packetNumbers),
           ),
@@ -1081,7 +1099,7 @@ export function sanitizeCmoStoryBank(
     ].slice(0, 3);
 
     if (subAngles.length === 0) {
-      subAngles.push(coreStance.slice(0, 120));
+      subAngles.push(cleanText(coreStance, 140));
     }
 
     const week1Only =
@@ -1525,7 +1543,7 @@ export function formatChunkStoryThemes(
   if (ideas.length === 0) return "";
 
   return [
-    "Assigned story themes for this chunk (adapt each slot's theme + sub-angle natively to its channel, format, and editorial angle; carry the exact grounded fact into the brief under 500 chars; NEVER put theme ids like theme-1 in title, brief, why, or claim; write a unique title and distinct claim):",
+    "Assigned story themes for this chunk (adapt each slot's theme + sub-angle natively to its channel, format, and editorial angle; keep brief and claim faithful to the theme's core scope without narrowing a broad workflow onto one arbitrary sub-detail from a Brand Brain list; carry the exact grounded fact into the brief under 500 chars; NEVER put theme ids like theme-1 in title, brief, why, or claim; write a unique title and distinct claim):",
     ...ideas.map((idea) => {
       const facts =
         idea.groundedFacts.length > 0
