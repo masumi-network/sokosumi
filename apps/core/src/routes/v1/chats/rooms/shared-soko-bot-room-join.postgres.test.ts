@@ -70,6 +70,14 @@ async function inRealRoom(tx: Prisma.TransactionClient, userId: string) {
   return row?.n === 1;
 }
 
+async function roomsOf(tx: Prisma.TransactionClient, userId: string) {
+  return tx.$queryRaw<{ roomId: string; access: string }[]>`
+    SELECT "roomId"::text AS "roomId", access
+    FROM ${sharedTable("chat_room_user_member")}
+    WHERE "userId" = ${userId}
+    ORDER BY "roomId"`;
+}
+
 describe.skipIf(!enabled)(
   "shared Soko Bot room join on the real schema",
   () => {
@@ -81,6 +89,101 @@ describe.skipIf(!enabled)(
         await expect(
           tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, ${ANA}, ${REAL_WS}::uuid, ${randomUUID()}::uuid, now())`,
         ).rejects.toThrow(/soko_bot_shared_room_owner_check/);
+      });
+    });
+
+    it("joins a new member only into live shared channels of that organization and records read state", async () => {
+      await withRealSharedRoom(async (tx) => {
+        const otherOrg = `other-org-${randomUUID()}`;
+        const otherWs = randomUUID();
+        const archivedRoom = randomUUID();
+        const directRoom = randomUUID();
+        const otherOrgRoom = randomUUID();
+        const foreignRoom = randomUUID();
+        const crossBotRoom = randomUUID();
+        const plainChannel = randomUUID();
+        const deletedBotRoom = randomUUID();
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("organization")} (id, name, slug) VALUES (${otherOrg}, 'Other Org', ${otherOrg})`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("workspace")} (id, "organizationId", "updatedAt") VALUES (${otherWs}::uuid, ${otherOrg}, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "archivedAt", "createdByUserId", "updatedAt") VALUES (${archivedRoom}::uuid, ${REAL_ORG}, 'Archived Bot', 'archived-bot', 'channel', 'public', now(), ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, "directKey", discoverability, "createdByUserId", "updatedAt") VALUES (${directRoom}::uuid, ${REAL_ORG}, 'Direct Bot', NULL, 'direct', ${`direct-${randomUUID()}`}, NULL, ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${otherOrgRoom}::uuid, ${otherOrg}, 'Other Org Bot', 'other-org-bot', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${foreignRoom}::uuid, ${otherOrg}, 'Foreign Room Bot', 'foreign-room-bot', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${crossBotRoom}::uuid, ${REAL_ORG}, 'Cross Bot Room', 'cross-bot-room', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${plainChannel}::uuid, ${REAL_ORG}, 'Plain Channel', 'plain-channel', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${deletedBotRoom}::uuid, ${REAL_ORG}, 'Deleted Bot Room', 'deleted-bot-room', 'channel', 'public', ${ANA}, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${REAL_WS}::uuid, ${archivedRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${REAL_WS}::uuid, ${directRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${otherWs}::uuid, ${otherOrgRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${REAL_WS}::uuid, ${foreignRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, NULL, ${otherWs}::uuid, ${crossBotRoom}::uuid, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, ${ANA}, NULL, ${REAL_WS}::uuid, NULL, now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "deletedAt", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, NULL, now(), ${REAL_WS}::uuid, ${deletedBotRoom}::uuid, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${REAL_ORG}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([
+          { roomId: REAL_ROOM, access: "member" },
+        ]);
+        const readStates = await tx.$queryRaw<
+          { roomId: string; lastReadAt: Date | null }[]
+        >`
+          SELECT "roomId"::text AS "roomId", "lastReadAt"
+          FROM ${sharedTable("chat_room_read_state")}
+          WHERE "userId" = ${CY}`;
+        expect(readStates).toHaveLength(1);
+        expect(readStates[0]?.roomId).toBe(REAL_ROOM);
+        expect(readStates[0]?.lastReadAt).toBeInstanceOf(Date);
+      });
+    });
+
+    it("joins only rooms of bots without an owner even past the owner check", async () => {
+      await withRealSharedRoom(async (tx) => {
+        const ownedBotRoom = randomUUID();
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "createdByUserId", "updatedAt") VALUES (${ownedBotRoom}::uuid, ${REAL_ORG}, 'Owned Bot Room', 'owned-bot-room', 'channel', 'public', ${ANA}, now())`;
+        await tx.$executeRawUnsafe(
+          `ALTER TABLE ${sharedTable("soko_bot").sql} DROP CONSTRAINT soko_bot_shared_room_owner_check`,
+        );
+        await tx.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "workspaceId", "sharedRoomId", "updatedAt") VALUES (${randomUUID()}::uuid, ${ANA}, ${REAL_WS}::uuid, ${ownedBotRoom}::uuid, now())`;
+
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${REAL_ORG}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([
+          { roomId: REAL_ROOM, access: "member" },
+        ]);
+      });
+    });
+
+    it("keeps an existing membership row unchanged when a user joins the organization", async () => {
+      await withRealSharedRoom(async (tx) => {
+        await tx.$executeRaw`UPDATE ${sharedTable("chat_room")} SET discoverability = 'external' WHERE id = ${REAL_ROOM}::uuid`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("chat_room_user_member")} (id, "roomId", "userId", access, "createdAt") VALUES (${randomUUID()}::uuid, ${REAL_ROOM}::uuid, ${CY}, 'guest', now())`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${REAL_ORG}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([
+          { roomId: REAL_ROOM, access: "guest" },
+        ]);
+        const [readStateCount] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM ${sharedTable("chat_room_read_state")}
+          WHERE "userId" = ${CY}`;
+        expect(readStateCount?.n).toBe(0);
+      });
+    });
+
+    it("joins nothing for an organization without shared rooms", async () => {
+      await withRealSharedRoom(async (tx) => {
+        const emptyOrg = `empty-org-${randomUUID()}`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("organization")} (id, name, slug) VALUES (${emptyOrg}, 'Empty Org', ${emptyOrg})`;
+        await tx.$executeRaw`INSERT INTO ${sharedTable("member")} (id, "userId", "organizationId", role, "createdAt") VALUES (${randomUUID()}, ${CY}, ${emptyOrg}, 'member', now())`;
+
+        expect(await roomsOf(tx, CY)).toEqual([]);
+        const [count] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM ${sharedTable("chat_room_read_state")}
+          WHERE "userId" = ${CY}`;
+        expect(count?.n).toBe(0);
       });
     });
 
