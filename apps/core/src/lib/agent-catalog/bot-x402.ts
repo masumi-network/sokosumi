@@ -3,6 +3,7 @@ import { AgentEntryType, type Prisma } from "@sokosumi/database";
 import { getEnv } from "@/config/env";
 import { buildX402AgentPricingListing } from "@/helpers/x402-agent-listing";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { isEvalWorkspace } from "@/lib/evals/eval-guard";
 import { readListingInputs } from "./availability";
 import { getX402AgentCatalogWhere, hasValidX402DiscoveryUrl } from "./x402";
 import { listX402Resources, type X402Resource } from "./x402-resources";
@@ -49,9 +50,15 @@ async function payableFilter(scope: NetworkScope) {
   };
 }
 
-/** Whether this workspace's Soko Bot may find and pay x402 resources at all. */
-export function x402EnabledFor(workspaceId: string): boolean {
-  return getEnv().SOKO_BOT_X402_WORKSPACE_IDS.includes(workspaceId);
+/**
+ * Whether this workspace's Soko Bot may find and pay x402 resources at all.
+ * `*` in the allowlist turns x402 on for every workspace except the eval
+ * lanes, whose turns must never pay a real seller.
+ */
+export async function x402EnabledFor(workspaceId: string): Promise<boolean> {
+  const allowed = getEnv().SOKO_BOT_X402_WORKSPACE_IDS;
+  if (allowed.includes(workspaceId)) return true;
+  return allowed.includes("*") && !(await isEvalWorkspace(workspaceId));
 }
 
 /** Payable X402 agents for `find_agents`, most used first. */

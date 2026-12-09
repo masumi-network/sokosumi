@@ -509,7 +509,8 @@ const baseEnvSchema = z.object({
   SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
   /**
    * Workspaces whose Soko Bot may find and pay x402 resources, comma
-   * separated. Empty (the default) turns x402 off for every bot.
+   * separated. Empty (the default) turns x402 off for every bot; `*` turns it
+   * on for every workspace except the eval lanes.
    */
   SOKO_BOT_X402_WORKSPACE_IDS: z
     .string()

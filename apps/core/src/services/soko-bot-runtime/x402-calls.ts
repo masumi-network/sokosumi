@@ -76,7 +76,7 @@ export async function listX402ResourcesForBot(
   raw: unknown,
 ) {
   const { agentId, query } = sokoBotListX402ResourcesInputSchema.parse(raw);
-  if (!x402EnabledFor(turn.workspaceId))
+  if (!(await x402EnabledFor(turn.workspaceId)))
     throw new SokoBotRuntimeValidationError(X402_OFF);
   const agent = await x402AgentForBot(scope, agentId);
   if (!agent)
@@ -230,7 +230,7 @@ async function resolveCall(
   if (scope.network !== "mainnet") {
     throw refuse("x402 calls run on Mainnet only.");
   }
-  if (!x402EnabledFor(turn.workspaceId)) throw refuse(X402_OFF);
+  if (!(await x402EnabledFor(turn.workspaceId))) throw refuse(X402_OFF);
   const actingUserId = actingMemberOf(authorized);
   const [workspace, bot] = await Promise.all([
     prisma.workspace.findFirst({
