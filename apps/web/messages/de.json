@@ -7050,17 +7050,18 @@
           "filteredCount": "{shown} von {total} angezeigt",
           "empty": "Keine Agenten gefunden.",
           "emptyFilter": "Keine Agenten entsprechen dem ausgewählten Filter.",
-          "displayName": "Anzeigename",
-          "registryName": "Registry-Name",
-          "override": "Überschreibung",
           "hasOverride": "Angepasst",
-          "noOverride": "Nur Registry",
           "status": "Status",
           "created": "Erstellt",
           "actions": "Aktionen",
           "manage": "Verwalten",
           "loadMore": "Mehr laden",
-          "loadError": "Agenten konnten nicht geladen werden."
+          "loadError": "Agenten konnten nicht geladen werden.",
+          "agent": "Agent",
+          "type": "Typ",
+          "registration": "Registrierung",
+          "override": "Anpassung",
+          "registryNameHint": "Registry: {name}"
         },
         "AgentDetail": {
           "subtitle": "Registry-Felder sind schreibgeschützt. Override-Felder ändern die Marketplace-Anzeige.",
@@ -7111,7 +7112,41 @@
             "legalOther": "Sonstige Rechts-URL"
           },
           "hasOverride": "Überschreibungszeile vorhanden",
-          "noOverride": "Nur Registry-Werte"
+          "noOverride": "Nur Registry-Werte",
+          "summary": {
+            "type": "Typ",
+            "registration": "Registrierung",
+            "status": "Status",
+            "metadataVersion": "Metadatenversion",
+            "openApiSpecUrl": "OpenAPI-Spec-URL",
+            "x402ResourcesUrl": "x402-Ressourcen-URL",
+            "createdAt": "Erstellt",
+            "updatedAt": "Aktualisiert",
+            "image": "Agent-Bild",
+            "authorImage": "Autorenbild",
+            "icon": "Icon",
+            "noImage": "Kein Bild"
+          }
+        },
+        "Registry": {
+          "type": {
+            "STANDARD": "Masumi",
+            "OPEN_API": "OpenAPI",
+            "X402": "x402",
+            "UNKNOWN": "Unbekannt"
+          },
+          "registration": {
+            "WEB3_CARDANO_V1": "Masumi V1",
+            "WEB3_CARDANO_V2": "Masumi V2",
+            "NONE": "Nicht registriert",
+            "UNKNOWN": "Unbekannt"
+          },
+          "status": {
+            "ONLINE": "Online",
+            "OFFLINE": "Offline",
+            "DEREGISTERED": "Abgemeldet",
+            "INVALID": "Ungültig"
+          }
         }
       },
       "Vendors": {
@@ -10595,7 +10630,6 @@
       "headerVisitSwitch": "Zu {workspace} wechseln",
       "headerMore": "Weitere Chat-Optionen",
       "participantOverflowCount": "{count} weitere Teilnehmer",
-      "chats": "Chats",
       "directMessages": "Direktnachrichten",
       "pinned": "Angeheftet",
       "reorderPinned": "Angeheftete Chats sortieren",
@@ -12892,6 +12926,7 @@
       },
       "connections": {
         "title": "Verbundene Kalender",
+        "back": "Zurück zum Kalender",
         "description": "Kalender, die du verbunden hast, hier und für deinen Soko Bot. Lege fest, was Teammitglieder sehen; Gäste, Notizen und Links bleiben bei dir.",
         "none": "Optional: Verbinde Google Calendar oder Outlook mit deinem Soko Bot, dann erscheinen diese Termine auch hier.",
         "connect": "Open your Soko Bot",
@@ -14574,7 +14609,6 @@
         "pageLimit": "Du kannst für bis zu {count} Seiten einen Zweck festlegen. Leere die Angaben einer anderen Seite, um diese hinzuzufügen.",
         "unset": "Nicht angegeben",
         "save": "Briefing speichern",
-        "empty": "Ergänze das Ziel der Website, um den Zweck dieses Audits festzuhalten.",
         "edit": "Briefing bearbeiten",
         "add": "Briefing hinzufügen",
         "readFailed": "Dein Briefing konnte nicht geladen werden.",

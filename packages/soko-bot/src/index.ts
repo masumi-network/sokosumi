@@ -224,7 +224,6 @@ export {
 } from "./proactive.js";
 export {
   type BrandBrain,
-  type BrandBrainPatch,
   brandBrainPatchSchema,
   brandBrainSchema,
   CMO_AIDA_STAGES,
@@ -236,6 +235,7 @@ export {
   CMO_BRAND_SECTION_KEYS,
   CMO_CALENDAR_STATUSES,
   CMO_MONTH_WRITER_STATES,
+  CMO_POST_ANGLES,
   type CmoApplyLog,
   type CmoApplyOp,
   type CmoBrandAnswer,
@@ -247,12 +247,12 @@ export {
   type CmoMonthWriter,
   type CmoPillar,
   type CmoPlanQuestion,
+  type CmoPostAngle,
   type CmoSearchAd,
   type CmoVideoSettings,
   cmoApplyLogSchema,
   cmoApplyOpSchema,
   cmoBrandProfileSchema,
-  cmoCalendarAfterPayment,
   cmoCalendarEntrySchema,
   cmoMonthWriterSchema,
   cmoSearchAdSchema,
@@ -358,7 +358,6 @@ export {
   SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES,
   type SokoBotDecisionTarget,
   type SokoBotPlanLoopUpdatePlanInput,
-  type SokoBotPlanStepStatus,
   type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
@@ -513,6 +512,11 @@ export {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
 } from "./versions/cmo-v26-skills.js";
+export {
+  CMO_DAILY_WATCH_V32_SKILL,
+  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
+  cmoUsesEditorialCraft,
+} from "./versions/cmo-v32-skills.js";
 export {
   CMO_VIDEO_SHAPES,
   CMO_VIDEO_SHAPES_SKILL,

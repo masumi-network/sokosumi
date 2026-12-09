@@ -6,11 +6,7 @@ import { useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SEO_FIGURE_ICON } from "./seo-agent-figures";
 import { SeoDemandChart } from "./seo-demand-chart";
-import {
-  latestSeoMeasurements,
-  seoChartMarkers,
-  seoReportedPeriod,
-} from "./seo-statistics-model";
+import { latestSeoMeasurements, seoChartMarkers } from "./seo-statistics-model";
 import { seoKeywordDemand } from "./seo-summary-model";
 import { SeoTrendChart } from "./seo-trend-chart";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -24,9 +20,6 @@ export type SeoAgentChart = "clicks" | "keywords";
 // a narrow screen a long name wraps to a second line, so the switch and its words stay inside the card.
 const CHART_SWITCH_ITEM_CLASS =
   "h-auto min-h-8 flex-auto px-4 py-1 leading-tight whitespace-normal";
-const COMPACT_CHART_SWITCH_ITEM_CLASS =
-  "h-auto min-h-7 flex-auto px-3 py-1 text-xs leading-tight whitespace-normal";
-
 /** The clicks a picture can draw: more than one measured day, and not a sync that lost its data. */
 export function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
   return latestSeoMeasurements(model.data.metrics).find(
@@ -66,16 +59,11 @@ export function useSeoAgentChartState(
 export function SeoAgentChartSwitch({
   shown,
   onChange,
-  compact = false,
 }: {
   shown: SeoAgentChart;
   onChange: (value: SeoAgentChart) => void;
-  compact?: boolean;
 }) {
   const t = useTranslations("App.Seo");
-  const switchItemClass = compact
-    ? COMPACT_CHART_SWITCH_ITEM_CLASS
-    : CHART_SWITCH_ITEM_CLASS;
   return (
     <ToggleGroup
       type="single"
@@ -88,11 +76,11 @@ export function SeoAgentChartSwitch({
       }}
     >
       {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
-      <ToggleGroupItem value="keywords" className={switchItemClass}>
+      <ToggleGroupItem value="keywords" className={CHART_SWITCH_ITEM_CLASS}>
         <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
         {t("agent.chartKeywords")}
       </ToggleGroupItem>
-      <ToggleGroupItem value="clicks" className={switchItemClass}>
+      <ToggleGroupItem value="clicks" className={CHART_SWITCH_ITEM_CLASS}>
         <SEO_FIGURE_ICON.clicks aria-hidden className="text-chart-5" />
         {t("metrics.clicks")}
       </ToggleGroupItem>
@@ -110,72 +98,26 @@ export function seoAgentGraphicAvailable(
   );
 }
 
-export function SeoAgentGraphics({
-  model,
-  plain = false,
-  compact = false,
-  labelledThrough,
-}: {
-  model: SeoWorkspaceModel;
-  /** Without the card of its own, inside a card that already has a frame. */
-  plain?: boolean;
-  /** Tighter spacing and shorter plot when shown inline beside summary figures. */
-  compact?: boolean;
-  /** Audit totals and synced clicks can refer to different days. */
-  labelledThrough?: string | null;
-}) {
+export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const { clicks, demand, both, shown, setPicked } =
     useSeoAgentChartState(model);
-  const lastClickDay = plain && clicks ? seoReportedPeriod([clicks])?.to : null;
   if (!clicks && !demand.rows.length) return null;
-  const clickDateNote =
-    shown === "clicks" && lastClickDay && lastClickDay !== labelledThrough ? (
-      <p className="text-muted-foreground text-xs">
-        {t("agent.searchThrough", {
-          day: format.dateTime(new Date(`${lastClickDay}T12:00:00Z`), {
-            dateStyle: "medium",
-            timeZone: "UTC",
-          }),
-        })}
-      </p>
-    ) : null;
   const chartHeader = both ? (
-    <SeoAgentChartSwitch shown={shown} onChange={setPicked} compact={compact} />
+    <SeoAgentChartSwitch shown={shown} onChange={setPicked} />
   ) : clicks ? (
     // Alone, the clicks picture needs a title; the switch names it otherwise. The chart group carries it too.
-    <p
-      aria-hidden
-      className={compact ? "text-xs font-medium" : "text-sm font-medium"}
-    >
+    <p aria-hidden className="text-sm font-medium">
       {t("metrics.clicks")}
     </p>
   ) : null;
   return (
     <div
-      className={
-        plain
-          ? compact
-            ? "min-w-0 space-y-2"
-            : "min-w-0 space-y-4"
-          : "bg-background min-w-0 space-y-4 rounded-lg border p-4"
-      }
+      className="bg-background min-w-0 space-y-4 rounded-lg border p-4"
       data-testid="seo-agent-graphics"
     >
-      {compact ? (
-        chartHeader || clickDateNote ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {chartHeader}
-            {clickDateNote}
-          </div>
-        ) : null
-      ) : (
-        <>
-          {chartHeader}
-          {clickDateNote}
-        </>
-      )}
+      {chartHeader}
       {/* The new picture fades in where the old one was. */}
       <div key={shown} className="content-in min-w-0">
         {clicks && shown === "clicks" ? (
@@ -189,7 +131,6 @@ export function SeoAgentGraphics({
             formatValue={(value) => format.number(value)}
             markers={seoChartMarkers(model.data, clicks.timeZone)}
             compact
-            dense={compact}
             variant="area"
             groupPendingMarkers
             interactiveUpdates
@@ -197,7 +138,6 @@ export function SeoAgentGraphics({
         ) : (
           <SeoDemandChart
             demand={demand}
-            compact={compact}
             onOpenKeyword={(keyword) => {
               // The Keywords tab opens filtered to the keyword.
               model.setKeywordSearch(keyword);

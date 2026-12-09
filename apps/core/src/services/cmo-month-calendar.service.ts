@@ -5,17 +5,24 @@ import {
   type CmoCalendarEntry,
   type CmoMonthWriter,
   cmoCalendarEntrySchema,
+  cmoUsesEditorialCraft,
+  getSokoBotVersion,
   type MarketingStrategyPlan,
+  normalizeCmoChannelKey,
+  resolveCmoChannelTier,
 } from "@sokosumi/soko-bot";
 import {
   type CmoVolumeLevel,
   cmoMonthFloor,
   cmoVolumeLevelForTier,
+  extractCmoResearchIds,
+  stripCmoInternalIds,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -62,8 +69,19 @@ import {
   pillarProblems,
 } from "@/services/cmo-plan-review.service";
 import {
+  type AssignedCmoStory,
+  assignStoryBankToSlots,
+  formatChunkStoryThemes,
+  gatherCmoStoryBankExternalSources,
+  type PersistedSlotAssignment,
+  persistCmoStoryBank,
+  resolveCmoStoryBank,
+} from "@/services/cmo-story-bank.service";
+import { buildMonthSlotTrendFormats } from "@/services/cmo-trend-packet.service";
+import {
   parseMarketingPlan,
   planMarketingStrategyPosts,
+  planTimeZone,
 } from "@/services/marketing-strategy.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
@@ -80,12 +98,21 @@ import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
 /** The strong model (owner, 2026-11-25: never Haiku or Sonnet for this). */
 export const CMO_MONTH_CALENDAR_MODEL = "openai/gpt-6.2-sol";
+/** Fast model for supporting and syndicated channel chunks (matching cmo-month-writer). */
+export const CMO_MONTH_CALENDAR_SUPPORTING_MODEL = "openai/gpt-6-luna";
 const PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
+const SUPPORTING_PRICE = { input: 0.4 / 1e6, output: 1.6 / 1e6 };
 /** Posts one call writes: a network's week, two calls for X at the top plan. */
 const SLOTS_PER_CHUNK = 24;
 /** Calls at once; the rest queue behind them. */
-const CONCURRENT_CHUNKS = 8;
-const MODEL_TIMEOUT_MS = 150_000;
+const CONCURRENT_CHUNKS = 16;
+const MODEL_TIMEOUT_MS = 90_000;
+/**
+ * Soft wall-clock budget inside a 300s Vercel serverless invocation so a large
+ * six-channel all-in month persists written entries instead of timing out at 300s.
+ */
+export const CMO_MONTH_CALENDAR_DEADLINE_MS = 210_000;
+const MIN_CHUNK_REMAINING_MS = 15_000;
 /** Tries a chunk gets within one write. */
 const CHUNK_TRIES = 2;
 /** Rounds that rewrite the posts that repeat another post. */
@@ -107,7 +134,7 @@ export const CMO_MONTH_CALENDAR_MAX_ATTEMPTS = CMO_MONTH_CALENDAR_ATTEMPTS + 8;
 
 const DAY_MS = 86_400_000;
 
-const writtenSchema = z.object({
+export const cmoMonthWrittenSchema = z.object({
   posts: z.array(
     z.object({
       id: z.string(),
@@ -116,10 +143,17 @@ const writtenSchema = z.object({
       why: z.string(),
       claim: z.string(),
       story: z.string().nullable(),
+      sourceIds: z.array(z.string()),
     }),
   ),
 });
-type Written = z.infer<typeof writtenSchema>["posts"][number];
+const writtenSchema = cmoMonthWrittenSchema;
+type Written = Omit<
+  z.infer<typeof writtenSchema>["posts"][number],
+  "sourceIds"
+> & {
+  sourceIds?: string[];
+};
 
 const DASH = /\s*[—–]\s*/g;
 const clean = (text: string, max: number) =>
@@ -370,6 +404,8 @@ export function cmoMonthCalendarSystem(input: {
   brain: BrandBrain | null;
   proof: readonly string[];
   industry: readonly string[];
+  /** True only when Pass A assigned verified story themes to chunks in this run. */
+  hasStoryThemes?: boolean;
 }): string {
   const { plan } = input;
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");
@@ -382,12 +418,16 @@ export function cmoMonthCalendarSystem(input: {
     "Rules:",
     `- Titles, briefs, claims and stories are in ${plan.contentLanguage ?? "the language of the website"}; why is in English, plain words for an owner who is not a marketer.`,
     '- title: at most eight words, saying the post\'s own point ("The fee calculator in three clicks", never "Fees explained"). No two posts say one thing in other words, in this call or against the titles listed below.',
-    '- brief: one or two lines on what the post says and shows, specific to this business, naming its material: the research item\'s id ("i4") when it rests on one, a product, price, customer or step from the Brand Brain otherwise.',
+    '- brief: one or two plain founder-facing sentences on what the post says and shows, specific to this business (a product, price, customer, real scenario, or verified stat in plain words). NEVER put internal research item ids ("i4", "i62", "i112") or internal slot ids ("tt1209", "m-x-20261209-1") inside title, brief, why, claim, or story.',
+    '- sourceIds: array of the industry research ids (e.g. ["i4"]) this post rests on, or [] when it rests only on the Brand Brain. Put research ids ONLY here, never inside brief.',
     "- why: one line, which goal or pillar it serves.",
     "- claim: the one sentence the post argues, a point a reader can agree or disagree with, never a topic or the title again.",
     "- story: only for a social-proof post, the one real moment it tells from the proof below, with names and numbers; null otherwise. Never invent a customer, a number, a result or a quote.",
-    "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below, by its id. Product facts (features, prices, plans, customers) come only from the Brand Brain.",
+    input.hasStoryThemes
+      ? "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds) or verified assigned story theme facts. Product facts (features, prices, plans, customers) come only from the Brand Brain or verified assigned story theme facts and site pages."
+      : "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds). Product facts (features, prices, plans, customers) come only from the Brand Brain.",
     "- The pillar decides what the post is about, the approach how it helps (educational helps buyers with their own work; product-led shows the product doing one job; social-proof tells a customer's result; promotional sends people to the offer's action), the stage what it does for the business (awareness: the right people find out it exists; interest: they look at what it does; desire: they want it from proof; action: they take the offer).",
+    "- Editorial angle (every slot names `angle:`; commit fully to that framing instead of generic 'check X before you launch' advice): contrarian = open with a crisp, unhedged stance against a common bad default (never weak hedging like 'isn't necessarily'); teardown = dissect one concrete pricing math trap, failure mode, or workflow step-by-step with real numbers; myth_buster = name the exact wrong assumption buyers make in line 1 and flip it with grounded reality; receipt = open cold on one raw number, live screen, or side-by-side comparison and let the evidence carry it; founder_pov = first-person operator observation from building/running the product ('Every launch week we see...', never third-person textbook tips); relatable_hook = open on the exact uncomfortable buyer message, Slack ping, or Tuesday-afternoon frustration ('I paid gas. Where is my token?') before naming the fix; walkthrough = show the product doing one real job or offer step cleanly; trend_adapted = apply the slot's named `live trend format` hook, pacing, and visual mechanic to this brand's real facts without copying anyone's phrasing.",
     '- A post named "Build on" in its line rests on that material.',
     "- A short video (tiktok video, instagram reel, youtube short) shows something that moves: a product in use, a before and after, a screen changing, one step of a how-to. A talking video is a person explaining one idea to camera.",
     "- A side network's posts are for its buyer.",
@@ -446,13 +486,22 @@ export function cmoMonthChunkPrompt(
   avoid: readonly string[],
   /** A repair: what each post repeated, and the points already spent. */
   repair?: { repeated: ReadonlyMap<string, string>; spent: readonly string[] },
+  /** Assigned Story Bank themes (deduplicated once per chunk, never bloating system). */
+  storyAssignments?: ReadonlyMap<string, AssignedCmoStory>,
 ): string {
+  const storyHeader = formatChunkStoryThemes(slots, storyAssignments);
   return [
     `Write these ${slots.length} posts. Answer every id, in this order.`,
-    ...slots.map(
-      (slot) =>
-        `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${slot.seed ? ` · Build on ${slot.seed}` : ""}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`,
-    ),
+    storyHeader,
+    ...slots.map((slot) => {
+      const assigned = storyAssignments?.get(slot.id);
+      const material = assigned
+        ? ` · Theme ${assigned.idea.id} (sub-angle: ${assigned.subAngle})`
+        : slot.seed
+          ? ` · Build on ${slot.seed}`
+          : "";
+      return `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.angle ? ` · angle: ${slot.angle}` : ""}${slot.trendFormat ? ` · live trend format: ${slot.trendFormat}` : ""}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${material}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`;
+    }),
     avoid.length > 0
       ? [
           "Titles already in the month, which these must not repeat in other words:",
@@ -470,18 +519,46 @@ export function cmoMonthChunkPrompt(
     .join("\n");
 }
 
+const STORY_THEME_ID_RE =
+  /\(\s*theme-\d{1,2}\s*\)|\bTheme\s+theme-\d{1,2}\b|\btheme-\d{1,2}\b/gi;
+
+function stripStoryIds(text: string, stripThemeIds: boolean): string {
+  const base = stripCmoInternalIds(text);
+  return stripThemeIds ? base.replace(STORY_THEME_ID_RE, "") : base;
+}
+
 /** A written post as a calendar entry; null when the model left it unusable. */
 export function cmoSlotEntry(
   slot: CmoMonthSlot,
   written: Written | undefined,
+  assignedStory?: AssignedCmoStory,
 ): CmoCalendarEntry | null {
-  const title = clean(written?.title ?? "", 120);
-  const brief = clean(written?.brief ?? "", 1_200);
+  const hasTheme = Boolean(assignedStory);
+  const title = clean(stripStoryIds(written?.title ?? "", hasTheme), 120);
+  const rawBrief = written?.brief ?? "";
+  const brief = clean(stripStoryIds(rawBrief, hasTheme), 1_200);
   if (!title || !brief) return null;
-  const why = clean(written?.why ?? "", 300);
-  const claim = clean(written?.claim ?? "", 300);
+  const why = clean(stripStoryIds(written?.why ?? "", hasTheme), 300);
+  const claim = clean(stripStoryIds(written?.claim ?? "", hasTheme), 300);
   const story =
-    slot.approach === "social-proof" ? clean(written?.story ?? "", 300) : "";
+    slot.approach === "social-proof"
+      ? clean(stripStoryIds(written?.story ?? "", hasTheme), 300)
+      : "";
+  const sourceIdSet = new Set<string>();
+  const addId = (candidate: string | null | undefined) => {
+    const trimmed = candidate?.trim();
+    if (trimmed && /^i\d{1,4}$/.test(trimmed) && sourceIdSet.size < 6) {
+      sourceIdSet.add(trimmed);
+    }
+  };
+  if (assignedStory) {
+    for (const id of assignedStory.idea.sourceIds) addId(id);
+  } else {
+    addId(slot.seedId ?? cmoSeedItemId(slot.seed));
+  }
+  for (const id of written?.sourceIds ?? []) addId(id);
+  for (const id of extractCmoResearchIds(rawBrief)) addId(id);
+  const sourceIds = [...sourceIdSet];
   const entry = cmoCalendarEntrySchema.safeParse({
     id: slot.id,
     date: slot.date,
@@ -496,6 +573,9 @@ export function cmoSlotEntry(
     ...(story ? { story } : {}),
     pillar: slot.pillar,
     approach: slot.approach,
+    ...(slot.angle ? { angle: slot.angle } : {}),
+    ...(slot.trendFormat ? { trendFormat: slot.trendFormat } : {}),
+    ...(sourceIds.length > 0 ? { sourceIds } : {}),
     stage: slot.stage,
     ...(slot.campaignId ? { campaignId: slot.campaignId } : {}),
     ...(slot.alsoOn?.length ? { alsoOn: slot.alsoOn } : {}),
@@ -623,8 +703,43 @@ interface WriteContext {
   level: CmoVolumeLevel;
   start: string;
   key: string;
+  /** Attempt counter for this write (1 on first write; retries skip fresh Pass A). */
+  attempt?: number;
   /** Optional seam for offline unit tests to verify cmoSpreadPoints wiring. */
   spreadPoints?: typeof cmoSpreadPoints;
+  /** Optional seam for offline unit tests (`null` disables Pass A; function overrides it). */
+  storyBank?: typeof resolveCmoStoryBank | null;
+  /** Optional wall-clock budget override (defaults to CMO_MONTH_CALENDAR_DEADLINE_MS). */
+  deadlineMs?: number;
+}
+
+/**
+ * Selects the calendar-planning model for a single-channel chunk.
+ * Primary channels stay on the strong model (`openai/gpt-6.2-sol`);
+ * supporting and syndicated channels use `openai/gpt-6-luna` so six-channel
+ * all-in months finish well inside Vercel's 300s invocation budget.
+ */
+export function cmoMonthCalendarChunkModel(
+  plan: Pick<MarketingStrategyPlan, "channels">,
+  chunk: readonly Pick<CmoMonthSlot, "channel">[],
+  gtmModel?: BrandBrain["gtmModel"] | null,
+): string {
+  const channel = chunk[0]?.channel;
+  if (!channel) return CMO_MONTH_CALENDAR_MODEL;
+  const normalized = normalizeCmoChannelKey(channel) ?? channel.toLowerCase();
+  const matched = plan.channels.find(
+    (item) =>
+      (normalizeCmoChannelKey(item.channel) ?? item.channel.toLowerCase()) ===
+      normalized,
+  );
+  const tier = resolveCmoChannelTier({
+    role: matched?.role,
+    channel: normalized,
+    gtmModel: gtmModel ?? null,
+  });
+  return tier === "supporting" || tier === "syndicated"
+    ? CMO_MONTH_CALENDAR_SUPPORTING_MODEL
+    : CMO_MONTH_CALENDAR_MODEL;
 }
 
 /** Writes slots in chunks at once; returns the entries written and the cost. */
@@ -634,20 +749,58 @@ async function writeSlots(
   slots: readonly CmoMonthSlot[],
   avoid: (chunk: readonly CmoMonthSlot[]) => string[],
   round: string,
-  repair?: (chunk: readonly CmoMonthSlot[]) => {
-    repeated: ReadonlyMap<string, string>;
-    spent: readonly string[];
-  },
+  options: {
+    gtmModel?: BrandBrain["gtmModel"] | null;
+    deadlineAtMs?: number;
+    storyAssignments?: ReadonlyMap<string, AssignedCmoStory>;
+    repair?: (chunk: readonly CmoMonthSlot[]) => {
+      repeated: ReadonlyMap<string, string>;
+      spent: readonly string[];
+    };
+  } = {},
 ): Promise<{ entries: CmoCalendarEntry[]; costUsd: number }> {
   const chunks = cmoMonthChunks(slots, context.start, SLOTS_PER_CHUNK);
   let costUsd = 0;
-  const request = sokoBotModelRequest({
-    role: "agent",
-    model: CMO_MONTH_CALENDAR_MODEL,
-    purpose: "cmo",
-  });
+  const requestByModel = new Map<
+    string,
+    ReturnType<typeof sokoBotModelRequest>
+  >();
+  const getRequest = (model: string) => {
+    let request = requestByModel.get(model);
+    if (!request) {
+      request = sokoBotModelRequest({
+        role: "agent",
+        model,
+        purpose: "cmo",
+      });
+      requestByModel.set(model, request);
+    }
+    return request;
+  };
   const writeChunk = async (chunk: CmoMonthSlot[], index: number) => {
+    const model = cmoMonthCalendarChunkModel(
+      context.plan,
+      chunk,
+      options.gtmModel,
+    );
+    const request = getRequest(model);
+    const fallbackPrice =
+      model === CMO_MONTH_CALENDAR_SUPPORTING_MODEL ? SUPPORTING_PRICE : PRICE;
     for (let attempt = 1; ; attempt++) {
+      const remaining =
+        options.deadlineAtMs !== undefined
+          ? options.deadlineAtMs - Date.now()
+          : MODEL_TIMEOUT_MS;
+      if (attempt > 1 && remaining < MIN_CHUNK_REMAINING_MS) {
+        return [];
+      }
+      const timeoutMs =
+        options.deadlineAtMs !== undefined
+          ? Math.max(
+              MIN_CHUNK_REMAINING_MS,
+              Math.min(MODEL_TIMEOUT_MS, remaining),
+            )
+          : MODEL_TIMEOUT_MS;
       try {
         const call = await generateText({
           ...request,
@@ -657,15 +810,21 @@ async function writeSlots(
             openai: { reasoningEffort: "low" },
           },
           system,
-          prompt: cmoMonthChunkPrompt(chunk, avoid(chunk), repair?.(chunk)),
+          prompt: cmoMonthChunkPrompt(
+            chunk,
+            avoid(chunk),
+            options.repair?.(chunk),
+            options.storyAssignments,
+          ),
           output: Output.object({ schema: writtenSchema }),
           maxOutputTokens: 16_000,
-          abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+          abortSignal: AbortSignal.timeout(timeoutMs),
         }).catch(rethrowAiGatewayFailure);
         const usage = gatewayCallUsage(call as never);
         const cost =
           gatewayCostUsd(call.providerMetadata) ||
-          usage.inputTokens * PRICE.input + usage.outputTokens * PRICE.output;
+          usage.inputTokens * fallbackPrice.input +
+            usage.outputTokens * fallbackPrice.output;
         costUsd += cost;
         await recordSokoBotCheckUsage({
           sokoBotId: context.cuso.sokoBotId,
@@ -678,7 +837,11 @@ async function writeSlots(
             .posts.map((post) => [post.id.trim(), post]),
         );
         return chunk.flatMap((slot) => {
-          const entry = cmoSlotEntry(slot, byId.get(slot.id));
+          const entry = cmoSlotEntry(
+            slot,
+            byId.get(slot.id),
+            options.storyAssignments?.get(slot.id),
+          );
           return entry ? [entry] : [];
         });
       } catch (error) {
@@ -721,27 +884,137 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   missing: number;
   repeats: number;
   costUsd: number;
+  storyBank?: {
+    ideas: number;
+    week1Only: number;
+    assigned: number;
+    cached: boolean;
+  };
 }> {
   const { cuso, plan } = context;
-  const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
-  const [industry, production] = await Promise.all([
+  const deadlineAtMs =
+    Date.now() + (context.deadlineMs ?? CMO_MONTH_CALENDAR_DEADLINE_MS);
+  const storyBankAllowed = context.storyBank !== null;
+  const [brandBrainRow, botVersionId] = await Promise.all([
+    getBrandBrain(cuso.projectId),
+    storyBankAllowed && typeof context.storyBank !== "function"
+      ? Promise.resolve()
+          .then(() =>
+            prisma.sokoBot.findUnique({
+              where: { id: cuso.sokoBotId },
+              select: { versionId: true },
+            }),
+          )
+          .then((row) => row?.versionId ?? null)
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const brain = parseBrandBrain(brandBrainRow?.body);
+  const useStoryBank =
+    typeof context.storyBank === "function" ||
+    (storyBankAllowed &&
+      botVersionId !== null &&
+      cmoUsesEditorialCraft(getSokoBotVersion(botVersionId)));
+  const [industry, production, trendFormats, storySources] = await Promise.all([
     readCmoIndustry(cuso.projectId).catch(() => null),
     import("@/services/cmo-production.service"),
+    buildMonthSlotTrendFormats({
+      projectId: cuso.projectId,
+      channels: plan.channels.map((c) => c.channel),
+    }).catch(() => []),
+    useStoryBank
+      ? gatherCmoStoryBankExternalSources(cuso, context.versionId).catch(
+          () => null,
+        )
+      : Promise.resolve(null),
   ]);
-  const praise = await production.cmoPraiseOnly(
-    production.cmoProofPoints(brain),
-  );
   const industryPool = cmoIndustrySeedPool(plan, industry);
-  const slots = cmoPlanMonthSlots({
+  const resolveStoryBankFn =
+    typeof context.storyBank === "function"
+      ? context.storyBank
+      : resolveCmoStoryBank;
+
+  // Estimate slot count before running Pass A in parallel with cmoPraiseOnly;
+  // Pass A does not handle social-proof slots, so it does not wait on praise.
+  const preSlots = cmoPlanMonthSlots({
     plan,
     level: context.level,
     start: context.start,
     seeds: cmoPillarSeeds(plan, industry),
     ...(industryPool.length > 0 ? { industryPool } : {}),
-    proof: praise.points,
+    voice: brain?.voice,
+    ...(trendFormats.length > 0 ? { trendFormats } : {}),
   });
-  if (slots.length === 0)
+  if (preSlots.length === 0)
     return { entries: [], missing: 0, repeats: 0, costUsd: 0 };
+
+  const [praise, storyBankOutcome] = await Promise.all([
+    production.cmoPraiseOnly(production.cmoProofPoints(brain)),
+    useStoryBank && storySources
+      ? resolveStoryBankFn({
+          cuso,
+          versionId: context.versionId,
+          plan,
+          brain,
+          industry,
+          sources: storySources,
+          slotCount: preSlots.length,
+          key: context.key,
+          attempt: context.attempt,
+          deadlineAtMs,
+        }).catch(() => ({ bank: null, costUsd: 0 }))
+      : Promise.resolve({ bank: null, costUsd: 0 }),
+  ]);
+
+  const slots =
+    praise.points.length > 0
+      ? cmoPlanMonthSlots({
+          plan,
+          level: context.level,
+          start: context.start,
+          seeds: cmoPillarSeeds(plan, industry),
+          ...(industryPool.length > 0 ? { industryPool } : {}),
+          proof: praise.points,
+          voice: brain?.voice,
+          ...(trendFormats.length > 0 ? { trendFormats } : {}),
+        })
+      : preSlots;
+
+  const storyBankResult = storyBankOutcome.bank;
+  const storyAssignments = storyBankResult
+    ? assignStoryBankToSlots(
+        slots,
+        storyBankResult.bigIdeas,
+        context.start,
+        plan.calendar,
+        storyBankResult.slotAssignments,
+      )
+    : undefined;
+
+  // Persist the bank and slot assignment map so retries/upgrades preserve exact cooldowns.
+  if (
+    storyBankResult &&
+    typeof context.storyBank !== "function" &&
+    (!storyBankResult.cached || (storyAssignments?.size ?? 0) > 0)
+  ) {
+    const mergedSlotAssignments: Record<string, PersistedSlotAssignment> = {
+      ...storyBankResult.slotAssignments,
+    };
+    for (const [slotId, assigned] of storyAssignments ?? []) {
+      mergedSlotAssignments[slotId] = {
+        ideaId: assigned.idea.id,
+        subAngleIndex: assigned.subAngleIndex,
+      };
+    }
+    await persistCmoStoryBank({
+      cuso,
+      versionId: context.versionId,
+      createdAt: storyBankResult.createdAt,
+      bigIdeas: storyBankResult.bigIdeas,
+      slotAssignments: mergedSlotAssignments,
+    });
+  }
+
   const system = cmoMonthCalendarSystem({
     businessName: cuso.businessName,
     websiteUrl: cuso.websiteUrl,
@@ -749,6 +1022,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     brain,
     proof: praise.points,
     industry: industry?.items.map(cmoIndustryLine) ?? [],
+    hasStoryThemes: (storyAssignments?.size ?? 0) > 0,
   });
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");
   const first = await writeSlots(
@@ -757,8 +1031,9 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     slots,
     () => examples.map((entry) => entry.title),
     "write",
+    { gtmModel: brain?.gtmModel, deadlineAtMs, storyAssignments },
   );
-  let costUsd = praise.costUsd + first.costUsd;
+  let costUsd = praise.costUsd + storyBankOutcome.costUsd + first.costUsd;
   const written = new Map(first.entries.map((entry) => [entry.id, entry]));
   const order = (entries: Iterable<CmoCalendarEntry>) =>
     [...entries].sort(
@@ -774,13 +1049,14 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   let repeats = 0;
   let claimRepeats = false;
   for (let round = 1; round <= REPAIR_ROUNDS; round++) {
+    if (Date.now() >= deadlineAtMs) break;
     const month = [...examples, ...order(written.values())];
     const found = await cmoMonthRepeats(month);
     costUsd += found.costUsd;
     const rawAgain = slots.filter((slot) => found.ids.has(slot.id));
     repeats = rawAgain.length;
     claimRepeats = rawAgain.length > 0 && found.spent.length > 0;
-    if (rawAgain.length === 0) break;
+    if (rawAgain.length === 0 || Date.now() >= deadlineAtMs) break;
     const kept = month.filter((entry) => !found.ids.has(entry.id));
     const repairDistributor =
       industryPool.length > 0
@@ -800,7 +1076,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       if (!fresh) return slot;
       tried.add(fresh.id);
       spentSeedIdsBySlot.set(slot.id, tried);
-      return { ...slot, seed: fresh.seed };
+      return { ...slot, seed: fresh.seed, seedId: fresh.id };
     });
     const rewrite = await writeSlots(
       context,
@@ -808,20 +1084,24 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       again,
       (chunk) => pillarTitles(kept, chunk),
       `repair${round}`,
-      (chunk) => {
-        const pillars = new Set(chunk.map((slot) => slot.pillar));
-        return {
-          repeated: found.repeated,
-          spent: found.spent
-            .filter((point) => !point.pillar || pillars.has(point.pillar))
-            .map((point) => point.claim),
-        };
+      {
+        gtmModel: brain?.gtmModel,
+        deadlineAtMs,
+        repair: (chunk) => {
+          const pillars = new Set(chunk.map((slot) => slot.pillar));
+          return {
+            repeated: found.repeated,
+            spent: found.spent
+              .filter((point) => !point.pillar || pillars.has(point.pillar))
+              .map((point) => point.claim),
+          };
+        },
       },
     ).catch(() => ({ entries: [], costUsd: 0 }));
     costUsd += rewrite.costUsd;
     for (const entry of rewrite.entries) written.set(entry.id, entry);
   }
-  if (repeats > 0 && claimRepeats) {
+  if (repeats > 0 && claimRepeats && Date.now() < deadlineAtMs) {
     const month = [...examples, ...order(written.values())];
     const spreadFacts = [
       ...cmoPointFacts(brain, praise.points),
@@ -844,11 +1124,16 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       for (const [id, moved] of spread.pieces) {
         const current = written.get(id);
         if (!current) continue;
+        const movedIds = extractCmoResearchIds(moved.brief);
+        const mergedSourceIds = [
+          ...new Set([...(current.sourceIds ?? []), ...movedIds]),
+        ].slice(0, 6);
         written.set(id, {
           ...current,
-          title: moved.title,
-          brief: moved.brief,
-          claim: moved.claim,
+          title: clean(stripCmoInternalIds(moved.title), 120),
+          brief: clean(stripCmoInternalIds(moved.brief), 1_200),
+          claim: clean(stripCmoInternalIds(moved.claim), 300),
+          ...(mergedSourceIds.length > 0 ? { sourceIds: mergedSourceIds } : {}),
         });
       }
     }
@@ -858,6 +1143,17 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     missing: slots.length - written.size,
     repeats,
     costUsd,
+    ...(storyBankResult
+      ? {
+          storyBank: {
+            ideas: storyBankResult.bigIdeas.length,
+            week1Only: storyBankResult.bigIdeas.filter((i) => i.week1Only)
+              .length,
+            assigned: storyAssignments?.size ?? 0,
+            cached: storyBankResult.cached,
+          },
+        }
+      : {}),
   };
 }
 
@@ -1110,7 +1406,8 @@ async function saveWrite(input: {
         where: { id: input.versionId },
         data: { plan: jsonInput(plan) },
       });
-      const today = input.now.toISOString().slice(0, 10);
+      const timeZone = await planTimeZone(input.cuso.projectId, tx);
+      const today = toLocalDateKey(input.now, timeZone);
       await planMarketingStrategyPosts(tx, {
         version: { id: input.versionId, projectId: input.cuso.projectId },
         workspaceId: input.cuso.workspaceId,
@@ -1150,6 +1447,7 @@ export async function runCmoMonthCalendar(
       plan,
       level,
       start,
+      attempt: writer.attempts,
       key: `cmo-month-calendar:${versionId}:${level}:${writer.attempts}`,
     });
     const whole = result.missing === 0;
@@ -1188,6 +1486,7 @@ export async function runCmoMonthCalendar(
         written: result.entries.length,
         missing: result.missing,
         repeats: result.repeats,
+        ...(result.storyBank ? { storyBank: result.storyBank } : {}),
         planned,
         floor,
         problems,

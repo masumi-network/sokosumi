@@ -27,7 +27,7 @@ export function cmoMarksPoints(versionId: string | null | undefined): boolean {
 }
 
 /** Offer pieces a week on each network the funnel's action stage names. */
-export const CMO_OFFER_PIECES_PER_WEEK = 2;
+export const CMO_OFFER_PIECES_PER_WEEK = 1;
 
 /** Networks whose post carries its link in the first comment. */
 const LINK_IN_COMMENT = new Set(["x", "linkedin", "facebook"]);
@@ -179,7 +179,7 @@ export function cmoOfferLinkProblem(
 
 /** How often one point may lead pieces on one network in the month. */
 export function cmoPointCap(networkPieces: number): number {
-  return Math.max(2, Math.ceil(networkPieces / 16));
+  return Math.min(3, Math.max(2, Math.ceil(networkPieces / 24)));
 }
 
 function key(text: string): string {

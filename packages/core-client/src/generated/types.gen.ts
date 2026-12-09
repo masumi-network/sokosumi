@@ -289,11 +289,31 @@ export type AdminAgentListItem = {
     hasOverride: boolean;
     displayName: string;
     displayImage: string | null;
+    type: AgentEntryType;
+    paymentType: PaymentType;
     status: AgentStatus;
     isShown: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
+
+export const AgentEntryType = {
+    STANDARD: 'STANDARD',
+    OPEN_API: 'OPEN_API',
+    X402: 'X402',
+    UNKNOWN: 'UNKNOWN'
+} as const;
+
+export type AgentEntryType = typeof AgentEntryType[keyof typeof AgentEntryType];
+
+export const PaymentType = {
+    WEB3_CARDANO_V1: 'WEB3_CARDANO_V1',
+    WEB3_CARDANO_V2: 'WEB3_CARDANO_V2',
+    NONE: 'NONE',
+    UNKNOWN: 'UNKNOWN'
+} as const;
+
+export type PaymentType = typeof PaymentType[keyof typeof PaymentType];
 
 export const AgentStatus = {
     ONLINE: 'ONLINE',
@@ -356,24 +376,6 @@ export type AdminAgentRegistry = {
     createdAt: Date;
     updatedAt: Date;
 };
-
-export const AgentEntryType = {
-    STANDARD: 'STANDARD',
-    OPEN_API: 'OPEN_API',
-    X402: 'X402',
-    UNKNOWN: 'UNKNOWN'
-} as const;
-
-export type AgentEntryType = typeof AgentEntryType[keyof typeof AgentEntryType];
-
-export const PaymentType = {
-    WEB3_CARDANO_V1: 'WEB3_CARDANO_V1',
-    WEB3_CARDANO_V2: 'WEB3_CARDANO_V2',
-    NONE: 'NONE',
-    UNKNOWN: 'UNKNOWN'
-} as const;
-
-export type PaymentType = typeof PaymentType[keyof typeof PaymentType];
 
 export type AdminAgentMetadataOverride = {
     name: string | null;
@@ -3652,7 +3654,7 @@ export type X402JobHire = {
      */
     quotedCredits: number;
     /**
-     * The credits this hire charged. 0 where no credits apply.
+     * The credits this hire charged. 0 where no credits apply. On a repeat: 0 once the charge was refunded.
      */
     chargedCredits: number;
     /**
@@ -10535,6 +10537,9 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -10733,6 +10738,9 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                trendFormat?: string;
+                sourceIds?: Array<string>;
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
@@ -11013,6 +11021,9 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -11211,6 +11222,9 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                trendFormat?: string;
+                sourceIds?: Array<string>;
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
@@ -16648,6 +16662,9 @@ export type CmoPlan = {
         taskId?: string;
         campaignId?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+        trendFormat?: string;
+        sourceIds?: Array<string>;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
@@ -16846,6 +16863,9 @@ export type CmoPlan = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -24237,7 +24257,7 @@ export type DeleteAdminSokoBotErrors = {
         };
     };
     /**
-     * Conflict
+     * Conflict, or Cuso is managed by CMO
      */
     409: {
         error: string;
@@ -25224,7 +25244,7 @@ export type SetAdminSokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or Cuso is managed by CMO
      */
     409: {
         error: string;
@@ -32798,7 +32818,7 @@ export type PostAgentsByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;
@@ -125859,7 +125879,7 @@ export type PostTasksByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;

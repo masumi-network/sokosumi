@@ -432,13 +432,26 @@ export async function approveMarketingStrategy(
       select: { id: true, plan: true },
     });
     const now = new Date();
-    const today = now.toISOString().slice(0, 10);
+    const timeZone = await planTimeZone(input.projectId, tx);
+    const today = toLocalDateKey(now, timeZone);
     const entries = (parseMarketingPlan(version.plan)?.calendar ?? []).filter(
       (entry) =>
         entry.date >= today &&
         entry.status !== "published" &&
         entry.status !== "skipped",
     );
+    const publishedSince = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+    const alreadyPublished = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        status: { in: ["PUBLISHED", "PUBLISHING"] },
+        OR: [
+          { scheduledAt: { gte: publishedSince } },
+          { publishedAt: { gte: publishedSince } },
+        ],
+      },
+      select: { id: true, provider: true, scheduledAt: true, planning: true },
+    });
     if (replaced) {
       await carryOverMadePieces(tx, {
         from: replaced,
@@ -468,6 +481,7 @@ export async function approveMarketingStrategy(
       version,
       workspaceId: input.workspaceId,
       entries,
+      alreadyPublished,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
@@ -893,6 +907,41 @@ function mergeDerivedAndExplicitCopy(
   };
 }
 
+export interface PublishedPostRef {
+  id: string;
+  provider: string;
+  scheduledAt: Date | null;
+  planning: unknown;
+}
+
+function isAlreadyPublishedDraft(
+  draftPlanning: SocialPostPlanning,
+  provider: string,
+  entryDate: string,
+  timeZone: string,
+  alreadyPublished: readonly PublishedPostRef[],
+): boolean {
+  for (const post of alreadyPublished) {
+    if (post.provider !== provider) continue;
+    const postPlanning = parseSocialPostPlanning(post.planning);
+    if (!postPlanning) continue;
+    const sameSlot =
+      postPlanning.id === draftPlanning.id ||
+      (Boolean(draftPlanning.videoOf) &&
+        postPlanning.videoOf === draftPlanning.videoOf &&
+        postPlanning.format === draftPlanning.format);
+    if (!sameSlot) continue;
+    if (
+      sameTitle(postPlanning.title, draftPlanning.title) ||
+      (post.scheduledAt !== null &&
+        toLocalDateKey(post.scheduledAt, timeZone) === entryDate)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Writes calendar entries on live social networks as the version's Social
  * posts: a new entry (or one whose post was canceled) becomes a draft with
@@ -910,6 +959,12 @@ export async function planMarketingStrategyPosts(
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
+    /**
+     * Posts already PUBLISHED or PUBLISHING on this project across prior
+     * strategy versions, so approving a revised plan skips re-drafting them
+     * per post without dropping still-scheduled sibling video copies.
+     */
+    alreadyPublished?: readonly PublishedPostRef[];
     /**
      * Expected post revisions captured when production read the approved month
      * (keyed by post id or calendar entry id). Checked atomically before and
@@ -1725,6 +1780,18 @@ export async function planMarketingStrategyPosts(
         isDerivedCopy && post?.status === "CANCELED"
           ? { ...draftPlanningBase, id: entry.id }
           : draftPlanningBase;
+      if (
+        input.alreadyPublished?.length &&
+        isAlreadyPublishedDraft(
+          draftPlanning,
+          provider,
+          entry.date,
+          timeZone,
+          input.alreadyPublished,
+        )
+      ) {
+        continue;
+      }
       drafts.push({
         projectId: version.projectId,
         workspaceId: input.workspaceId,

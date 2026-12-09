@@ -457,11 +457,6 @@ src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|3
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|4
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|5
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|6
-src/app/(app)/chat/components/rooms-client.tsx#RoomView/handleToggleReaction/<callback>/<callback>|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView/handleToggleReaction/<callback>|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|2
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|3
 src/app/(app)/chat/components/rooms-client.tsx#RoomView|query|useQuery|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt/dismiss|storage|setItem|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt|query|useQuery|1
@@ -479,8 +474,12 @@ src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#readStoredStreamPare
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#useCoworkerDirectRoomStream|map|Map|1
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#writeStoredStreamParentMessageId|storage|removeItem|1
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#writeStoredStreamParentMessageId|storage|setItem|1
+src/app/(app)/chat/hooks/use-room-classic-outbound.ts#createQueueRefs|map|Map|1
 src/app/(app)/chat/hooks/use-room-message-mutations.ts#useRoomMessageMutations/<callback>|map|Map|1
 src/app/(app)/chat/hooks/use-room-message-mutations.ts#useRoomMessageMutations/<callback>|map|Map|2
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/<callback>|map|Map|1
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/handleToggleReaction/<callback>|map|Map|1
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/handleToggleReaction|map|Map|1
 src/app/(app)/chat/hooks/use-room-notification-deep-link.ts#useRoomNotificationDeepLink|map|Map|1
 src/app/(app)/chat/hooks/use-room-read-receipts.ts#useRoomReadReceipts/<callback>/<callback>|map|Map|1
 src/app/(app)/chat/hooks/use-room-read-receipts.ts#useRoomReadReceipts/<callback>|map|Map|1

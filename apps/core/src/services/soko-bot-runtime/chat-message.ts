@@ -2,6 +2,7 @@ import {
   type ChatResultReference,
   SOKO_BOT_SEND_MESSAGE_MAX_WAIT_SECONDS,
 } from "@sokosumi/soko-bot";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -673,12 +674,7 @@ async function recordReply(
       data: { result: persistedToolResult({ ...base, ...extra }) },
     });
   } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "P2025"
-    ) {
+    if (isPrismaRecordNotFoundError(error)) {
       return;
     }
     throw error;

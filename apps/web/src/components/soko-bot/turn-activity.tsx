@@ -24,9 +24,6 @@ interface TurnActivityProps {
   decisions?: SokoBotPendingDecision[];
   /** Admin-only capability calls; omitted on the user surface. */
   toolCalls?: SokoBotToolCall[];
-  /** Renders accept/reject controls for a pending decision (user surface). */
-  renderDecisionActions?: (decision: SokoBotPendingDecision) => ReactNode;
-  className?: string;
 }
 
 /**
@@ -62,8 +59,6 @@ export async function TurnActivity({
   delegations = [],
   decisions = [],
   toolCalls,
-  renderDecisionActions,
-  className,
 }: TurnActivityProps) {
   const [t, format] = await Promise.all([
     getTranslations("Components.SokoBot.Activity"),
@@ -81,15 +76,11 @@ export async function TurnActivity({
     (toolCalls?.length ?? 0) === 0;
 
   if (isEmpty) {
-    return (
-      <p className={cn("text-muted-foreground text-sm", className)}>
-        {t("empty")}
-      </p>
-    );
+    return <p className="text-muted-foreground text-sm">{t("empty")}</p>;
   }
 
   return (
-    <div className={cn("space-y-4", className)}>
+    <div className="space-y-4">
       {notableEvents.length > 0 ? (
         <div className="space-y-2">
           <SectionLabel>
@@ -237,9 +228,6 @@ export async function TurnActivity({
                   status={decision.status}
                   resultingEntityId={decision.resultingEntityId}
                 />
-                {decision.status === "PENDING" && renderDecisionActions
-                  ? renderDecisionActions(decision)
-                  : null}
               </li>
             ))}
           </ul>

@@ -9,11 +9,7 @@ import { SeoActions } from "./seo-actions";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { selectedBriefPages } from "./seo-brief-model";
-import {
-  SeoBriefControl,
-  SeoBriefDetails,
-  SeoBriefSummary,
-} from "./seo-brief-summary";
+import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoSiteHealthTab } from "./seo-site-health-tab";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -79,7 +75,7 @@ it("shares only selected page IDs and their saved revision after the reader sees
   const saved = model(fixture);
   const { container, rerender } = render(
     <form>
-      <SeoBriefSummary model={saved} edit={() => {}} />
+      <SeoBriefDetails model={saved} />
     </form>,
     { wrapper },
   );
@@ -106,7 +102,7 @@ it("shares only selected page IDs and their saved revision after the reader sees
   const changed = { ...fixture, revision: 4 };
   rerender(
     <form>
-      <SeoBriefSummary model={model(changed)} edit={() => {}} />
+      <SeoBriefDetails model={model(changed)} />
     </form>,
   );
   expect(screen.getByRole("checkbox")).not.toBeChecked();
@@ -447,14 +443,18 @@ type BriefRead = { data?: SeoAuditBrief; error?: boolean; retrying?: boolean };
 const showBriefLine = (brief: BriefRead) => {
   const reload = vi.fn();
   const edit = vi.fn();
-  const component = (read: BriefRead) => (
-    <SeoBriefSummary
-      model={
-        { data, brief: { ...read, reload } } as unknown as SeoWorkspaceModel
-      }
-      edit={edit}
-    />
-  );
+  const component = (read: BriefRead) => {
+    const lineModel = {
+      data,
+      brief: { ...read, reload },
+    } as unknown as SeoWorkspaceModel;
+    return (
+      <>
+        <SeoBriefControl model={lineModel} edit={edit} />
+        <SeoBriefDetails model={lineModel} />
+      </>
+    );
+  };
   const { rerender } = render(component(brief), { wrapper });
   return {
     reload,
@@ -505,7 +505,6 @@ it("offers Add brief only once a read says there is none", async () => {
     },
     error: false,
   });
-  expect(screen.getByText(messages.App.Seo.brief.empty)).toBeVisible();
   expect(screen.queryByRole("status")).toBeNull();
   await userEvent.click(
     screen.getByRole("button", { name: messages.App.Seo.brief.add }),

@@ -36,7 +36,7 @@ export function classifyLedger(
   let applied = 0;
   let rolledBackForeign = 0;
   let corrupt = false;
-  let unfinished = false;
+  const unfinished: { name: string; checksum: string }[] = [];
   let mismatch = false;
   for (const row of rows) {
     if (
@@ -54,16 +54,22 @@ export function classifyLedger(
     if (row.rolledBack !== null) {
       if (checksums.get(row.name) !== row.checksum) rolledBackForeign++;
     } else if (row.finished === null) {
-      unfinished = true;
+      unfinished.push({ name: row.name, checksum: row.checksum });
     } else {
       const expected = migrations[applied++];
       if (expected?.name !== row.name || expected.checksum !== row.checksum)
         mismatch = true;
     }
   }
-  const result = { digest: digest(JSON.stringify(rows)), rolledBackForeign };
+  const result = {
+    digest: digest(JSON.stringify(rows)),
+    rolledBackForeign,
+    prefixMatches: !mismatch,
+    applied,
+    unfinished,
+  };
   if (corrupt) return { ...result, state: "L-CORRUPT" } as const;
-  if (unfinished) return { ...result, state: "L-UNFINISHED" } as const;
+  if (unfinished.length) return { ...result, state: "L-UNFINISHED" } as const;
   if (mismatch) return { ...result, state: "L-MISMATCH" } as const;
   if (!applied) return { ...result, state: "L-EMPTY" } as const;
   return {
@@ -72,7 +78,14 @@ export function classifyLedger(
   } as const;
 }
 
-const bad = { state: "L-BAD", digest: null, rolledBackForeign: 0 } as const;
+const bad = {
+  state: "L-BAD",
+  digest: null,
+  rolledBackForeign: 0,
+  prefixMatches: false,
+  applied: 0,
+  unfinished: [],
+} as const;
 
 // A refusal rolls back to its own savepoint and leaves the caller's transaction usable. Only a bound, readable ledger has a digest.
 export async function inspectLedger(
@@ -80,6 +93,7 @@ export async function inspectLedger(
   record: Placement,
   role: Role,
   migrations: History,
+  options: { allowUnbound?: true } = {},
 ) {
   try {
     await db.query("SAVEPOINT ledger_read");
@@ -88,14 +102,38 @@ export async function inspectLedger(
       await requirePlacementSession(db);
       if (
         !record.bindings.namespaces?.[role] ||
-        !record.splitLedgerOids?.[role]
+        (!record.splitLedgerOids?.[role] && !options.allowUnbound)
       )
         throw new RehearsalError("A bound ledger is required.");
       await lockSchemas(db, record.bindings.namespaces, [role]);
       const name = "_prisma_migrations";
+      if (!record.splitLedgerOids?.[role] && options.allowUnbound) {
+        const {
+          rows: [found],
+        } = await db.query(
+          `SELECT pg_catalog.current_setting('client_encoding') AS encoding,
+            EXISTS(SELECT FROM pg_catalog.pg_class WHERE relnamespace OPERATOR(pg_catalog.=) $1::pg_catalog.oid
+              AND relname OPERATOR(pg_catalog.=) '_prisma_migrations') AS present`,
+          [record.bindings.namespaces[role]],
+        );
+        if (found.encoding !== "UTF8")
+          throw new RehearsalError("UTF8 is required.");
+        if (!found.present) {
+          await db.query("RELEASE SAVEPOINT ledger_read");
+          return {
+            ...classifyLedger([], migrations),
+            state: "L-ABSENT",
+          } as const;
+        }
+        if (record.checkpoint?.role !== role)
+          throw new RehearsalError("An open role checkpoint is required.");
+      }
       const relations = await inventory(db, [{ schema: role, name }]);
       const [locked] = await lockRelations(db, relations, "ACCESS SHARE");
-      if (locked.oid !== record.splitLedgerOids[role])
+      if (
+        record.splitLedgerOids?.[role] &&
+        locked.oid !== record.splitLedgerOids[role]
+      )
         throw new RehearsalError("The recorded ledger is required.");
       const columns = await db.query(
         `SELECT FROM pg_catalog.pg_attribute

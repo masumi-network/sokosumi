@@ -127,7 +127,7 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
 const MAX_EMOJI_LINES = 2;
 const EMOJI_START = /^\s*\p{Extended_Pictographic}/u;
 /** Consecutive one-sentence paragraphs before a post reads as broetry. */
-const MIN_BROETRY_PARAGRAPHS = 4;
+const MIN_BROETRY_PARAGRAPHS = 6;
 const BROETRY_LINE_CHARS = 90;
 const HASHTAG_ONLY_LINE = /^(?:#[\p{L}\p{N}_]+\s*)+$/u;
 
@@ -139,7 +139,7 @@ function isSingleShortSentence(paragraph: string): boolean {
   );
 }
 
-/** Four or more consecutive short one-sentence paragraphs read as broetry. */
+/** Six or more consecutive short one-sentence paragraphs read as broetry. */
 function isBroetry(text: string): boolean {
   const paragraphs = text
     .split(/\n\s*\n/)

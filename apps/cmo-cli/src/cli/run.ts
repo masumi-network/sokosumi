@@ -1,5 +1,6 @@
 import { render } from "ink";
 import { createElement } from "react";
+import { openExternalUrl } from "../auth/oauth.js";
 import type { CmoConfigStoreOptions } from "../auth/store.js";
 import { CmoHarness, formatHelpText } from "../harness/engine.js";
 import { formatCusoList } from "../harness/format.js";
@@ -38,6 +39,7 @@ interface ParsedArgs {
   interval?: string;
   status: boolean;
   noOpen: boolean;
+  noWizard: boolean;
   json: boolean;
   help: boolean;
   version: boolean;
@@ -50,6 +52,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   const out: ParsedArgs = {
     status: false,
     noOpen: false,
+    noWizard: false,
     json: false,
     help: false,
     version: false,
@@ -68,6 +71,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       out.status = true;
     } else if (arg === "--no-open") {
       out.noOpen = true;
+    } else if (arg === "--no-wizard") {
+      out.noWizard = true;
     } else if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
       out.prompt = argv[++i];
     } else if (arg === "--mcp-url" && argv[i + 1]) {
@@ -112,6 +117,9 @@ function cliUsage(): string {
     "  cmo projects | cusos             List your CMO.XYZ brands",
     "  cmo use <number|projectId>       Switch active CMO.XYZ brand",
     "  cmo plans [--interval year]      View CMO.XYZ pricing plans",
+    "  cmo connect [provider]           Connect a social channel (x, linkedin, instagram, facebook, youtube, tiktok)",
+    "  cmo approve [strategyId]         Approve the current marketing strategy draft",
+    "  cmo subscribe [tier] [interval]  Open Polar checkout to subscribe or upgrade your plan",
     "  cmo seo | trends | competitors   Read weekly SEO, trend breakouts, or competitor intel",
     "  cmo drafts | history             Read drafts awaiting review or recent Cuso chat history",
     "  cmo tools                        List all live MCP tools on CMO.XYZ MCP",
@@ -124,6 +132,7 @@ function cliUsage(): string {
     "  --selfie <path>       Owner photo (JPEG/PNG/WebP, <3MB) for talking videos",
     "  --status              Print onboarding progress and exit (`cmo init --status`)",
     "  --no-open             Print browser URLs instead of opening automatically",
+    "  --no-wizard           Skip automatic onboarding wizard when launching `cmo`",
     "  --project <id>        Target a specific CMO.XYZ project ID",
     "  --token <token>       Authenticate with a bearer token (or set CMO_TOKEN)",
     "  --mcp-url <url>       Override MCP server URL (default: https://api.sokosumi.com/mcp/cmo)",
@@ -199,6 +208,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         createElement(CmoTuiApp, {
           harness,
           cwd,
+          autoWizard: !parsed.noWizard,
           openUrl: options.openUrl,
           noOpen: parsed.noOpen,
         }),
@@ -360,6 +370,9 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       drafts: "/posts",
       channels: "/channels",
       accounts: "/channels",
+      connect: "/connect",
+      approve: "/approve",
+      subscribe: "/subscribe",
       billing: "/billing",
       seo: "/seo",
       competitors: "/competitors",
@@ -380,6 +393,9 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
           ? `${slashMap[subLower]} ${rest.join(" ")}`
           : slashMap[subLower]!;
       const result = await harness.executeInput(cmdLine, {
+        openUrl: parsed.noOpen
+          ? undefined
+          : (options.openUrl ?? openExternalUrl),
         onStatus: (msg) => {
           if (!parsed.json) io.stderr(`[cmo] ${msg}`);
         },

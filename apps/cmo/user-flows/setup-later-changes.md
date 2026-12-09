@@ -18,6 +18,7 @@
 - On Strategy, taps "Ask the marketing council" (or picks the marketing council suggestion in Chat) to open Chat prefilled to stress-test the strategy across competing Marketing Council advisor viewpoints (`cmo-v30` loads only the relevant subset from 12 advisors) before changing anything.
 - On Results, taps "Ask Cuso what worked" to review performance, missing measurements, and what to expand or drop next.
 - Asks Cuso in chat for a change to the month.
+- Asks Cuso in chat to cancel posts that have not gone out yet, for example before starting a new strategy.
 
 **They expect**
 
@@ -26,4 +27,5 @@
 - One sign-in per Connect press; a second press while it starts does nothing, and an earlier unfinished try never blocks the next.
 - Money changes are confirmed before they happen.
 - Start over says exactly what ends and what stays.
+- Asked in chat to cancel unsent posts, Cuso cancels them in that turn and names what he cancelled; published posts stay live. Any member of the business may ask; approving a strategy and money stay with owners and admins. The chat is the only place to ask Cuso, so he never sends anyone to another chat.
 - A clear zero-spend mid-month change asked in chat applies right away to affected upcoming unsent posts without publishing anything, comes back with Cuso's revertible update card (1-click Undo restores both the previous strategy version and moved or rewritten posts), and his chat reply summarizes what changed (what updated vs stayed untouched, and anything waiting on them) in their words, never his tools, saves or checks (`cmo-v29` and later, including `cmo-v30` live default; on earlier versions his reply adds only what the card leaves out). Any change that adds or increases paid ad spend, adds a paid ad channel, campaign, or entry, writes a brand-new monthly strategy, or comes from an exploratory/proposal-only chat waits for explicit owner approval.

@@ -8,9 +8,7 @@
     "src/routes/health/ready.postgres.test.ts",
     "src/clients/masumi-payment-admission.postgres.test.ts",
     "src/helpers/__tests__/drop-task-event-debit.postgres.test.ts",
-    "src/helpers/__tests__/history-reads-link-migration.postgres.test.ts",
     "src/helpers/__tests__/history-task-amount-link.postgres.test.ts",
-    "src/helpers/__tests__/task-event-charge-backfill.races.postgres.test.ts",
     "src/helpers/admin-seo-billing.postgres.test.ts",
     "src/helpers/data-table-layout.postgres.test.ts",
     "src/helpers/job-spend.postgres.test.ts",
@@ -170,6 +168,7 @@
     "src/services/task-x402-payment-spend.postgres.test.ts",
     "src/services/x402-job-guards.postgres.test.ts",
     "src/services/x402-job-payer.postgres.test.ts",
+    "src/services/x402-job-settlement.postgres.test.ts",
     "src/services/x402-job.postgres.test.ts"
   ]
 }

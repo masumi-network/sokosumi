@@ -1,4 +1,8 @@
-import type { MarketingStrategy, SokoBotTurnStatus } from "@sokosumi/database";
+import type {
+  MarketingStrategy,
+  SocialPostStatus,
+  SokoBotTurnStatus,
+} from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
@@ -152,6 +156,8 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 /** A Social post of the approved version: its entry and its media files. */
 export type CmoPiece = CmoCalendarEntry & {
   media: readonly string[];
+  /** Raw SocialPost status when backed by a Social post row. */
+  socialPostStatus?: SocialPostStatus;
   videoSettings?: CmoVideoSettings;
 };
 
@@ -200,6 +206,9 @@ export function cmoPieceReady(
   return (
     !connected.has(piece.channel) ||
     piece.status === "scheduled" ||
+    piece.socialPostStatus === "NEEDS_APPROVAL" ||
+    piece.socialPostStatus === "FAILED" ||
+    piece.socialPostStatus === "MISSED" ||
     isCmoOwnerConfirmedChannel(piece.channel)
   );
 }
@@ -274,6 +283,7 @@ export function cmoProductionPieces(
   return [
     ...posts.map((post) => ({
       ...post.entry,
+      ...(post.status ? { socialPostStatus: post.status } : {}),
       ...(videoSettings ? { videoSettings } : {}),
       media: post.media.map((file) => file.pathname),
     })),
@@ -525,6 +535,8 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     `${piece.channel}/${piece.format}`,
     piece.approach ?? "no approach",
     piece.stage ? `stage: ${piece.stage}` : "",
+    piece.angle ? `angle: ${piece.angle}` : "",
+    piece.trendFormat ? `trend format: ${piece.trendFormat}` : "",
     piece.pillar ?? "",
     piece.campaignId ? `campaign ${piece.campaignId}` : "",
     `"${piece.title}"`,
@@ -532,6 +544,7 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     piece.brief
       ? `brief: ${piece.brief}`
       : "(no brief: write it from its title, approach and pillar)",
+    piece.sourceIds?.length ? `research: ${piece.sourceIds.join(", ")}` : "",
     piece.why ? `why: ${piece.why}` : "",
     piece.story ? `story: ${piece.story}` : "",
     piece.claim ? `claim: ${piece.claim}` : "",
@@ -782,11 +795,13 @@ async function cmoBotVersionFlags(sokoBotId: string) {
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  const { skills } = getSokoBotVersion(bot?.versionId);
+  const versionId = bot?.versionId ?? null;
+  const { skills } = getSokoBotVersion(versionId);
   return {
+    versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
-    picksPictures: cmoPicksPictures(bot?.versionId),
+    picksPictures: cmoPicksPictures(versionId),
   };
 }
 
@@ -910,6 +925,9 @@ export function cmoPieceNeedsProductionRun(
     !cmoPieceNeedsMedia(piece) &&
     context.connected.has(piece.channel) &&
     piece.status !== "scheduled" &&
+    piece.socialPostStatus !== "NEEDS_APPROVAL" &&
+    piece.socialPostStatus !== "FAILED" &&
+    piece.socialPostStatus !== "MISSED" &&
     !isCmoOwnerConfirmedChannel(piece.channel)
   ) {
     return true;
@@ -1575,16 +1593,19 @@ export async function advanceCmoProduction(
     });
   }
   if (!strategy || !approvedAt || working) return current;
-  let scopedRunPending = scopedPending;
-  if (options.onlyIfPending || scopeIds) {
+  const filterPendingForRun = async () => {
     const schedulesEveryPost = (await loadVersionFlags()).coreWrites;
-    scopedRunPending = scopedPending.filter((piece) =>
+    return scopedPending.filter((piece) =>
       cmoPieceNeedsProductionRun(piece, {
         connected,
         failedMedia,
         schedulesEveryPost,
       }),
     );
+  };
+  let scopedRunPending = scopedPending;
+  if (options.onlyIfPending || scopeIds) {
+    scopedRunPending = await filterPendingForRun();
     if (scopedRunPending.length === 0) return current;
   }
   const turnSnapshot: CmoProductionTurnSnapshot | undefined =
@@ -1612,9 +1633,11 @@ export async function advanceCmoProduction(
             readCmoIndustry(cuso.projectId).catch(() => null),
           ])
         : [null, null];
+    const reviewVersionId = (await loadVersionFlags()).versionId;
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
+      versionId: reviewVersionId,
       businessName: cuso.businessName,
       version,
       strategy,
@@ -1644,6 +1667,10 @@ export async function advanceCmoProduction(
   }
   if (current.state !== "starting" && current.state !== "blocked")
     return current;
+  if (!options.onlyIfPending && !scopeIds) {
+    scopedRunPending = await filterPendingForRun();
+  }
+  if (scopedRunPending.length === 0) return current;
   const attempt = runs.length + 1;
   const runId = `${approvalRunPrefix(cuso.sokoBotId, approvedAt)}${attempt}:`;
   // A run's end and the sync both move production on. NMKR's test copy,

@@ -144,6 +144,8 @@ export function mapAdminAgentListItem(
     hasOverride: agent.metadataOverride !== null,
     displayName: getAgentName(agent),
     displayImage: getAgentImage(agent),
+    type: agent.type,
+    paymentType: agent.paymentType,
     status: agent.status,
     isShown: agent.isShown,
     createdAt: agent.createdAt,

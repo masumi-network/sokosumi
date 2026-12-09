@@ -1,6 +1,6 @@
 import { ProjectImageInitialTurn } from "@sokosumi/database";
-
 import { conflict, notFound } from "@/helpers/error";
+import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import {
   requireProjectAccess,
@@ -143,7 +143,7 @@ export async function registerCreatedSession(options: {
       select: sessionSelect,
     });
   } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
+    if (!isPrismaUniqueViolation(error)) throw error;
     // Two retries of one intent raced, or the same eve session was recorded
     // twice. Either way the winner's row is the conversation; this caller
     // reads it and takes whatever is left to do, which is usually nothing.
@@ -443,15 +443,6 @@ function currentOrNone(
   value: ProjectImageInitialTurn | null,
 ): ProjectImageInitialTurn {
   return value ?? ProjectImageInitialTurn.NONE;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "P2002"
-  );
 }
 
 async function touchSession(sessionId: string): Promise<SessionView> {

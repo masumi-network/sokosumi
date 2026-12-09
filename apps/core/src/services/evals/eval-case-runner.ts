@@ -84,6 +84,7 @@ import {
   reportHeadlineChecks,
 } from "./eval-cmo-report-headline";
 import { startCusoRhythmTurn } from "./eval-cmo-rhythm";
+import { startCusoRoomMention } from "./eval-cmo-room-mention";
 import {
   commentChecks,
   pollCmoCase,
@@ -390,16 +391,22 @@ async function startScenario(
         ? await startFollowUp(scenario.trigger, lane, clientTurnId)
         : scenario.cusoRhythm
           ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
-          : (
-              await sokoBotControlPlane.startTurn({
-                network: "mainnet",
-                userId: lane.userId,
-                workspaceId: lane.workspaceId,
-                sokoBotId,
-                clientTurnId,
-                message: scenario.prompt,
+          : scenario.askedInRoomBy
+            ? await startCusoRoomMention(lane, {
+                asker: scenario.askedInRoomBy,
+                content: scenario.prompt,
+                clientMessageId: clientTurnId,
               })
-            ).turnId
+            : (
+                await sokoBotControlPlane.startTurn({
+                  network: "mainnet",
+                  userId: lane.userId,
+                  workspaceId: lane.workspaceId,
+                  sokoBotId,
+                  clientTurnId,
+                  message: scenario.prompt,
+                })
+              ).turnId
       : await startLabScenarioTurn(
           scenario,
           {

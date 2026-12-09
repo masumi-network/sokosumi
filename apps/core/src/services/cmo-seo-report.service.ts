@@ -83,6 +83,7 @@ export async function startCmoSeoReport(cuso: Cuso, now: Date): Promise<void> {
         audit.observedAt.toISOString().slice(0, 10),
       ),
       route: CMO_SEO_REPORT_ROUTE,
+      personStarted: false,
     });
   } catch (error) {
     if (isPrismaUniqueViolation(error)) return;

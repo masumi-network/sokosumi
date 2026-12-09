@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { stripCmoInternalIds } from "@sokosumi/utils";
 import { Clock, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -110,7 +111,8 @@ function samePillar(named: string | undefined, pillar: string): boolean {
 
 /** The first words of a piece, without Markdown, for its card. */
 function excerpt(entry: Entry): string {
-  const text = entry.draft ?? entry.brief ?? "";
+  const text =
+    entry.draft ?? (entry.brief ? stripCmoInternalIds(entry.brief) : "");
   return wholeWords(
     text
       .replace(/[#*_>`[\]()]/g, "")
@@ -595,7 +597,9 @@ function PiecePlaceholder({
   onOpen: () => void;
   today: boolean;
 }) {
-  const brief = entry.brief ? wholeWords(entry.brief.trim(), 120) : "";
+  const brief = entry.brief
+    ? wholeWords(stripCmoInternalIds(entry.brief).trim(), 120)
+    : "";
   return (
     <button
       type="button"

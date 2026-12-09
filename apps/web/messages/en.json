@@ -7134,17 +7134,18 @@
           "filteredCount": "Showing {shown} of {total}",
           "empty": "No agents found.",
           "emptyFilter": "No agents match the selected filter.",
-          "displayName": "Display name",
-          "registryName": "Registry name",
-          "override": "Override",
           "hasOverride": "Customized",
-          "noOverride": "Registry only",
           "status": "Status",
           "created": "Created",
           "actions": "Actions",
           "manage": "Manage",
           "loadMore": "Load more",
-          "loadError": "Failed to load agents."
+          "loadError": "Failed to load agents.",
+          "agent": "Agent",
+          "type": "Type",
+          "registration": "Registration",
+          "override": "Override",
+          "registryNameHint": "Registry: {name}"
         },
         "AgentDetail": {
           "subtitle": "Registry fields are read-only. Override fields change marketplace display.",
@@ -7195,6 +7196,40 @@
             "tagsPlaceholder": "Comma-separated tag names",
             "examples": "Example outputs",
             "examplesPlaceholder": "One per line: name|mimeType|url"
+          },
+          "summary": {
+            "type": "Type",
+            "registration": "Registration",
+            "status": "Status",
+            "metadataVersion": "Metadata version",
+            "openApiSpecUrl": "OpenAPI spec URL",
+            "x402ResourcesUrl": "x402 resources URL",
+            "createdAt": "Created",
+            "updatedAt": "Updated",
+            "image": "Agent image",
+            "authorImage": "Author image",
+            "icon": "Icon",
+            "noImage": "No image"
+          }
+        },
+        "Registry": {
+          "type": {
+            "STANDARD": "Masumi",
+            "OPEN_API": "OpenAPI",
+            "X402": "x402",
+            "UNKNOWN": "Unknown"
+          },
+          "registration": {
+            "WEB3_CARDANO_V1": "Masumi V1",
+            "WEB3_CARDANO_V2": "Masumi V2",
+            "NONE": "Not registered",
+            "UNKNOWN": "Unknown"
+          },
+          "status": {
+            "ONLINE": "Online",
+            "OFFLINE": "Offline",
+            "DEREGISTERED": "Deregistered",
+            "INVALID": "Invalid"
           }
         }
       },
@@ -10595,7 +10630,6 @@
       "headerVisitSwitch": "Switch to {workspace}",
       "headerMore": "More chat options",
       "participantOverflowCount": "{count} more participants",
-      "chats": "Chats",
       "directMessages": "Direct messages",
       "pinned": "Pinned",
       "reorderPinned": "Reorder pinned chats",
@@ -12892,6 +12926,7 @@
       },
       "connections": {
         "title": "Connected calendars",
+        "back": "Back to calendar",
         "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
         "none": "Optional: connect Google Calendar or Outlook for your Soko Bot and those meetings show here too.",
         "connect": "Open your Soko Bot",
@@ -14574,7 +14609,6 @@
         "pageLimit": "You can set a purpose for up to {count} pages. Clear another page to add this one.",
         "unset": "Unspecified",
         "save": "Save brief",
-        "empty": "Add a site goal to record what this audit is for.",
         "edit": "Edit brief",
         "add": "Add brief",
         "readFailed": "Your brief could not be loaded.",

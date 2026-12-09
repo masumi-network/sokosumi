@@ -6,6 +6,7 @@ import {
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
+  cmoUsesEditorialCraft,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
   cmoUsesMarketingCouncil,
@@ -36,6 +37,7 @@ import {
   findCusoForBot,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
+import { buildDailyNewsPacket } from "@/services/cmo-daily-news.service";
 import {
   cmoIndustryContext,
   cmoReadsIndustry,
@@ -787,6 +789,29 @@ export async function buildCmoBeatPacket(
       if (trends.markdown) {
         adaptationSections.push("", trends.markdown);
       }
+    }
+  }
+  if (cmoUsesEditorialCraft(version) && key === "cmo-daily-run") {
+    const dailyNews = await buildDailyNewsPacket({
+      cuso,
+      now,
+    }).catch((error) => {
+      recordCoreWarning(
+        {
+          operation: "cmo_daily_news_packet",
+          project: { id: cuso.projectId },
+        },
+        {
+          message: "Could not build daily industry news packet",
+          why: "Daily industry news fetch threw",
+          fix: "Daily run continues without pre-fetched industry news.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return { markdown: "", itemCount: 0, refreshed: false };
+    });
+    if (dailyNews.markdown) {
+      adaptationSections.push("", dailyNews.markdown);
     }
   }
   if (cmoUsesMarketingCouncil(version) && key === "cmo-monthly-strategy") {

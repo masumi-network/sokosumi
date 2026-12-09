@@ -4,7 +4,7 @@ import {
   type CalendarConnection,
   patchWorkspacesCalendarConnectionsById,
 } from "@sokosumi/core-client";
-import { CalendarDays, Ellipsis } from "lucide-react";
+import { ArrowLeft, CalendarDays, Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -141,6 +141,14 @@ export function CalendarConnections({
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 py-6">
       <header>
+        {/* The sidebar has no row for this page: this link says where it sits. */}
+        <Link
+          className="text-muted-foreground hover:text-foreground mb-2 inline-flex min-h-8 items-center gap-1.5 text-sm"
+          href="/calendar"
+        >
+          <ArrowLeft aria-hidden className="size-4" />
+          {t("connections.back")}
+        </Link>
         <h1 className="text-lg font-semibold">{t("connections.title")}</h1>
         <p className="text-muted-foreground mt-1 text-sm">
           {t("connections.description")}

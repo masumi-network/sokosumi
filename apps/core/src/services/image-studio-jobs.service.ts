@@ -35,6 +35,7 @@ import {
   tooManyRequests,
   unprocessableEntity,
 } from "@/helpers/error";
+import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   createTaskEventTransaction,
@@ -522,7 +523,7 @@ async function reserveJob(input: ReserveImageJobInput) {
     // statement aborted its transaction, so it has to be read on a fresh one.
     // Re-querying inside the aborted transaction raised P2039 (SQLSTATE 25P02)
     // and turned a handled race into a 500.
-    if (!isUniqueViolation(error)) throw error;
+    if (!isPrismaUniqueViolation(error)) throw error;
     const winner = await prisma.projectImageJob.findUnique({
       where: {
         projectId_idempotencyKey: {
@@ -4659,7 +4660,7 @@ async function storeLiveMedia(
         : {}),
     });
   } catch (error) {
-    if (isUniqueViolation(error)) return; // Another settler won; its asset stands.
+    if (isPrismaUniqueViolation(error)) return; // Another settler won; its asset stands.
     await releaseSettlementLease(job.id, lease);
     throw error;
   }
@@ -5218,15 +5219,6 @@ async function insertAsset(input: {
       throw new Error("The drawing job is closed");
     return { assetId: id, version, followUpJobId };
   }, "Another image finished in this lineage at the same moment. Try again.");
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "P2002"
-  );
 }
 
 /**

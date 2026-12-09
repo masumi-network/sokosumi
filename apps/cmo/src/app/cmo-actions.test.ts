@@ -5,9 +5,6 @@ import { cmoChatMessage, cmoOverview, cmoStrategy } from "../test-fixtures/cmo";
 const startCmoOnboarding = vi.fn();
 const listCmoCusos = vi.fn();
 const listCmoPlans = vi.fn();
-const getContactLists = vi.fn();
-const postContactLists = vi.fn();
-const postContactListsByIdImport = vi.fn();
 const getCmoOverviewForProject = vi.fn();
 const startCmoOverForProject = vi.fn();
 const revalidatePath = vi.fn();
@@ -94,9 +91,6 @@ vi.mock("@sokosumi/core-client", () => ({
   listCmoPlans,
   startCmoOnboarding,
   listCmoCusos,
-  getContactLists,
-  postContactLists,
-  postContactListsByIdImport,
   getCmoOverviewForProject,
   startCmoOverForProject,
   ...forProject,
@@ -104,7 +98,6 @@ vi.mock("@sokosumi/core-client", () => ({
 }));
 
 const {
-  addMailingList,
   addTrendSource,
   answerBrandQuestion,
   answerPlanQuestion,
@@ -506,74 +499,6 @@ describe("social accounts", () => {
     expect(
       await finalizeChannel("project-1", { connectionId: "ca_1" }),
     ).toEqual({ state: "failed", reason: "failed" });
-  });
-});
-
-describe("addMailingList", () => {
-  const inWorkspace = {
-    headers: { authorization: "Bearer t", "x-organization-slug": "acme" },
-  };
-
-  beforeEach(() => {
-    getCmoOverviewForProject.mockResolvedValue({
-      data: { data: { projectId: "project-1", organizationSlug: "acme" } },
-      response: { status: 200 },
-    });
-    postContactListsByIdImport.mockResolvedValue({ data: { data: {} } });
-  });
-
-  it("imports into the workspace's Newsletter list", async () => {
-    getContactLists.mockResolvedValue({
-      data: {
-        data: [
-          { id: "list-0", name: "VIP", kind: "manual" },
-          { id: "list-1", name: "newsletter", kind: "manual" },
-        ],
-      },
-    });
-
-    const result = await addMailingList("project-1", "ada@example.com");
-
-    expect(result.error).toBeNull();
-    expect(postContactLists).not.toHaveBeenCalled();
-    expect(postContactListsByIdImport).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ...inWorkspace,
-        path: { id: "list-1" },
-        body: { text: "ada@example.com" },
-      }),
-    );
-  });
-
-  it("creates the Newsletter list the first time", async () => {
-    getContactLists.mockResolvedValue({ data: { data: [] } });
-    postContactLists.mockResolvedValue({ data: { data: { id: "list-9" } } });
-
-    await addMailingList("project-1", "ada@example.com");
-
-    expect(postContactLists).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ...inWorkspace,
-        body: { name: "Newsletter", color: "blue" },
-      }),
-    );
-    expect(postContactListsByIdImport).toHaveBeenCalledWith(
-      expect.objectContaining({ path: { id: "list-9" } }),
-    );
-  });
-
-  it("passes Core's refusal on", async () => {
-    getContactLists.mockResolvedValue({
-      data: { data: [{ id: "list-1", name: "Newsletter", kind: "manual" }] },
-    });
-    postContactListsByIdImport.mockResolvedValue({
-      error: { message: "No email addresses found in that text" },
-    });
-
-    expect(await addMailingList("project-1", "nothing")).toEqual({
-      overview: null,
-      error: "No email addresses found in that text",
-    });
   });
 });
 

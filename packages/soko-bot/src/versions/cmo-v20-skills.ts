@@ -3,11 +3,15 @@ import {
   SHORT_VIDEO_FORMAT_GUIDE,
 } from "@sokosumi/utils";
 import { CMO_PRODUCTION_TURN_PREFIX } from "../cmo.js";
-import { cmoV23RevisedWritingSkills } from "../writing-skills/cmo-revised.js";
+import {
+  cmoV23RevisedWritingSkills,
+  cmoV32RevisedWritingSkills,
+} from "../writing-skills/cmo-revised.js";
 import { LINKEDIN_HOOK_RULE } from "../writing-skills/social.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import { CMO_PLAIN_WORDS_STRATEGY_SKILL } from "./cmo-v15-skills.js";
 import { CMO_CONTEXT_ON_DEMAND_SKILL } from "./cmo-v23-skills.js";
+import { cmoUsesEditorialCraft } from "./cmo-v32-skills.js";
 import type { SokoBotSkill } from "./skills.js";
 
 /**
@@ -160,8 +164,12 @@ export function cmoRevisedWritingSkills(
   shared: readonly WritingSkill[],
 ): WritingSkill[] {
   if (!cmoMarksPoints(skills)) return [];
-  // Live cmo-v23+ versions get the platform-native revised writing skills while
-  // frozen cmo-v20..cmo-v22 keep their historical LinkedIn override unchanged.
+  // Live cmo-v32+ versions get the editorial-craft writing skills (X, LinkedIn,
+  // and Brand Voice updated alongside v23 platform revisions).
+  if (cmoUsesEditorialCraft(skills)) {
+    return cmoV32RevisedWritingSkills(shared, CMO_SPECIFIC_LINKEDIN_SKILL);
+  }
+  // Frozen cmo-v23..cmo-v31 versions keep their platform-native revised skills.
   if (
     skills.includes(CMO_CONTEXT_ON_DEMAND_SKILL) ||
     skills.includes("cmo-strategy-archetype")
