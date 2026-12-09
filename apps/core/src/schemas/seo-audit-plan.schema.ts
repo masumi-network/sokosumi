@@ -4,7 +4,7 @@ import { seoUrlSchema } from "./seo-page.schema";
 /** The limits sit a little above the SEO worker's own, so a small change there does not drop a plan here. */
 export const SEO_AUDIT_PLAN_LIMITS = {
   summary: 900,
-  strategy: 500,
+  strategy: 750,
   action: 200,
   why: 700,
   order: 400,

@@ -50,6 +50,10 @@ import {
   seoMonitorRuleSchema,
 } from "./project-seo-monitor.schema";
 import {
+  seoCompetitorKeywordSchema,
+  seoProductCompetitorSchema,
+} from "./project-seo-product-competitors.schema";
+import {
   SEO_RANK_HISTORY_POINTS,
   SEO_SERP_SERIES_MAX,
   seoPositionPointSchema,
@@ -490,6 +494,8 @@ export const seoCompetitorSchema = z
     version: z.number().int(),
     canConfirm: z.boolean(),
     exclusionReason: z.string().nullable(),
+    keywords: z.array(seoCompetitorKeywordSchema).max(50).optional(),
+    scopePageUrls: z.array(seoUrlSchema).max(SEO_MAX_PAGES).optional(),
   })
   .openapi("ProjectSeoCompetitor");
 /** The same read over the equal-length window just before the period. Absent when it failed or on older observations. */
@@ -675,6 +681,8 @@ export const projectSeoWorkspaceSchema = z
     }),
     keywords: z.array(seoKeywordSchema),
     competitors: z.array(seoCompetitorSchema),
+    /** Product competitors tracked on the linked project's Competitors page. Absent when no project is linked. */
+    productCompetitors: z.array(seoProductCompetitorSchema).optional(),
     findings: z.array(seoFindingSchema),
     actions: z.array(seoActionSchema),
     reviewDismissals: z.array(seoReviewDismissalSchema).optional(),

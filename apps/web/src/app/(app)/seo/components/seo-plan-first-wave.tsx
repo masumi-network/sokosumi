@@ -84,14 +84,9 @@ export function SeoPlanFirstWave({
       className={cn(HOLDER_ITEM_CLASS, "min-w-0 p-4 sm:p-5")}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-3">
-        <div className="space-y-0.5">
-          <h3 id={headingId} className="text-base font-semibold">
-            {ui("actions.firstWave.title")}
-          </h3>
-          <p className="text-muted-foreground text-xs">
-            {ui("actions.firstWave.subtitle")}
-          </p>
-        </div>
+        <h3 id={headingId} className="text-base font-semibold">
+          {ui("actions.firstWave.title")}
+        </h3>
         <div className="flex flex-wrap items-center gap-3">
           {visibleSteps.length > 0 ? (
             <p className="text-muted-foreground text-xs font-medium tabular-nums">
@@ -121,7 +116,7 @@ export function SeoPlanFirstWave({
                   key={step.index}
                   step={step}
                   index={index}
-                  defaultOpen={highlighted || index === 0}
+                  defaultOpen={highlighted}
                   highlighted={highlighted}
                   lead={effectiveLead}
                   model={model}
@@ -132,7 +127,6 @@ export function SeoPlanFirstWave({
         ) : null}
         {canEdit && visibleDismissed.length > 0 ? (
           <details
-            className="border-border border-b"
             data-testid="seo-plan-dismissed"
             open={hasHighlightedDismissed || undefined}
             onToggle={(event) => {

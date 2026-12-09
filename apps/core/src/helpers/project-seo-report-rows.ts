@@ -45,6 +45,10 @@ export const competitor = source.extend({
   backlinks: nullableNumber,
   referringDomains: nullableNumber,
   rank: nullableNumber.optional(),
+  keywords: z
+    .array(z.object({ keyword: text, position: nullableNumber }))
+    .max(30)
+    .optional(),
   source: text.optional(),
 });
 export const action = z.object({

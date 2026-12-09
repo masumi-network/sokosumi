@@ -82,6 +82,10 @@ export const legacySeoReportSchema = z.object({
             url: seoUrlSchema,
             source: text,
             rank: nullableNumber,
+            keywords: z
+              .array(z.object({ keyword: text, position: nullableNumber }))
+              .optional()
+              .catch(undefined),
             referringDomains: nullableNumber.optional(),
           })
           .passthrough(),

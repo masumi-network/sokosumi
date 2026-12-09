@@ -35,6 +35,7 @@ export function SeoMonitorRow({
   monitor: ProjectSeoMonitor;
 }) {
   const t = useTranslations("App.Seo.monitor");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const scheduleT = useTranslations("App.Tasks.Schedules");
   const planText = useSeoMonitorPlanText();
   const row = useSeoMonitor(model, monitor);
@@ -43,6 +44,14 @@ export function SeoMonitorRow({
   const runsLeft = seoMonitorRunsLeft(monitor);
   const pagesDiffer =
     !ended && seoMonitorPagesDiffer(monitor, model.data.scope.pageIds);
+  const stateTooltip =
+    monitor.state === "ACTIVE"
+      ? tooltips("monitorActive")
+      : monitor.state === "PAUSED"
+        ? tooltips("monitorPaused")
+        : monitor.state === "ENDED"
+          ? tooltips("monitorEnded")
+          : undefined;
   return (
     <li
       className="space-y-2 py-3 first:pt-0 last:pb-0"
@@ -51,7 +60,7 @@ export function SeoMonitorRow({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <p className="min-w-0 max-w-prose text-sm">{planText(monitor)}</p>
-        <SeoState>
+        <SeoState tooltip={stateTooltip}>
           {scheduleT.has(`state.${monitor.state}`)
             ? scheduleT(`state.${monitor.state}`)
             : monitor.state}

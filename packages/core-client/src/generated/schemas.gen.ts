@@ -54093,6 +54093,12 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoCompetitor'
             }
         },
+        productCompetitors: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSeoProductCompetitor'
+            }
+        },
         findings: {
             type: 'array',
             items: {
@@ -57073,7 +57079,7 @@ export const SeoAuditPlanSchema = {
         strategy: {
             type: 'string',
             minLength: 1,
-            maxLength: 500
+            maxLength: 750
         },
         thesis: {
             type: 'string',
@@ -58423,6 +58429,39 @@ export const ProjectSeoCompetitorSchema = {
                 'string',
                 'null'
             ]
+        },
+        keywords: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    keyword: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    position: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'keyword',
+                    'position'
+                ]
+            },
+            maxItems: 50
+        },
+        scopePageUrls: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 4096,
+                format: 'uri'
+            },
+            maxItems: 10
         }
     },
     required: [
@@ -58439,6 +58478,103 @@ export const ProjectSeoCompetitorSchema = {
         'version',
         'canConfirm',
         'exclusionReason'
+    ]
+} as const;
+
+export const ProjectSeoProductCompetitorSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            minLength: 1
+        },
+        name: {
+            type: 'string'
+        },
+        host: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        websiteUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        pricingUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'audit',
+                'project',
+                'both'
+            ]
+        },
+        priceModel: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'free',
+                'freemium',
+                'subscription',
+                'one-time',
+                'unknown',
+                null
+            ]
+        },
+        priceQuote: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        estimatedMonthlyVisits: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        keywordCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        trackedCompetitorId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        auditStatus: {
+            type: 'string',
+            enum: [
+                'product',
+                'not_product',
+                'unchecked'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'host',
+        'websiteUrl',
+        'pricingUrl',
+        'source',
+        'auditStatus'
     ]
 } as const;
 
@@ -60217,6 +60353,114 @@ export const ProjectSeoStrategySchema = {
                 'unavailable'
             ]
         },
+        business: {
+            type: 'object',
+            properties: {
+                site: {
+                    type: 'object',
+                    properties: {
+                        model: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'freemium',
+                                'subscription',
+                                'one-time',
+                                'unknown'
+                            ]
+                        },
+                        quote: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 300
+                        }
+                    },
+                    required: [
+                        'model',
+                        'quote'
+                    ]
+                },
+                competitors: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            host: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 255
+                            },
+                            product: {
+                                type: 'boolean'
+                            },
+                            name: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 80
+                            },
+                            model: {
+                                type: 'string',
+                                enum: [
+                                    'free',
+                                    'freemium',
+                                    'subscription',
+                                    'one-time',
+                                    'unknown'
+                                ]
+                            },
+                            quote: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 300
+                            },
+                            url: {
+                                type: 'string',
+                                maxLength: 2048
+                            },
+                            pricingUrl: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            source: {
+                                type: 'string',
+                                enum: [
+                                    'owner',
+                                    'discovered'
+                                ]
+                            }
+                        },
+                        required: [
+                            'host',
+                            'product',
+                            'model',
+                            'quote'
+                        ]
+                    },
+                    maxItems: 30
+                },
+                conflict: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 400
+                }
+            },
+            required: [
+                'site',
+                'competitors',
+                'conflict'
+            ]
+        },
         verdict: {
             type: 'string',
             maxLength: 100
@@ -61978,6 +62222,23 @@ export const ProjectSeoRunDiffSchema = {
         stillOpenCount: {
             type: 'integer',
             minimum: 0
+        },
+        actions: {
+            type: 'object',
+            properties: {
+                newCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                solvedCount: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'newCount',
+                'solvedCount'
+            ]
         },
         notCheckedAgain: {
             type: 'integer',

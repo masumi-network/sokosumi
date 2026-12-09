@@ -1,0 +1,90 @@
+import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
+import { sortQueryRows, topPages } from "./seo-search-model";
+import { seoAiAssistants } from "./seo-traffic-model";
+
+/** The Traffic sub tabs, in the order of the tab bar. Overview is the default and stays out of the URL. */
+export const SEO_TRAFFIC_VIEWS = [
+  "overview",
+  "queries",
+  "pages",
+  "ai",
+  "breakdown",
+] as const;
+export type SeoTrafficView = (typeof SEO_TRAFFIC_VIEWS)[number];
+
+/** Rows each Overview list shows before its "View all". */
+export const SEO_OVERVIEW_ROWS = 5;
+
+/** The Top pages rows, or null when the section shows nothing: one page's totals are on the Performance card. */
+export function seoTopPagesRows(data: ProjectSeoWorkspace) {
+  const source = data.searchQueries;
+  const rows = source ? topPages(source.rows) : [];
+  return source && rows.length >= MIN_PAGES_FOR_SELECTIONS ? rows : null;
+}
+
+/** The country and device split has a row to show. A Discover or Google News sync has one without query rows. */
+export function seoBreakdownShown(data: ProjectSeoWorkspace) {
+  const source = data.searchBreakdown;
+  return Boolean(
+    source && (source.countries?.rows.length || source.devices?.rows.length),
+  );
+}
+
+/** The sub tabs that have data, Overview first. A sub tab without rows would only say "nothing here". */
+export function seoTrafficViews(data: ProjectSeoWorkspace): SeoTrafficView[] {
+  const shown: Record<SeoTrafficView, boolean> = {
+    overview: true,
+    queries: Boolean(data.searchQueries?.rows.length),
+    pages: seoTopPagesRows(data) !== null,
+    ai: Boolean(seoAiAssistants(data.aiAssistantPages)?.rows.length),
+    breakdown: seoBreakdownShown(data),
+  };
+  return SEO_TRAFFIC_VIEWS.filter((view) => shown[view]);
+}
+
+/** The few rows and figures the Overview sub tab shows of each section. */
+export function seoTrafficOverview(data: ProjectSeoWorkspace) {
+  const queries = data.searchQueries?.rows ?? [];
+  const assistants = seoAiAssistants(data.aiAssistantPages);
+  const sessions = [...Map.groupBy(assistants?.rows ?? [], (row) => row.source)]
+    .map(([source, rows]) => ({
+      source,
+      sessions: rows.reduce((total, row) => total + row.sessions, 0),
+    }))
+    .sort(
+      (a, b) => b.sessions - a.sessions || a.source.localeCompare(b.source),
+    );
+  const devices = data.searchBreakdown?.devices?.rows ?? [];
+  // Shares of clicks; a split with no click yet still says where it was seen.
+  const byClicks = devices.some((row) => row.clicks > 0);
+  const deviceTotal = devices.reduce(
+    (total, row) => total + (byClicks ? row.clicks : row.impressions),
+    0,
+  );
+  return {
+    queries: sortQueryRows(queries, { key: "clicks", ascending: false }).slice(
+      0,
+      SEO_OVERVIEW_ROWS,
+    ),
+    pages: seoTopPagesRows(data)?.slice(0, SEO_OVERVIEW_ROWS) ?? null,
+    /** Null without an AI Assistant read; no sources when the read had no row. */
+    assistants: assistants
+      ? {
+          sources: sessions.length,
+          sessions: sessions.reduce((total, row) => total + row.sessions, 0),
+          top: sessions[0]?.source ?? null,
+        }
+      : null,
+    devices: {
+      byClicks,
+      shares: deviceTotal
+        ? devices.map((row) => ({
+            key: row.key,
+            share: (byClicks ? row.clicks : row.impressions) / deviceTotal,
+          }))
+        : [],
+    },
+    topCountry: data.searchBreakdown?.countries?.rows[0]?.key ?? null,
+  };
+}
