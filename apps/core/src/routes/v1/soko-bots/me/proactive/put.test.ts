@@ -56,3 +56,25 @@ describe("mapBot", () => {
     expect(mapped).not.toHaveProperty("meetingResearchCredits");
   });
 });
+
+describe("PUT /proactive dailyCreditCap", () => {
+  it("accepts 10..100000 and null, rejects the rest, null survives parsing", () => {
+    for (const value of [10, 5000, 100000, null]) {
+      const parsed = updateSokoBotProactiveRequestSchema.safeParse({
+        dailyCreditCap: value,
+      });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.dailyCreditCap).toBe(value);
+    }
+    for (const value of [0, 9, 100001, 10.5, "50"]) {
+      expect(
+        updateSokoBotProactiveRequestSchema.safeParse({
+          dailyCreditCap: value,
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      updateSokoBotProactiveRequestSchema.safeParse({}).data,
+    ).not.toHaveProperty("dailyCreditCap");
+  });
+});

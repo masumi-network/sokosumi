@@ -192,6 +192,7 @@ export async function researchGuestOnWeb(
           transactionId: index === 0 ? transactionId : null,
           costUsdMicros: Math.round(run.costUsd * 1_000_000),
           createdByUserId: actor.userId,
+          sokoBotId: actor.sokoBotId,
         },
       });
     }

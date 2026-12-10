@@ -100,6 +100,7 @@ import { CONCURRENCY_CONFLICT_KIND } from "@/lib/db/transaction";
 import { SokoBotRuntimeUnavailableError } from "@/lib/soko-bot/runtime-errors";
 import { buildCustomSchedulePrompt } from "@/lib/soko-bot/schedule-novelty";
 import { PERSON_SCHEDULE_CAPABILITIES } from "@/lib/soko-bot/system-routes";
+import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   SokoBotBusyError,
   SokoBotNoDestinationError,
@@ -1684,6 +1685,31 @@ describe("SokoBotSchedulesSyncService", () => {
           status: "PENDING",
           errorKind: "runtime_transient",
           leaseToken: null,
+          leaseExpiresAt: expect.any(Date),
+        }),
+      }),
+    );
+    expect(scheduleUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("backs off a turn refused by the daily credit limit without counting schedule failure", async () => {
+    startTurnMock.mockRejectedValue(
+      new SokoBotBillingAccessError("Daily credit limit used up", "daily_cap"),
+    );
+
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
+
+    expect(result).toMatchObject({ failed: 0, deferred: 1 });
+    expect(runUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "PENDING",
+          errorKind: "runtime_transient",
           leaseExpiresAt: expect.any(Date),
         }),
       }),
