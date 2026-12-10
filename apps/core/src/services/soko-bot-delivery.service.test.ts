@@ -34,6 +34,12 @@ const mocks = vi.hoisted(() => ({
   mentionFind: vi.fn(),
   messageClose: vi.fn(),
   snapshots: vi.fn(),
+  emailThread: vi.fn(),
+  sendReply: vi.fn(),
+}));
+vi.mock("./cuso-email-reply.service", () => ({
+  cusoEmailThreadForTurn: mocks.emailThread,
+  sendCusoEmailReply: mocks.sendReply,
 }));
 vi.mock("@/services/chat-result-preview.service", () => ({
   collectTurnResultSnapshots: mocks.snapshots,
@@ -1076,5 +1082,149 @@ describe("durable delivery", () => {
       status: "DEAD_LETTER",
       reason: "RETRY_EXHAUSTED",
     });
+  });
+});
+
+describe("Cuso's email reply (ADR 0093)", () => {
+  const THREAD = "019b0a6e-1d2c-7f00-8000-000000000001";
+  const emailTurn = () =>
+    turn({
+      source: "CHAT",
+      chatResponseMessageId: "placeholder",
+      chatMentionId: "mention",
+    });
+
+  it("queues the email reply when an emailed chat turn's answer is published", async () => {
+    const chatTurn = emailTurn();
+    mocks.find.mockResolvedValue(delivery({ turn: chatTurn }));
+    mocks.update.mockResolvedValue(
+      delivery({ status: "PERSISTED", messageId: "message", turn: chatTurn }),
+    );
+    mocks.emailThread.mockResolvedValue(THREAD);
+    mocks.upsertDelivery.mockResolvedValue({ id: "email-delivery" });
+    mocks.claim.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({
+      count: 1,
+    });
+    mocks.findUnique.mockImplementation(async ({ where }) =>
+      where.id === "email-delivery" ? { destinationKind: "EMAIL" } : null,
+    );
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(true);
+
+    expect(mocks.emailThread).toHaveBeenCalledWith(prisma, chatTurn);
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith({
+      where: {
+        turnId_destinationKind_destinationId_purpose: {
+          turnId: "turn",
+          destinationKind: "EMAIL",
+          destinationId: THREAD,
+          purpose: "FINAL",
+        },
+      },
+      create: {
+        turnId: "turn",
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        roomId: "room",
+        messageId: "message",
+      },
+      update: {},
+      select: { id: true },
+    });
+    // Sent right away rather than on the next sync.
+    expect(mocks.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "email-delivery" }),
+      }),
+    );
+  });
+
+  it("queues no email for an answer that stayed silent", async () => {
+    mocks.update.mockResolvedValue(
+      delivery({
+        status: "PERSISTED",
+        messageId: "message",
+        reason: "SILENT",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.emailThread.mockResolvedValue(THREAD);
+
+    await deliverSokoBotDelivery("delivery");
+
+    expect(mocks.upsertDelivery).not.toHaveBeenCalled();
+  });
+
+  it("sends an email row through the reply sender and publishes it", async () => {
+    mocks.findUnique.mockResolvedValue({ destinationKind: "EMAIL" });
+    mocks.find.mockResolvedValue(
+      delivery({
+        id: "email-delivery",
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        messageId: "message",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.sendReply.mockResolvedValue({ status: "sent" });
+
+    expect(await deliverSokoBotDelivery("email-delivery")).toBe(true);
+
+    expect(mocks.sendReply).toHaveBeenCalledWith({
+      deliveryId: "email-delivery",
+      threadId: THREAD,
+      answerMessageId: "message",
+      turn: expect.objectContaining({ chatMentionId: "mention" }),
+    });
+    expect(mocks.claim.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { id: "email-delivery", leaseToken: expect.any(String) },
+      data: { status: "PUBLISHED", leaseToken: null },
+    });
+    expect(mocks.message).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
+  it("ends an email row the sender declined, with its reason", async () => {
+    mocks.findUnique.mockResolvedValue({ destinationKind: "EMAIL" });
+    mocks.find.mockResolvedValue(
+      delivery({
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        messageId: "message",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.sendReply.mockResolvedValue({
+      status: "suppressed",
+      reason: "REPLY_CAP",
+    });
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    expect(mocks.claim.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "SUPPRESSED",
+      reason: "REPLY_CAP",
+    });
+  });
+
+  it("retries an email Resend refused as a transport failure", async () => {
+    mocks.findUnique.mockResolvedValue({ destinationKind: "EMAIL" });
+    mocks.find.mockResolvedValue(
+      delivery({
+        destinationKind: "EMAIL",
+        destinationId: THREAD,
+        messageId: "message",
+        turn: emailTurn(),
+      }),
+    );
+    mocks.findOwned.mockResolvedValue(
+      delivery({ destinationKind: "EMAIL", destinationId: THREAD }),
+    );
+    mocks.sendReply.mockRejectedValue(new Error("Resend is down"));
+
+    expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    const retry = mocks.claim.mock.calls.at(-1)?.[0];
+    expect(retry.data.lastErrorCategory).toBe("TRANSPORT_FAILED");
+    expect(retry.data).not.toHaveProperty("status");
+    expect(mocks.nudge).not.toHaveBeenCalled();
   });
 });
