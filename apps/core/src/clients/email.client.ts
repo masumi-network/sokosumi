@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { z } from "@hono/zod-openapi";
+import { ssrfSafeFetch } from "@sokosumi/net";
 import { Resend } from "resend";
 
 import { getEnv } from "@/config/env";
@@ -209,4 +211,85 @@ export async function verifyEmailDomain(id: string): Promise<void> {
 export async function removeEmailDomain(id: string): Promise<void> {
   const { error } = await resend().domains.remove(id);
   if (error) throwResendError(error);
+}
+
+const authVerdictSchema = z.string().nullish();
+
+// resend@6.40.1 does not type `authentication`; Resend's docs return it. A
+// shape we do not know is kept as no verdict: it is only logged (ADR 0093).
+const receivedEmailSchema = z.object({
+  id: z.string().min(1),
+  from: z.string(),
+  to: z.array(z.string()),
+  received_for: z.array(z.string()).nullish(),
+  subject: z.string().nullish(),
+  message_id: z.string().nullish(),
+  headers: z.record(z.string(), z.string()).nullish(),
+  text: z.string().nullish(),
+  raw: z.object({ download_url: z.url() }).nullish(),
+  authentication: z
+    .object({
+      spf: authVerdictSchema,
+      dkim: authVerdictSchema,
+      dmarc: authVerdictSchema,
+    })
+    .nullish()
+    .catch(null),
+});
+
+export interface ReceivedEmail {
+  id: string;
+  from: string;
+  to: string[];
+  /** The envelope recipients, which keep a plus-address the To header may not. */
+  receivedFor: string[];
+  subject: string;
+  messageId: string | null;
+  /** One value per header name: repeated headers collapse, so never verify from it. */
+  headers: Record<string, string>;
+  text: string;
+  /** A signed URL to the original MIME, valid about an hour; null when Resend has none. */
+  rawDownloadUrl: string | null;
+  authentication: {
+    spf?: string | null;
+    dkim?: string | null;
+    dmarc?: string | null;
+  } | null;
+}
+
+/** An email Resend received for us (`GET /emails/receiving/{id}`). */
+export async function getReceivedEmail(id: string): Promise<ReceivedEmail> {
+  const { data, error } = await resend().emails.receiving.get(id);
+  if (error) throwResendError(error);
+  const email = receivedEmailSchema.parse(data);
+  return {
+    id: email.id,
+    from: email.from,
+    to: email.to,
+    receivedFor: email.received_for ?? [],
+    subject: email.subject ?? "",
+    messageId: email.message_id ?? null,
+    headers: email.headers ?? {},
+    text: email.text ?? "",
+    rawDownloadUrl: email.raw?.download_url ?? null,
+    authentication: email.authentication ?? null,
+  };
+}
+
+/** Resend accepts inbound mail up to 40 MB, attachments included. */
+const RAW_EMAIL_MAX_BYTES = 40 * 1024 * 1024;
+
+/** The original MIME of a received email, from its signed download URL. */
+export async function downloadReceivedEmailRaw(url: string): Promise<Buffer> {
+  const response = await ssrfSafeFetch(url, {
+    maxResponseBytes: RAW_EMAIL_MAX_BYTES,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("Resend raw email download failed"), {
+      name: "ResendRawEmailDownloadError",
+      statusCode: response.status,
+    });
+  }
+  return Buffer.from(await response.arrayBuffer());
 }
