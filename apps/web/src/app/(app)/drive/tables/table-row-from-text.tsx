@@ -140,6 +140,7 @@ export function TableRowFromText({
       await mutate("row-from-text", { insert: [{ values }] }, (body) =>
         dataTableService.batch(table.id, body),
       );
+      reset();
       onDone();
       onClose();
     } catch (error) {
@@ -169,6 +170,7 @@ export function TableRowFromText({
         if (next || pending) return;
         // Kept for Retry with the same key; the reload shows if it landed.
         if (locked) onChanged();
+        else reset();
         onClose();
       }}
     >
@@ -177,8 +179,6 @@ export function TableRowFromText({
         // Top-anchored, so the header and text stay put when the draft appears.
         className="app-scrollbar top-[8dvh] max-h-[84dvh] translate-y-0 overflow-y-auto"
         onCloseAutoFocus={(event) => {
-          // After the close animation, so the form never empties in view.
-          if (!mutate.hasPending()) reset();
           if (!returnFocus?.current) return;
           event.preventDefault();
           returnFocus.current.focus();

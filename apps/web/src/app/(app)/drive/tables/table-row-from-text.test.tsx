@@ -66,11 +66,8 @@ function open() {
     onDone,
     onClose,
     onChanged,
-    reopen: async () => {
+    reopen: () => {
       rerender(view(false));
-      await waitFor(() =>
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-      );
       rerender(view(true));
     },
   };
@@ -223,7 +220,7 @@ describe("TableRowFromText", () => {
     });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-    await reopen();
+    reopen();
     expect(screen.getByLabelText("Name")).toHaveValue("Ada");
     f.batch.mockResolvedValueOnce({});
     fireEvent.click(screen.getByRole("button", { name: "retry" }));
@@ -239,7 +236,7 @@ describe("TableRowFromText", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, {
       key: "Escape",
     });
-    await reopen();
+    reopen();
 
     expect(screen.getByLabelText("rowFromText.text")).toHaveValue("");
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
