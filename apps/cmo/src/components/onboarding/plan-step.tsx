@@ -45,7 +45,7 @@ import {
   useAnswers,
 } from "./questions";
 import { Refusal } from "./refusal";
-import { type PlanPhase, planUnfitted } from "./step";
+import { onboardingOutOfCredits, type PlanPhase, planUnfitted } from "./step";
 import { StrategyDeck } from "./strategy-deck";
 import { GoalBlock } from "./tiles";
 
@@ -306,7 +306,7 @@ function Planning({
     starting ||
     ((work?.kind === "strategy" || work?.kind === "research") &&
       work.status === "running");
-  const noCredits = !running && overview.billing.availableCredits <= 0;
+  const noCredits = !running && onboardingOutOfCredits(overview);
   const elapsed = useElapsed(work?.startedAt, running);
   const steps = work?.kind === "strategy" ? work.steps : [];
   const checklist = planningChecklist(

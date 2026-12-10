@@ -61,6 +61,12 @@ import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
  * owner and nothing more is rewritten.
  */
 
+/** Maximum resume passes for missing/failed Jev batches before closing the round. */
+export const CMO_MONTH_REVIEW_MAX_RESUME_ATTEMPTS = 3;
+
+/** Wait before treating a stored rewriteRunId with no SokoBotTurn row as crashed. */
+export const CMO_REWRITE_DISPATCH_STALE_MS = 10 * 60_000;
+
 /** What Jev read the month as; stored on the approved version. */
 export const cmoMonthReviewSchema = z.object({
   /** 1 after the made month, 2 after the rewrite run. */
@@ -86,12 +92,18 @@ export const cmoMonthReviewSchema = z.object({
     .default({}),
   /** The active (or latest) rewrite run this review started, by its client turn id. */
   rewriteRunId: z.string().optional(),
+  /** Timestamp when `rewriteRunId` was persisted, for detecting crashed dispatches with no turn row. */
+  rewriteDispatchedAt: z.string().optional(),
+  /** Piece ids in the currently dispatched rewrite chunk, so a crashed dispatch can retry it. */
+  rewritePendingIds: z.array(z.string()).optional(),
   /** All chunked rewrite run ids started for round 1 (in dispatch order). */
   rewriteRunIds: z.array(z.string()).optional(),
   /** Remaining rewrite piece-id chunks waiting to run sequentially (1 chunk per turn). */
   rewriteQueue: z.array(z.array(z.string())).optional(),
   /** Entry ids whose Jev verdict was missing/failed and must resume before closing this round. */
   incomplete: z.array(z.string()).optional(),
+  /** Number of resume attempts spent on `incomplete` in this round (capped at 3). */
+  resumeAttempts: z.number().int().min(0).optional(),
   /** How many of the month's styled pictures took each kind of print. */
   pictureKinds: z.record(z.string(), z.number()).optional(),
 });
@@ -1453,17 +1465,89 @@ export async function advanceCmoMonthReview(input: {
   const { version, strategy, now } = input;
   const before = parseCmoMonthReview(version.monthReview);
   const resuming = Boolean(before?.incomplete?.length);
-  if (before && !resuming && (before.round === 2 || !before.rewriteRunId))
+  const hasQueuedRewrites = Boolean(before?.rewriteQueue?.length);
+  if (
+    before &&
+    !resuming &&
+    (before.round === 2 || (!before.rewriteRunId && !hasQueuedRewrites))
+  )
     return;
   if (before && !resuming) {
-    const run = input.runs.find(
-      (candidate) => candidate.clientTurnId === before.rewriteRunId,
-    );
+    const run = before.rewriteRunId
+      ? input.runs.find(
+          (candidate) => candidate.clientTurnId === before.rewriteRunId,
+        )
+      : undefined;
     if (
-      !run ||
+      run &&
       ["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(run.status)
-    )
+    ) {
       return;
+    }
+    if (before.rewriteRunId && !run) {
+      const dispatchedAtMs = Date.parse(
+        before.rewriteDispatchedAt ?? before.checkedAt,
+      );
+      if (
+        !Number.isNaN(dispatchedAtMs) &&
+        now.getTime() - dispatchedAtMs < CMO_REWRITE_DISPATCH_STALE_MS
+      ) {
+        return;
+      }
+      // Process crashed between CAS-saving rewriteRunId and creating the turn:
+      // re-dispatch the pending chunk idempotently under the same run id
+      // (falling back to the first rewrite chunk on legacy rows without
+      // rewritePendingIds). No rollback on catch: refreshed rewriteDispatchedAt
+      // enforces a 10-minute backoff before the next retry.
+      const pendingById = new Map(
+        cmoPiecesToRewrite(strategy, before, now).map((piece) => [
+          piece.id,
+          piece,
+        ]),
+      );
+      const retryPieces =
+        before.rewritePendingIds && before.rewritePendingIds.length > 0
+          ? before.rewritePendingIds.flatMap((id) => {
+              const piece = pendingById.get(id);
+              return piece ? [piece] : [];
+            })
+          : (cmoRewriteChunks(
+              [...pendingById.values()],
+              input.rewriteChunkSize ?? CMO_REWRITE_CHUNK_SIZE,
+            )[0] ?? []);
+      if (retryPieces.length > 0) {
+        const startedIds = before.rewriteRunIds ?? [before.rewriteRunId];
+        const totalChunks =
+          startedIds.length + (before.rewriteQueue?.length ?? 0);
+        const refreshed: CmoMonthReview = {
+          ...before,
+          rewriteDispatchedAt: now.toISOString(),
+          rewritePendingIds: retryPieces.map((piece) => piece.id),
+        };
+        const updated = await prisma.marketingStrategy.updateMany({
+          where: {
+            id: version.id,
+            monthReview: {
+              equals: version.monthReview as Prisma.InputJsonValue,
+            },
+          },
+          data: { monthReview: refreshed },
+        });
+        if (updated.count === 0) return;
+        await input.startRewrite(
+          cmoRewriteMessage({
+            businessName: input.businessName,
+            shares: cmoPillarShares(strategy.pillars, before),
+            pieces: retryPieces,
+            ...(totalChunks > 1
+              ? { chunk: { index: startedIds.length, total: totalChunks } }
+              : {}),
+          }),
+          before.rewriteRunId,
+        );
+        return;
+      }
+    }
     // Dispatch the next queued rewrite chunk (without re-running Jev) before Round 2.
     if (before.rewriteQueue && before.rewriteQueue.length > 0) {
       const pendingById = new Map(
@@ -1484,15 +1568,24 @@ export async function advanceCmoMonthReview(input: {
         if (nextPieces.length > 0) break;
       }
       if (nextPieces.length > 0) {
-        const startedIds = before.rewriteRunIds ?? [before.rewriteRunId!];
+        const startedIds = before.rewriteRunIds
+          ? before.rewriteRunIds
+          : before.rewriteRunId
+            ? [before.rewriteRunId]
+            : [];
         const nextIndex = startedIds.length + 1;
         const remainingQueue = before.rewriteQueue.slice(queueIndex);
         const totalChunks = startedIds.length + 1 + remainingQueue.length;
-        const nextRunId = `${input.runIdPrefix}review:${input.ready}:${nextIndex}`;
+        const multiChunk = totalChunks > 1;
+        const nextRunId = multiChunk
+          ? `${input.runIdPrefix}review:${input.ready}:${nextIndex}`
+          : `${input.runIdPrefix}review:${input.ready}`;
         const nextReview: CmoMonthReview = {
           ...before,
           rewriteRunId: nextRunId,
-          rewriteRunIds: [...startedIds, nextRunId],
+          rewriteDispatchedAt: now.toISOString(),
+          rewritePendingIds: nextPieces.map((piece) => piece.id),
+          ...(multiChunk ? { rewriteRunIds: [...startedIds, nextRunId] } : {}),
           ...(remainingQueue.length > 0
             ? { rewriteQueue: remainingQueue }
             : { rewriteQueue: undefined }),
@@ -1519,7 +1612,9 @@ export async function advanceCmoMonthReview(input: {
               businessName: input.businessName,
               shares: cmoPillarShares(strategy.pillars, before),
               pieces: nextPieces,
-              chunk: { index: nextIndex, total: totalChunks },
+              ...(multiChunk
+                ? { chunk: { index: nextIndex, total: totalChunks } }
+                : {}),
             }),
             nextRunId,
           );
@@ -1539,6 +1634,23 @@ export async function advanceCmoMonthReview(input: {
             .catch(() => undefined);
           throw error;
         }
+        return;
+      }
+      // If all queued pieces are now gone (e.g. past/skipped) and no rewrite
+      // run ever started, clear the queue and finish Round 1 without Round 2.
+      if (!before.rewriteRunId) {
+        const { rewriteQueue: _drained, ...withoutQueue } = before;
+        await prisma.marketingStrategy
+          .updateMany({
+            where: {
+              id: version.id,
+              monthReview: {
+                equals: version.monthReview as Prisma.InputJsonValue,
+              },
+            },
+            data: { monthReview: withoutQueue as Prisma.InputJsonValue },
+          })
+          .catch(() => undefined);
         return;
       }
     }
@@ -1613,7 +1725,15 @@ export async function advanceCmoMonthReview(input: {
   const mergedWriting = resuming
     ? { ...before!.writing, ...read.writing }
     : read.writing;
-  const remainingIncomplete = read.incomplete ?? [];
+  const resumeAttempt = resuming ? (before!.resumeAttempts ?? 0) + 1 : 0;
+  const rawIncomplete = read.incomplete ?? [];
+  const droppedIncomplete =
+    resuming &&
+    rawIncomplete.length > 0 &&
+    resumeAttempt >= CMO_MONTH_REVIEW_MAX_RESUME_ATTEMPTS
+      ? rawIncomplete.length
+      : 0;
+  const remainingIncomplete = droppedIncomplete > 0 ? [] : rawIncomplete;
   // Production runs in the cron or after a response, so its own event.
   createCoreLogger({
     operation: "cmo_month_review",
@@ -1632,6 +1752,9 @@ export async function advanceCmoMonthReview(input: {
       ...(remainingIncomplete.length > 0
         ? { incomplete: remainingIncomplete.length }
         : {}),
+      ...(droppedIncomplete > 0
+        ? { incompleteDropped: droppedIncomplete }
+        : {}),
       pictureKinds,
       costUsd: read.costUsd + argued.costUsd,
     },
@@ -1639,7 +1762,7 @@ export async function advanceCmoMonthReview(input: {
   const charge = await recordSokoBotCheckUsage({
     sokoBotId: input.sokoBotId,
     key: resuming
-      ? `cmo-review:${version.id}:${round}:resume:${now.toISOString()}`
+      ? `cmo-review:${version.id}:${round}:resume:${resumeAttempt}`
       : `cmo-review:${version.id}:${round}`,
     costUsd: read.costUsd + argued.costUsd,
   });
@@ -1666,7 +1789,7 @@ export async function advanceCmoMonthReview(input: {
     ...(before?.rewriteRunId ? { rewriteRunId: before.rewriteRunId } : {}),
     ...(before?.rewriteRunIds ? { rewriteRunIds: before.rewriteRunIds } : {}),
     ...(remainingIncomplete.length > 0
-      ? { incomplete: remainingIncomplete }
+      ? { incomplete: remainingIncomplete, resumeAttempts: resumeAttempt }
       : {}),
     pictureKinds,
   };
@@ -1693,7 +1816,13 @@ export async function advanceCmoMonthReview(input: {
     : null;
   const persistedReview: CmoMonthReview = {
     ...review,
-    ...(runId ? { rewriteRunId: runId } : {}),
+    ...(runId
+      ? {
+          rewriteRunId: runId,
+          rewriteDispatchedAt: now.toISOString(),
+          rewritePendingIds: firstChunk.map((piece) => piece.id),
+        }
+      : {}),
     ...(multiChunk && runId ? { rewriteRunIds: [runId] } : {}),
     ...(remainingQueue ? { rewriteQueue: remainingQueue } : {}),
   };
@@ -1720,6 +1849,12 @@ export async function advanceCmoMonthReview(input: {
       runId,
     );
   } catch (error) {
+    // Keep Jev's paid verdicts and queue all rewrite chunks for retry instead
+    // of rolling back to DbNull and re-billing Jev on every sync.
+    const queuedFallback: CmoMonthReview = {
+      ...review,
+      rewriteQueue: chunks.map((chunk) => chunk.map((piece) => piece.id)),
+    };
     await prisma.marketingStrategy
       .updateMany({
         where: {
@@ -1727,9 +1862,7 @@ export async function advanceCmoMonthReview(input: {
           monthReview: { equals: persistedReview as Prisma.InputJsonValue },
         },
         data: {
-          monthReview: before
-            ? (version.monthReview as Prisma.InputJsonValue)
-            : Prisma.DbNull,
+          monthReview: queuedFallback as Prisma.InputJsonValue,
         },
       })
       .catch(() => undefined);

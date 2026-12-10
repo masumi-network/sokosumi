@@ -28,5 +28,9 @@ export const cmoSiteIndexSchema = z.object({
   /** Addresses still to read, in order. */
   queue: z.array(z.string()),
   pages: z.array(cmoSitePageSchema),
+  /** Normalized URLs whose capture failed in this reading so prior snapshots are kept. */
+  failed: z.array(z.string()).optional(),
+  /** Timestamp of an all-failed re-read so cmoSitePagesDue backs off for RETRY_EMPTY_MS. */
+  failedAttemptAt: z.string().optional(),
 });
 export type CmoSiteIndex = z.infer<typeof cmoSiteIndexSchema>;

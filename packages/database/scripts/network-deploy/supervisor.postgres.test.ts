@@ -14,6 +14,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import {
@@ -21,8 +22,10 @@ import {
   mainnetCatalogPath,
   qualified,
   quote,
+  RehearsalError,
 } from "../network-rehearsal/catalog.js";
 import { admitDestination } from "../network-rehearsal/destination.js";
+import * as placementTable from "../network-rehearsal/placement.js";
 import * as placement from "../network-rehearsal/placement-session.js";
 import * as record from "../network-rehearsal/record.js";
 import {
@@ -33,6 +36,7 @@ import {
   roles,
 } from "./artifact.js";
 import { runDeployChild } from "./child.js";
+import { runGuardedDeploy } from "./rebind-preview.js";
 import { runDeploySupervisor } from "./supervisor.js";
 
 const fixtures = join(import.meta.dirname, "__fixtures__");
@@ -95,6 +99,13 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     const destination = () => admitDestination("deploy", "shared", env);
     const run = (options?: Parameters<typeof runDeploySupervisor>[0]) =>
       runDeploySupervisor({
+        artifact,
+        env,
+        log: (line) => lines.push(line),
+        ...options,
+      });
+    const runGuarded = (options?: Parameters<typeof runGuardedDeploy>[0]) =>
+      runGuardedDeploy({
         artifact,
         env,
         log: (line) => lines.push(line),
@@ -179,12 +190,15 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       }
       artifact = buildArtifact(join(dir, "shared"), join(dir, "network"));
     }
-    async function layout(stage: "ready" | "pending" | "unrecorded" = "ready") {
+    async function layout(
+      stage: "ready" | "pending" | "unrecorded" | "partial-pending" = "ready",
+      endpointDigest?: string,
+    ) {
       await witness(async (db) => {
         await db.query(
           "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
         );
-        const target = destination();
+        const target = endpointDigest ? { endpointDigest } : destination();
         const previous = await record.readPlacement(db, target);
         await db.query(`CREATE TABLE ${ledger("public")}(id varchar(36) PRIMARY KEY,
         checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL,
@@ -200,7 +214,15 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           );
         }
         await db.query(
-          'CREATE TABLE shared.sync_metadata(key text PRIMARY KEY, "cursorId" text)',
+          `CREATE TABLE shared.sync_metadata(
+            id text NOT NULL PRIMARY KEY,
+            key text NOT NULL,
+            "lastSyncedAt" timestamp(3) NOT NULL,
+            "updatedAt" timestamp(3) NOT NULL,
+            "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "cursorId" text
+          );
+          CREATE UNIQUE INDEX sync_metadata_key_key ON shared.sync_metadata(key)`,
         );
         if (stage !== "unrecorded") {
           const runId = randomUUID();
@@ -211,9 +233,13 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             indexes: [],
             functions: [],
           });
-          if (stage === "ready") {
+          if (stage === "ready" || stage === "partial-pending") {
             let revision = 0;
-            for (const role of roles) {
+            const sealed =
+              stage === "partial-pending"
+                ? (["shared", "mainnet"] as const)
+                : roles;
+            for (const role of sealed) {
               const step = { destination: target, runId, role };
               await record.checkpoint(db, String(revision++), {
                 ...step,
@@ -268,16 +294,22 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     }
     async function pause(cursor: string | null) {
       await sql(
-        'INSERT INTO shared.sync_metadata(key,"cursorId") VALUES ($1,$2)',
-        ["network-pause:preprod", cursor],
+        'INSERT INTO shared.sync_metadata(id,key,"cursorId","lastSyncedAt","updatedAt") VALUES ($1,$2,$3,now(),now())',
+        [randomUUID(), "network-pause:preprod", cursor],
       );
     }
-    async function open(role: Role) {
+    async function resetFence() {
+      await sql(
+        'INSERT INTO shared.sync_metadata(id,key,"lastSyncedAt","updatedAt") VALUES ($1,$2,now(),now())',
+        [randomUUID(), "network-reset:preprod"],
+      );
+    }
+    async function open(role: Role, endpointDigest?: string) {
       await witness(async (db) => {
         await db.query(
           "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
         );
-        const target = destination();
+        const target = endpointDigest ? { endpointDigest } : destination();
         const state = record.boundPlacement(
           await record.readPlacement(db, target),
         );
@@ -517,10 +549,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             : createTable,
         );
         await pause("paused");
-        if (kind === "reset")
-          await sql(
-            "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
-          );
+        if (kind === "reset") await resetFence();
         if (kind === "ledger") await unfinished("preprod");
         expect(await run()).toBe(0);
         expect(lines).toContain("step=preprod status=deferred");
@@ -544,9 +573,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         await layout();
         await history(null);
         if (mode !== "missing") await pause(mode === "null" ? null : mode);
-        await sql(
-          "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
-        );
+        await resetFence();
         expect(await run()).toBe(1);
         expect(await applied("mainnet")).toBe(true);
         expect(await applied("preprod")).toBe(false);
@@ -644,9 +671,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             },
             delaysMs: [10],
             wait: async () => {
-              await sql(
-                "INSERT INTO shared.sync_metadata(key) VALUES ('network-reset:preprod')",
-              );
+              await resetFence();
             },
           }),
         ).toBe(cursor === "paused" ? 0 : 1);
@@ -1106,5 +1131,680 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       },
       deadline,
     );
+
+    async function signalEntry(extra: NodeJS.ProcessEnv = {}) {
+      const wrapper = `
+        import { runGuardedDeploy as run } from ${JSON.stringify(new URL("./rebind-preview.ts", import.meta.url).href)};
+        import { runDeployChild } from ${JSON.stringify(new URL("./child.ts", import.meta.url).href)};
+        export async function runGuardedDeploy(options = {}) {
+          options.signal?.addEventListener("abort", () => process.send("stopped"));
+          let first = true;
+          return run({ ...options, artifact: JSON.parse(process.env.TEST_ARTIFACT),
+            ...(process.env.TEST_REFUSED_PORT ? { delaysMs: [600_000] } : {}),
+            child: async (args) => {
+              if (first && process.env.TEST_REFUSED_PORT) {
+                first = false;
+                const target = new URL(args.destination.prismaUrl);
+                target.port = process.env.TEST_REFUSED_PORT;
+                return runDeployChild({ ...args, destination: { ...args.destination, prismaUrl: target.href } });
+              }
+              return runDeployChild(args);
+            },
+            log: (line) => { console.info(line); if (line.includes("P1001")) process.send("backoff"); }
+          });
+        }
+      `;
+      const supervisorWrapper =
+        "data:text/javascript," +
+        encodeURIComponent(`
+        import { runDeploySupervisor as run, printDeploySummary } from ${JSON.stringify(new URL("./supervisor.ts", import.meta.url).href)};
+        export { printDeploySummary };
+        export function runDeploySupervisor(options) { console.info("supervisor-started"); return run(options); }
+      `);
+      const child = spawn(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "--input-type=module",
+          "-e",
+          `
+        import { registerHooks } from "node:module";
+        const supervisorWrapper = ${JSON.stringify(supervisorWrapper)};
+        const wrapper = ${JSON.stringify("data:text/javascript," + encodeURIComponent(wrapper))};
+        registerHooks({ resolve(specifier, context, next) {
+          if (specifier === "./rebind-preview.js" && context.parentURL.endsWith("/migrate-deploy-network.ts"))
+            return { url: wrapper, shortCircuit: true };
+          if (specifier === "./supervisor.js" && context.parentURL.endsWith("/rebind-preview.ts"))
+            return { url: supervisorWrapper, shortCircuit: true };
+          return next(specifier, context);
+        }});
+        await import("./scripts/network-deploy/migrate-deploy-network.ts");
+      `,
+        ],
+        {
+          cwd: packageRoot,
+          env: {
+            ...process.env,
+            ...env,
+            TEST_ARTIFACT: JSON.stringify(artifact),
+            ...extra,
+          },
+          stdio: ["ignore", "pipe", "pipe", "ipc"],
+        },
+      );
+      const closed = once(child, "close");
+      let output = "";
+      child.stdout!.on("data", (chunk) => {
+        output += chunk;
+      });
+      child.stderr!.on("data", (chunk) => {
+        output += chunk;
+      });
+      return {
+        child,
+        closed,
+        output: () => output,
+        message: () =>
+          Promise.race([
+            once(child, "message"),
+            closed.then(() => {
+              throw new Error("Entry ended before barrier: " + output);
+            }),
+          ]),
+        cleanup: async () => {
+          if (child.exitCode === null && child.signalCode === null)
+            child.kill("SIGKILL");
+          await closed;
+          lines.push(output);
+        },
+      };
+    }
+
+    it.each(["SIGTERM", "SIGINT"] as const)(
+      "stops during P1001 backoff on %s with an open checkpoint and requires reconcile",
+      async (signal) => {
+        await layout();
+        await history(createTable, null);
+        const entry = await signalEntry({
+          TEST_REFUSED_PORT: String(await freePort()),
+        });
+        onTestFinished(async () => {
+          if (entry.child.exitCode === null && entry.child.signalCode === null)
+            await entry.cleanup();
+        });
+        try {
+          expect((await entry.message())[0]).toBe("backoff");
+          entry.child.kill(signal);
+          expect(await entry.closed).toEqual([1, null]);
+          expect(entry.output()).toContain("deployment outcome unknown");
+          expect(entry.output()).toContain("step=shared status=unknown");
+          for (const role of ["mainnet", "preprod"])
+            expect(entry.output()).toContain(`step=${role} status=not-run`);
+          expect(await checkpointRole()).toBe("shared");
+          expect(await applied("shared")).toBe(false);
+          expect(await run()).toBe(2);
+          expect(lines.join("\n")).toContain("reconcile");
+        } finally {
+          await entry.cleanup();
+        }
+      },
+      deadline,
+    );
+
+    it.each(["SIGTERM", "SIGINT"] as const)(
+      "stops a running child on %s and leaves its checkpoint open",
+      async (signal) => {
+        await layout();
+        await history(
+          "SELECT pg_catalog.pg_advisory_xact_lock(18056); " + createTable,
+          null,
+        );
+        await witness(async (gate) => {
+          await gate.query("SELECT pg_catalog.pg_advisory_lock(18056)");
+          const entry = await signalEntry();
+          try {
+            await expect
+              .poll(
+                async () =>
+                  (
+                    await sql(
+                      "SELECT FROM pg_catalog.pg_locks WHERE database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) AND objid=18056 AND NOT granted",
+                    )
+                  ).rowCount,
+                { timeout: 15_000 },
+              )
+              .toBe(1);
+            entry.child.kill(signal);
+            expect(await entry.closed).toEqual([1, null]);
+            expect(entry.output()).toContain("deployment outcome unknown");
+            expect(entry.output()).toContain("step=shared status=failed");
+            for (const role of ["mainnet", "preprod"])
+              expect(entry.output()).toContain(`step=${role} status=not-run`);
+            expect(await checkpointRole()).toBe("shared");
+            expect(await applied("shared")).toBe(false);
+            expect(await run()).toBe(2);
+            expect(lines.join("\n")).toContain("reconcile");
+          } finally {
+            await gate.query("SELECT pg_catalog.pg_advisory_unlock_all()");
+            await entry.cleanup();
+          }
+        });
+      },
+      deadline,
+    );
+
+    it(
+      "stops before the next role after shared finishes and leaves later roles not-run",
+      async () => {
+        await layout();
+        await history();
+        const stop = new AbortController();
+        const end = record.stepEnd;
+        vi.spyOn(record, "stepEnd").mockImplementation(async (...args) => {
+          const result = await end(...args);
+          if (args[2].role === "shared") stop.abort();
+          return result;
+        });
+        expect(await run({ signal: stop.signal })).toBe(1);
+        expect(
+          lines.filter((line) => line === "deployment outcome unknown"),
+        ).toEqual(["deployment outcome unknown"]);
+        expect(lines).toContain("step=shared status=applied");
+        for (const role of ["mainnet", "preprod"] as const) {
+          expect(lines).toContain(`step=${role} status=not-run`);
+          expect(await applied(role)).toBe(false);
+        }
+        expect(await checkpointRole()).toBeNull();
+      },
+      deadline,
+    );
+
+    it(
+      "starts no child when stopped after opening the role checkpoint",
+      async () => {
+        await layout();
+        await history(createTable, null);
+        const stop = new AbortController();
+        const checkpoint = record.checkpoint;
+        vi.spyOn(record, "checkpoint").mockImplementation(async (...args) => {
+          const result = await checkpoint(...args);
+          if (args[2].role === "shared") stop.abort();
+          return result;
+        });
+        const child = vi.fn(async () => ({
+          code: 0,
+          signal: null,
+          output: "",
+          retryable: false,
+        }));
+        expect(await run({ signal: stop.signal, child })).toBe(1);
+        expect(child).not.toHaveBeenCalled();
+        expect(await checkpointRole()).toBe("shared");
+        expect(await applied("shared")).toBe(false);
+        expect(lines).toEqual([
+          "deployment outcome unknown",
+          "step=shared status=unknown",
+          "step=mainnet status=not-run",
+          "step=preprod status=not-run",
+        ]);
+      },
+      deadline,
+    );
+
+    it(
+      "stops before the P1001 backoff wait when the retry log requests a stop",
+      async () => {
+        await layout();
+        await history(createTable, null);
+        const stop = new AbortController();
+        const wait = vi.fn(async () => {});
+        const child = vi.fn(async () => ({
+          code: 1,
+          signal: null,
+          output: "",
+          retryable: true,
+        }));
+        expect(
+          await run({
+            signal: stop.signal,
+            child,
+            wait,
+            log: (line) => {
+              lines.push(line);
+              if (line.includes("P1001")) stop.abort();
+            },
+          }),
+        ).toBe(1);
+        expect(wait).not.toHaveBeenCalled();
+        expect(child).toHaveBeenCalledTimes(1);
+        expect(await checkpointRole()).toBe("shared");
+        expect(lines).toContain("deployment outcome unknown");
+      },
+      deadline,
+    );
+
+    it.each(["commit", "second signal"] as const)(
+      "stops during preview rebind with %s and never runs a role",
+      async (outcome) => {
+        const parent = digest(JSON.stringify(["parent.invalid", "5432"]));
+        await layout("ready", parent);
+        await history();
+        await sql(`CREATE FUNCTION public.pause_rebind() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_catalog.set_config('lock_timeout', '0', true); PERFORM pg_catalog.pg_advisory_xact_lock(18055); RETURN NEW; END $$;
+          CREATE TRIGGER pause_rebind AFTER INSERT ON shared.sync_metadata FOR EACH ROW EXECUTE FUNCTION public.pause_rebind()`);
+        const before = await takeSnapshot();
+        await witness(async (gate) => {
+          await gate.query("SELECT pg_catalog.pg_advisory_lock(18055)");
+          const entry = await signalEntry({
+            NETWORK_PREVIEW_PARENT_DIGEST: parent,
+          });
+          try {
+            await expect
+              .poll(
+                async () =>
+                  (
+                    await sql(
+                      "SELECT FROM pg_catalog.pg_locks WHERE database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database()) AND objid=18055 AND NOT granted",
+                    )
+                  ).rowCount,
+                { timeout: 15_000 },
+              )
+              .toBe(1);
+            const stopped = entry.message();
+            entry.child.kill("SIGTERM");
+            expect((await stopped)[0]).toBe("stopped");
+            if (outcome === "second signal") {
+              entry.child.kill("SIGINT");
+              expect(await entry.closed).toEqual([1, null]);
+            }
+            await gate.query("SELECT pg_catalog.pg_advisory_unlock(18055)");
+            expect(await entry.closed).toEqual([1, null]);
+            if (outcome === "commit") {
+              expect(entry.output()).not.toContain("supervisor-started");
+              expect(entry.output()).toContain("rebound");
+              expect(entry.output()).toContain("deployment outcome unknown");
+              for (const role of roles)
+                expect(entry.output()).toContain(`step=${role} status=not-run`);
+              expect(
+                (
+                  await sql(
+                    "SELECT payload->'bindings'->>'endpointDigest' = $1 AS bound FROM public.sokosumi_network_placement",
+                    [destination().endpointDigest],
+                  )
+                ).rows[0].bound,
+              ).toBe(true);
+              expect(
+                (
+                  await sql(
+                    `SELECT "cursorId" = 'paused' AS paused FROM shared.sync_metadata WHERE key='network-pause:preprod'`,
+                  )
+                ).rows[0].paused,
+              ).toBe(true);
+            } else expect(await takeSnapshot()).toBe(before);
+            for (const role of roles) expect(await applied(role)).toBe(false);
+            expect(await checkpointRole()).toBeNull();
+          } finally {
+            await gate.query("SELECT pg_catalog.pg_advisory_unlock_all()");
+            await entry.cleanup();
+          }
+        });
+      },
+      deadline,
+    );
+
+    describe("preview copy rebind", () => {
+      const parentDigest = digest(JSON.stringify(["parent.invalid", "5432"]));
+      const otherDigest = digest(JSON.stringify(["other.invalid", "5432"]));
+      const previewEnv = (
+        parent: string = parentDigest,
+        extra: Record<string, string | undefined> = {},
+      ) => ({
+        ...env,
+        NETWORK_PREVIEW_PARENT_DIGEST: parent,
+        ...extra,
+      });
+      const revision = async () =>
+        (
+          await sql(
+            "SELECT revision::text AS revision, payload->'bindings'->>'endpointDigest' AS digest FROM public.sokosumi_network_placement",
+          )
+        ).rows[0] as { revision: string; digest: string };
+      const pauseRow = async () =>
+        (
+          await sql(
+            'SELECT key, "cursorId" FROM shared.sync_metadata WHERE key=$1',
+            ["network-pause:preprod"],
+          )
+        ).rows;
+
+      it.each(["missing", "open", "paused"] as const)(
+        "rebinds a preview copy with Preprod pause %s, pauses Preprod, satisfies the supervisor, and writes nothing on the second run",
+        async (initialPause) => {
+          await layout("ready", parentDigest);
+          if (initialPause !== "missing") await pause(initialPause);
+          const beforeState = await witness(async (db) => {
+            await db.query(
+              "SET search_path=pg_catalog; SET row_security=off; BEGIN",
+            );
+            try {
+              return await record.readPlacement(db, destination());
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          });
+          expect(beforeState).toEqual({
+            state: "invalid",
+            check: "binding endpointDigest",
+          });
+
+          const firstCode = await runGuarded({ env: previewEnv() });
+          expect(firstCode).toBe(0);
+          expect(lines).toEqual([
+            "rebound",
+            "step=shared status=up-to-date",
+            "step=mainnet status=up-to-date",
+            "step=preprod status=up-to-date",
+          ]);
+          const liveDigest = destination().endpointDigest;
+          expect(lines.join("\n")).not.toContain(parentDigest);
+          expect(lines.join("\n")).not.toContain(liveDigest);
+          expect(await revision()).toEqual({
+            revision: "10",
+            digest: liveDigest,
+          });
+          expect(await pauseRow()).toEqual([
+            { key: "network-pause:preprod", cursorId: "paused" },
+          ]);
+
+          const afterFirst = await takeSnapshot();
+          const realRebind = record.rebindPreviewCopy;
+          let versions:
+            | {
+                before: { placement: string; pause: string };
+                after: { placement: string; pause: string };
+              }
+            | undefined;
+          const rebindSpy = vi
+            .spyOn(record, "rebindPreviewCopy")
+            .mockImplementationOnce(async (db, input, target) => {
+              const readVersions = async () =>
+                (
+                  await db.query<{ placement: string; pause: string }>(
+                    `SELECT
+                      (SELECT xmin::pg_catalog.text FROM public.sokosumi_network_placement) AS placement,
+                      (SELECT xmin::pg_catalog.text FROM shared.sync_metadata WHERE key = $1) AS pause`,
+                    ["network-pause:preprod"],
+                  )
+                ).rows[0];
+              const before = await readVersions();
+              const outcome = await realRebind(db, input, target);
+              const after = await readVersions();
+              versions = { before, after };
+              return outcome;
+            });
+          lines = [];
+          let secondCode: number;
+          try {
+            secondCode = await runGuarded({ env: previewEnv() });
+          } finally {
+            rebindSpy.mockRestore();
+          }
+          expect(secondCode).toBe(0);
+          expect(lines).toEqual([
+            "bound",
+            "step=shared status=up-to-date",
+            "step=mainnet status=up-to-date",
+            "step=preprod status=up-to-date",
+          ]);
+          expect(versions).toBeDefined();
+          expect(versions!.before.placement).toMatch(/^\d+$/);
+          expect(versions!.before.pause).toMatch(/^\d+$/);
+          expect(versions!.after).toEqual(versions!.before);
+          expect(await revision()).toEqual({
+            revision: "10",
+            digest: liveDigest,
+          });
+          expect(await takeSnapshot()).toBe(afterFirst);
+        },
+        deadline,
+      );
+
+      it(
+        "sends no rebind query and runs the supervisor unchanged when the variable is unset",
+        async () => {
+          await layout("ready", parentDigest);
+          const beforeCopy = await takeSnapshot();
+          expect(await runGuarded()).toBe(2);
+          expect(lines[0]).toBe("step=shared status=refused placement");
+          expect(await takeSnapshot()).toBe(beforeCopy);
+          expect(await pauseRow()).toEqual([]);
+
+          const freshDb = "supervisor_" + randomUUID().replaceAll("-", "");
+          await admin.query("CREATE DATABASE " + quote(freshDb));
+          try {
+            const previousDb = database;
+            const previousEnv = env;
+            database = freshDb;
+            env = {
+              ...names,
+              DATABASE_URL_UNPOOLED: env.DATABASE_URL_UNPOOLED!.replace(
+                `/${previousDb}?`,
+                `/${freshDb}?`,
+              ),
+            };
+            await layout("ready");
+            await pause("open");
+            const beforeLive = await takeSnapshot();
+            lines = [];
+            expect(await runGuarded()).toBe(0);
+            expect(lines).toEqual([
+              "step=shared status=up-to-date",
+              "step=mainnet status=up-to-date",
+              "step=preprod status=up-to-date",
+            ]);
+            expect(await pauseRow()).toEqual([
+              { key: "network-pause:preprod", cursorId: "open" },
+            ]);
+            expect(await takeSnapshot()).toBe(beforeLive);
+            database = previousDb;
+            env = previousEnv;
+          } finally {
+            await admin.query(
+              "DROP DATABASE " + quote(freshDb) + " WITH (FORCE)",
+            );
+          }
+        },
+        deadline,
+      );
+
+      it(
+        "refuses when the stored endpoint digest does not match the parent digest",
+        async () => {
+          await layout("ready", parentDigest);
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv(otherDigest) })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it(
+        "refuses when the live endpoint digest equals the parent digest",
+        async () => {
+          await layout("ready");
+          const liveDigest = destination().endpointDigest;
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv(liveDigest) })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          await witness(async (db) => {
+            await db.query(
+              "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+            );
+            try {
+              await expect(
+                record.rebindPreviewCopy(
+                  db,
+                  { parentDigest: liveDigest },
+                  destination(),
+                ),
+              ).rejects.toThrow("Destination matches parent endpoint.");
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          });
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it.each([
+        "namespaces.mainnet",
+        "membership.mainnet",
+        "splitLedgerOids.mainnet",
+        "ledgerOid",
+      ] as const)(
+        "refuses and writes nothing when %s differs alongside endpointDigest",
+        async (kind) => {
+          await layout("ready", parentDigest);
+          if (kind === "namespaces.mainnet")
+            await sql(
+              "ALTER SCHEMA mainnet RENAME TO temp; CREATE SCHEMA mainnet; ALTER TABLE temp._prisma_migrations SET SCHEMA mainnet; ALTER TABLE temp.sentinel SET SCHEMA mainnet; DROP SCHEMA temp",
+            );
+          if (kind === "membership.mainnet")
+            await sql("CREATE TABLE mainnet.extra(id integer)");
+          if (kind === "splitLedgerOids.mainnet")
+            await sql(
+              `ALTER TABLE ${ledger("mainnet")} RENAME TO prior; CREATE TABLE ${ledger("mainnet")} (LIKE mainnet.prior INCLUDING ALL)`,
+            );
+          if (kind === "ledgerOid")
+            await sql(
+              `ALTER TABLE ${ledger("public")} RENAME TO prior; CREATE TABLE ${ledger("public")} (LIKE public.prior INCLUDING ALL)`,
+            );
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it.each(["open checkpoint", "partial pending receipt"] as const)(
+        "refuses a preview copy with %s",
+        async (kind) => {
+          if (kind === "open checkpoint") {
+            await layout("ready", parentDigest);
+            await open("mainnet", parentDigest);
+          } else {
+            await layout("partial-pending", parentDigest);
+          }
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it.each(["old-public", "unrecorded-split"] as const)(
+        "refuses %s without creating a placement table or writing anything",
+        async (kind) => {
+          if (kind === "unrecorded-split") await layout("unrecorded");
+          const before = await takeSnapshot();
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(
+            (
+              await sql(
+                "SELECT to_regclass('public.sokosumi_network_placement') IS NULL AS absent",
+              )
+            ).rows[0].absent,
+          ).toBe(true);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+
+      it(
+        "enforces the placement lock and rolls back atomically on refusal before or after writes",
+        async () => {
+          await layout("ready", parentDigest);
+          await witness(async (holder) => {
+            await holder.query("SELECT pg_catalog.pg_advisory_lock(40,45)");
+            try {
+              const before = await takeSnapshot();
+              expect(await runGuarded({ env: previewEnv() })).toBe(75);
+              expect(lines).toEqual(["busy"]);
+              expect(await takeSnapshot()).toBe(before);
+            } finally {
+              await holder.query("SELECT pg_catalog.pg_advisory_unlock(40,45)");
+            }
+          });
+
+          await witness(async (db) => {
+            await db.query(
+              "SET search_path=pg_catalog; SET row_security=off; BEGIN",
+            );
+            try {
+              await expect(
+                record.rebindPreviewCopy(db, { parentDigest }, destination()),
+              ).rejects.toThrow("Placement lock and catalog path required.");
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          });
+
+          const beforeAfterPause = await takeSnapshot();
+          const realBoundCounts = placementTable.boundCounts;
+          let pauseWritten = false;
+          const pauseCheckSpy = vi
+            .spyOn(placementTable, "boundCounts")
+            .mockImplementationOnce(async (db, relation, options) => {
+              const counts = await realBoundCounts(db, relation, options);
+              expect(counts).toEqual([{ key: null, count: 1 }]);
+              pauseWritten = true;
+              return [];
+            });
+          lines = [];
+          try {
+            expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          } finally {
+            pauseCheckSpy.mockRestore();
+          }
+          expect(pauseWritten).toBe(true);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(beforeAfterPause);
+
+          const beforeAfterWriter = await takeSnapshot();
+          const realRebind = record.rebindPreviewCopy;
+          let writerReturned = false;
+          const afterWriterSpy = vi
+            .spyOn(record, "rebindPreviewCopy")
+            .mockImplementationOnce(async (db, input, target) => {
+              const outcome = await realRebind(db, input, target);
+              expect(outcome).toBe("rebound");
+              writerReturned = true;
+              throw new RehearsalError("Refusal before commit.");
+            });
+          lines = [];
+          try {
+            expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          } finally {
+            afterWriterSpy.mockRestore();
+          }
+          expect(writerReturned).toBe(true);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(beforeAfterWriter);
+
+          await sql("DROP INDEX shared.sync_metadata_key_key");
+          const before = await takeSnapshot();
+          lines = [];
+          expect(await runGuarded({ env: previewEnv() })).toBe(2);
+          expect(lines).toEqual(["refused"]);
+          expect(await takeSnapshot()).toBe(before);
+        },
+        deadline,
+      );
+    });
   },
 );

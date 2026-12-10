@@ -452,6 +452,7 @@ const TAINTED_EXISTING_POST_MUTATION = new Set<string>([
 const DRAFT_AND_WORKSPACE_EXCLUDED = new Set<string>([
   ...SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   "hire_agent",
+  "call_x402_resource",
   "provide_job_input",
   "send_email_draft",
   "start_background_run",

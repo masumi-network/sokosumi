@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, vi } from "vitest";
 import {
@@ -32,6 +33,7 @@ import {
   preprodFrozenMessage,
   previewApps,
   previewUrl,
+  readActionsContext,
   runPreviewDeployComment,
   runPreviewFromGithubEvent,
   settlePreviewDeployments,
@@ -2582,4 +2584,56 @@ describe("the /deploy state table", () => {
       });
     }
   });
+});
+
+describe("preview window credential ordering", () => {
+  for (const eventName of [
+    "issue_comment",
+    "workflow_run",
+    "schedule",
+    "workflow_dispatch",
+  ]) {
+    for (const value of [
+      undefined,
+      "",
+      "2026-12-09T11:42Z",
+      "invalid",
+      " ",
+      "\n",
+    ]) {
+      it(`${eventName} with ${JSON.stringify(value)} reads the Vercel token only when its path is not paused`, async () => {
+        const paused = eventName === "issue_comment" && Boolean(value);
+        const directory = mkdtempSync(path.join(tmpdir(), "preview-window-"));
+        const eventPath = path.join(directory, "event.json");
+        writeFileSync(eventPath, JSON.stringify({ repository: { id: 99 } }));
+        const reads = [];
+        const env = {
+          GITHUB_EVENT_NAME: eventName,
+          GITHUB_EVENT_PATH: eventPath,
+          GITHUB_REPOSITORY: "owner/repo",
+          NETWORK_SWITCH_WINDOW_UNTIL: value,
+          get VERCEL_TOKEN() {
+            reads.push("vercel");
+            if (paused) throw new Error("Vercel token read while paused");
+            return "vercel-key";
+          },
+          get NEON_API_KEY() {
+            throw new Error("Neon key read in context");
+          },
+        };
+        try {
+          const context = await readActionsContext(env);
+          if (paused) {
+            assert.deepEqual(reads, []);
+            assert.equal(context.vercelToken, undefined);
+          } else {
+            assert.ok(reads.length > 0);
+            assert.equal(context.vercelToken, "vercel-key");
+          }
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      });
+    }
+  }
 });

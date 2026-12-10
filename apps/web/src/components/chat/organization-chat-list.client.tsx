@@ -471,7 +471,7 @@ export function OrganizationChatList({
       aria-current={isTeamActive ? "page" : undefined}
       // Its own 40px box (32px from `md`), clear of the room menu's: the
       // gap is that menu's hit area reaching left (DESIGN.md, Touch targets).
-      className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mr-1.5 flex size-10 shrink-0 items-center justify-center rounded-md transition-colors md:mr-0.5 md:size-8"
+      className="text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground mr-1.5 flex size-10 shrink-0 items-center justify-center rounded-md transition-colors md:mr-0.5 md:size-8"
     >
       <Users className="size-4 md:size-3.5" aria-hidden />
       <span className="sr-only">{tSokoBot("team")}</span>

@@ -18,13 +18,16 @@ import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
  */
 
 /** The vision model that describes a layout and picks among pictures. */
-export const LAYOUT_MODEL = "anthropic/claude-sonnet-5.5";
+export const LAYOUT_MODEL = "deepseek/deepseek-v4.1-flash";
 
 /** A ChatGPT plan run checks layouts on the plan's model instead of the Gateway. */
 function layoutModel() {
   return localChatGptPlanModel(LAYOUT_MODEL) ?? gateway(LAYOUT_MODEL);
 }
-const PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
+const LAYOUT_GATEWAY_OPTIONS = {
+  gateway: { zeroDataRetention: true, disallowPromptTraining: true },
+};
+const PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
 
 function costOf(result: {
   providerMetadata?: unknown;
@@ -98,6 +101,7 @@ export async function describeComposition(
   const result = await generateText({
     telemetry: { functionId: "reference-composition" },
     model: layoutModel(),
+    providerOptions: LAYOUT_GATEWAY_OPTIONS,
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
     messages: [
@@ -123,6 +127,7 @@ export async function describeBrandPictureStyle(
   const result = await generateText({
     telemetry: { functionId: "brand-picture-style" },
     model: layoutModel(),
+    providerOptions: LAYOUT_GATEWAY_OPTIONS,
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
     prompt: `${STYLE_ASK}\n\n---\n${designMd.slice(0, 12_000)}`,
@@ -167,6 +172,7 @@ export async function pickBestPicture(input: {
   const result = await generateText({
     telemetry: { functionId: "reference-pick" },
     model: layoutModel(),
+    providerOptions: LAYOUT_GATEWAY_OPTIONS,
     output: Output.object({ schema: pickSchema }),
     system: PICK_RUBRIC,
     maxRetries: 1,

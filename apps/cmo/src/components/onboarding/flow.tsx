@@ -15,6 +15,7 @@ import { commonEvents, withEvents } from "../../lib/analytics";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { SkippedStep } from "../../lib/skipped-steps";
+import { cusoPath } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
@@ -83,7 +84,10 @@ export function OnboardingFlow({
   // Launch celebration screen: hides the onboarding footer and destructive reset.
   const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
-  const returnNotice = useOnboardingReturnNotice(returnedFromCheckout);
+  const returnNotice = useOnboardingReturnNotice(
+    returnedFromCheckout,
+    overview.projectId,
+  );
 
   const refresh = useCallback(async () => {
     const state = await actions.loadState().catch(() => null);
@@ -92,14 +96,16 @@ export function OnboardingFlow({
       // Paid with an account already connected (the old order): hiring is
       // over, so the page loads again as the app, on the chat.
       if (state.overview.onboardingStep === "done") {
-        window.location.assign(
-          `/?project=${encodeURIComponent(state.overview.projectId)}`,
-        );
+        window.location.assign(cusoPath("today", state.overview.projectId));
         return;
       }
       // Paid: on to the accounts and Launch, without Polar's return address.
       setConfirming(false);
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(
+        null,
+        "",
+        cusoPath("today", state.overview.projectId),
+      );
     }
     setOverview(state.overview);
     setMessages(state.messages);
@@ -353,7 +359,11 @@ export function OnboardingFlow({
             vipFreeMonth={overview.billing.vipFreeMonth === true}
             onShowPlans={() => {
               setConfirming(false);
-              window.history.replaceState(null, "", "/");
+              window.history.replaceState(
+                null,
+                "",
+                cusoPath("today", overview.projectId),
+              );
             }}
           />
         ) : (

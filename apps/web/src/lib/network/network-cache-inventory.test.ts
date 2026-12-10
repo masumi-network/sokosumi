@@ -775,6 +775,9 @@ src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Ma
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|2
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|1
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|2
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorKeywordOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorPageOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#mergeSiteKeywords|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages.tsx#SeoFocusPages|map|Map|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
@@ -784,6 +787,7 @@ src/app/(app)/seo/components/seo-index-triage-model.ts#seoIndexAssessments|map|M
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups/<callback>|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|2
+src/app/(app)/seo/components/seo-keyword-shortlist.ts#activeSeasonalStatusByKeyword|map|Map|1
 src/app/(app)/seo/components/seo-keyword-shortlist.ts#assessKeywordIdeas|map|Map|1
 src/app/(app)/seo/components/seo-markets-model.ts#seoMarketEvidence|map|Map|1
 src/app/(app)/seo/components/seo-measurements.tsx#SeoMeasurements|query-wrapper|useSeoConnectionStatus|1
@@ -798,9 +802,13 @@ src/app/(app)/seo/components/seo-overview-model.ts#seoPageSummaries|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoPeriodChange|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek/weighted|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek|map|Map|1
+src/app/(app)/seo/components/seo-plan-handoff.tsx#SeoPlanHandoff|map|Map|1
 src/app/(app)/seo/components/seo-plan-message-model.ts#seoComparePlanSteps|map|Map|1
 src/app/(app)/seo/components/seo-plan-message-model.ts#seoPlanMessage|map|Map|1
 src/app/(app)/seo/components/seo-plan-message-model.ts#seoStepLeverMap|map|Map|1
+src/app/(app)/seo/components/seo-product-competitors.tsx#SeoProductCompetitors|map|Map|1
+src/app/(app)/seo/components/seo-promotion-places-model.ts#seoCommonEase|map|Map|1
+src/app/(app)/seo/components/seo-promotion-places-model.ts#seoPromotionGroups|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|2
 src/app/(app)/seo/components/seo-report-files-model.ts#seoReportVersions|map|Map|1
@@ -844,6 +852,7 @@ src/app/(app)/seo/components/seo-trend-model.ts#seoTrendModel|map|Map|1
 src/app/(app)/seo/components/use-archive-seo-audit.ts#<module>|map|Map|1
 src/app/(app)/seo/components/use-create-seo-audit.ts#useCreateSeoAudit|map|Map|1
 src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/queryFn|map|Map|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/read|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList|query|useQuery|1

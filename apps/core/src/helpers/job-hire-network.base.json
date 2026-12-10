@@ -209,7 +209,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"x402AttemptId\", \"public\".\"Job\".\"x402UnsettledAt\", \"public\".\"Job\".\"x402SettlementTxHash\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
             "values": ["<id 1>", "1", "0"]
           },
           {
@@ -305,7 +305,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -703,7 +706,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"x402AttemptId\", \"public\".\"Job\".\"x402UnsettledAt\", \"public\".\"Job\".\"x402SettlementTxHash\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
             "values": ["<id 1>", "1", "0"]
           },
           {
@@ -799,7 +802,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 1>",
@@ -832,7 +838,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -1335,7 +1344,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"x402AttemptId\", \"public\".\"Job\".\"x402UnsettledAt\", \"public\".\"Job\".\"x402SettlementTxHash\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
             "values": ["<id 1>", "1", "0"]
           },
           {
@@ -1470,7 +1479,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 9>",
@@ -1503,7 +1515,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 1>",
@@ -1541,7 +1556,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -2096,7 +2114,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"x402AttemptId\", \"public\".\"Job\".\"x402UnsettledAt\", \"public\".\"Job\".\"x402SettlementTxHash\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
             "values": ["<id 1>", "1", "0"]
           },
           {
@@ -2231,7 +2249,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 9>",
@@ -2264,7 +2285,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 10>",
@@ -2302,7 +2326,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 1>",
@@ -2340,7 +2367,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -2970,7 +3000,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"x402AttemptId\", \"public\".\"Job\".\"x402UnsettledAt\", \"public\".\"Job\".\"x402SettlementTxHash\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
             "values": ["<id 1>", "1", "0"]
           },
           {
@@ -3105,7 +3135,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 10>",
@@ -3138,7 +3171,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -3176,7 +3212,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 13>",
@@ -3214,7 +3253,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 1>",
@@ -3252,7 +3294,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 2>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -3882,7 +3927,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
+            "sql": "SELECT \"public\".\"Job\".\"id\", \"public\".\"Job\".\"createdAt\", \"public\".\"Job\".\"updatedAt\", \"public\".\"Job\".\"ownerId\", \"public\".\"Job\".\"creatorUserId\", \"public\".\"Job\".\"creatorCoworkerId\", \"public\".\"Job\".\"creatorSokoBotId\", \"public\".\"Job\".\"organizationId\", \"public\".\"Job\".\"agentId\", \"public\".\"Job\".\"agentJobId\", \"public\".\"Job\".\"jobType\"::text, \"public\".\"Job\".\"blockchainIdentifier\", \"public\".\"Job\".\"agentBlockchainIdentifier\", \"public\".\"Job\".\"agentApiBaseUrl\", \"public\".\"Job\".\"paymentSourceType\", \"public\".\"Job\".\"supportedPaymentSourceIndex\", \"public\".\"Job\".\"purchaseAmounts\", \"public\".\"Job\".\"purchaseAmountMatchRequired\", \"public\".\"Job\".\"identifierFromPurchaser\", \"public\".\"Job\".\"payByTime\", \"public\".\"Job\".\"submitResultTime\", \"public\".\"Job\".\"unlockTime\", \"public\".\"Job\".\"externalDisputeUnlockTime\", \"public\".\"Job\".\"sellerVkey\", \"public\".\"Job\".\"transactionId\", \"public\".\"Job\".\"refundedTransactionId\", \"public\".\"Job\".\"x402IdempotencyKey\", \"public\".\"Job\".\"x402AttemptId\", \"public\".\"Job\".\"x402UnsettledAt\", \"public\".\"Job\".\"x402SettlementTxHash\", \"public\".\"Job\".\"name\", \"public\".\"Job\".\"workspaceId\", \"public\".\"Job\".\"taskId\", \"public\".\"Job\".\"projectId\" FROM \"public\".\"Job\" WHERE \"public\".\"Job\".\"id\" = $1 LIMIT $2 OFFSET $3",
             "values": ["<id 1>", "1", "0"]
           },
           {
@@ -4017,7 +4062,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 10>",
@@ -4050,7 +4098,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -4088,7 +4139,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 13>",
@@ -4126,7 +4180,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 15>",
@@ -4164,7 +4221,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 5>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 1>",
@@ -4202,7 +4262,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 5>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -4816,7 +4879,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -4849,7 +4915,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 7>",
@@ -4887,7 +4956,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 9>",
@@ -4925,7 +4997,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -4963,7 +5038,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 13>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 14>",
@@ -5001,7 +5079,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 13>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -5669,7 +5750,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -5702,7 +5786,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 7>",
@@ -5740,7 +5827,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 9>",
@@ -5778,7 +5868,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -5816,7 +5909,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 13>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 14>",
@@ -5854,7 +5950,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 13>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -6389,7 +6488,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 5>",
@@ -6422,7 +6524,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -6460,7 +6565,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -6498,7 +6606,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 10>",
@@ -6536,7 +6647,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 12>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 13>",
@@ -6574,7 +6688,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 12>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -7214,7 +7331,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -7247,7 +7367,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -7285,7 +7408,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -7323,7 +7449,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -7361,7 +7490,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -7399,7 +7531,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -7998,7 +8133,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -8031,7 +8169,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -8069,7 +8210,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -8107,7 +8251,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -8145,7 +8292,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -8183,7 +8333,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -8788,7 +8941,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -8821,7 +8977,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -8859,7 +9018,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -8897,7 +9059,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -8935,7 +9100,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -8973,7 +9141,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -9583,7 +9754,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -9616,7 +9790,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -9654,7 +9831,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -9692,7 +9872,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -9730,7 +9913,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -9768,7 +9954,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -10423,7 +10612,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -10456,7 +10648,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 7>",
@@ -10494,7 +10689,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 9>",
@@ -10532,7 +10730,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -10570,7 +10771,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 13>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 14>",
@@ -10608,7 +10812,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 13>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -11942,7 +12149,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -11975,7 +12185,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -12013,7 +12226,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -12051,7 +12267,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -12089,7 +12308,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -12127,7 +12349,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -12602,7 +12827,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -12635,7 +12863,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -12673,7 +12904,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -12711,7 +12945,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -12749,7 +12986,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -12787,7 +13027,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -13232,7 +13475,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -13265,7 +13511,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -13303,7 +13552,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -13341,7 +13593,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -13379,7 +13634,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -13417,7 +13675,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [
@@ -13892,7 +14153,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 3>",
@@ -13925,7 +14189,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 4>",
@@ -13963,7 +14230,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 6>",
@@ -14001,7 +14271,10 @@
             "creatorUserId": "hire-owner",
             "creatorCoworkerId": null,
             "creatorSokoBotId": null,
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 8>",
@@ -14039,7 +14312,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           },
           {
             "id": "<id 11>",
@@ -14077,7 +14353,10 @@
             "creatorUserId": null,
             "creatorCoworkerId": null,
             "creatorSokoBotId": "<id 10>",
-            "x402IdempotencyKey": null
+            "x402IdempotencyKey": null,
+            "x402AttemptId": null,
+            "x402UnsettledAt": null,
+            "x402SettlementTxHash": null
           }
         ],
         "events": [

@@ -12931,6 +12931,7 @@
       },
       "connections": {
         "title": "Connected calendars",
+        "back": "Back to calendar",
         "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
         "none": "Optional: connect Google Calendar or Outlook for your Soko Bot and those meetings show here too.",
         "connect": "Open your Soko Bot",
@@ -13065,6 +13066,7 @@
         "redid": "Redone",
         "cleared": "Cleared",
         "rowsDeleted": "{count, plural, one {# row deleted} other {# rows deleted}}",
+        "rowDuplicated": "Row duplicated at the end",
         "compact": "Compact",
         "comfortable": "Comfortable",
         "tall": "Tall",
@@ -13101,6 +13103,7 @@
         "leaveView": "Leave view {name}",
         "insertAbove": "Insert row above",
         "insertBelow": "Insert row below",
+        "duplicateRow": "Duplicate row",
         "deleteRows": "Delete rows",
         "rowsWord": "{count, plural, one {row} other {rows}}",
         "colsWord": "{count, plural, one {col} other {cols}}",
@@ -14743,7 +14746,23 @@
         "actions": "Actions",
         "agent": "Agent",
         "traffic": "Traffic",
-        "rankings": "Rankings"
+        "rankings": "Rankings",
+        "keywords": "Keywords",
+        "competitors": "Competitors",
+        "health": "Advanced"
+      },
+      "health": {
+        "views": {
+          "label": "Advanced sections",
+          "crawl": "Crawl",
+          "speed": "Speed",
+          "indexing": "Indexing",
+          "pages": "Pages",
+          "content": "Content"
+        },
+        "empty": "No checks yet",
+        "emptyBody": "Run a check to see the crawl, speed and pages of the site.",
+        "emptyBodyOff": "No check has run for these pages yet."
       },
       "overview": {
         "privateFinding": "Only you can see this finding.",
@@ -14802,12 +14821,11 @@
         "synced": "Last synced",
         "windowDays": "Last 7 days: {current}. Previous 7 days: {previous}. Both end on the newest day Google reported.",
         "noComparison": "Not enough days to compare",
-        "weekCompare": "{period}: {current} · week before: {previous}",
-        "weekBetter": "{period}: {current} · week before: {previous}, better",
-        "weekWorse": "{period}: {current} · week before: {previous}, worse",
+        "weekCompare": "{current} last 7 days, {previous} the week before",
+        "weekBetter": "{current} last 7 days, {previous} the week before, better",
+        "weekWorse": "{current} last 7 days, {previous} the week before, worse",
         "reportDelay": "Google reports search data a few days late.",
         "tooFewToCompareRates": "Too few impressions to compare weeks for {which, select, ctr {click-through rate} position {average position} other {click-through rate and average position}}.",
-        "pickTile": "Select a number above to chart it.",
         "tooFewToCompare": "{period}: {current, plural, one {# impression} other {# impressions}}. Week before: {previous}. Too few to compare weeks.",
         "fromCheck": "Checked on <date></date>",
         "pageMeasurements": "Measurements",
@@ -14933,7 +14951,7 @@
         "googleUpdatesAsOf": "Google updates known until {day}",
         "legendSingleDay": "Single day",
         "legendNoData": "No data (gap)",
-        "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} verified {Fix confirmed} other {Event}}",
+        "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} fixed {Issues fixed} verified {Fix confirmed} other {Event}}",
         "markerCount": "Number of event days close together",
         "markerEvent": "{kind}: {label}",
         "day": "Day",
@@ -14941,7 +14959,16 @@
         "markerLater": "{day} (no search data yet): {events}",
         "markerPending": "{events} · {days} (Google Search data pending)",
         "markerPendingTitle": "Why is Google Search data pending?",
-        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them."
+        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them.",
+        "markerDetails": {
+          "markerButton": "View details for {day}",
+          "markerGroupButton": "View details for {count} events ({from} – {to})",
+          "fixedHeading": "{count, plural, one {1 issue fixed} other {# issues fixed}}",
+          "addedHeading": "{count, plural, one {1 new issue} other {# new issues}}",
+          "issuesDelta": "{from} → {to} open",
+          "moreItems": "+{count} more",
+          "auditCheck": "Site check"
+        }
       },
       "keywords": {
         "title": "Keywords",
@@ -14987,7 +15014,7 @@
         "anyPage": "No target page",
         "help": "Track one to see its Google position after every check. Tracking is free.",
         "dialogHelp": "Tracking a keyword is free. It does not start paid position checks.",
-        "searchPlaceholder": "Filter queries and keywords",
+        "searchPlaceholder": "Filter keywords",
         "searchConsoleAverage": "{position} avg. · {count, plural, one {# impression} other {# impressions}}",
         "searchConsoleNote": "Search Console average, all countries",
         "notListed": "Not in Search Console's list",
@@ -15000,6 +15027,7 @@
         "trendTruncated": "A Search Console read reached its row limit. Some days can be missing.",
         "trendNoPosition": "No position reported",
         "summary": "{found} of {read, plural, one {# keyword} other {# keywords}} ranking",
+        "notCheckedYet": "{count, number} not checked yet",
         "firstPage": "{count} on the first page",
         "more": "{count, plural, one {Show # more keyword} other {Show # more keywords}}",
         "conversion": {
@@ -15026,7 +15054,7 @@
           "high": "High",
           "medium": "Medium",
           "low": "Low",
-          "short": "Conversion",
+          "short": "Chance to convert",
           "featureLabel": "Feature"
         },
         "recommendation": {
@@ -15054,9 +15082,9 @@
           "clarify": "Clarify this task on the page: {task}",
           "inspect": "Check how the page answers this question: {task}",
           "inspectIntent": "Outline the reader’s question behind “{keyword}”. Compare it with the existing answer to choose a section to improve or a separate guide.",
-          "singleSignal": "Estimated searches in {month} were {rise, number}% above their comparison median in one observed cycle.",
-          "repeatSignal": "Estimated searches in {month} were {rise, number}% above their comparison median. A rise also appeared in the preceding annual cycle.",
-          "zeroSignal": "In {month}, the estimate reached {count, number} searches from a comparison median of zero.",
+          "singleSignal": "Searches jumped {rise, number}% above typical months in {month} (based on 1 year of search data).",
+          "repeatSignal": "Searches jumped {rise, number}% above typical months in {month}, repeating the same rise from the year before.",
+          "zeroSignal": "Searches rose to {count, number}/mo in {month} after almost no activity in typical months.",
           "trendsAgree": "Google Trends also showed high relative interest in {month}.",
           "trendsDiffer": "Google Trends did not identify {month} as a peak. Keep the publishing date flexible.",
           "prepareNow": "Start the brief now for {months}",
@@ -15066,7 +15094,7 @@
           "whyTest": "Why try this content idea?",
           "checkOutcome": "How to test it: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Page and demand evidence",
+          "evidence": "See why",
           "above_baseline": "Local searches exceeded the earlier median last year.",
           "no_observed_rise": "Local searches did not rise above the earlier median last year.",
           "windowOther": "For {target}, {prior} had {volume, number} estimated local searches. The median was {baseline, number} across the other observed months ({months}).",
@@ -15091,7 +15119,10 @@
             "now": "Prepare now",
             "upcoming": "Upcoming",
             "passed": "Passed"
-          }
+          },
+          "whyThisPage": "Why this page",
+          "lastYearsDemand": "Last year’s demand",
+          "peakVsTypical": "Peak: {peak, number}/mo · Typical: {typical, number}/mo"
         },
         "ideas": {
           "title": "{count, plural, one {# keyword idea} other {# keyword ideas}}",
@@ -15110,7 +15141,13 @@
             "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?",
             "other": "Other"
           },
-          "searchPlaceholder": "Filter keyword ideas"
+          "searchPlaceholder": "Filter keyword ideas",
+          "contentMoveTag": "Content move",
+          "seasonalNowTag": "Seasonal · prepare now",
+          "seasonalUpcomingTag": "Seasonal · upcoming",
+          "movesStrip": "{count, plural, one {# content or seasonal move ready to brief} other {# content & seasonal moves ready to brief}}",
+          "viewInActions": "View in actions",
+          "includesSeasonal": "{count, plural, one {Includes # seasonal} other {Includes # seasonal}}"
         },
         "addButton": "Add a keyword",
         "keywordAndPage": "Keyword and its page",
@@ -15138,11 +15175,22 @@
           "estimatedGain": "Estimated extra clicks/month",
           "rankGain": "Top {rank} {gain}",
           "gainShort": "Extra clicks in top 3",
-          "contentTask": "Create content task",
+          "contentTask": "Create task",
           "ask": "Ask the SEO agent",
           "brief": "Write web content{site, select, none {} other { for {site}}} that can rank on Google for the search \"{keyword}\".{measured, select, yes { The keyword has {volume, number} searches a month (market: {market}), and its difficulty is {difficulty} ({value} of 100).} other { Market: {market}.}}{feature, select, none {} other { Lead with this product feature: {feature}.}}",
           "question": "How can {site, select, none {my site} other {{site}}} rank on Google for the search \"{keyword}\"?{measured, select, yes { The keyword has {volume, number} searches a month (market: {market}), and its difficulty is {difficulty} ({value} of 100).} other { Market: {market}.}}{feature, select, none {} other { The product feature it fits: {feature}.}}",
-          "noGain": "Unknown"
+          "noGain": "Unknown",
+          "mode": {
+            "label": "Map comparison mode",
+            "compare": "Compare",
+            "recommended": "Recommended",
+            "all": "All ({count, number})"
+          },
+          "legend": {
+            "recommended": "Recommended ({count, number})",
+            "seasonal": "Seasonal ({count, number})",
+            "otherShown": "Other ideas ({count, number} shown)"
+          }
         },
         "historyShow": "History",
         "historyPaidTitle": "Positions in paid checks",
@@ -15259,7 +15307,8 @@
           "ranked": "Ranked",
           "notFound": "Not found",
           "firstPage": "Page 1"
-        }
+        },
+        "trackedTab": "Tracked"
       },
       "competitors": {
         "title": "Competitors",
@@ -15276,31 +15325,82 @@
         "backlinks": "Backlinks",
         "excluded": "This candidate cannot be confirmed.",
         "noMatch": "No competitor matches this search",
-        "help": "Sites in Google's results for your keywords",
+        "help": "Sites ranking in Google for your keywords — including blogs and guides, not only product rivals.",
         "rowActions": "Actions for {url}",
         "yourPages": "{count, plural, one {Your page} other {Your pages}}",
         "compare": "Compare with my page",
         "compareDraft": "Compare my page with {url}. What does it do better for the same searches, and what should I change first?",
         "paidOff": "Rank and backlink numbers need paid search data, which is off in this workspace.",
-        "more": "{count, plural, one {Show # more site} other {Show # more sites}}",
+        "more": "{count, plural, one {Show # more competitor} other {Show # more competitors}}",
         "site": "Site",
-        "morePages": "{count, plural, one {# more page of this site} other {# more pages of this site}}",
         "positionOf": "Position {rank}",
+        "bestPositionOf": "Best position {rank}",
         "domainsOf": "{count, plural, one {# linking site} other {# linking sites}}",
-        "platforms": "{count, plural, one {# other site in the results} other {# other sites in the results}}",
-        "platformsHelp": "Video sites, forums, stores and help pages. They hold a place in the results, but they are not rivals of your site.",
+        "platforms": "{count, plural, one {# site that is not a competitor} other {# sites that are not competitors}}",
+        "platformsHelp": "Video sites, forums, download directories, stores, and help pages that also rank for your keywords. They are not rivals, but a mention there reaches the same searchers.",
         "dialogHelp": "Add a site you compete with. It stays on this list as your competitor.",
         "searchPlaceholder": "Filter sites",
-        "rankHint": "Best position: the highest place one page of this site holds for one of your keywords.",
         "domainsShort": "Linking sites",
-        "about": "About these numbers",
         "yourSiteSummary": "{count, plural, one {# linking site on {page}} other {# linking sites on {page}}}",
         "pageCount": "{count, plural, one {# page} other {# pages}}",
         "filter": {
           "label": "Filter competitor sites",
           "all": "All sites",
-          "confirmed": "Confirmed"
-        }
+          "confirmed": "Confirmed",
+          "keywordLabel": "Filter by keyword",
+          "allKeywords": "All keywords",
+          "pageLabel": "Filter by audited page",
+          "allPages": "All audited pages",
+          "rankLabel": "Filter by position",
+          "rank_all": "All positions",
+          "rank_top3": "Top 3",
+          "rank_top10": "Top 10",
+          "rank_beyond10": "Position 11+",
+          "linksLabel": "Filter by linking sites",
+          "links_all": "Any linking sites",
+          "links_linked": "With linking sites",
+          "sortLabel": "Sort search competitors",
+          "sort_rank": "Sort: best position",
+          "sort_pages": "Sort: most pages",
+          "sort_domains": "Sort: most linking sites",
+          "clear": "Clear filters",
+          "showingCount": "Showing {shown} of {total}",
+          "moreKeywords": "+{count} more",
+          "noFilterMatch": "No search competitor matches these filters",
+          "filtersButton": "Filters",
+          "scopeLabel": "Tracking status"
+        },
+        "searchTitle": "Search competitors",
+        "productTitle": "Product competitors",
+        "productHelp": "Direct product rivals found by the audit and linked with your competitors list.",
+        "manageProduct": "Manage competitors",
+        "openProduct": "Open competitors",
+        "productEmpty": "No direct product competitors detected yet. Run a full audit or add rivals in your competitors list to watch pricing, traffic, and rankings side by side.",
+        "productTrackInSeo": "Track in SEO",
+        "productTrackedInSeo": "Tracked in SEO",
+        "productPricing": "Pricing",
+        "productNoWebsite": "No website set",
+        "productSaveToCompetitors": "Save to competitors",
+        "productInCompetitors": "In competitors",
+        "productNotDirectRival": "Not a direct rival",
+        "productNotYetAudited": "Not yet audited",
+        "productVisitsPerMonth": "{count} est. visits/mo",
+        "productKeywordCount": "{count} keywords",
+        "productClickShare": "{share} click share",
+        "productCompareAction": "Compare with agent",
+        "productComparePrompt": "Compare our search market share, organic traffic, keywords, and pricing against our direct product competitors and recommend the highest-leverage moves.",
+        "productVisitShare": "{share} of visits",
+        "productMarketShareNote": "Based on estimated monthly organic visits across your site and verified product competitors.",
+        "productSitePricing": "Your pricing: {model}",
+        "productYourSite": "Your site",
+        "productSavedToast": "Saved {name} to competitors.",
+        "productSaveError": "Could not save this competitor.",
+        "priceModelFree": "Free",
+        "priceModelFreemium": "Freemium",
+        "priceModelSubscription": "Subscription",
+        "priceModelOneTime": "One-time",
+        "serpTab": "Ranking sites",
+        "productTab": "Product"
       },
       "actions": {
         "title": "Actions",
@@ -15309,7 +15409,7 @@
         "empty": "No recommended actions",
         "emptyBody": "Actions come from issues a check finds and from your Search Console searches. Run a check, or ask the SEO agent what to do next.",
         "emptyBodyOff": "Actions come from issues a check finds and from your Search Console searches. Ask the SEO agent what to do next.",
-        "createTask": "Create draft task",
+        "createTask": "Create task",
         "why": "Why this matters",
         "effect": "Expected effect",
         "effort": "Effort",
@@ -15430,7 +15530,6 @@
         "otherTitle": "All other recommendations",
         "firstWave": {
           "title": "First wave",
-          "subtitle": "Priority moves from the strategy brief",
           "progress": "{done} of {total} done"
         },
         "focusFilter": {
@@ -15438,7 +15537,60 @@
           "clear": "Clear filter",
           "emptyTitle": "No open {lever} actions",
           "emptyBody": "All recommendations in this category are already handled or dismissed.",
-          "showAll": "Show all actions"
+          "showAll": "Show all actions",
+          "openPromotion": "Open Promotion ({count})"
+        },
+        "contentMovesTitle": "Content & seasonal moves",
+        "contentMovesDescription": "Editorial opportunities and upcoming seasonal spikes found in your keyword research.",
+        "sections": {
+          "label": "Actions sections",
+          "fixes": "Fixes & actions",
+          "promotion": "Promotion",
+          "health": "Advanced"
+        },
+        "queue": {
+          "title": "What to fix & improve",
+          "filterLabel": "Filter actions by category",
+          "categoryLabel": "Category",
+          "categories": {
+            "all": "All",
+            "plan": "Priority plan",
+            "earlier": "Still open",
+            "content": "Content",
+            "site": "Site & crawl",
+            "other": "Page fixes"
+          },
+          "pageFilterLabel": "Filter actions by page",
+          "allPages": "All pages",
+          "clearPage": "Clear page filter",
+          "stillOpenBadge": "Still open",
+          "furtherActions": "{count, plural, one {# more action} other {# more actions}}",
+          "crawlBadge": "Site crawl",
+          "researchBadge": "Audit research",
+          "viewInSiteHealth": "View in Advanced",
+          "openSiteHealth": "Open in Advanced",
+          "speedFailing": "Site speed: {count, plural, one {# page misses Google's limits} other {# pages miss Google's limits}}",
+          "speedPassing": "Site speed: {count, plural, one {# page Google measured passes} other {all # pages Google measured pass}}",
+          "noMatchForPage": "No actions match this page and filter.",
+          "showAllPages": "Show all pages",
+          "searchConsoleAction": "{count, plural, one {# Search Console action to review} other {# Search Console actions to review}}",
+          "partialResearch": "Incomplete research stage: {stage}"
+        },
+        "promotion": {
+          "title": "Where to promote",
+          "description": "Communities, forums, directories and product lists where your site can appear and earn links.",
+          "filterLabel": "Filter promotion places",
+          "all": "All",
+          "communities": "Communities & forums",
+          "listings": "Directories & lists",
+          "skippedTitle": "Skipped places ({count})",
+          "skippedHelp": "Sites found in search results that ban promotion or do not accept submissions.",
+          "emptyTitle": "No promotion places yet",
+          "emptyBody": "Run a full audit to find communities, forums and directories relevant to your site.",
+          "draftReady": "Draft ready",
+          "groupPages": "{count, plural, one {# page} other {# pages}}",
+          "seenInReads": "Seen in {seen} of {total} searches",
+          "effort": "{ease, select, easy {Effort: Low} medium {Effort: Medium} hard {Effort: High} other {}}"
         }
       },
       "pages": {
@@ -16063,7 +16215,8 @@
         "send": "Send question",
         "working": "Reading audit results",
         "replied": "The SEO agent replied.",
-        "failed": "The reply could not be completed. Try again.",
+        "failed": "This reply did not finish.",
+        "askAgain": "Ask again",
         "loadFailed": "Could not load this conversation. Try again.",
         "pages": "{count, plural, one {# page} other {# pages}}",
         "private": "This conversation and your connected statistics are visible only to you.",
@@ -16076,7 +16229,7 @@
         "insufficientCredits": "Not enough credits for this reply. Add credits and try again.",
         "usagePricing": "Replies use credits based on model usage.",
         "creditsCharged": "{credits, number, :: .##########} credits used",
-        "createTask": "Create draft task: {title}",
+        "createTask": "Create task: {title}",
         "showMore": "Show full question",
         "showLess": "Show less",
         "loadingHistory": "Loading the chat",
@@ -16092,7 +16245,9 @@
           "quip1": "Spotted a quick win",
           "quip2": "Crawling for clues",
           "quip3": "Ready to rank"
-        }
+        },
+        "tryAsking": "Try asking",
+        "openPdfShort": "Audit PDF"
       },
       "connections": {
         "connect": "Connect {provider}",
@@ -16180,7 +16335,7 @@
         "emptyBody": "Google showed no attributable searches for these pages in this period. Anonymized queries are never listed.",
         "hiddenImpressions": "Google shows the search words for only {listed, number} of your {total, number} impressions. It hides rare searches for privacy.",
         "buckets": {
-          "label": "Queries by average position",
+          "label": "Unique queries by average position",
           "top3": "Top 3",
           "top10": "4-10",
           "top20": "11-20",
@@ -16191,6 +16346,7 @@
         "sortLowest": "{column}, lowest first",
         "sortBest": "{column}, best first",
         "sortWorst": "{column}, worst first",
+        "showMore": "{count, plural, one {Show # more query} other {Show # more queries}}",
         "purpose": "See which searches led to clicks and which showed your pages without a click."
       },
       "planMessage": {
@@ -16260,32 +16416,29 @@
           "basedOn": "Based on the {day} full audit",
           "pages": "{count, plural, one {# page} other {# pages}}",
           "tests": "{count, plural, one {# test} other {# tests}}",
-          "competitors": "{count, plural, one {# competitor} other {# competitors}}"
+          "competitors": "{count, plural, one {# ranking site} other {# ranking sites}}"
         },
         "demand": {
           "title": "Where search demand sits",
-          "sample": "Top tracked searches",
           "volumePerMonth": "{volume}/mo",
           "rank": "Rank #{rank}",
           "notRanked": "Not ranked",
-          "contextRanked": "{volume} monthly searches across your top {count} tracked queries · {ranked, plural, one {# currently ranks} other {# currently rank}}",
-          "contextUnranked": "{volume} monthly searches across your top {count} tracked queries · none ranking yet"
+          "contextRanked": "Your top {count} keywords by monthly searches · {ranked, plural, one {# currently ranks} other {# currently rank}}",
+          "contextUnranked": "Your top {count} keywords by monthly searches · none of them ranks yet"
         },
         "posture": {
           "label": "Strategic focus",
-          "introActive": "What to tackle first across {active, plural, one {# focus area} other {# focus areas}} ({steps, plural, one {# priority step} other {# priority steps}}). Open any row for top steps and more actions.",
-          "introMixed": "What to tackle first across {active, plural, one {# focus area} other {# focus areas}} ({held, plural, one {# on hold} other {# on hold}}). Open any row for top steps and more actions.",
+          "introMixed": "{held, plural, one {# focus area on hold} other {# focus areas on hold}}",
           "pushNow": "Focus now",
           "hold": "On hold",
           "holdShort": "Held for later",
           "stepCount": "{count, plural, one {# priority step} other {# priority steps}}",
-          "moreCount": "{count, number} more",
-          "compareToggle": "Compare with {date}",
+          "compareToggle": "Compare plan with {date}",
+          "compareShort": "Compare",
           "compareActive": "Comparing with {date}",
           "compareSummary": "{added} new · {carried} carried over · {resolved} resolved since {date}",
           "stepStatusNew": "New",
           "stepStatusCarried": "Carried over",
-          "moreInCategory": "See {count, plural, one {# more {lever} action} other {# more {lever} actions}}",
           "openCategory": "Open {lever} in actions",
           "openInActions": "Open in actions",
           "viewDetails": "View details",
@@ -16327,10 +16480,8 @@
         },
         "handoff": {
           "title": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}}",
-          "titleWithMore": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}} · {more, plural, one {# more recommendation} other {# more recommendations}}",
-          "progress": "{done} of {total} priority steps done",
-          "waitingOutside": "{breakdown} in backlog",
-          "openActions": "Open actions ({count})"
+          "progress": "{done} of {total} done",
+          "openActions": "Open actions"
         },
         "thesisKicker": "Strategy",
         "strategyOverviewKicker": "Strategy overview",
@@ -16338,8 +16489,7 @@
         "fallbackHeadlineLeversMore": "Focus on {levers} and {more, plural, one {# more area} other {# more areas}} first",
         "fallbackHeadlineSteps": "Focus on {steps, plural, one {# priority step} other {# priority steps}} first",
         "fallbackSummary": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} to address the strongest audit signals first and turn existing search demand into measurable results.",
-        "fallbackSummaryWithMore": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} ahead of {more, plural, one {# additional recommendation} other {# additional recommendations}} — tackling the highest-impact issues first so search visibility converts into results.",
-        "insightsIntro": "{count, plural, one {The strongest audit signal behind this strategy.} other {The # strongest audit signals behind this strategy.}}",
+        "fallbackSummaryWithMore": "{steps, plural, one {# step comes} other {# steps come}} first, across {levers, plural, one {# focus area} other {# focus areas}}. {more, plural, one {# more recommendation waits} other {# more recommendations wait}} after them.",
         "signalFocusLink": "Focus: {lever}"
       },
       "reportPlan": {
@@ -16415,14 +16565,16 @@
           "label": "Key figures",
           "rankings": "{depth, select, same {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {max} results read per keyword} range {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {min} to {max} results read per keyword} other {{found} of {read} {count, plural, one {keyword} other {keywords}} found}}",
           "rankingsDepth": "{depth, select, same {{max} results read per keyword} range {{min} to {max} results read per keyword} other {}}",
-          "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month}}",
+          "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month across {of, number} tracked keywords}}",
           "traffic": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
         },
         "searchPerformance": "Search performance",
         "searchThrough": "Google Search data through {day}",
         "searchWindow": "Google Search window {from} to {to}",
         "selectMetricHint": "Click a metric to plot it below",
-        "periodWithDays": "{range} · {days, plural, one {# day} other {# days}}",
+        "periodLast": "{days, plural, one {Last day} other {Last # days}} to {date}",
+        "kpiSourceAudit": "All pages in this property",
+        "kpiSourcePages": "Pages in view",
         "dailyRangeWithDays": "Daily trend · {range} ({days, plural, one {# day} other {# days}})",
         "ctrPointRatio": "{clicks} / {impressions} impr.",
         "ctrPointLowVolume": "{ratio} · low volume",
@@ -16441,7 +16593,6 @@
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
-            "stale": "Google statistics refresh automatically when the saved data is older than a day.",
             "no_queries": "The agent loads the searches behind your Search Console totals automatically."
           },
           "connect": {
@@ -16497,7 +16648,11 @@
         "statisticsMissing": "Statistics are not set up",
         "analyticsNotice": {
           "title": "Google Analytics is not connected",
-          "impact": "Prioritize full audit findings with traffic and conversion data."
+          "impact": "Prioritize full audit findings with traffic and conversion data.",
+          "titleSearch": "Google Search Console is not connected",
+          "impactSearch": "Connect Search Console to track impressions, clicks, and rankings.",
+          "titleBoth": "Google Search Console and Analytics are not connected",
+          "impactBoth": "Connect Search Console and Google Analytics to prioritize fixes with live search and visit data."
         },
         "demand": {
           "title": "Checked keywords with the most searches",
@@ -16510,7 +16665,9 @@
         "fixState": {
           "failing": "Still failed in the check on {day}",
           "notTested": "Not tested again since {day}"
-        }
+        },
+        "openTraffic": "Open traffic trends",
+        "searchOverview": "Search overview"
       },
       "scopeFilters": "Filters",
       "unmeasuredColumns": "Not measured for these rows yet: {columns}.",
@@ -16542,10 +16699,15 @@
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
         "next": "Next check",
-        "actionsToFix": "{count, plural, one {# to fix} other {# to fix}}",
-        "actionsToFixLong": "{count, plural, one {# action to fix} other {# actions to fix}}",
-        "deltaNew": "{count, plural, one {# new} other {# new}}",
-        "deltaFixed": "{count, plural, one {# fixed} other {# fixed}}",
+        "recommendations": "{count, plural, one {# recommendation} other {# recommendations}}",
+        "actionsNew": "{count, number} new",
+        "actionsNewLabel": "{count, plural, one {# new action} other {# new actions}}",
+        "actionsSolved": "{count, number} solved",
+        "actionsSolvedLabel": "{count, plural, one {# action solved} other {# actions solved}}",
+        "notComparable": "{reason, select, market {Not compared: other market} rulebook {Not compared: tests changed} pages {Not compared: different pages checked} other {Not compared with the check before}}",
+        "stopKind": "{kind, select, audit_full {Full audit} audit_lite {Quick check} page_check {Page check} serp {Rankings} metrics {Metrics sync} links {Links check} other {Update}}",
+        "deltaSince": "{change, number, ::sign-always} since {day}",
+        "timeline": "Timeline",
         "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
         "pageCheckClean": "Page check · 0 rule issues",
         "pageCheckIssues": "{count, plural, one {Page check · # rule issue} other {Page check · # rule issues}}",
@@ -16606,7 +16768,6 @@
           "rulebook": "The tests changed between the two checks, so their issues are not compared.",
           "pages": "One of the two checks did not read every selected page, so their issues are not compared."
         },
-        "notComparableBadge": "Not comparable",
         "all": "Comparison details",
         "count": {
           "new": "New",
@@ -16648,6 +16809,7 @@
         "country": "Country",
         "device": "Device",
         "unknownCountry": "Unknown country",
+        "showMore": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "devices": {
           "desktop": "Desktop",
           "mobile": "Mobile",
@@ -16878,9 +17040,7 @@
         }
       },
       "summary": {
-        "issues": "Issues in this check",
         "issuesInCheck": "{count, plural, one {# issue in this check} other {# issues in this check}}",
-        "issuesNone": "None found",
         "severityCount": "{count} {severity, select, critical {critical} major {high impact} other {low impact}}",
         "of": "of {total}",
         "totalsOnly": "This audit saved totals only. A breakdown by check is unavailable.",
@@ -16946,7 +17106,7 @@
         "loading": "Loading Search Console traffic.",
         "failed": "Could not read traffic for this selection.",
         "unavailable": "Live traffic requires a matching Search Console property for this website.",
-        "saved": "Traffic for selected pages",
+        "saved": "Traffic for tracked pages",
         "brandBuckets": {
           "branded": "Branded",
           "nonBranded": "Non-branded",
@@ -16958,7 +17118,9 @@
         "brandUnavailable": "Could not read the queries for this period, so there is no brand split.",
         "brandLoading": "Reading the brand split…",
         "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
-        "pagesHelp": "Find pages with many impressions and few clicks."
+        "pagesHelp": "Find pages with many impressions and few clicks.",
+        "savedBanner": "Live Google data is not available now. Showing saved data for tracked pages.",
+        "retryLive": "Retry live"
       },
       "traffic": {
         "periodInsight": {
@@ -17001,6 +17163,21 @@
         "sessions": "Sessions",
         "keyEventsShort": "Key events",
         "noAiData": "No AI Assistant channel data",
+        "views": {
+          "label": "Traffic sections",
+          "overview": "Overview",
+          "queries": "Queries",
+          "pages": "Pages"
+        },
+        "overview": {
+          "topQueries": "Top queries",
+          "viewAll": "View all",
+          "viewAllLabel": "View all: {section}",
+          "assistants": "{sessions, plural, one {# session} other {# sessions}} from {sources, plural, one {# assistant} other {# assistants}}. Most from {top}.",
+          "devicesByClicks": "Clicks by device: {devices}",
+          "devicesByImpressions": "Impressions by device: {devices}",
+          "topCountry": "Top country: {country}"
+        },
         "brandSplit": "Brand split",
         "brandViews": {
           "all": "All queries",
@@ -17261,7 +17438,7 @@
           },
           "38": {
             "title": "Export and date presets",
-            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, and “Site speed”. The CSV separator follows the app language, not the computer's region."
+            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, “Site speed”, and “Markets and countries”. The CSV separator follows the app language, not the computer's region."
           },
           "39": {
             "title": "AI Overview citation history",
@@ -17304,10 +17481,11 @@
         "method": "Estimates use the usual click rate at each Google position (Advanced Web Ranking, July 2026).",
         "weekly": "Weekly values",
         "week": "Week of",
-        "siteShare": "Your pages' share"
+        "siteShare": "Your pages' share",
+        "productBadge": "Product"
       },
       "markets": {
-        "title": "Markets to investigate",
+        "title": "Markets and countries",
         "baseline": "Audit market",
         "unknown": "Unavailable",
         "next": "Check local queries in {markets}. Compare search volume, intent and ranking pages with the page you would localize.",
@@ -17317,18 +17495,14 @@
         "noCandidates": "No country and language pair met the investigation criteria in this comparison.",
         "other": "Other markets in the comparison ({count})",
         "outside": "Mean competitor share outside the compared markets: {share}.",
-        "sources": "Source domains, estimated monthly visits and read dates",
         "site": "Audited site",
         "product": "Competing product",
         "missing": "No competitor comparison.",
         "pageBasis": "Page checked",
-        "noVersions": "No regional versions in this audit.",
         "observed": "Observed search exposure by country",
         "selectedPages": "Google Search Console, selected pages, outside the audit country",
-        "measuredPages": "Audited pages in these totals",
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
-        "moreCountries": "More countries ({count})",
-        "exposure": "{impressions, plural, one {# impression} other {# impressions}}, {clicks, plural, one {# click} other {# clicks}}",
+        "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
@@ -17349,8 +17523,24 @@
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
         "regionalVersion": "Declared version: {tag}",
-        "summaryCandidates": "{count, plural, one {# candidate market} other {# candidate markets}}",
-        "summaryCountries": "{count, plural, one {# country outside primary market} other {# countries outside primary market}}"
+        "summaryCandidates": "{count, plural, one {# expansion market} other {# expansion markets}}",
+        "summaryInternationalShare": "{share} outside {country}",
+        "summaryCountries": "{count, plural, one {# country outside primary market} other {# countries outside primary market}}",
+        "verdictCandidates": "Competitors draw meaningful search traffic in {markets}. Consider localized pages or regional campaigns.",
+        "verdictPassive": "International impressions look like passive global reach. No localization candidate stood out yet.",
+        "primarySplit": "{country} · {share}",
+        "internationalSplit": "International · {share} ({count, plural, one {# country} other {# countries}})",
+        "countryColumn": "Country",
+        "impressionsColumn": "Impressions",
+        "clicksColumn": "Clicks",
+        "shareColumn": "Share",
+        "askButton": "Ask agent",
+        "askDraft": "Should I localize or run regional deals and community campaigns for {markets}? Outline the highest-impact steps.",
+        "askCountryButton": "Ask about {country}",
+        "askCountryDraft": "I get search impressions from {country}. Is it worth localizing or targeting regional deals and forums there?",
+        "detailsSummary": "{count, plural, =0 {Comparison methodology and source domains} one {Other compared market (#) and source domains} other {Other compared markets (#) and source domains}}",
+        "opportunityTitle": "{count, plural, one {International expansion opportunity} other {# international expansion opportunities}}",
+        "inspectInTraffic": "Inspect in traffic"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# search} other {# searches}} a month",
@@ -17441,14 +17631,10 @@
         "auditedPage": "The audit tested {url}. That address leads to this page.",
         "noReadable": "No readable measurement.",
         "verdict": {
-          "pass": "Within all limits",
-          "passOn": "Within all limits on {devices}",
+          "pass": "Pass",
+          "passOn": "Pass on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known",
-          "veryFast": "Very fast",
-          "veryFastOn": "Very fast on {devices}",
-          "fast": "Fast",
-          "fastOn": "Fast on {devices}"
+          "unknown": "Not known"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17540,7 +17726,7 @@
       },
       "siteCrawl": {
         "title": "Site crawl",
-        "read": "Pages read: {count}",
+        "read": "{count, plural, one {# page crawled on the site} other {# pages crawled on the site}}",
         "stop": {
           "pageCap": "Stopped at the page limit",
           "depthCap": "Stopped at the depth limit",
@@ -17635,7 +17821,86 @@
           "skipped": "Picked but not audited"
         }
       },
-      "runLightAudit": "Run light audit"
+      "runLightAudit": "Run light audit",
+      "tooltips": {
+        "rankTop3": "Best Google rank #{position} (top 3 result).",
+        "rankPage1": "Best Google rank #{position} (page 1, positions 4–10).",
+        "rankRest": "Best Google rank #{position} (beyond page 1).",
+        "rankProduct": "Best Google organic rank #{position} across your tracked keywords.",
+        "rankNotInTop": "Not found within the top {checked} Google results.",
+        "priceModel": "Detected pricing model: {model}.",
+        "priceModelWithQuote": "Detected pricing model: {model} ({quote}).",
+        "inCompetitors": "Saved in your project's competitors list.",
+        "trackedInSeo": "Confirmed in your SEO tracking and included in search checks.",
+        "notDirectRival": "Classified by the audit as not a direct product rival and excluded from market-share comparisons.",
+        "notYetAudited": "Tracked in your project list, waiting for the next SEO audit to analyze pricing and traffic.",
+        "productVisits": "Estimated monthly organic Google visits from market analysis.",
+        "productClickShare": "Estimated share of organic search clicks across your tracked keywords.",
+        "shareProductBadge": "Verified direct product competitor.",
+        "shareChangePoints": "Change in estimated click share in percentage points compared with the previous week.",
+        "serpPagesToggle": "This site ranks with {count, plural, one {# page} other {# pages}} across your keywords. Click to inspect.",
+        "serpKeywordFilter": "Ranks #{position} for \"{keyword}\". Click to filter sites by this keyword.",
+        "serpKeywordFilterUnranked": "Appears for \"{keyword}\". Click to filter sites by this keyword.",
+        "serpSuggested": "Auto-discovered in Google search results rather than manually confirmed.",
+        "difficultyScore": "Keyword difficulty {score}/100 ({level}). Lower scores are easier to rank for.",
+        "conversionHigh": "High likelihood of searcher intent converting into a customer.",
+        "conversionMedium": "Moderate likelihood of searcher intent converting into a customer.",
+        "conversionLow": "Lower commercial intent; primarily informational traffic.",
+        "recommended": "Meets high conversion fit, manageable difficulty, and meaningful estimated monthly clicks at position #3.",
+        "difficultTopic": "High-authority sites currently dominate page 1 for this topic.",
+        "estimatedGain": "Estimated extra monthly clicks if your page reaches Google position #10.",
+        "contentGap": "Direct or search competitors already rank for this search while your site does not.",
+        "contentRelated": "Related search opportunity closely connected to your tracked keywords.",
+        "seasonalPrepare": "Peak search season is approaching — publish or update content now to rank in time.",
+        "seasonalUpcoming": "Seasonal demand is further out; plan content ahead of the peak window.",
+        "seasonalPassed": "This seasonal peak recently passed; plan ahead for the next cycle.",
+        "mapTracked": "Keyword you are currently tracking in rankings.",
+        "mapIdea": "Suggested keyword opportunity not yet tracked.",
+        "postureFocus": "Active priority in the current strategy wave.",
+        "postureHold": "Held back for a later wave after higher-leverage fixes land.",
+        "postureDismissed": "Dismissed from your active strategy plan.",
+        "stepNew": "Newly added since the previous audit plan.",
+        "stepCarriedOver": "Carried over from the previous audit plan because it is still open.",
+        "actionsTabBadge": "{count, plural, one {# open action} other {# open actions}}",
+        "actionKindFix": "Fixes a concrete technical or on-page SEO issue found by checks.",
+        "actionKindOpportunity": "Growth opportunity to capture more search demand.",
+        "actionEffortLow": "Low effort — quick change that typically takes minutes.",
+        "actionEffortMedium": "Medium effort — requires focused copy, page, or technical work.",
+        "actionEffortHigh": "High effort — larger structural, content, or engineering investment.",
+        "actionStatusRecommended": "Open recommendation waiting for review or a task.",
+        "actionStatusTaskCreated": "Tracked as an active task.",
+        "actionStatusImplemented": "Marked as implemented; run a page check to verify.",
+        "actionStatusVerified": "Confirmed fixed by a subsequent check.",
+        "actionStatusDismissed": "Dismissed and hidden from active steps.",
+        "httpStatus2xx": "HTTP {code}: page responded successfully.",
+        "httpStatus3xx": "HTTP {code}: redirect to another URL.",
+        "httpStatus429": "HTTP {code}: rate-limited during the crawl — the page may still be live for visitors.",
+        "httpStatus4xx": "HTTP {code}: client error (for example, page missing or blocked).",
+        "httpStatus5xx": "HTTP {code}: server error when the crawler requested this URL.",
+        "httpStatusOther": "HTTP status code {code} returned during crawl.",
+        "indexReview": "Google did not index this page as expected — review canonicals, noindex, or content.",
+        "indexExpectedExclusion": "Excluded from Google's index as expected (for example, redirect or noindex).",
+        "indexUnknown": "Google indexing status has not been confirmed yet.",
+        "pageRelated": "Related page monitored alongside your primary audited page.",
+        "lcp": "Largest contentful paint (LCP): time until the main visible element finishes rendering. Good is 2.5s or less.",
+        "speedSourceField": "Measured from real Chrome visitors over the last 28 days (CrUX field data).",
+        "speedSourceLab": "Measured by a synthetic Lighthouse lab test on a simulated device.",
+        "speedSourceShared": "Estimated from a shared template benchmark across similar pages.",
+        "crawlSeverity": "{severity}: {count, plural, one {# finding} other {# findings}} in this crawl.",
+        "coveragePartial": "Some metrics or dates were unavailable for this period; expand below for details.",
+        "coverageUnavailable": "Data could not be fetched for this period; expand below for details.",
+        "kpiClicks": "Total organic clicks from Google search results during this period.",
+        "kpiImpressions": "How many times your pages appeared in Google search results during this period.",
+        "kpiCtr": "Click-through rate: percentage of Google search impressions that resulted in a click.",
+        "monitorActive": "Scheduled check is active and runs automatically.",
+        "monitorPaused": "Scheduled check is paused and will not run until resumed.",
+        "monitorEnded": "Scheduled check has finished all planned runs.",
+        "auditAttention": "This audit has open findings or a failed check that needs attention.",
+        "auditRunning": "An SEO check is currently running for this audit.",
+        "auditWaiting": "Waiting for the first check to start.",
+        "auditFailed": "The last check failed before completing.",
+        "auditLate": "The latest check is taking longer than usual."
+      }
     },
     "AdDataConsent": {
       "title": "Ad data",

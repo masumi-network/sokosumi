@@ -263,6 +263,25 @@ describe("owner-approved global agent models", () => {
     vi.unstubAllEnvs();
   });
 
+  it("runs DeepSeek V4.1 Flash as the agent with zero retention and no training, never as the judge", () => {
+    vi.stubEnv("VERCEL", "1");
+    const request = sokoBotModelRequest({
+      role: "agent",
+      model: "deepseek/deepseek-v4.1-flash",
+    });
+    expect(request.providerOptions.gateway).toEqual({
+      zeroDataRetention: true,
+      disallowPromptTraining: true,
+    });
+    expect(() =>
+      sokoBotModelRequest({
+        role: "judge",
+        model: "deepseek/deepseek-v4.1-flash",
+      }),
+    ).toThrow("not approved");
+    vi.unstubAllEnvs();
+  });
+
   it("runs every Cuso model trial as an agent, never as the judge", () => {
     vi.stubEnv("VERCEL", "1");
     const trials = SOKO_BOT_PRODUCT_VERSIONS.filter(

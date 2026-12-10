@@ -221,6 +221,22 @@ describe("cmo-post-humanizer", () => {
       }),
     ).toBe("talking_script_length");
 
+    // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
+    expect(
+      validateHumanizedPiece({
+        original: piece({
+          draft: "Short caption.",
+          script: "A ".repeat(100).trim(),
+        }),
+        rewritten: { draft: "Short caption.", script: "Way too short." },
+        context: ctx({
+          channel: "instagram",
+          format: "reel",
+          isTalkingVideo: false,
+        }),
+      }),
+    ).toBe("talking_script_length");
+
     expectCoreLog(
       "warn",
       "Skipped post humanizer pass and kept original writer drafts",
