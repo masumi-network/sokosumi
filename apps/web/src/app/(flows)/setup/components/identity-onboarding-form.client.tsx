@@ -234,7 +234,7 @@ export function IdentityOnboardingForm({
     <>
       <p
         role="status"
-        className="text-muted-foreground text-center text-sm empty:hidden"
+        className="text-muted-foreground text-center text-sm empty:sr-only"
         data-testid="workspace-gate-recovery-status"
       >
         {recoveryStatus}
