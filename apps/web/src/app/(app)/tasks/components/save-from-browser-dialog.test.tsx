@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 
 import { saveToSokosumiBookmarklet } from "@/app/tasks/utils/save-to-sokosumi-bookmarklet";
-import messages from "../../../../../messages/en.json";
+import messages from "@/messages/en.json";
 import { SaveFromBrowserDialog } from "./save-from-browser-dialog";
 
 vi.mock("sonner", () => ({
@@ -55,5 +55,26 @@ describe("SaveFromBrowserDialog", () => {
       saveToSokosumiBookmarklet(window.location.origin),
     );
     expect(toast.success).toHaveBeenCalledWith("Bookmark code copied");
+  });
+});
+
+describe("SaveFromBrowserDialog when copying fails", () => {
+  it("shows the code to select by hand", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new Error("denied"),
+    );
+    renderDialog();
+
+    await user.click(
+      screen.getByRole("button", { name: "Copy bookmark code" }),
+    );
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Could not copy. Select the code below and copy it.",
+    );
+    expect(screen.getByRole("textbox", { name: "Bookmark code" })).toHaveValue(
+      saveToSokosumiBookmarklet(window.location.origin),
+    );
   });
 });

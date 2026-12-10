@@ -2800,3 +2800,17 @@ it("opens Save pages from your browser from the view options menu", async () => 
   await user.click(screen.getByRole("button", { name: "done" }));
   await waitFor(() => expect(menuButton).toHaveFocus());
 });
+
+it("offers the Save to Sokosumi bookmark only to someone who can create Tasks", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      {cloneElement(boardView([TASK]), { canCreateTask: false })}
+    </QueryClientProvider>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Display" }));
+
+  expect(await screen.findByRole("button", { name: "button" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "menuItem" })).toBeNull();
+});

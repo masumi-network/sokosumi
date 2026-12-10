@@ -7,6 +7,7 @@ import { ChannelProvider, useChannel } from "ably/react";
 import { useQueryState } from "nuqs";
 import { useMemo, useRef } from "react";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
+import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provider";
 import { TASKS_TOOLBAR_ROW_CLASS } from "@/app/tasks/constants";
 import {
   KANBAN_COLUMNS,
@@ -30,6 +31,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
+import { useNewTaskFromHash } from "@/hooks/effects/use-new-task-from-hash";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import { type TaskEventData, taskEventDataSchema } from "@/lib/ably/schema";
 import type { CoworkerOption } from "@/lib/types/coworker";
@@ -453,6 +455,11 @@ export function TasksView(props: TasksViewProps) {
     handleViewModeChange,
     handleDensityChange,
   } = useTasksViewShell(props);
+  // The Save to Sokosumi bookmark lands here with its prompt in the fragment.
+  const newTaskWizard = useOptionalNewTaskWizard();
+  useNewTaskFromHash(canCreateTask && newTaskWizard !== null, (prompt) =>
+    newTaskWizard?.openNewTaskWizard({ prompt }),
+  );
 
   const shownSort = effectiveTasksSort(routeFilters.sort, viewMode);
   const replaceRouteFilters = (
@@ -503,6 +510,7 @@ export function TasksView(props: TasksViewProps) {
     >
       <div ref={toolbarRef} className={TASKS_TOOLBAR_ROW_CLASS}>
         <TasksViewToolbarActions
+          canCreateTask={canCreateTask}
           filters={{
             activeOrganizationId,
             userId,

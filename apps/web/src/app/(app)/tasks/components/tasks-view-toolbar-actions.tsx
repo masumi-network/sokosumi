@@ -18,6 +18,8 @@ interface TasksViewToolbarActionsProps {
   display: ViewModeSwitchProps;
   /** The filters and sort on screen, which Export as CSV exports. */
   exportFilters: Parameters<typeof exportTasks>[0];
+  /** Only someone who can create Tasks gets the Save to Sokosumi bookmark. */
+  canCreateTask?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export function TasksViewToolbarActions({
   filters,
   display,
   exportFilters,
+  canCreateTask = false,
 }: TasksViewToolbarActionsProps) {
   const t = useTranslations("App.Tasks.Archived");
   const tExport = useTranslations("App.Tasks.Export");
@@ -55,16 +58,18 @@ export function TasksViewToolbarActions({
                 {tExport("button")}
               </Button>
             </PopoverClose>
-            <PopoverClose asChild>
-              <Button
-                variant="ghost"
-                className="w-full justify-start gap-2 px-2"
-                onClick={() => setSaveOpen(true)}
-              >
-                <Bookmark className="size-4" aria-hidden />
-                {tSave("menuItem")}
-              </Button>
-            </PopoverClose>
+            {canCreateTask ? (
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start gap-2 px-2"
+                  onClick={() => setSaveOpen(true)}
+                >
+                  <Bookmark className="size-4" aria-hidden />
+                  {tSave("menuItem")}
+                </Button>
+              </PopoverClose>
+            ) : null}
             <PopoverClose asChild>
               <Button
                 variant="ghost"

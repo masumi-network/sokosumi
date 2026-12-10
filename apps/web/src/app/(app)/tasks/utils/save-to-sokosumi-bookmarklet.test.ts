@@ -18,7 +18,11 @@ function runOnPage(
   expect(open).toHaveBeenCalledOnce();
   const [opened, target] = open.mock.calls[0];
   const url = new URL(opened);
-  return { url, target, prompt: url.searchParams.get("prompt") };
+  return {
+    url,
+    target,
+    prompt: decodeURIComponent(url.hash.slice("#new-task=".length)),
+  };
 }
 
 describe("saveToSokosumiBookmarklet", () => {
@@ -33,7 +37,8 @@ describe("saveToSokosumiBookmarklet", () => {
 
     expect(url.origin).toBe("https://app.sokosumi.com");
     expect(url.pathname).toBe("/tasks");
-    expect(url.searchParams.get("create")).toBe("true");
+    // Nothing in the query: a fragment never reaches a server or its logs.
+    expect(url.search).toBe("");
     expect(prompt).toBe(
       "Pricing & plans | Acme\nhttps://acme.com/pricing?a=1&b=2#top",
     );
@@ -59,7 +64,27 @@ describe("saveToSokosumiBookmarklet", () => {
       selection: "a".repeat(5000),
     });
 
-    expect(prompt).toBe(`T\nhttps://u.test\n\n> ${"a".repeat(1500)}`);
+    expect(prompt).toBe(`T\nhttps://u.test\n\n> ${"a".repeat(1000)}`);
+  });
+
+  it("never splits an emoji at the cut", () => {
+    const { prompt } = runOnPage(saveToSokosumiBookmarklet("https://x.test"), {
+      title: "T",
+      url: "https://u.test",
+      selection: `${"a".repeat(999)}😀😀`,
+    });
+
+    expect(prompt).toBe(`T\nhttps://u.test\n\n> ${"a".repeat(999)}😀`);
+  });
+
+  it("keeps a long selection in any script to a few kilobytes", () => {
+    const { url } = runOnPage(saveToSokosumiBookmarklet("https://x.test"), {
+      title: "T",
+      url: "https://u.test",
+      selection: "漢".repeat(5000),
+    });
+
+    expect(url.href.length).toBeLessThan(10_000);
   });
 
   it("has no characters a bookmark address would mangle", () => {

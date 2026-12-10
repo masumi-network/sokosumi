@@ -2,6 +2,7 @@
 
 import { Bookmark, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { toast } from "sonner";
 import { saveToSokosumiBookmarklet } from "@/app/tasks/utils/save-to-sokosumi-bookmarklet";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { copyTextWithToast } from "@/hooks/use-clipboard";
 
 interface SaveFromBrowserDialogProps {
@@ -43,6 +45,8 @@ export function SaveFromBrowserDialog({
 function SaveFromBrowserContent() {
   const t = useTranslations("App.Tasks.SaveFromBrowser");
   const bookmarklet = () => saveToSokosumiBookmarklet(window.location.origin);
+  // Shown once copying fails, so the code can still be selected by hand.
+  const [code, setCode] = useState<string | null>(null);
 
   return (
     <>
@@ -77,16 +81,27 @@ function SaveFromBrowserContent() {
         <p className="text-muted-foreground">{t("copyHint")}</p>
         <Button
           variant="outline"
-          onClick={() =>
-            copyTextWithToast(bookmarklet(), {
+          onClick={async () => {
+            const copied = await copyTextWithToast(bookmarklet(), {
               copySuccessMessage: t("copied"),
               copyErrorMessage: t("copyError"),
-            })
-          }
+            });
+            if (!copied) setCode(bookmarklet());
+          }}
         >
           <Copy className="size-4" aria-hidden />
           {t("copy")}
         </Button>
+        {code ? (
+          <Input
+            readOnly
+            value={code}
+            aria-label={t("codeLabel")}
+            className="font-mono"
+            onFocus={(event) => event.currentTarget.select()}
+            autoFocus
+          />
+        ) : null}
       </div>
       <DialogFooter>
         <DialogClose asChild>
