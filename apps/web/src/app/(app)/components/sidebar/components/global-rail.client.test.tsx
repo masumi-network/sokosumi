@@ -246,8 +246,9 @@ it("hands keyboard focus directly to the open Chats panel", async () => {
   );
 });
 
-it("keeps rail icons distinct from destination icons", () => {
-  for (const { Icon } of NAV_GROUPS) {
+it("keeps rail icons distinct from destination icons except Work", () => {
+  for (const { id, Icon } of NAV_GROUPS) {
+    if (id === "work") continue;
     expect(NAV_DESTINATIONS.map((item) => item.Icon)).not.toContain(Icon);
   }
 });
@@ -275,7 +276,7 @@ it("rests Home like the rooms below it when another page is open", () => {
   expect(home).toHaveClass(...SIDEBAR_ROW_LINK_CLASS.split(" "));
 });
 
-it("gives every group a 16px glyph, Agents the bot", () => {
+it("gives every group a 16px glyph, Work the ListTodo icon", () => {
   render(<Fixture />);
   const rail = within(screen.getByRole("navigation"));
   for (const button of [
@@ -287,7 +288,7 @@ it("gives every group a 16px glyph, Agents the bot", () => {
     expect(icon).toHaveAttribute("stroke-width", "2");
     expect(icon).toHaveClass("size-4", "md:size-3.5");
     if (button.getAttribute("aria-label") === "groups.work") {
-      expect(icon).toHaveClass("lucide-bot");
+      expect(icon).toHaveClass("lucide-list-todo");
     }
   }
 });

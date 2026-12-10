@@ -24,7 +24,6 @@ import {
   trendHookTypeSchema,
   trendPatternExtractionSchema,
   trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
   versionIntegrityProblems,
 } from "./index.js";
@@ -67,9 +66,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     }
 
     expect(TREND_STATUSES).toEqual(["rising", "steady", "emerging"]);
-    for (const status of TREND_STATUSES) {
-      expect(trendStatusSchema.parse(status)).toBe(status);
-    }
   });
 
   it("validates trendPatternExtractionSchema strictly and rejects unknown keys", () => {

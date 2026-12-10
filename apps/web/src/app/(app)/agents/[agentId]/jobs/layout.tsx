@@ -100,6 +100,8 @@ async function JobLayoutInner({
   if (!session) {
     return notFound();
   }
+  // Read once per request, by the app frame too.
+  const workspacesRead = userService.getMyWorkspaces();
 
   const { agentId } = await params;
   const [coreAgent, t] = await Promise.all([
@@ -112,8 +114,7 @@ async function JobLayoutInner({
   const [agentJobsPage, workspaces, canRate, existingRating, lastKnownName] =
     await Promise.all([
       getCachedMyJobs(agentId),
-      // Read once per request, by the app frame too.
-      userService.getMyWorkspaces(),
+      workspacesRead,
       coreAgent
         ? agentService.canUserRateAgent(agentId)
         : Promise.resolve(false),

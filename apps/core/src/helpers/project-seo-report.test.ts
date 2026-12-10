@@ -76,6 +76,45 @@ describe("public SEO report trust boundary", () => {
     expect(stored.decisionSources ?? []).toEqual([]);
     expect(stored).toStrictEqual(JSON.parse(JSON.stringify(stored)));
   });
+  it("keeps the brand terms the audit found, each as a saved term would be", () => {
+    const raw = siteStrategyReport();
+    const strategy = (brandTerms: unknown) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: { ...raw.strategy, brandTerms },
+      }).strategy;
+    const kept = strategy([
+      " Acme ",
+      "ACME",
+      "++",
+      42,
+      "x".repeat(101),
+      "Acme Shop",
+    ]);
+    expect(kept?.brandTerms).toEqual(["Acme", "Acme Shop"]);
+    // The stored payload is read back with the same schema.
+    expect(
+      publicSeoPayloadSchema.parse(
+        JSON.parse(
+          JSON.stringify(
+            parsePublicSeoArtifact({
+              ...raw,
+              strategy: { ...raw.strategy, brandTerms: ["Acme"] },
+            }),
+          ),
+        ),
+      ).strategy?.brandTerms,
+    ).toEqual(["Acme"]);
+    // A list Core cannot read loses the terms, never the strategy.
+    for (const bad of [[], ["++"], "Acme", { name: "Acme" }]) {
+      const parsed = strategy(bad);
+      expect(parsed?.verdict).toBe(raw.strategy.verdict);
+      expect(parsed).not.toHaveProperty("brandTerms");
+    }
+    expect(
+      strategy(Array.from({ length: 12 }, (_, i) => `Brand ${i}`))?.brandTerms,
+    ).toHaveLength(10);
+  });
   it("keeps observed forum questions on an audited group and discards unsafe source links", () => {
     const raw = siteStrategyReport();
     const questions = [

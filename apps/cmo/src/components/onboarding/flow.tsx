@@ -2,7 +2,11 @@
 
 import "./onboarding.css";
 
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoBrandMedia,
+  CmoOverview,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAnalytics } from "../../hooks/effects/use-analytics";
@@ -81,6 +85,18 @@ export function OnboardingFlow({
   const [confirming, setConfirming] = useState(returnedFromCheckout);
   // A finished step opened again from the markers.
   const [viewing, setViewing] = useState<OnboardingStep | null>(null);
+  // Brand gallery loaded on demand when revisiting Brand after confirmation
+  // (once confirmed, Core omits brandMedia from routine overview reads).
+  const [loadedBrandMedia, setLoadedBrandMedia] =
+    useState<CmoBrandMedia | null>(initialOverview.brandMedia);
+  const brandMediaLoading = useRef(false);
+  if (overview.brandMedia && overview.brandMedia !== loadedBrandMedia) {
+    setLoadedBrandMedia(overview.brandMedia);
+  }
+  const brandOverview =
+    overview.brandMedia || !loadedBrandMedia
+      ? overview
+      : { ...overview, brandMedia: loadedBrandMedia };
   // Launch celebration screen: hides the onboarding footer and destructive reset.
   const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
@@ -288,7 +304,7 @@ export function OnboardingFlow({
           />
         ) : step === "brand" ? (
           <BrandStep
-            overview={overview}
+            overview={brandOverview}
             messages={messages}
             ahead={ahead}
             competitors={actions.competitors}
@@ -403,7 +419,27 @@ export function OnboardingFlow({
                 };
               }
               return index < reached && canRevisit(target.id, overview)
-                ? () => setViewing(target.id)
+                ? () => {
+                    setViewing(target.id);
+                    if (
+                      target.id === "brand" &&
+                      !overview.brandMedia &&
+                      !loadedBrandMedia &&
+                      !brandMediaLoading.current &&
+                      actions.loadBrandMedia
+                    ) {
+                      brandMediaLoading.current = true;
+                      void actions
+                        .loadBrandMedia()
+                        .then((media) => {
+                          if (media) setLoadedBrandMedia(media);
+                        })
+                        .catch(() => undefined)
+                        .finally(() => {
+                          brandMediaLoading.current = false;
+                        });
+                    }
+                  }
                 : null;
             }}
           />

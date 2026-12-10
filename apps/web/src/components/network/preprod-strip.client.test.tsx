@@ -6,7 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HeaderChrome } from "@/app/components/header/header-chrome.client";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import enMessages from "../../../messages/en.json";
-import { PreprodStrip } from "./preprod-strip.client";
+import { PreprodStrip, runNetworkSwitch } from "./preprod-strip.client";
+
+vi.mock("@/app/components/app-shell-safe-area", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/app/components/app-shell-safe-area")
+  >()),
+  APP_PREPROD_STRIP_STYLE: { "--app-strip-height": "3rem" },
+}));
 
 const setNetworkActionMock = vi.fn();
 
@@ -43,8 +50,9 @@ describe("PreprodStrip", () => {
     expect(strip).toHaveClass(
       "bg-foreground",
       "text-background",
-      "h-[var(--app-strip-height,2.5rem)]",
+      "h-[var(--app-strip-height)]",
     );
+    expect(strip.style.getPropertyValue("--app-strip-height")).toBe("3rem");
     expect(strip.className).not.toContain("warning");
     const copy = strip.querySelector("p");
     expect(copy).toHaveClass("truncate");
@@ -85,6 +93,18 @@ describe("PreprodStrip", () => {
         "Could not switch network. Try again.",
       );
     });
+  });
+
+  it("propagates Next redirect control flow without showing an error toast", async () => {
+    const redirectError = Object.assign(new Error("NEXT_REDIRECT"), {
+      digest: "NEXT_REDIRECT;replace;/agents;307;",
+    });
+    setNetworkActionMock.mockRejectedValueOnce(redirectError);
+
+    await expect(
+      runNetworkSwitch("mainnet", "Could not switch network. Try again."),
+    ).rejects.toBe(redirectError);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

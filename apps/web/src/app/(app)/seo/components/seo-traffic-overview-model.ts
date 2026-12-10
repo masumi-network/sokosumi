@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { seoMarketEvidence, seoMarketsShown } from "./seo-markets-model";
 import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
 import { sortQueryRows, topPages } from "./seo-search-model";
 import { seoAiAssistants } from "./seo-traffic-model";
@@ -8,8 +9,8 @@ export const SEO_TRAFFIC_VIEWS = [
   "overview",
   "queries",
   "pages",
+  "markets",
   "ai",
-  "breakdown",
 ] as const;
 export type SeoTrafficView = (typeof SEO_TRAFFIC_VIEWS)[number];
 
@@ -31,14 +32,30 @@ export function seoBreakdownShown(data: ProjectSeoWorkspace) {
   );
 }
 
-/** The sub tabs that have data, Overview first. A sub tab without rows would only say "nothing here". */
-export function seoTrafficViews(data: ProjectSeoWorkspace): SeoTrafficView[] {
+/**
+ * The sub tabs that have data, Overview first. A sub tab without rows would only say "nothing here".
+ * Pages lists the live report's pages wherever Search Console can report live, else the saved top pages.
+ * The saved top pages stay below the live ones for the whole site: only they hold key events and the export.
+ */
+export function seoTrafficViews(
+  data: ProjectSeoWorkspace,
+  {
+    pageId,
+    livePages = false,
+  }: {
+    pageId?: string | null;
+    /** Search Console can report the pages live. */
+    livePages?: boolean;
+  },
+): SeoTrafficView[] {
   const shown: Record<SeoTrafficView, boolean> = {
     overview: true,
     queries: Boolean(data.searchQueries?.rows.length),
-    pages: seoTopPagesRows(data) !== null,
+    pages: livePages || seoTopPagesRows(data) !== null,
+    markets:
+      seoBreakdownShown(data) ||
+      seoMarketsShown(seoMarketEvidence(data, pageId)),
     ai: Boolean(seoAiAssistants(data.aiAssistantPages)?.rows.length),
-    breakdown: seoBreakdownShown(data),
   };
   return SEO_TRAFFIC_VIEWS.filter((view) => shown[view]);
 }

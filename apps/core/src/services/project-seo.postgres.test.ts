@@ -2927,6 +2927,62 @@ describe.skipIf(!enabled)(
       ).toBe(false);
     });
 
+    it("reads the newest shared audit's brand terms until the owner saves a list, an empty one too", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/detected-brand",
+        relationship: "primary",
+      });
+      await prisma.projectSeoObservation.deleteMany({
+        where: { projectId, kind: "settings" },
+      });
+      const report = siteStrategyReport();
+      const audit = (
+        key: string,
+        brandTerms: string[] | undefined,
+        observedAt: string,
+        ownerId: string | null = null,
+      ) =>
+        prisma.projectSeoObservation.create({
+          data: {
+            projectId,
+            ownerId,
+            source: "seo_coworker",
+            kind: "audit_full",
+            sourceKey: `detected-brand:${key}`,
+            pageIds: [page.id],
+            artifactHash: `detected-brand:${key}`,
+            payload: parsePublicSeoArtifact({
+              ...report,
+              strategy: { ...report.strategy, brandTerms },
+            }),
+            observedAt: new Date(observedAt),
+          },
+        });
+      const read = async () => {
+        const workspace = await getProjectSeoWorkspace(actor, {
+          pageId: page.id,
+        });
+        return [workspace.brandTerms, workspace.brandTermsSource];
+      };
+      await audit("older", ["Older Brand"], "2026-11-01T00:00:00Z");
+      await audit("newest", ["Acme"], "2026-11-03T00:00:00Z");
+      // A newer audit without terms and a private audit do not hide the newest shared list.
+      await audit("no-terms", undefined, "2026-11-04T00:00:00Z");
+      await audit("private", ["Private"], "2026-11-05T00:00:00Z", userId);
+      expect(await read()).toEqual([["Acme"], "detected"]);
+      await saveProjectSeoBrandTerms(actor, { terms: ["Mine"] });
+      expect(await read()).toEqual([["Mine"], "saved"]);
+      // A saved empty list turns the split off: the detected terms stay away.
+      await saveProjectSeoBrandTerms(actor, { terms: [] });
+      expect(await read()).toEqual([[], "saved"]);
+      // A saved row this version cannot read may hold that empty list: the detected terms stay away too.
+      await prisma.projectSeoObservation.updateMany({
+        where: { projectId, kind: "settings" },
+        data: { payload: { brandTerms: "Mine" } },
+      });
+      expect(await read()).toEqual([undefined, undefined]);
+    });
+
     it("drafts one Task for a supported seasonal page update and reuses it after a repeat audit", async () => {
       const project = await prisma.project.create({
         data: { workspaceId, name: "Seasonal timing fixture" },

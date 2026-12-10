@@ -15,6 +15,8 @@ export const sourceInputs = [
   "packages/database/prisma/network-tables.json",
   "packages/database/scripts/split-network-layout.sh",
   "packages/database/scripts/network-deploy/baseline-generator.ts",
+  "packages/database/scripts/network-deploy/historical-order.json",
+  "packages/database/scripts/network-deploy/historical-replay.ts",
   "packages/database/scripts/network-rehearsal/catalog.ts",
   "packages/database/scripts/network-rehearsal/checks.ts",
 ];

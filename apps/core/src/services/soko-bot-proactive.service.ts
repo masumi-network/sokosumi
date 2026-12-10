@@ -66,12 +66,18 @@ import {
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
 import {
+  MAX_KEPT_MESSAGES_PER_PACKET,
+  ownerKeptMessages,
+  triageKeptMessages,
+} from "@/services/soko-bot-kept-inbox.service";
+import {
   buildRhythmPacket,
   dueSoonBlock,
   RHYTHM_KEYS,
   type RhythmBot,
   rhythmInputFailed,
 } from "@/services/soko-bot-rhythms.service";
+import { SLACK_SOURCE } from "@/services/soko-bot-slack.service";
 import {
   MAX_X_DMS_PER_PACKET,
   ownerXDms,
@@ -762,6 +768,28 @@ export async function buildSystemBeatMessage(input: {
           mail: xMessages,
           limit: MAX_X_DMS_PER_PACKET,
           title: "X direct messages",
+        }),
+      );
+    const slack = await ownerKeptMessages(
+      SLACK_SOURCE,
+      { ...bot, versionId: version?.versionId ?? null },
+      { briefing: true, since: dayAgo },
+    );
+    const slackMessages = await triageKeptMessages(
+      SLACK_SOURCE,
+      bot.id,
+      slack.messages,
+      "standup",
+    );
+    if (slackMessages.length > 0)
+      lines.push(
+        SLACK_SOURCE.guide,
+        "",
+        ...triagedMailLines({
+          timeZone: bot.ingestTimezone,
+          mail: slackMessages,
+          limit: MAX_KEPT_MESSAGES_PER_PACKET,
+          title: SLACK_SOURCE.title,
         }),
       );
   }

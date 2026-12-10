@@ -472,10 +472,6 @@ export {
   OAUTH_SCOPE_OPENID,
 } from "./oauth-scopes.js";
 export {
-  isReactJsonFencePrefixCandidate,
-  parseReactEnvelopeBuffer,
-} from "./openrouter-react-image-envelope.js";
-export {
   FREE_SUBSCRIPTION_MONTHLY_CREDITS,
   type OrganizationBillingPlanName,
   type PaidSubscriptionPlanName,
@@ -689,6 +685,9 @@ export {
 } from "./user-name.js";
 export { hasAdminRole } from "./user-role.js";
 export {
+  isActiveContentType,
+  isPlainSourceFilename,
+  normalizeUserUploadContentType,
   resolveUserUploadContentType,
   USER_UPLOAD_ALLOWED_CONTENT_TYPES,
 } from "./user-upload-content-type.js";

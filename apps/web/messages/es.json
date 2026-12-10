@@ -382,7 +382,9 @@
           "missing": "Falta",
           "started": "Iniciado",
           "finished": "Finalizado",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, sin cargo",
+          "preprodCredits": "{credits} (Preprod, sin cargo)"
         },
         "InitiatedSection": {
           "title": "Lo que enviaste al Agent para este job"
@@ -1213,6 +1215,7 @@
       "title": "Gestionado por CMO",
       "description": "CMO gestiona este proyecto, así que los cambios se hacen en CMO. Aquí puedes consultarlo.",
       "open": "Abrir en CMO",
+      "openOnMainnet": "Abrir CMO en Mainnet",
       "newTab": "(se abre en una pestaña nueva)"
     },
     "FilesArchive": {
@@ -6180,11 +6183,16 @@
           "newsletter": "Boletín",
           "contacts": "Contactos",
           "groups": {
-            "work": "Agentes",
-            "records": "Registros",
+            "work": "Trabajo",
+            "records": "Archivos",
             "company": "Empresa",
             "marketing": "Marketing",
             "calendar": "Calendario"
+          },
+          "subGroups": {
+            "create": "Crear",
+            "publish": "Publicar",
+            "research": "Investigación"
           },
           "seo": "SEO",
           "companyOverview": "Resumen",
@@ -9252,10 +9260,15 @@
         "Table": {
           "name": "Nombre",
           "key": "Key",
+          "network": "Red",
           "status": "Estado",
           "actions": "Acciones",
           "created": "Creado",
           "lastUsed": "Último uso"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Activada",
@@ -9269,6 +9282,7 @@
         "CreateDialog": {
           "title": "Crear nueva API Key",
           "description": "Dale un nombre descriptivo a tu API Key para identificarla fácilmente más adelante.",
+          "networkHint": "Esta API Key funcionará en {network}.",
           "nameLabel": "Nombre",
           "namePlaceholder": "p. ej. Servidor de producción, App de desarrollo",
           "cancelButton": "Cancelar",
@@ -10068,10 +10082,36 @@
       "stopError": "No se pudo detener la suplantación."
     },
     "Network": {
+      "Notice": {
+        "unavailable": "Se volvió a Mainnet. Preprod no está disponible aquí.",
+        "staleBody": "Preprod no está disponible aquí. Cambia a Mainnet para continuar.",
+        "outageTitle": "Preprod no está disponible",
+        "outageBody": "No se pudo conectar con Preprod. Inténtalo de nuevo o cambia a Mainnet.",
+        "retry": "Intentar de nuevo"
+      },
       "Strip": {
         "message": "Preprod: datos de prueba, no se cobra nada, puede restablecerse",
         "switchToMainnet": "Cambiar a Mainnet",
         "switchError": "No se pudo cambiar de red. Inténtalo de nuevo."
+      },
+      "MainnetOnly": {
+        "title": "Solo en Mainnet",
+        "description": "Esta función no está disponible en Preprod. Cambia a Mainnet para usarla.",
+        "billingNotice": "La facturación solo está disponible en Mainnet.",
+        "openMainnetBilling": "Abrir facturación en Mainnet"
+      },
+      "LinkPrompt": {
+        "title": "¿Cambiar a {network}?",
+        "description": "Este enlace se abre en {network}. ¿Cambiar de red para continuar?",
+        "confirm": "Cambiar a {network}",
+        "cancel": "Quedarse aquí"
+      },
+      "NotFound": {
+        "agentTitle": "Agente no disponible en {network}",
+        "agentDescription": "Este agente no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "jobTitle": "Job no disponible en {network}",
+        "jobDescription": "Este job no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "openOn": "Abrir en {network}"
       }
     },
     "DesignMd": {
@@ -12152,10 +12192,8 @@
         "brief": "Preparación en el resumen diario",
         "briefDesc": "El stand-up de las 08:00 en días laborables incluye una sección de preparación para cada reunión con invitados externos.",
         "research": "Investigar a invitados externos",
-        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos y crea Contactos para los nuevos. Puede usar búsqueda web y servicios x402 de pago, que consumen créditos.",
+        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos que no has visto últimamente y crea Contactos para los nuevos. Omite a las personas con las que te reúnes a menudo. Puede usar búsqueda web y servicios x402 de pago, que gastan créditos.",
         "budget": "Créditos por resumen",
-        "budgetOption": "Hasta {credits} créditos por resumen",
-        "budgetHint": "Como máximo esto por resumen. 100 créditos = 1 $.",
         "error": "No se pudo actualizar la configuración de reuniones"
       },
       "Schedules": {
@@ -16444,12 +16482,14 @@
           "competitors": "{count, plural, one {# sitio en resultados} other {# sitios en resultados}}"
         },
         "demand": {
-          "title": "Dónde está la demanda de búsqueda",
+          "title": "Demanda de búsqueda",
+          "context": "Las {count} palabras clave seguidas con más búsquedas mensuales y dónde aparece tu sitio para cada una.",
           "volumePerMonth": "{volume}/mes",
           "rank": "Puesto #{rank}",
-          "notRanked": "Sin posición",
-          "contextRanked": "Tus {count} palabras clave principales por búsquedas mensuales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
-          "contextUnranked": "Tus {count} palabras clave principales por búsquedas mensuales · ninguna de ellas posiciona todavía"
+          "searchConsole": "Posición media {position} en Search Console, todos los países",
+          "pageNotInTop": "{depth, plural, one {La página auditada no es el primer resultado} other {La página auditada no está entre los # primeros resultados}}",
+          "pageNotFound": "La página auditada no está en los resultados revisados",
+          "planStep": "Paso {number}"
         },
         "posture": {
           "label": "Enfoque estratégico",
@@ -17133,6 +17173,7 @@
         "unavailable": "Los datos actuales requieren una propiedad de Search Console que corresponda a este sitio.",
         "saved": "Tráfico de las páginas seguidas",
         "brandBuckets": {
+          "all": "Todo",
           "branded": "De marca",
           "nonBranded": "Sin marca",
           "unlisted": "Sin consulta"
@@ -17145,7 +17186,8 @@
         "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre.",
         "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics.",
         "savedBanner": "Los datos en vivo de Google no están disponibles ahora. Se muestran datos guardados de las páginas seguidas.",
-        "retryLive": "Reintentar en vivo"
+        "retryLive": "Reintentar en vivo",
+        "brandDetected": "Detectados en tu sitio"
       },
       "traffic": {
         "periodInsight": {
@@ -17192,7 +17234,8 @@
           "label": "Secciones de tráfico",
           "overview": "Resumen",
           "queries": "Consultas",
-          "pages": "Páginas"
+          "pages": "Páginas",
+          "markets": "Mercados"
         },
         "overview": {
           "topQueries": "Consultas principales",
@@ -17221,8 +17264,7 @@
         "brandSaved": "Términos de marca guardados",
         "noQueryData": "Este tipo de búsqueda no tiene datos de consultas",
         "keyEventsNotRead": "No leído: comparte una ruta de página de destino con otra página seleccionada",
-        "keyEventsNotSelected": "No está en esta lectura",
-        "brandSplitHelp": "Compara las búsquedas que mencionan tu marca con las que usan otros términos."
+        "keyEventsNotSelected": "No está en esta lectura"
       },
       "export": {
         "menu": "Exportar: {table}",
@@ -17529,6 +17571,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Mostrar # país más} other {Mostrar # países más}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impresión de un país no identificado queda} other {{impressions} impresiones de países no identificados quedan}} fuera de estas cuotas.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

@@ -4,13 +4,12 @@ import {
   X402_MIN_TIMEOUT_SECONDS,
   type X402PaymentRequirements,
 } from "@sokosumi/masumi/schemas";
-
-import { unprocessableEntity } from "./error.js";
-import type { X402AgentPaymentSourceRow } from "./x402-agent-listing.js";
 import {
   getTrustedX402ExactEvmDomain,
   isX402NetworkAllowed,
-} from "./x402-readiness.js";
+} from "@/lib/agent-catalog/x402";
+import { unprocessableEntity } from "./error.js";
+import type { X402AgentPaymentSourceRow } from "./x402-agent-listing.js";
 
 /**
  * Verify-against-the-listed-agent (PR1-SPEC §3.3): the demanded

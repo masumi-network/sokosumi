@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import {
   CMO_OWNER_CONFIRMED_CHANNELS,
@@ -125,6 +126,79 @@ const MADE_FILE = z.object({
   file: z.object({ id: z.string() }),
 });
 
+function reportAttachmentCalls(
+  where: Prisma.SokoBotToolCallWhereInput,
+  db: Prisma.TransactionClient = prisma,
+) {
+  return db.sokoBotToolCall.findMany({
+    where: {
+      ...where,
+      status: "COMPLETED",
+      capability: { in: [...MADE_POST, ...DROPPED_POST, ...FETCHED_FILE] },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      turnId: true,
+      capability: true,
+      targetId: true,
+      result: true,
+      updatedAt: true,
+    },
+  });
+}
+
+function reportFileId(call: { capability: string; result: unknown }) {
+  if (!FETCHED_FILE.includes(call.capability)) return [];
+  const made = MADE_FILE.safeParse(call.result);
+  return made.success ? [made.data.file.id] : [];
+}
+
+/** Track attachment sources without resolving public URLs on a shell poll. */
+export async function readCmoReportAttachmentsRevision(
+  sokoBotId: string,
+  db: Prisma.TransactionClient,
+): Promise<string> {
+  const calls = await reportAttachmentCalls({ turn: { sokoBotId } }, db);
+  const postIds = calls.flatMap((call) =>
+    MADE_POST.includes(call.capability) && call.targetId ? [call.targetId] : [],
+  );
+  const fileIds = calls
+    .flatMap(reportFileId)
+    .filter((id) => z.uuid().safeParse(id).success);
+  const [posts, files] = await Promise.all([
+    postIds.length
+      ? db.socialPost.findMany({
+          where: { id: { in: postIds }, marketingStrategyId: null },
+          orderBy: { id: "asc" },
+          select: { id: true, updatedAt: true, revision: true },
+        })
+      : [],
+    fileIds.length
+      ? db.fileResource.findMany({
+          where: { id: { in: fileIds } },
+          orderBy: { id: "asc" },
+          select: {
+            id: true,
+            updatedAt: true,
+            contentRevision: true,
+            metadataRevision: true,
+            aclRevision: true,
+          },
+        })
+      : [],
+  ]);
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        calls.map(({ id, updatedAt }) => [id, updatedAt]),
+        posts,
+        files,
+      ]),
+    )
+    .digest("hex");
+}
+
 /**
  * What each report's turn made, by report id: the Social posts it created
  * and, when it created none, the pictures and videos it fetched from the
@@ -147,14 +221,8 @@ export async function cmoReportAttachments(input: {
   }
   const attachments = new Map<string, CmoReportAttachments>();
   if (reportOfTurn.size === 0) return attachments;
-  const calls = await prisma.sokoBotToolCall.findMany({
-    where: {
-      turnId: { in: [...reportOfTurn.keys()] },
-      status: "COMPLETED",
-      capability: { in: [...MADE_POST, ...DROPPED_POST, ...FETCHED_FILE] },
-    },
-    orderBy: { createdAt: "asc" },
-    select: { turnId: true, capability: true, targetId: true, result: true },
+  const calls = await reportAttachmentCalls({
+    turnId: { in: [...reportOfTurn.keys()] },
   });
   const targets = (capabilities: string[], turnId?: string) =>
     calls.flatMap((call) =>
@@ -178,12 +246,9 @@ export async function cmoReportAttachments(input: {
     : [];
   const fileIdsOf = (turnId: string) => [
     ...new Set(
-      calls.flatMap((call) => {
-        if (call.turnId !== turnId || !FETCHED_FILE.includes(call.capability))
-          return [];
-        const made = MADE_FILE.safeParse(call.result);
-        return made.success ? [made.data.file.id] : [];
-      }),
+      calls.flatMap((call) =>
+        call.turnId === turnId ? reportFileId(call) : [],
+      ),
     ),
   ];
   for (const [turnId, reportId] of reportOfTurn) {

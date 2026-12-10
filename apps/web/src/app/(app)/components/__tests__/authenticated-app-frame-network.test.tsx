@@ -1,11 +1,18 @@
+import { render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
 const getRequestNetworkMock = vi.fn();
 const headerPropsMock = vi.fn();
 const setNetworkActionMock = vi.fn();
+let canUsePreprod = false;
+let cookieHeader = "";
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ cookie: cookieHeader }),
+}));
 
 vi.mock("@/lib/actions/network/set-network-action", () => ({
   setNetworkAction: (...args: unknown[]) => setNetworkActionMock(...args),
@@ -44,7 +51,7 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
     getRenderWorkspaces: async () => ({
-      workspaces: [{ kind: "personal", organizationId: null }],
+      workspaces: [{ kind: "personal", organizationId: null, canUsePreprod }],
       pendingInvitationCount: 0,
     }),
   },
@@ -169,8 +176,11 @@ async function renderFrame() {
     "../authenticated-app-frame"
   );
   // Same module instance as the frame's, after `resetModules`.
-  const { CoreNetworkHydrator } = await import(
+  const { CoreNetworkHydrator, NetworkSync } = await import(
     "../core-network-hydrator.client"
+  );
+  const { NetworkSwitchPrompt } = await import(
+    "../network-switch-prompt.client"
   );
   const frame = (await AuthenticatedAppFrame({
     children: <div>app</div>,
@@ -182,6 +192,8 @@ async function renderFrame() {
     children: frame.props.children,
     network: frame.props.network,
     CoreNetworkHydrator,
+    NetworkSync,
+    NetworkSwitchPrompt,
   };
 }
 
@@ -209,6 +221,13 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
     getRequestNetworkMock.mockReset();
     headerPropsMock.mockReset();
     setNetworkActionMock.mockReset();
+    canUsePreprod = false;
+    cookieHeader = "";
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("renders no hydrator, no strip, no cookie write, and unchanged layout classes for a Mainnet decision", async () => {
@@ -220,13 +239,27 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const initialCookie = document.cookie;
 
-    const { children, network, CoreNetworkHydrator } = await renderFrame();
+    const {
+      children,
+      network,
+      CoreNetworkHydrator,
+      NetworkSync,
+      NetworkSwitchPrompt,
+    } = await renderFrame();
     expect(network).toBe("mainnet");
 
     expect(
       children.filter(
         (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
       ),
+    ).toEqual([]);
+    expect(
+      children.filter(
+        (child) => (child as ReactElement | null)?.type === NetworkSync,
+      ),
+    ).toEqual([]);
+    expect(
+      collectElements(children, (el) => el.type === NetworkSwitchPrompt),
     ).toEqual([]);
 
     const headers = collectElements(
@@ -267,13 +300,77 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
     expect(document.cookie).toBe(initialCookie);
   });
 
+  it("mounts the synchronizer for an eligible Workspace with an unchanged Mainnet choice", async () => {
+    canUsePreprod = true;
+    document.cookie = "sokosumi_network=; path=/; max-age=0";
+    getRequestNetworkMock.mockResolvedValue({
+      network: "mainnet",
+      workspaceId: null,
+    });
+    const request = vi.fn();
+    const reload = vi.fn();
+    vi.stubGlobal("fetch", request);
+    vi.stubGlobal("location", { ...window.location, reload });
+    const storage = vi.fn(() => {
+      throw new Error("storage is outside Network synchronization");
+    });
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(storage);
+    vi.spyOn(window, "localStorage", "get").mockImplementation(storage);
+    const writes = vi.spyOn(document, "cookie", "set");
+    const { children, NetworkSync } = await renderFrame();
+    const sync = children.find(
+      (child) => (child as ReactElement | null)?.type === NetworkSync,
+    ) as ReactElement;
+    expect(sync).toBeTruthy();
+    render(sync);
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("pageshow"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(request).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(storage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "",
+    "sokosumi_network=",
+    "sokosumi_network=%",
+    `sokosumi_network=preprod%3A${WORKSPACE_A}`,
+  ])(
+    "hands the received cookie choice to the synchronizer for %j",
+    async (cookie) => {
+      canUsePreprod = true;
+      cookieHeader = cookie;
+      getRequestNetworkMock.mockResolvedValue({
+        network: "mainnet",
+        workspaceId: null,
+      });
+      const { children, NetworkSync } = await renderFrame();
+      const sync = children.find(
+        (child) => (child as ReactElement | null)?.type === NetworkSync,
+      ) as ReactElement<{ receivedWorkspaceId: string | null }>;
+      expect(sync.props.receivedWorkspaceId).toBe(
+        cookie.includes("preprod%3A") ? WORKSPACE_A : null,
+      );
+    },
+  );
+
   it("renders the hydrator ahead of the chrome and enables the Preprod strip and offsets for a Preprod decision", async () => {
+    canUsePreprod = true;
+    cookieHeader = `sokosumi_network=preprod%3A${WORKSPACE_A}`;
     getRequestNetworkMock.mockResolvedValue({
       network: "preprod",
       workspaceId: WORKSPACE_A,
     });
 
-    const { children, network, CoreNetworkHydrator } = await renderFrame();
+    const {
+      children,
+      network,
+      CoreNetworkHydrator,
+      NetworkSync,
+      NetworkSwitchPrompt,
+    } = await renderFrame();
     expect(network).toBe("preprod");
     const hydrators = children.filter(
       (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
@@ -281,6 +378,14 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
 
     expect(hydrators).toHaveLength(1);
     expect(hydrators[0]?.props.workspaceId).toBe(WORKSPACE_A);
+    expect(
+      children.filter(
+        (child) => (child as ReactElement | null)?.type === NetworkSync,
+      ),
+    ).toHaveLength(1);
+    expect(
+      collectElements(children, (el) => el.type === NetworkSwitchPrompt),
+    ).toHaveLength(1);
     expect(children.indexOf(hydrators[0] as ReactNode)).toBeLessThan(
       children.length - 1,
     );
@@ -303,9 +408,7 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       children,
       (el) => el.props?.["data-app-main"] === true,
     )[0];
-    expect(String(appContent?.props.className)).toContain(
-      "[--app-strip-height:2.5rem]",
-    );
+    expect(appContent?.props.style).toEqual({ "--app-strip-height": "2.5rem" });
     expect(String(appContent?.props.className)).toContain(
       "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );

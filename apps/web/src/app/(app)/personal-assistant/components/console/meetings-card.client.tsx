@@ -5,14 +5,8 @@ import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { updateSokoBotProactiveAction } from "@/lib/actions/soko-bot/action";
 import type { MeetingPrepSettings } from "@/lib/soko-bot/chat-state";
 import { useSokoBotTargetId } from "../soko-bot-target";
@@ -105,9 +99,7 @@ export function MeetingsCard({ initial }: { initial: MeetingPrepSettings }) {
           <Label htmlFor={briefId} className="text-sm font-medium">
             {t("brief")}
           </Label>
-          <p className="text-muted-foreground text-xs">
-            {t("briefDescription")}
-          </p>
+          <p className="text-muted-foreground text-xs">{t("briefDesc")}</p>
         </div>
         <Switch
           id={briefId}
@@ -122,9 +114,7 @@ export function MeetingsCard({ initial }: { initial: MeetingPrepSettings }) {
             <Label htmlFor={researchId} className="text-sm font-medium">
               {t("research")}
             </Label>
-            <p className="text-muted-foreground text-xs">
-              {t("researchDescription")}
-            </p>
+            <p className="text-muted-foreground text-xs">{t("researchDesc")}</p>
           </div>
           <Switch
             id={researchId}
@@ -133,30 +123,32 @@ export function MeetingsCard({ initial }: { initial: MeetingPrepSettings }) {
             onCheckedChange={setGuestResearch}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-3">
-          <Label htmlFor={budgetId} className="sr-only">
-            {t("budget")}
-          </Label>
-          <Select
-            value={String(settings.researchCredits)}
-            disabled={isPending || !settings.guestResearch}
-            onValueChange={(value) =>
-              setResearchCredits(Number(value) as ResearchCredits)
-            }
-          >
-            <SelectTrigger id={budgetId} className="w-full sm:w-64">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
+        {settings.guestResearch && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <span id={budgetId} className="text-muted-foreground text-xs">
+              {t("budget")}
+            </span>
+            <ToggleGroup
+              aria-labelledby={budgetId}
+              disabled={isPending}
+              type="single"
+              value={String(settings.researchCredits)}
+              onValueChange={(value) => {
+                // Clicking the selected budget again would clear it; keep it.
+                const next = RESEARCH_CREDIT_CHOICES.find(
+                  (credits) => String(credits) === value,
+                );
+                if (next) setResearchCredits(next);
+              }}
+            >
               {RESEARCH_CREDIT_CHOICES.map((credits) => (
-                <SelectItem key={credits} value={String(credits)}>
-                  {t("budgetOption", { credits })}
-                </SelectItem>
+                <ToggleGroupItem key={credits} value={String(credits)}>
+                  {credits}
+                </ToggleGroupItem>
               ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-xs">{t("budgetHint")}</p>
-        </div>
+            </ToggleGroup>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -343,7 +343,7 @@ export function requireUserAuthContext(
  * where {@link requireUserContext} would otherwise treat `X-Context-User-Id` as
  * the resource owner (task owner, org owner/admin, etc.).
  */
-export function forbidAgentActor(
+function forbidAgentActor(
   authContext: AuthenticationContext,
   message = "Agent authentication cannot perform this owner action",
 ): void {

@@ -4480,6 +4480,10 @@ export type ChatRoomFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -5796,6 +5800,10 @@ export type DriveFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -8124,6 +8132,10 @@ export type UserFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -8658,6 +8670,10 @@ export type OrganizationLogoUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -13759,6 +13775,7 @@ export type ProjectSeoWorkspace = {
     searchQueries: ProjectSeoSearchQueries | null;
     searchBreakdown?: ProjectSeoWorkspaceSearchBreakdown | null;
     brandTerms?: Array<string>;
+    brandTermsSource?: 'saved' | 'detected';
     landingPages?: ProjectSeoLandingPages | null;
     aiAssistantPages?: ProjectSeoLandingPages | null;
     indexStatus?: ProjectSeoIndexStatus | null;
@@ -14289,6 +14306,7 @@ export type SeoAuditPlan = {
         nextCheck: string;
         order?: string;
         queries?: Array<string>;
+        keywords?: Array<string>;
         ideas?: Array<string>;
         wording?: string;
         window?: string;
@@ -17604,6 +17622,14 @@ export type CmoOverview = {
         published: number;
         failed: number;
     };
+    /**
+     * Server-computed revision token for strategy, calendar, media, post revisions, and production state.
+     */
+    calendarRevision?: string;
+    /**
+     * Server-computed revision token for Cuso's report updates.
+     */
+    updatesRevision?: string;
     createdAt: Date;
 };
 
@@ -18088,6 +18114,215 @@ export type CmoChannelModeRequest = {
     mode: 'manual' | 'dismissed' | 'parked';
 };
 
+export type CmoOverviewShell = {
+    businessName: string;
+    websiteUrl: string;
+    organizationSlug: string | null;
+    projectName: string;
+    workspaceId: string;
+    sokoBotId: string;
+    projectId: string;
+    roomId: string;
+    botStatus: string;
+    /**
+     * Cuso's first look at the business: still running, failed or stuck (offer a retry), or done.
+     */
+    learning: 'running' | 'failed' | 'done';
+    /**
+     * Whether Cuso may work: his Project has an active CMO subscription (a scheduled cancel counts until the period ends), he is still in free hiring, or he holds Tester credits that are not used up. False means paused, even when the Organization credit pool has credits; `billing.status` says whether a payment failed.
+     */
+    subscriptionActive: boolean;
+    /**
+     * Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.
+     */
+    viewerCanApprove: boolean;
+    work: CmoWork | null;
+    /**
+     * What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month's production); null while he rests.
+     */
+    activity: CmoActivity | null;
+    brandVisual: CmoBrandVisual | null;
+    projectLogo: string | null;
+    presenterSet: boolean;
+    videoSettings?: {
+        music?: boolean;
+        broll?: boolean;
+        defaultPresenter?: string | null;
+        defaultVoice?: string | null;
+    };
+    /**
+     * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
+     */
+    upgrade: {
+        versionId: string;
+        lines: Array<string>;
+    } | null;
+    /**
+     * Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.
+     */
+    onboardingStep: 'brandBrain' | 'strategy' | 'checkout' | 'accounts' | 'done';
+    routines: Array<CmoRoutine>;
+    /**
+     * The time zone Cuso's routines run in, as the owner set it.
+     */
+    timeZone: string;
+    brandBrainUpdatedAt: Date | null;
+    brandBrainConfirmedAt: Date | null;
+    /**
+     * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
+     */
+    strategyVersion: MarketingStrategyVersion | null;
+    /**
+     * When a plan was first approved, so hiring ended. Unlike the approved version's approvedAt, a later approval does not move it.
+     */
+    hiredAt: Date | null;
+    /**
+     * Social posts Cuso made that wait for the owner's approval, newest first.
+     */
+    drafts: Array<CmoDraft>;
+    channels: Array<CmoChannel>;
+    connectChannelUrl: string;
+    /**
+     * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
+     */
+    tiktokEnabled: boolean;
+    adProviders: Array<string>;
+    /**
+     * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
+     */
+    measurement: Array<CmoMeasurement>;
+    mailingListSize: number;
+    /**
+     * Comments on the brand's posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.
+     */
+    comments: Array<{
+        id: string;
+        network: string;
+        status: 'replied' | 'owner';
+        author: string | null;
+        text: string;
+        reply: string | null;
+        note: string | null;
+        handledAt: string;
+        postUrl: string | null;
+    }>;
+    /**
+     * Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.
+     */
+    billing: {
+        /**
+         * The CMO plan's tier, as its Polar product names it.
+         */
+        tier: string | null;
+        interval: 'month' | 'year' | null;
+        /**
+         * Polar's subscription status, as sent.
+         */
+        status: string | null;
+        periodEnd: Date | null;
+        cancelAtPeriodEnd: boolean;
+        /**
+         * The tier a scheduled downgrade moves to at period end.
+         */
+        pendingTier: string | null;
+        availableCredits: number;
+        /**
+         * Whether this member may change the plan and open the customer portal: the organization's owners and admins only.
+         */
+        viewerCanManage: boolean;
+        /**
+         * This Cuso was granted Tester credits (by a tester, or at a hire before CMO plans), spent or not, so his hiring ends without a checkout.
+         */
+        hasTesterCredits: boolean;
+        /**
+         * The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.
+         */
+        maySkipSubscription: boolean;
+        /**
+         * The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.
+         */
+        vipFreeMonth?: boolean;
+        usage?: CmoCreditUsage;
+    };
+    posts: {
+        draft: number;
+        scheduled: number;
+        published: number;
+        failed: number;
+    };
+    /**
+     * Server-computed revision token for strategy, calendar, media, post revisions, and production state.
+     */
+    calendarRevision: string;
+    /**
+     * Server-computed revision token for Cuso's report updates.
+     */
+    updatesRevision: string;
+    createdAt: Date;
+};
+
+export type CmoCalendar = {
+    strategy: CmoPlan | null;
+    /**
+     * The approved version as Cuso carries it out, with the pieces he made: the month the Calendar shows. Differs from strategy while a change waits for approval.
+     */
+    approvedStrategy: CmoPlan | null;
+    /**
+     * Set while the newest draft does not hold what it promises: fewer pieces than its own pace and cadences, or no video where its funnel or a video network promises one (after Cuso's finish turns). Approving it is refused (409); the owner asks for a new strategy instead. `promised` equals `planned` when only a video is missing.
+     */
+    strategyShort: {
+        /**
+         * Pieces the calendar plans.
+         */
+        planned: number;
+        /**
+         * About how many its pace and cadences promise.
+         */
+        promised: number;
+    } | null;
+    /**
+     * True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).
+     */
+    strategyCalendarIncomplete?: boolean;
+    /**
+     * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
+     */
+    strategyVersion: MarketingStrategyVersion | null;
+    /**
+     * Every version, newest first. At most one is approved; approving an older one reverts to it.
+     */
+    strategyVersions: Array<MarketingStrategyVersion>;
+    /**
+     * The image or video Cuso attached to each calendar piece, by entry id.
+     */
+    media: Array<{
+        entryId: string;
+        kind: 'image' | 'video';
+        url: string;
+        slides?: Array<string>;
+    }>;
+    /**
+     * The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).
+     */
+    postRevisions: {
+        [key: string]: number;
+    };
+    production: CmoProduction;
+    upNext: Array<CmoUpNextItem>;
+    calendarRevision: string;
+};
+
+export type CmoUpdates = {
+    updates: Array<CmoUpdate>;
+    nextCursor: Date | null;
+    nextCursorId?: string | null;
+    updatesRevision: string;
+};
+
+export type CmoBrandMediaResponse = {
+    brandMedia: CmoBrandMedia | null;
+};
+
 export type CmoChatWork = {
     items: Array<CmoChatWorkItem>;
 };
@@ -18163,9 +18398,9 @@ export type CmoChatWorkItem = {
      */
     turnId: string | null;
     /**
-     * seo_saved: what Cuso saved to the SEO page, as the page shows it.
+     * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */
-    suggestions?: Array<CmoSeoSuggestion>;
+    suggestions?: Array<CmoChatSeoSuggestion>;
 };
 
 export type CmoChatTable = {
@@ -18177,29 +18412,33 @@ export type CmoChatTable = {
     total: number;
 };
 
-export type CmoSeoSuggestion = {
+export type CmoChatSeoSuggestion = {
     id: string;
     kind: 'article' | 'page_change' | 'landing_page';
-    source: 'audit' | 'cuso';
+    source?: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
     pageUrl: string | null;
     why: string;
-    body: string;
+    body?: string;
     newText: string | null;
     currentText: string | null;
     element: 'title' | 'description' | 'heading' | 'text' | null;
-    draft: string | null;
-    sources: Array<{
+    draft?: string | null;
+    sources?: Array<{
         text: string;
         sourceUrl: string;
         quote: string;
     }>;
-    evidence: Array<CmoSeoEvidence>;
-    status: 'open' | 'done' | 'verified' | 'dismissed';
-    createdAt: Date;
-    doneAt: Date | null;
-    verifiedAt: Date | null;
+    evidence?: Array<CmoSeoEvidence>;
+    status?: 'open' | 'done' | 'verified' | 'dismissed';
+    createdAt?: Date;
+    doneAt?: Date | null;
+    verifiedAt?: Date | null;
+    /**
+     * Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.
+     */
+    hasDraft?: boolean;
 };
 
 export type CmoSeoEvidence = {
@@ -18637,6 +18876,31 @@ export type CmoSearchConsole = {
         ctr: number | null;
         position: number | null;
     }>;
+};
+
+export type CmoSeoSuggestion = {
+    id: string;
+    kind: 'article' | 'page_change' | 'landing_page';
+    source: 'audit' | 'cuso';
+    title: string;
+    keyword: string | null;
+    pageUrl: string | null;
+    why: string;
+    body: string;
+    newText: string | null;
+    currentText: string | null;
+    element: 'title' | 'description' | 'heading' | 'text' | null;
+    draft: string | null;
+    sources: Array<{
+        text: string;
+        sourceUrl: string;
+        quote: string;
+    }>;
+    evidence: Array<CmoSeoEvidence>;
+    status: 'open' | 'done' | 'verified' | 'dismissed';
+    createdAt: Date;
+    doneAt: Date | null;
+    verifiedAt: Date | null;
 };
 
 export type CmoKeywordSearch = {
@@ -20526,6 +20790,10 @@ export type TaskFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -21285,6 +21553,10 @@ export type VendorLogoUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -102676,12 +102948,327 @@ export type GetCmoOverviewForProjectResponses = {
 
 export type GetCmoOverviewForProjectResponse = GetCmoOverviewForProjectResponses[keyof GetCmoOverviewForProjectResponses];
 
-export type GetCmoChatWorkForProjectData = {
+export type GetCmoOverviewShellForProjectData = {
     body?: never;
     path: {
         projectId: string;
     };
     query?: never;
+    url: '/cmo/projects/{projectId}/shell';
+};
+
+export type GetCmoOverviewShellForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoOverviewShellForProjectError = GetCmoOverviewShellForProjectErrors[keyof GetCmoOverviewShellForProjectErrors];
+
+export type GetCmoOverviewShellForProjectResponses = {
+    /**
+     * The lightweight overview shell of the Project's Cuso
+     */
+    200: {
+        data: CmoOverviewShell;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoOverviewShellForProjectResponse = GetCmoOverviewShellForProjectResponses[keyof GetCmoOverviewShellForProjectResponses];
+
+export type GetCmoCalendarForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        /**
+         * YYYY-MM-DD inclusive start date for calendar entries.
+         */
+        from?: string;
+        /**
+         * YYYY-MM-DD inclusive end date for calendar entries.
+         */
+        to?: string;
+    };
+    url: '/cmo/projects/{projectId}/calendar';
+};
+
+export type GetCmoCalendarForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoCalendarForProjectError = GetCmoCalendarForProjectErrors[keyof GetCmoCalendarForProjectErrors];
+
+export type GetCmoCalendarForProjectResponses = {
+    /**
+     * The calendar and strategy state of the Project's Cuso
+     */
+    200: {
+        data: CmoCalendar;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoCalendarForProjectResponse = GetCmoCalendarForProjectResponses[keyof GetCmoCalendarForProjectResponses];
+
+export type GetCmoUpdatesForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        limit?: number;
+        before?: Date;
+        beforeId?: string;
+    };
+    url: '/cmo/projects/{projectId}/updates';
+};
+
+export type GetCmoUpdatesForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoUpdatesForProjectError = GetCmoUpdatesForProjectErrors[keyof GetCmoUpdatesForProjectErrors];
+
+export type GetCmoUpdatesForProjectResponses = {
+    /**
+     * Paginated report updates from the Project's Cuso
+     */
+    200: {
+        data: CmoUpdates;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoUpdatesForProjectResponse = GetCmoUpdatesForProjectResponses[keyof GetCmoUpdatesForProjectResponses];
+
+export type GetCmoBrandMediaForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/brand-media';
+};
+
+export type GetCmoBrandMediaForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoBrandMediaForProjectError = GetCmoBrandMediaForProjectErrors[keyof GetCmoBrandMediaForProjectErrors];
+
+export type GetCmoBrandMediaForProjectResponses = {
+    /**
+     * Brand research media for the Project's Cuso
+     */
+    200: {
+        data: CmoBrandMediaResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoBrandMediaForProjectResponse = GetCmoBrandMediaForProjectResponses[keyof GetCmoBrandMediaForProjectResponses];
+
+export type GetCmoChatWorkForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        projection?: 'slim';
+    };
     url: '/cmo/projects/{projectId}/chat-work';
 };
 

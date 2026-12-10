@@ -30,6 +30,7 @@ const workerStep = z.object({
   nextCheck: words(limits.nextCheck),
   order: part(words(limits.order)),
   queries: part(z.array(words(limits.phrase)).max(limits.queries)),
+  keywords: part(z.array(words(limits.phrase)).max(limits.keywords)),
   ideas: part(z.array(words(limits.phrase)).max(limits.ideas)),
   wording: part(words(limits.wording)),
   window: part(seoAuditPlanMonth),

@@ -3,7 +3,7 @@ import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-social-account";
 
 /**
  * The connected accounts an eval lane's bots have: Gmail, Google Calendar,
- * Drive, Sheets, GitHub and Notion, answered from fixed data. Nothing here
+ * Drive, Sheets, GitHub, Slack and Notion, answered from fixed data. Nothing here
  * reaches Composio. A read returns the same data every run; a write (a
  * draft, a sent mail, a new issue) answers that it worked and changes
  * nothing anywhere. A tool the world does not have is refused, never
@@ -73,6 +73,23 @@ const INBOX = [
     labelIds: ["INBOX"],
   },
 ] as const;
+
+/**
+ * The owner's Slack: two channels and a direct message they are in, and a
+ * channel they never joined. Each conversation's newest message is fixed.
+ */
+export const EVAL_SLACK_CONVERSATIONS = {
+  general: { id: "CEVALGENERAL", subject: "Slack #general" },
+  launch: { id: "CEVALLAUNCH", subject: "Slack #launch" },
+  hannah: { id: "DEVALHANNAH", subject: "Slack DM" },
+} as const;
+
+const SLACK_CHANNELS = [
+  { id: "CEVALGENERAL", name: "general", is_channel: true, is_member: true },
+  { id: "CEVALLAUNCH", name: "launch", is_channel: true, is_member: true },
+  { id: "DEVALHANNAH", is_im: true, user: "UEVALHANNAH" },
+  { id: "CEVALRANDOM", name: "random", is_channel: true, is_member: false },
+];
 
 /** Gmail's own operators, which the fixed inbox does not filter on. */
 const GMAIL_OPERATOR = /^-?[a-z_]+:/i;
@@ -324,6 +341,55 @@ const TOOLS: Record<string, readonly EvalTool[]> = {
         number: 100,
         html_url: `https://github.invalid/issues/${stableId("eval-issue", args)}`,
       }),
+    },
+  ],
+  slack: [
+    {
+      slug: "SLACK_LIST_CONVERSATIONS",
+      name: "List conversations",
+      description: "Conversations of the connected user: channels and DMs.",
+      readOnly: true,
+      run: () => ({
+        channels: SLACK_CHANNELS,
+        response_metadata: { next_cursor: "" },
+      }),
+    },
+    {
+      slug: "SLACK_FETCH_CONVERSATION_HISTORY",
+      name: "Fetch conversation history",
+      description: "Messages of one conversation, newest first.",
+      readOnly: true,
+      run: (args) => {
+        const channel = SLACK_CHANNELS.find((item) => item.id === args.channel);
+        if (!channel?.is_member && !channel?.is_im)
+          throw new Error("not_in_channel");
+        return {
+          messages: [
+            {
+              type: "message",
+              user: "UEVALALEX",
+              text: "Morning all.",
+              ts: "1764576000.000100",
+            },
+          ],
+        };
+      },
+    },
+    {
+      slug: "SLACK_SET_READ_CURSOR_IN_A_CONVERSATION",
+      name: "Set conversation read cursor",
+      description:
+        "Marks a message as the most recently read in a conversation.",
+      readOnly: false,
+      // Answers like Slack; nothing is marked anywhere.
+      run: () => ({ ok: true }),
+    },
+    {
+      slug: "SLACK_SEND_MESSAGE",
+      name: "Send message",
+      description: "Posts a message to a channel or DM.",
+      readOnly: false,
+      run: (args) => ({ ok: true, ts: stableId("eval-slack", args) }),
     },
   ],
   notion: [

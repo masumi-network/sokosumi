@@ -32,7 +32,14 @@ it("joins historical country rows to the audited task and pages; excludes domest
     ctr: 0,
     averagePosition: 2,
     countries: {
-      rows: [row("US", 12), row("DE", 4), row("GB", 6), row("NO", 0)],
+      rows: [
+        row("US", 12),
+        row("DE", 4),
+        row("GB", 6),
+        row("NO", 0),
+        row("ZZ", 8),
+        row("XKX", 3),
+      ],
       truncated: false,
       rowLimit: 10,
     },
@@ -44,6 +51,8 @@ it("joins historical country rows to the audited task and pages; excludes domest
   expect(result.primaryShare).toBeCloseTo(12 / 22, 5);
   expect(result.internationalShare).toBeCloseTo(10 / 22, 5);
   expect(result.foreign[0]?.share).toBeCloseTo(6 / 22, 5);
+  // Search Console names no country for ZZ: the shares leave it out and say how much. XKX names a country.
+  expect(result.unidentifiedImpressions).toBe(8);
   data.auditSearchConsole = [
     { ...owner, pageUrls: [data.pages[0].url, "https://elsewhere.example/"] },
   ];

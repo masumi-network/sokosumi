@@ -398,7 +398,9 @@
           "missing": "Missing",
           "started": "Started",
           "finished": "Finished",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, not charged",
+          "preprodCredits": "{credits} (Preprod, not charged)"
         },
         "InitiatedSection": {
           "title": "What you sent to the agent for this job"
@@ -1213,6 +1215,7 @@
       "title": "Managed by CMO",
       "description": "CMO runs this Project, so changes happen in CMO. Here you can read it.",
       "open": "Open in CMO",
+      "openOnMainnet": "Open CMO on Mainnet",
       "newTab": "(opens in a new tab)"
     },
     "FilesArchive": {
@@ -6180,11 +6183,16 @@
           "newsletter": "Newsletter",
           "contacts": "Contacts",
           "groups": {
-            "work": "Agents",
-            "records": "Records",
+            "work": "Work",
+            "records": "Files",
             "company": "Company",
             "marketing": "Marketing",
             "calendar": "Calendar"
+          },
+          "subGroups": {
+            "create": "Create",
+            "publish": "Publish",
+            "research": "Research"
           },
           "seo": "SEO",
           "companyOverview": "Overview",
@@ -6318,10 +6326,36 @@
       "stopError": "Failed to stop impersonation."
     },
     "Network": {
+      "Notice": {
+        "unavailable": "Switched back to Mainnet. Preprod is not available here.",
+        "staleBody": "Preprod is not available here. Switch to Mainnet to continue.",
+        "outageTitle": "Preprod is unavailable",
+        "outageBody": "Preprod could not be reached. Try again, or switch to Mainnet.",
+        "retry": "Try again"
+      },
       "Strip": {
         "message": "Preprod: test data, nothing is charged, may be reset",
         "switchToMainnet": "Switch to Mainnet",
         "switchError": "Could not switch network. Try again."
+      },
+      "MainnetOnly": {
+        "title": "Only on Mainnet",
+        "description": "This feature is not available on Preprod. Switch to Mainnet to use it.",
+        "billingNotice": "Billing is only on Mainnet.",
+        "openMainnetBilling": "Open Mainnet billing"
+      },
+      "LinkPrompt": {
+        "title": "Switch to {network}?",
+        "description": "This link opens on {network}. Switch network to continue?",
+        "confirm": "Switch to {network}",
+        "cancel": "Stay here"
+      },
+      "NotFound": {
+        "agentTitle": "Agent not available on {network}",
+        "agentDescription": "This agent is not available on {network}. You can switch to {other} to check there.",
+        "jobTitle": "Job not available on {network}",
+        "jobDescription": "This job is not available on {network}. You can switch to {other} to check there.",
+        "openOn": "Open on {network}"
       }
     },
     "Subscriptions": {
@@ -9295,10 +9329,15 @@
         "Table": {
           "name": "Name",
           "key": "Key",
+          "network": "Network",
           "status": "Status",
           "actions": "Actions",
           "created": "Created",
           "lastUsed": "Last used"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Enabled",
@@ -9312,6 +9351,7 @@
         "CreateDialog": {
           "title": "Create new API key",
           "description": "Give your API key a descriptive name to help you identify it later.",
+          "networkHint": "This API key will work on {network}.",
           "nameLabel": "Name",
           "namePlaceholder": "e.g., Production Server, Development App",
           "cancelButton": "Cancel",
@@ -12152,10 +12192,8 @@
         "brief": "Prep in daily brief",
         "briefDesc": "The 08:00 weekday stand-up adds a prep section for each meeting with outside guests.",
         "research": "Research outside guests",
-        "researchDesc": "Before the brief, Soko Bot looks up outside guests and creates Contacts for new ones. It can use web research and paid x402 services, which spend credits.",
+        "researchDesc": "Before the brief, Soko Bot looks up outside guests you have not met lately and creates Contacts for new ones. People you meet often are skipped. It can use web research and paid x402 services, which spend credits.",
         "budget": "Credits per brief",
-        "budgetOption": "Up to {credits} credits per brief",
-        "budgetHint": "At most this much per brief. 100 credits = $1.",
         "error": "Could not update meeting settings"
       },
       "Schedules": {
@@ -16444,12 +16482,14 @@
           "competitors": "{count, plural, one {# ranking site} other {# ranking sites}}"
         },
         "demand": {
-          "title": "Where search demand sits",
+          "title": "Search demand",
+          "context": "The {count} tracked keywords with the most monthly searches, and where your site shows for each.",
           "volumePerMonth": "{volume}/mo",
           "rank": "Rank #{rank}",
-          "notRanked": "Not ranked",
-          "contextRanked": "Your top {count} keywords by monthly searches · {ranked, plural, one {# currently ranks} other {# currently rank}}",
-          "contextUnranked": "Your top {count} keywords by monthly searches · none of them ranks yet"
+          "searchConsole": "Avg. position {position} in Search Console, all countries",
+          "pageNotInTop": "{depth, plural, one {Audited page not the top result} other {Audited page not in the top # results}}",
+          "pageNotFound": "Audited page not in the checked results",
+          "planStep": "Step {number}"
         },
         "posture": {
           "label": "Strategic focus",
@@ -17133,6 +17173,7 @@
         "unavailable": "Live traffic requires a matching Search Console property for this website.",
         "saved": "Traffic for tracked pages",
         "brandBuckets": {
+          "all": "All",
           "branded": "Branded",
           "nonBranded": "Non-branded",
           "unlisted": "No query listed"
@@ -17145,7 +17186,8 @@
         "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
         "pagesHelp": "Find pages with many impressions and few clicks.",
         "savedBanner": "Live Google data is not available now. Showing saved data for tracked pages.",
-        "retryLive": "Retry live"
+        "retryLive": "Retry live",
+        "brandDetected": "Detected from your site"
       },
       "traffic": {
         "periodInsight": {
@@ -17192,7 +17234,8 @@
           "label": "Traffic sections",
           "overview": "Overview",
           "queries": "Queries",
-          "pages": "Pages"
+          "pages": "Pages",
+          "markets": "Markets"
         },
         "overview": {
           "topQueries": "Top queries",
@@ -17221,8 +17264,7 @@
         "brandSaved": "Brand terms saved",
         "noQueryData": "This search type has no query data",
         "keyEventsNotRead": "Not read: shares a landing path with another selected page",
-        "keyEventsNotSelected": "Not in this read",
-        "brandSplitHelp": "Compare searches that mention your brand with searches that use other terms."
+        "keyEventsNotSelected": "Not in this read"
       },
       "export": {
         "menu": "Export: {table}",
@@ -17529,6 +17571,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impression from an unidentified country is} other {{impressions} impressions from unidentified countries are}} left out of these shares.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

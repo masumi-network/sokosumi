@@ -71,6 +71,7 @@ function getRequestPathname(input: RequestInfo | URL): string {
 describe("useApiKeys with real authClient and stubbed fetch", () => {
   const fetchMock = vi.fn();
   let useApiKeys: typeof import("./use-api-keys").useApiKeys;
+  let CoreNetworkProvider: typeof import("@/contexts/core-network-context").CoreNetworkProvider;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -80,6 +81,7 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
       fetchMock(...args),
     );
     ({ useApiKeys } = await import("./use-api-keys"));
+    ({ CoreNetworkProvider } = await import("@/contexts/core-network-context"));
   });
 
   afterEach(() => {
@@ -370,5 +372,38 @@ describe("useApiKeys with real authClient and stubbed fetch", () => {
       enMessages.App.Account.ApiKeys.Messages.createSuccess,
     );
     expect(document.cookie).toBe("");
+  });
+
+  it("passes network=preprod in authClient.apiKey.create when on Preprod and omits it on Mainnet", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ apiKeys: [], total: 0 }, 200))
+      .mockResolvedValueOnce(
+        jsonResponse({ id: "key-pre", key: "soko_preprod_secret" }, 200),
+      )
+      .mockResolvedValueOnce(jsonResponse({ apiKeys: [], total: 0 }, 200));
+
+    const { result } = renderHook(() => useApiKeys(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <CoreNetworkProvider network="preprod">
+            {children}
+          </CoreNetworkProvider>
+        </NextIntlClientProvider>
+      ),
+    });
+    await waitFor(() => {
+      expect(result.current.isInitialLoading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.create({ name: "Preprod key" });
+    });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([input]) => getRequestPathname(input) === "/auth/api-key/create",
+    );
+    expect(createCall?.[1]?.body).toBe(
+      JSON.stringify({ name: "Preprod key", network: "preprod" }),
+    );
   });
 });

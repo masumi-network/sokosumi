@@ -20,6 +20,7 @@ import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanInsights } from "./seo-plan-brief";
+import { SEO_PLAN_DEMAND_ROWS, SeoPlanDemandSignal } from "./seo-plan-demand";
 import { SeoPlanHandoff } from "./seo-plan-handoff";
 import {
   type SeoPlanLeverKey,
@@ -33,9 +34,10 @@ import {
   seoPlanMessage,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
-import { SeoPlanDemandSample, SeoPlanPosture } from "./seo-plan-posture";
+import { SeoPlanPosture } from "./seo-plan-posture";
 import { SeoPlanStepDialog } from "./seo-plan-step-dialog";
 import { seoPageLabel, seoPageName, seoSiteUrl } from "./seo-shared";
+import { seoKeywordDemand } from "./seo-summary-model";
 import { SeoTooltip } from "./seo-tooltip";
 import { seoWorklistEvidence } from "./seo-worklist-evidence";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
@@ -139,7 +141,7 @@ export function SeoPlanBriefBubble({
   titleRef?: RefObject<HTMLHeadingElement | null>;
   /** Compact framing for narrower containers like the floating chat sheet. */
   compact?: boolean;
-  /** Suppresses the demand bar sample when the hero Search performance card already renders it. */
+  /** Suppresses the demand signal when the Search performance section already charts the keyword demand. */
   showDemand?: boolean;
   /** Prefills a context-relevant follow-up question in the active chat composer. */
   onAskQuestion?: (question: string) => void;
@@ -153,7 +155,7 @@ export function SeoPlanBriefBubble({
     picker?: ReactNode;
     pdf?: ReactNode;
   };
-  /** Agent tab only: how the property does in search, as a section before the keyword demand. Ignored when compact. */
+  /** Agent tab only: how the property does in search, as a section after the steps. Ignored when compact. */
   searchFigures?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
@@ -349,8 +351,9 @@ export function SeoPlanBriefBubble({
     controls?.picker || controls?.pdf || compareToggle,
   );
 
-  // The same sections draw their own rule above them; the steps after them take one too.
-  const figuresAboveSteps = Boolean((!compact && searchFigures) || showDemand);
+  const demand = showDemand
+    ? seoKeywordDemand(model.data, SEO_PLAN_DEMAND_ROWS)
+    : null;
 
   return (
     <>
@@ -484,22 +487,8 @@ export function SeoPlanBriefBubble({
                 ) : null}
               </div>
 
-              {/* Where the site stands in search comes before the steps: the reader sees the numbers the plan acts on first. */}
-              {compact ? null : searchFigures}
-
-              {showDemand ? (
-                <SeoPlanDemandSample
-                  model={model}
-                  onSelectKeyword={onNavigateToActions}
-                />
-              ) : null}
-
-              <div
-                className={cn(
-                  "min-w-0",
-                  figuresAboveSteps && "border-border border-t pt-7",
-                )}
-              >
+              {/* The steps come right after the headline: what to do next is the focus, the evidence follows. */}
+              <div className="border-border min-w-0 border-t pt-7">
                 <SeoPlanHandoff
                   message={message}
                   compact={compact}
@@ -555,10 +544,37 @@ export function SeoPlanBriefBubble({
                 ) : null}
               </div>
 
+              {compact ? null : searchFigures}
+
               <SeoPlanInsights
                 insights={message.insights}
                 levers={message.levers}
                 onSelectLever={handleSelectSignalLever}
+                demand={
+                  demand?.rows.length ? (
+                    <SeoPlanDemandSignal
+                      model={model}
+                      demand={demand}
+                      onSelectKeyword={onNavigateToActions}
+                      onAskQuestion={onAskQuestion}
+                      steps={message.steps}
+                      onOpenStep={(step, trigger) => {
+                        dialogTriggerRef.current = trigger;
+                        jumpingToActionsRef.current = false;
+                        setInspectedActionKey(null);
+                        setInspectedStepRef({
+                          index: step.index,
+                          lever:
+                            message.levers.find((lever) =>
+                              lever.steps.some(
+                                (leverStep) => leverStep.index === step.index,
+                              ),
+                            )?.lever ?? null,
+                        });
+                      }}
+                    />
+                  ) : null
+                }
               />
 
               <SeoPlanPosture

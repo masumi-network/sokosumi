@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import type {
   SeoPlanLeverSummary,
   SeoPlanMessageModel,
@@ -67,13 +67,16 @@ export function SeoPlanInsights({
   insights,
   levers = [],
   onSelectLever,
+  demand,
 }: Pick<SeoPlanMessageModel, "insights"> & {
   levers?: readonly SeoPlanLeverSummary[];
   onSelectLever?: (lever: LeverKey) => void;
+  /** The search demand behind the plan: the last signal, and the only one when the audit names none. */
+  demand?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
   const headingId = useId();
-  if (!insights.length) return null;
+  if (!insights.length && !demand) return null;
 
   return (
     <section
@@ -149,6 +152,9 @@ export function SeoPlanInsights({
             </li>
           );
         })}
+        {demand ? (
+          <li className="min-w-0 py-3.5 first:pt-0 last:pb-0">{demand}</li>
+        ) : null}
       </ul>
     </section>
   );
