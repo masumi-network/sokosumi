@@ -13,7 +13,6 @@ const THREAD_ID = "019b0a6e-1d2c-7f00-8000-000000000001";
 const DELIVERY_ID = "019b0a6f-0000-7000-8000-0000000000d1";
 const ANSWER_ID = "019b0a6f-0000-7000-8000-0000000000a1";
 const MENTION_MESSAGE_ID = "019b0a6f-0000-7000-8000-0000000000e1";
-const OUR_MESSAGE_ID = `<cuso-reply.${DELIVERY_ID}@reply.sokosumi.com>`;
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
@@ -70,7 +69,7 @@ const inbound = {
   messageIdHeader: "<CAF=m2@mail.gmail.com>",
   references: [
     "<CAF=m1@mail.gmail.com>",
-    "<cuso-reply.earlier@reply.sokosumi.com>",
+    "<0102earlier@eu-west-1.amazonses.com>",
   ],
   fromAddress: "ada@acme.com",
 };
@@ -121,14 +120,15 @@ describe("sendCusoEmailReply", () => {
       }),
       subject: "Re: Next week's posts",
       headers: {
-        "Message-ID": OUR_MESSAGE_ID,
         "In-Reply-To": "<CAF=m2@mail.gmail.com>",
         References:
-          "<CAF=m1@mail.gmail.com> <cuso-reply.earlier@reply.sokosumi.com> <CAF=m2@mail.gmail.com>",
+          "<CAF=m1@mail.gmail.com> <0102earlier@eu-west-1.amazonses.com> <CAF=m2@mail.gmail.com>",
         "Auto-Submitted": "auto-replied",
         "X-Auto-Response-Suppress": "OOF, AutoReply",
       },
     });
+    // Resend replaces it with its own, so Core never sets one.
+    expect(payload.headers).not.toHaveProperty("Message-ID");
     expect(payload.text).toContain("Here are next week's posts.");
     expect(payload.html).toContain(
       'href="https://app.cmo.example/chat?project=project-1"',
@@ -149,11 +149,12 @@ describe("sendCusoEmailReply", () => {
         threadId: THREAD_ID,
         direction: "OUT",
         providerEmailId: "re_out_1",
-        messageIdHeader: OUR_MESSAGE_ID,
+        // Resend replaces any Message-ID Core sets, so none is stored.
+        messageIdHeader: null,
         inReplyTo: "<CAF=m2@mail.gmail.com>",
         references: [
           "<CAF=m1@mail.gmail.com>",
-          "<cuso-reply.earlier@reply.sokosumi.com>",
+          "<0102earlier@eu-west-1.amazonses.com>",
           "<CAF=m2@mail.gmail.com>",
         ],
         fromAddress: "cuso@sokosumi.com",
@@ -205,7 +206,7 @@ describe("sendCusoEmailReply", () => {
     m.emailFind.mockImplementation(async ({ where }) =>
       where.direction === "IN"
         ? inbound
-        : where.messageIdHeader === OUR_MESSAGE_ID
+        : where.direction === "OUT" && where.chatMessageId === ANSWER_ID
           ? { id: "out-row" }
           : null,
     );
