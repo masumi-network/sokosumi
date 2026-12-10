@@ -48,7 +48,11 @@ function later<T>() {
   return { promise, settle, fail };
 }
 
-function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
+function render(
+  overview: CmoOverview,
+  actions: Partial<CmoAppActions>,
+  initialView: "calendar" | "chat" = "chat",
+) {
   act(() =>
     root.render(
       <CmoApp
@@ -56,7 +60,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
         messages={[]}
         name="Ada"
         email="ada@acme.io"
-        initialView="chat"
+        initialView={initialView}
         actions={{ ...fixtureActions, ...actions }}
       />,
     ),
@@ -155,4 +159,44 @@ it("takes no second message while one is still sending: Enter waits like the but
 
   await act(async () => sending.settle(stored));
   expect(thread()).toContain("Post about the launch");
+});
+
+it("replays an in-flight Chat refresh interrupted by sending a message", async () => {
+  const overview = cmoOverview();
+  const stale =
+    Promise.withResolvers<Awaited<ReturnType<CmoAppActions["loadApp"]>>>();
+  const loadApp = vi
+    .fn<CmoAppActions["loadApp"]>()
+    .mockReturnValueOnce(stale.promise)
+    .mockResolvedValueOnce({ overview, messages: [stored], work: [] });
+  render(overview, { loadApp, sendMessage: async () => stored }, "calendar");
+
+  const chat = Array.from(host.querySelectorAll("a, button")).find((el) =>
+    el.textContent?.trim().startsWith("Chat"),
+  );
+  expect(chat).toBeTruthy();
+  await act(async () =>
+    chat?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+  );
+  expect(loadApp).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    type(stored.content);
+  });
+  expect(thread()).toContain(stored.content);
+  expect(loadApp).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    stale.resolve({
+      overview,
+      messages: [{ ...stored, id: "stale", content: "Stale thread snapshot" }],
+      work: [],
+    }),
+  );
+  expect(loadApp).toHaveBeenCalledTimes(2);
+  expect(loadApp).toHaveBeenLastCalledWith(
+    expect.objectContaining({ view: "chat" }),
+  );
+  expect(thread()).toContain(stored.content);
+  expect(thread()).not.toContain("Stale thread snapshot");
 });
