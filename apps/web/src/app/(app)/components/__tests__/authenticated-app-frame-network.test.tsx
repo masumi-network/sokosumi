@@ -169,7 +169,7 @@ async function renderFrame() {
     "../authenticated-app-frame"
   );
   // Same module instance as the frame's, after `resetModules`.
-  const { CoreNetworkHydrator } = await import(
+  const { CoreNetworkHydrator, NetworkSync } = await import(
     "../core-network-hydrator.client"
   );
   const frame = (await AuthenticatedAppFrame({
@@ -182,6 +182,7 @@ async function renderFrame() {
     children: frame.props.children,
     network: frame.props.network,
     CoreNetworkHydrator,
+    NetworkSync,
   };
 }
 
@@ -220,12 +221,18 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const initialCookie = document.cookie;
 
-    const { children, network, CoreNetworkHydrator } = await renderFrame();
+    const { children, network, CoreNetworkHydrator, NetworkSync } =
+      await renderFrame();
     expect(network).toBe("mainnet");
 
     expect(
       children.filter(
         (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
+      ),
+    ).toEqual([]);
+    expect(
+      children.filter(
+        (child) => (child as ReactElement | null)?.type === NetworkSync,
       ),
     ).toEqual([]);
 
@@ -273,7 +280,8 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       workspaceId: WORKSPACE_A,
     });
 
-    const { children, network, CoreNetworkHydrator } = await renderFrame();
+    const { children, network, CoreNetworkHydrator, NetworkSync } =
+      await renderFrame();
     expect(network).toBe("preprod");
     const hydrators = children.filter(
       (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
@@ -281,6 +289,11 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
 
     expect(hydrators).toHaveLength(1);
     expect(hydrators[0]?.props.workspaceId).toBe(WORKSPACE_A);
+    expect(
+      children.filter(
+        (child) => (child as ReactElement | null)?.type === NetworkSync,
+      ),
+    ).toHaveLength(1);
     expect(children.indexOf(hydrators[0] as ReactNode)).toBeLessThan(
       children.length - 1,
     );

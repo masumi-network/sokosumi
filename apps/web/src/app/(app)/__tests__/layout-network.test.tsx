@@ -178,4 +178,27 @@ describe("AppLayout server-rendered Preprod strip", () => {
       "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
     );
   });
+
+  it("blocks Network-scoped children and renders PreprodStatusGate for stale and unavailable states", async () => {
+    const { default: AppLayout } = await import("@/app/layout");
+    const { PreprodStatusGate } = await import(
+      "@/components/network/preprod-outage-banner.client"
+    );
+
+    for (const status of ["stale", "unavailable"] as const) {
+      getRequestNetworkMock.mockResolvedValue({
+        network: "mainnet",
+        workspaceId: null,
+        status,
+      });
+
+      const tree = (await AppLayout({
+        children: <div data-testid="streamed-page">secret-page</div>,
+      })) as ReactElement<{ children: ReactElement<{ status: string }> }>;
+
+      expect(findFallback(tree)).toBeNull();
+      expect(tree.props.children.type).toBe(PreprodStatusGate);
+      expect(tree.props.children.props.status).toBe(status);
+    }
+  });
 });

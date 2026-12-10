@@ -1,0 +1,65 @@
+import type { SokosumiNetwork } from "@sokosumi/core-client";
+import { describe, expect, it } from "vitest";
+import { MAINNET, PREPROD } from "./network-choice";
+import { resolveNetworkSwitchTarget } from "./network-switch-target";
+
+const ORIGIN = "https://app.sokosumi.test";
+
+describe("resolveNetworkSwitchTarget", () => {
+  it.each<[string, SokosumiNetwork, string]>([
+    ["/agents/agent-1", PREPROD, "/agents"],
+    ["/agents/agent-1", MAINNET, "/agents"],
+    ["/agents/agent-1/jobs", PREPROD, "/agents"],
+    ["/agents/agent-1/jobs/job-9?tab=output", MAINNET, "/agents"],
+    ["/agents/agent-1/jobs/job-9", PREPROD, "/agents"],
+  ])(
+    "routes agent and job detail %s (%s) to %s",
+    (returnTo, network, expected) => {
+      expect(resolveNetworkSwitchTarget(returnTo, network, ORIGIN)).toBe(
+        expected,
+      );
+    },
+  );
+
+  it("keeps the agents catalog route with query params", () => {
+    expect(
+      resolveNetworkSwitchTarget("/agents?category=dev", PREPROD, ORIGIN),
+    ).toBe("/agents?category=dev");
+  });
+
+  it("routes /billing to /history when switching to Preprod and keeps it on Mainnet", () => {
+    expect(resolveNetworkSwitchTarget("/billing", PREPROD, ORIGIN)).toBe(
+      "/history",
+    );
+    expect(
+      resolveNetworkSwitchTarget("/billing/invoices?page=2", PREPROD, ORIGIN),
+    ).toBe("/history");
+    expect(resolveNetworkSwitchTarget("/billing", MAINNET, ORIGIN)).toBe(
+      "/billing",
+    );
+  });
+
+  it.each([
+    "/history?scope=org&q=invoice",
+    "/tasks?view=board",
+    "/chat",
+    "/drive",
+    "/account#profile",
+  ])("preserves shared route %s across switches", (returnTo) => {
+    expect(resolveNetworkSwitchTarget(returnTo, PREPROD, ORIGIN)).toBe(
+      returnTo,
+    );
+    expect(resolveNetworkSwitchTarget(returnTo, MAINNET, ORIGIN)).toBe(
+      returnTo,
+    );
+  });
+
+  it.each([
+    undefined,
+    "",
+    "https://elsewhere.example/x",
+    "//elsewhere.example",
+  ])("falls back to / for unsafe or empty returnTo %j", (returnTo) => {
+    expect(resolveNetworkSwitchTarget(returnTo, MAINNET, ORIGIN)).toBe("/");
+  });
+});

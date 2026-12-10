@@ -10068,6 +10068,12 @@
       "stopError": "No se pudo detener la suplantación."
     },
     "Network": {
+      "Notice": {
+        "unavailable": "Se volvió a Mainnet. Preprod no está disponible aquí.",
+        "outageTitle": "Preprod no está disponible",
+        "outageBody": "No se pudo conectar con Preprod. Mainnet no se ve afectado.",
+        "retry": "Intentar de nuevo"
+      },
       "Strip": {
         "message": "Preprod: datos de prueba, no se cobra nada, puede restablecerse",
         "switchToMainnet": "Cambiar a Mainnet",

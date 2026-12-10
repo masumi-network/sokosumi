@@ -43,7 +43,10 @@ import {
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
 import { AuthSessionHydrator } from "./auth-session-hydrator.client";
-import { CoreNetworkHydrator } from "./core-network-hydrator.client";
+import {
+  CoreNetworkHydrator,
+  NetworkSync,
+} from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
@@ -152,6 +155,7 @@ export default async function AuthenticatedAppFrame({
 
   const requestNetwork = await getRequestNetwork();
   const isPreprod = requestNetwork.network === PREPROD;
+  const syncNetwork = isPreprod || activeWorkspace?.canUsePreprod === true;
 
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
@@ -160,6 +164,9 @@ export default async function AuthenticatedAppFrame({
       <AuthSessionHydrator session={session} />
       {requestNetwork.workspaceId ? (
         <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
+      ) : null}
+      {syncNetwork ? (
+        <NetworkSync workspaceId={requestNetwork.workspaceId} />
       ) : null}
       <LiveChatRoomsProvider>
         <OrganizationSeatContext value={hasAssignedSeat}>

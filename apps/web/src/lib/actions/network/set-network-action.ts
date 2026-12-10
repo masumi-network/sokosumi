@@ -11,7 +11,6 @@ import {
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { sanitizeAuthRedirectPath } from "@/lib/auth/auth.utils";
 import {
   findPreprodWorkspace,
   formatNetworkChoice,
@@ -19,6 +18,7 @@ import {
   NETWORK_COOKIE_NAME,
   PREPROD,
 } from "@/lib/network/network-choice";
+import { resolveNetworkSwitchTarget } from "@/lib/network/network-switch-target";
 import { readActiveWorkspaces } from "@/lib/network/request-network.server";
 
 interface SetNetworkInput {
@@ -77,9 +77,9 @@ export async function setNetworkAction(
   }
 
   redirect(
-    sanitizeAuthRedirectPath(
+    resolveNetworkSwitchTarget(
       typeof returnTo === "string" ? returnTo : undefined,
-      "/",
+      network,
       configuredOrigin(),
     ),
   );

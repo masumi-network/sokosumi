@@ -1085,6 +1085,7 @@ src/hooks/effects/use-file-head-metadata.ts#useFileHeadMetadata/<callback>/fetch
 src/hooks/effects/use-flash-toast.ts#queueFlashSuccessToast|storage|setItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|getItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|removeItem|1
+src/hooks/effects/use-network-sync.ts#notifyNetworkChange|storage|setItem|1
 src/hooks/effects/use-invalidate-project-scope-on-navigation.ts#useInvalidateProjectScopeOnNavigation/<callback>|query-client|invalidateQueries|1
 src/hooks/effects/use-live-soko-bot-poll.ts#useLiveSokoBotPoll/<callback>/ask|fetch|fetch|1
 src/hooks/effects/use-org-presence-map.ts#<module>|map|Map|1

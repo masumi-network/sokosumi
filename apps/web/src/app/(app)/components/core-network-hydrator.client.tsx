@@ -1,6 +1,7 @@
 "use client";
 
 import { useCoreNetworkHydration } from "@/hooks/effects/use-core-network-hydration";
+import { useNetworkSync } from "@/hooks/effects/use-network-sync";
 
 interface CoreNetworkHydratorProps {
   workspaceId: string;
@@ -13,5 +14,11 @@ interface CoreNetworkHydratorProps {
  */
 export function CoreNetworkHydrator({ workspaceId }: CoreNetworkHydratorProps) {
   useCoreNetworkHydration(workspaceId);
+  return null;
+}
+
+/** Mounted only when Preprod is active or permitted in the active Workspace. */
+export function NetworkSync({ workspaceId }: { workspaceId: string | null }) {
+  useNetworkSync(workspaceId);
   return null;
 }

@@ -3,15 +3,21 @@
 import { useTranslations } from "next-intl";
 
 import { Toaster } from "@/components/ui/sonner";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import {
   APP_HEADER_HEIGHT_PX,
   NOTIFICATION_TOASTER_ID,
   TOAST_GAP_BELOW_HEADER_PX,
 } from "@/lib/constants/notification-toaster";
+import { PREPROD } from "@/lib/network/network-choice";
 
 export function NotificationToaster() {
   const t = useTranslations("Components.NotificationCenter");
-  const topOffset = APP_HEADER_HEIGHT_PX + TOAST_GAP_BELOW_HEADER_PX;
+  const isPreprod = useCoreNetwork() === PREPROD;
+  const baseTopOffset = APP_HEADER_HEIGHT_PX + TOAST_GAP_BELOW_HEADER_PX;
+  const topOffset = isPreprod
+    ? `calc(${baseTopOffset}px + var(--app-strip-height, 0px))`
+    : baseTopOffset;
 
   return (
     <Toaster
@@ -28,6 +34,7 @@ export function NotificationToaster() {
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
+          ...(isPreprod ? { "--app-strip-height": "2.5rem" } : {}),
         } as React.CSSProperties
       }
       toastOptions={{

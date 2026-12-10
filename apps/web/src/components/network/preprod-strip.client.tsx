@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { notifyNetworkChange } from "@/hooks/effects/use-network-sync";
 import { setNetworkAction } from "@/lib/actions/network/set-network-action";
 import { MAINNET } from "@/lib/network/network-choice";
 
@@ -24,7 +25,11 @@ export async function runNetworkSwitch(
       : "/";
   try {
     const result = await setNetworkAction({ network, returnTo });
-    if (result && !result.ok) toast.error(errorMessage);
+    if (result && !result.ok) {
+      toast.error(errorMessage);
+    } else {
+      notifyNetworkChange();
+    }
   } catch {
     toast.error(errorMessage);
   }

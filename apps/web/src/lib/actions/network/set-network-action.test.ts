@@ -215,6 +215,21 @@ describe("setNetworkAction", () => {
 
     expect(redirectedTo).toBe("/tasks?x=1#top");
   });
+
+  it("redirects agent and job detail routes to /agents and /billing to /history on Preprod", async () => {
+    readsWorkspaces(workspace({}));
+    expect(
+      (
+        await run({
+          network: "preprod",
+          returnTo: "/agents/agent-1/jobs/job-1",
+        })
+      ).redirectedTo,
+    ).toBe("/agents");
+    expect(
+      (await run({ network: "preprod", returnTo: "/billing" })).redirectedTo,
+    ).toBe("/history");
+  });
 });
 
 describe("setNetworkAction redirect origin", () => {
