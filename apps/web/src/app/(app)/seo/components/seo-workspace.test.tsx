@@ -9753,6 +9753,90 @@ it("opens a report plan on the Agent tab and switches its recommendation and rea
   expect(card.getByText(earlier.planCandidates[0]!.reason)).toBeVisible();
 });
 
+it("places every plan among the chat turns in time order: older reports above, a newer report as a new message below", async () => {
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.issues = 1;
+  audit.planCandidates = [];
+  audit.auditPlan = {
+    summary: "The audit found two prices on the home page.",
+    strategy: "Make the page say one thing before any new content.",
+    revisit: "A price that changes each week.",
+    steps: [
+      {
+        action: "Read the next audit",
+        why: "It shows whether the price is right.",
+        nextCheck: "No price finding.",
+        actionIds: [],
+      },
+    ],
+  };
+  const reportTime = new Date(audit.observedAt).getTime();
+  // An earlier report with its own plan: a message above the older question.
+  workspace.observations.push({
+    ...audit,
+    id: "4f1c2b9e-7a3d-4e8f-9b6c-2d5e8a1f3c70",
+    observedAt: new Date(reportTime - 2 * 86_400_000),
+    artifactHash: "earlier",
+    auditPlan: {
+      summary: "The first audit found no titles.",
+      strategy: "Write a title for each page.",
+      revisit: "Titles that repeat.",
+      steps: [
+        {
+          action: "Write the titles",
+          why: "Search shows the title.",
+          nextCheck: "No title finding.",
+          actionIds: [],
+        },
+      ],
+    },
+  });
+  const turn = (question: string, at: number) => ({
+    id: crypto.randomUUID(),
+    author: null,
+    question,
+    response: `Answer to ${question}`,
+    status: "completed",
+    actions: [],
+    scope: { pageIds: workspace.scope.pageIds },
+    createdAt: new Date(at).toISOString(),
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({
+            sharing: "personal",
+            turns: [
+              turn("Asked before the report?", reportTime - 86_400_000),
+              turn("Asked after the report?", reportTime + 3_600_000),
+            ],
+          })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const chat = within(await screen.findByTestId("seo-plan-inline-chat"));
+  const older = await chat.findByText("Asked before the report?");
+  const newer = chat.getByText("Asked after the report?");
+  const plan = chat.getByText(
+    "The audit found two prices on the home page. Make the page say one thing before any new content.",
+  );
+  const earlierPlan = chat.getByText(/The first audit found no titles\./);
+  expect(
+    earlierPlan.compareDocumentPosition(older) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    older.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    plan.compareDocumentPosition(newer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 it("shows the worker's written plan in place of the plan block and the verdict, and a step opens its action", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
@@ -9813,6 +9897,12 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     id: "f1111111-1111-4111-8111-111111111111",
     artifactHash: "earlier-report",
     observedAt: new Date("2025-12-03T12:00:00Z"),
+    // Its own written plan: a message of the thread above the newer report's.
+    auditPlan: {
+      ...audit.auditPlan!,
+      summary: "The earlier audit found a slow home page.",
+      revisit: "A page that loads slowly on phones.",
+    },
     // An earlier audit keeps its written plan in the data. Its actions may be gone, so the plan block shows it.
     planCandidates: [
       {
@@ -10035,7 +10125,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   );
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(
-    earlierCard.getByText("A price that changes each week."),
+    earlierCard.getByText("A page that loads slowly on phones."),
   ).toBeVisible();
   await user.click(earlierCard.getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
@@ -11280,11 +11370,8 @@ it("keeps long audit text available on demand and background refresh below the s
     handoff.compareDocumentPosition(refreshing) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(
-    card
-      .getByTestId("seo-plan-inline-chat")
-      .compareDocumentPosition(refreshing) & Node.DOCUMENT_POSITION_PRECEDING,
-  ).toBeTruthy();
+  // The refresh line is part of the brief's message inside the chat window.
+  expect(card.getByTestId("seo-plan-inline-chat")).toContainElement(refreshing);
   connection.resolve();
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
   // Full step body text lives inside First wave on the Actions tab.
