@@ -158,7 +158,7 @@ describe("SEO plan demand signal", () => {
     expect(ask).toHaveBeenCalledWith("How do we rank for “battery widget”?");
   });
 
-  it("links a row to the first plan step that names its keyword", () => {
+  it("links a row to the first plan step that names its keyword, cited keywords too", () => {
     const onOpenStep = vi.fn();
     const steps = [
       { index: 0, action: "Fix the title", queries: ["battery app"] },
@@ -171,6 +171,11 @@ describe("SEO plan demand signal", () => {
         index: 5,
         action: "Link the guide",
         queries: ["macbook battery health"],
+      },
+      {
+        index: 6,
+        action: "Add a widget section",
+        keywords: ["Battery Widget"],
       },
     ] as unknown as SeoPlanMessageStep[];
     const rows = renderDemand(
@@ -200,7 +205,7 @@ describe("SEO plan demand signal", () => {
     );
     expect(rows).toEqual([
       "macbook battery health1,600/moRank #4 · Step 2",
-      "battery widget720/moRank #6",
+      "battery widget720/moRank #6 · Step 4",
     ]);
     const link = screen.getByRole("button", { name: "Step 2" });
     fireEvent.click(link);

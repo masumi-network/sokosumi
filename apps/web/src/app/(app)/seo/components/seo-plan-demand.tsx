@@ -18,7 +18,8 @@ export const SEO_PLAN_DEMAND_ROWS = 5;
  * falls back to the site's Search Console position before it says the checked page was not found.
  * Search Console's position counts every country, so the fallback says it is for all countries, and with
  * rows in several markets each row names its market.
- * A row links to the first plan step that names its keyword among the step's queries or ideas.
+ * A row links to the first plan step that names its keyword among the step's queries, ideas or
+ * cited keywords.
  */
 export function SeoPlanDemandSignal({
   model,
@@ -72,9 +73,11 @@ export function SeoPlanDemandSignal({
   const stepFor = (keyword: string) => {
     const key = normalizeQuery(keyword);
     const position = steps.findIndex((step) =>
-      [...(step.queries ?? []), ...(step.ideas ?? [])].some(
-        (query) => normalizeQuery(query) === key,
-      ),
+      [
+        ...(step.queries ?? []),
+        ...(step.ideas ?? []),
+        ...(step.keywords ?? []),
+      ].some((query) => normalizeQuery(query) === key),
     );
     return position < 0
       ? null
