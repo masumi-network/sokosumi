@@ -3,7 +3,6 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { useMemo } from "react";
 
-import { useCanUsePreprod } from "@/app/components/workspace-switcher/workspace-switcher.client";
 import { DeveloperSectionRowsSkeleton } from "@/app/developer/components/developer-loading-view";
 import DataTable from "@/components/data-table/data-table";
 import {
@@ -34,10 +33,7 @@ export function ApiKeysList({
 }: ApiKeysListProps) {
   const t = useTranslations("App.Account.ApiKeys");
   const formatter = useFormatter();
-  const showNetwork =
-    useCanUsePreprod() ||
-    useCoreNetwork() === PREPROD ||
-    apiKeys.some((key) => resolveApiKeyNetwork(key) === PREPROD);
+  const showNetwork = useCoreNetwork() === PREPROD;
 
   // Newest first, like the table's default sort.
   const newestFirst = [...apiKeys].sort(

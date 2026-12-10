@@ -84,18 +84,23 @@ describe("history export ranges", () => {
     );
   });
 
-  it.each(["mainnet", "preprod"] as const)(
-    "carries network=%s into the download link when provided",
-    (network) => {
-      const href = buildExportHref(
-        { from: "2026-09-01", to: "2026-09-30" },
-        { q: null, scope: "owned", type: null, projectId: null, taskId: null },
-        network,
-      );
+  it("omits network on Mainnet and carries network=preprod on Preprod", () => {
+    const mainnetHref = buildExportHref(
+      { from: "2026-09-01", to: "2026-09-30" },
+      { q: null, scope: "owned", type: null, projectId: null, taskId: null },
+      "mainnet",
+    );
+    expect(mainnetHref).toBe(
+      "/api/transactions/export?from=2026-09-01&to=2026-09-30&scope=owned",
+    );
 
-      expect(href).toBe(
-        `/api/transactions/export?from=2026-09-01&to=2026-09-30&scope=owned&network=${network}`,
-      );
-    },
-  );
+    const preprodHref = buildExportHref(
+      { from: "2026-09-01", to: "2026-09-30" },
+      { q: null, scope: "owned", type: null, projectId: null, taskId: null },
+      "preprod",
+    );
+    expect(preprodHref).toBe(
+      "/api/transactions/export?from=2026-09-01&to=2026-09-30&scope=owned&network=preprod",
+    );
+  });
 });

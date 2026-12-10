@@ -74,13 +74,14 @@ export async function GET(request: NextRequest) {
       const status =
         upstream.status === 400 || upstream.status === 422
           ? 400
-          : upstream.status === 403
+          : networkParam === PREPROD && upstream.status === 403
             ? 403
             : 502;
       return NextResponse.json({ error: "Export failed" }, { status });
     }
 
-    const upstreamNetwork = upstream.headers.get(NETWORK_HEADER);
+    const upstreamNetwork =
+      networkParam === PREPROD ? upstream.headers.get(NETWORK_HEADER) : null;
     return new NextResponse(upstream.body, {
       status: 200,
       headers: {

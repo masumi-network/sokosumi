@@ -72,26 +72,56 @@ describe("GET /api/transactions/export", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends no Network header and makes no workspace read on Mainnet while forwarding Core's response header", async () => {
-    fetchMock.mockResolvedValue(
-      new Response("date,source,label,credits\r\n", {
-        headers: {
-          "content-disposition": 'attachment; filename="t.csv"',
-          "x-sokosumi-network": "mainnet",
-        },
-      }),
-    );
+  it.each(["", "&network=mainnet"])(
+    "sends no Network header, makes no workspace read, and omits the Network response header on Mainnet (%s)",
+    async (suffix) => {
+      fetchMock.mockResolvedValue(
+        new Response("date,source,label,credits\r\n", {
+          headers: {
+            "content-disposition": 'attachment; filename="t.csv"',
+            "x-sokosumi-network": "mainnet",
+          },
+        }),
+      );
 
-    const response = await GET(
-      request("?from=2026-09-01&to=2026-09-30&network=mainnet"),
-    );
+      const response = await GET(
+        request(`?from=2026-09-01&to=2026-09-30${suffix}`),
+      );
 
-    expect(response.status).toBe(200);
-    expect(readActiveWorkspacesMock).not.toHaveBeenCalled();
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(new URL(url).searchParams.has("network")).toBe(false);
-    expect(new Headers(init.headers).has("x-sokosumi-network")).toBe(false);
-    expect(response.headers.get("x-sokosumi-network")).toBe("mainnet");
+      expect(response.status).toBe(200);
+      expect(readActiveWorkspacesMock).not.toHaveBeenCalled();
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(new URL(url).searchParams.has("network")).toBe(false);
+      expect(new Headers(init.headers).has("x-sokosumi-network")).toBe(false);
+      expect(response.headers.get("x-sokosumi-network")).toBeNull();
+    },
+  );
+
+  it.each(["", "&network=mainnet"])(
+    "maps an upstream 403 to 502 on Mainnet (%s)",
+    async (suffix) => {
+      fetchMock.mockResolvedValue(new Response("Forbidden", { status: 403 }));
+
+      const response = await GET(
+        request(`?from=2026-09-01&to=2026-09-30${suffix}`),
+      );
+
+      expect(response.status).toBe(502);
+    },
+  );
+
+  it("preserves an upstream 403 on Preprod", async () => {
+    readActiveWorkspacesMock.mockResolvedValue({
+      activeOrganizationId: "org-1",
+      workspaces: [
+        { id: "ws-1", organizationId: "org-1", canUsePreprod: true },
+      ],
+    });
+    fetchMock.mockResolvedValue(new Response("Forbidden", { status: 403 }));
+
+    const response = await GET(request("?from=2026-09-01&network=preprod"));
+
+    expect(response.status).toBe(403);
   });
 
   it("checks active Workspace Preprod access before forwarding X-Sokosumi-Network and forwards response header", async () => {

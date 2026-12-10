@@ -2,7 +2,6 @@
 
 import { useCallback } from "react";
 
-import { useCanUsePreprod } from "@/app/components/workspace-switcher/workspace-switcher.client";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCoreNetwork } from "@/contexts/core-network-context";
 import { PREPROD } from "@/lib/network/network-choice";
@@ -27,8 +26,7 @@ export function ApiKeysSection() {
   } = useApiKeys();
   const dialogState = useDialogState();
   const network = useCoreNetwork();
-  const targetNetwork =
-    useCanUsePreprod() || network === PREPROD ? network : undefined;
+  const targetNetwork = network === PREPROD ? network : undefined;
 
   const handleRetry = useCallback(() => {
     void refresh(true);

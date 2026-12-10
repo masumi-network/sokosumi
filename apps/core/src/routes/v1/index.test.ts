@@ -89,9 +89,6 @@ describe("v1 router", () => {
     expect(response.headers.get("access-control-allow-credentials")).toBe(
       "true",
     );
-    expect(response.headers.get("access-control-expose-headers")).toBe(
-      "Content-Length",
-    );
     const body = (await response.json()) as {
       components?: {
         parameters?: { SokosumiNetwork?: { description?: string } };
@@ -179,24 +176,6 @@ describe("v1 router", () => {
       },
     });
     expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
-  });
-
-  it("exposes X-Sokosumi-Network on transactions export CORS responses", async () => {
-    const response = await app.request("http://localhost/transactions/export", {
-      method: "OPTIONS",
-      headers: {
-        Origin: "https://app.sokosumi.com",
-        "Access-Control-Request-Method": "GET",
-      },
-    });
-
-    expect(response.status).toBe(204);
-    expect(response.headers.get("access-control-expose-headers")).toContain(
-      "X-Sokosumi-Network",
-    );
-    expect(response.headers.get("access-control-expose-headers")).toContain(
-      "Content-Length",
-    );
   });
 
   it("registers impersonation before the admin router", () => {

@@ -16,23 +16,37 @@ const filters = {
 };
 
 describe("HistoryExportMenu", () => {
-  it.each(["mainnet", "preprod"] as const)(
-    "carries network=%s in preset export links",
-    (network) => {
-      render(
-        <CoreNetworkProvider network={network}>
-          <HistoryExportMenu filters={filters} />
-        </CoreNetworkProvider>,
-      );
+  it("omits network from preset export links on Mainnet", () => {
+    render(
+      <CoreNetworkProvider network="mainnet">
+        <HistoryExportMenu filters={filters} />
+      </CoreNetworkProvider>,
+    );
 
-      fireEvent.click(screen.getByRole("button", { name: "button" }));
-      const link = screen.getByRole("link", { name: "last30Days" });
-      expect(
-        new URL(
-          link.getAttribute("href") ?? "",
-          "https://app.test",
-        ).searchParams.get("network"),
-      ).toBe(network);
-    },
-  );
+    fireEvent.click(screen.getByRole("button", { name: "button" }));
+    const link = screen.getByRole("link", { name: "last30Days" });
+    expect(
+      new URL(
+        link.getAttribute("href") ?? "",
+        "https://app.test",
+      ).searchParams.has("network"),
+    ).toBe(false);
+  });
+
+  it("carries network=preprod in preset export links on Preprod", () => {
+    render(
+      <CoreNetworkProvider network="preprod">
+        <HistoryExportMenu filters={filters} />
+      </CoreNetworkProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "button" }));
+    const link = screen.getByRole("link", { name: "last30Days" });
+    expect(
+      new URL(
+        link.getAttribute("href") ?? "",
+        "https://app.test",
+      ).searchParams.get("network"),
+    ).toBe("preprod");
+  });
 });
