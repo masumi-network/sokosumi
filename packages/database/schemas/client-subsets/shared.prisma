@@ -3596,6 +3596,8 @@ model RateLimit {
 model AgentInputInference {
   /// sha256 hex of the question version and the inputs Jev was shown.
   schemaHash        String   @id @db.VarChar(64)
+  /// Positions of the inputs Jev was shown (`input0`), not their ids: agents
+  /// that share a hash can name their inputs differently.
   inferableInputIds String[]
   createdAt         DateTime @default(now())
 

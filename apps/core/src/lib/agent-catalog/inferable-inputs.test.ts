@@ -69,7 +69,7 @@ describe("getInferableInputIds", () => {
       where: { schemaHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
       create: {
         schemaHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-        inferableInputIds: ["mediaType"],
+        inferableInputIds: ["input0"],
       },
       update: {},
     });
@@ -77,9 +77,17 @@ describe("getInferableInputIds", () => {
 
   it("answers from Postgres without asking Jev, even without Redis", async () => {
     getRedisClient.mockReturnValue(null);
-    stored.findUnique.mockResolvedValue({ inferableInputIds: ["mediaType"] });
+    stored.findUnique.mockResolvedValue({ inferableInputIds: ["input0"] });
     expect(await getInferableInputIds(knight)).toEqual(["mediaType"]);
     expect(askJev).not.toHaveBeenCalled();
+  });
+
+  it("maps a stored answer to this schema's ids, not the first asker's", async () => {
+    const renamed = JSON.parse(
+      JSON.stringify(knight).replace('"id":"mediaType"', '"id":"kind"'),
+    ) as InputSchemaSchemaType;
+    stored.findUnique.mockResolvedValue({ inferableInputIds: ["input0"] });
+    expect(await getInferableInputIds(renamed)).toEqual(["kind"]);
   });
 
   it("asks nothing while another request holds the lease", async () => {

@@ -129,6 +129,30 @@ describe("describeAgentInputs", () => {
     });
   });
 
+  it("keeps a choice of image or video that is not about the file", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        {
+          id: "photo",
+          type: "file",
+          name: "Photo",
+          data: { outputFormat: "url" },
+          validations: [{ validation: "accept", value: "image/,video/" }],
+        },
+        {
+          id: "outputFormat",
+          type: "option",
+          name: "Output format",
+          data: { values: ["image", "video"] },
+        },
+      ],
+    });
+
+    expect(
+      describeAgentInputs(schema).required.map((input) => input.id),
+    ).toEqual(["outputFormat"]);
+  });
+
   it("reads the accept list from data, where Knight sends it", () => {
     const schema = inputSchemaSchema.parse({
       input_data: [

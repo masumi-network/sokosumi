@@ -11,8 +11,11 @@ import { getRedisClient } from "@/lib/redis";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { askJev } from "@/lib/soko-bot/jev";
 
-/** Bumped whenever the question changes, so old answers are not reused. */
-const VERSION = "v1";
+/**
+ * Bumped whenever the question or the stored shape changes, so old answers are
+ * not reused. v2 stores input positions, not ids: the hash covers no ids.
+ */
+const VERSION = "v2";
 /** One Jev call per schema at a time; a failure waits this long. */
 const LEASE_SECONDS = 60;
 const REDIS_TIMEOUT_MS = 750;
@@ -98,12 +101,20 @@ export async function getInferableInputIds(
     .update(JSON.stringify([VERSION, inputs]))
     .digest("hex");
 
+  // Stored answers name positions (`input0`), since two agents can share a
+  // hash with different ids; map them to this schema's ids.
+  const idsAt = (keys: readonly string[]) =>
+    keys.flatMap((key) => {
+      const field = fields[inputs.findIndex((input) => input.key === key)];
+      return field ? [field.id] : [];
+    });
+
   try {
     const stored = await prisma.agentInputInference.findUnique({
       where: { schemaHash },
       select: { inferableInputIds: true },
     });
-    if (stored) return stored.inferableInputIds;
+    if (stored) return idsAt(stored.inferableInputIds);
 
     const redis = getRedisClient();
     if (!redis) return [];
@@ -125,17 +136,17 @@ export async function getInferableInputIds(
       ),
       timeoutMs: JEV_TIMEOUT_MS,
     });
-    const ids = fields.flatMap((field, index) =>
-      (answers.get(`input${index}`) ?? 0) >= MIN_INFERABLE_PROBABILITY
-        ? [field.id]
+    const keys = inputs.flatMap((input) =>
+      (answers.get(input.key) ?? 0) >= MIN_INFERABLE_PROBABILITY
+        ? [input.key]
         : [],
     );
     await prisma.agentInputInference.upsert({
       where: { schemaHash },
-      create: { schemaHash, inferableInputIds: ids },
+      create: { schemaHash, inferableInputIds: keys },
       update: {},
     });
-    return ids;
+    return idsAt(keys);
   } catch (error) {
     // Only safe fields: a model error can quote the schema it was sent.
     recordCoreWarning(

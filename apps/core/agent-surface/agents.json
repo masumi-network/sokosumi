@@ -12,6 +12,11 @@
       "cli": "agents input-schema",
       "mcp": "agents_input_schema"
     },
+    "GET /agents/{id}/inferable-inputs": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Feeds the Web Task composer's brief; an agent reads the full input schema with agents input-schema instead."
+    },
     "GET /agents/{id}/jobs": {
       "cli": "agents jobs",
       "mcp": "agents_jobs"

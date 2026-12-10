@@ -88,6 +88,16 @@ function hintOf(field: InputFieldSchemaType): string | null {
   return data.description?.trim() || null;
 }
 
+/**
+ * A choice about the attached file itself, like Knight's `mediaType`. An
+ * "Output format" of image or video is the person's choice and stays.
+ */
+const ABOUT_THE_FILE = /media|file|upload|attach|input/i;
+
+function describesTheFile(field: InputFieldSchemaType): boolean {
+  return ABOUT_THE_FILE.test(`${field.id} ${field.name}`);
+}
+
 const GENERIC_FILE_NAME = /^(files?|uploads?|attachments?)$/i;
 
 const FREE_TEXT: ReadonlySet<string> = new Set([
@@ -175,6 +185,7 @@ export function describeAgentInputs(
     const options = optionsOf(field);
     if (
       options.length > 0 &&
+      describesTheFile(field) &&
       options.every((option) => fileKinds.has(option.trim().toLowerCase()))
     ) {
       continue;
