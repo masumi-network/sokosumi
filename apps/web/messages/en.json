@@ -398,7 +398,9 @@
           "missing": "Missing",
           "started": "Started",
           "finished": "Finished",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, not charged",
+          "preprodCredits": "{credits} (Preprod, not charged)"
         },
         "InitiatedSection": {
           "title": "What you sent to the agent for this job"
@@ -6341,6 +6343,19 @@
         "description": "This feature is not available on Preprod. Switch to Mainnet to use it.",
         "billingNotice": "Billing is only on Mainnet.",
         "openMainnetBilling": "Open Mainnet billing"
+      },
+      "LinkPrompt": {
+        "title": "Switch to {network}?",
+        "description": "This link opens on {network}. Switch network to continue?",
+        "confirm": "Switch to {network}",
+        "cancel": "Stay here"
+      },
+      "NotFound": {
+        "agentTitle": "Agent not available on {network}",
+        "agentDescription": "This agent is not available on {network}. You can switch to {other} to check there.",
+        "jobTitle": "Job not available on {network}",
+        "jobDescription": "This job is not available on {network}. You can switch to {other} to check there.",
+        "openOn": "Open on {network}"
       }
     },
     "Subscriptions": {
@@ -9314,10 +9329,15 @@
         "Table": {
           "name": "Name",
           "key": "Key",
+          "network": "Network",
           "status": "Status",
           "actions": "Actions",
           "created": "Created",
           "lastUsed": "Last used"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Enabled",
@@ -9331,6 +9351,7 @@
         "CreateDialog": {
           "title": "Create new API key",
           "description": "Give your API key a descriptive name to help you identify it later.",
+          "networkHint": "This API key will work on {network}.",
           "nameLabel": "Name",
           "namePlaceholder": "e.g., Production Server, Development App",
           "cancelButton": "Cancel",
@@ -12171,10 +12192,8 @@
         "brief": "Prep in daily brief",
         "briefDesc": "The 08:00 weekday stand-up adds a prep section for each meeting with outside guests.",
         "research": "Research outside guests",
-        "researchDesc": "Before the brief, Soko Bot looks up outside guests and creates Contacts for new ones. It can use web research and paid x402 services, which spend credits.",
+        "researchDesc": "Before the brief, Soko Bot looks up outside guests you have not met lately and creates Contacts for new ones. People you meet often are skipped. It can use web research and paid x402 services, which spend credits.",
         "budget": "Credits per brief",
-        "budgetOption": "Up to {credits} credits per brief",
-        "budgetHint": "At most this much per brief. 100 credits = $1.",
         "error": "Could not update meeting settings"
       },
       "Schedules": {
@@ -16467,9 +16486,10 @@
           "context": "The {count} tracked keywords with the most monthly searches, and where your site shows for each.",
           "volumePerMonth": "{volume}/mo",
           "rank": "Rank #{rank}",
-          "searchConsole": "Avg. position {position} in Search Console",
+          "searchConsole": "Avg. position {position} in Search Console, all countries",
           "pageNotInTop": "{depth, plural, one {Audited page not the top result} other {Audited page not in the top # results}}",
-          "pageNotFound": "Audited page not in the checked results"
+          "pageNotFound": "Audited page not in the checked results",
+          "planStep": "Step {number}"
         },
         "posture": {
           "label": "Strategic focus",
@@ -17551,6 +17571,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impression has no country in Search Console and counts} other {{impressions} impressions have no country in Search Console and count}} in no share.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

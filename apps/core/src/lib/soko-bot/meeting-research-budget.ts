@@ -3,9 +3,9 @@ import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
 /**
- * The paid x402 research call of a brief sends a guest's name, company and
- * role. A longer request carries more than that, which mail or a calendar
- * title could have written.
+ * The paid x402 research call of a brief sends a guest's name, company,
+ * role and LinkedIn URL. A longer request carries more than that, which mail
+ * or a calendar title could have written.
  */
 export const X402_RESEARCH_MAX_REQUEST_CHARS = 500;
 

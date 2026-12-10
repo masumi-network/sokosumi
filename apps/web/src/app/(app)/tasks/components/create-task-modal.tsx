@@ -14,6 +14,7 @@ import { taskHref } from "@/app/tasks/utils/task-href";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCreateTaskModalData } from "@/hooks/effects/use-create-task-modal-data";
+import { useCreateTaskModalRouteClose } from "@/hooks/effects/use-create-task-modal-route-close";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { getTaskAttachmentUploadLabelTemplate } from "./task-attachment-upload-labels";
@@ -132,6 +133,11 @@ export function CreateTaskModalProvider({
     () => (initialOpen ? initialCopy : null),
   );
   const [formInstanceKey, setFormInstanceKey] = useState(0);
+  const pathname = usePathname();
+  // The modal belongs to the page it was opened on. Browser back must not
+  // leave it open over another page (sidebar wizard lives in the layout) or
+  // bring it back open when Next shows a page kept in <Activity>.
+  const [openedOnPath, setOpenedOnPath] = useState(pathname);
 
   const handleOpen = useCallback(() => {
     setAssigneeOverrideId(null);
@@ -140,8 +146,9 @@ export function CreateTaskModalProvider({
     setRunAtOverride(null);
     setCopyOverride(null);
     setFormInstanceKey((key) => key + 1);
+    setOpenedOnPath(pathname);
     setOpen(true);
-  }, [initialProjectId]);
+  }, [initialProjectId, pathname]);
 
   const handleOpenWith = useCallback(
     (assigneeId: string, prompt?: string) => {
@@ -151,9 +158,10 @@ export function CreateTaskModalProvider({
       setRunAtOverride(null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
+      setOpenedOnPath(pathname);
       setOpen(true);
     },
-    [initialProjectId],
+    [initialProjectId, pathname],
   );
 
   const handleOpenWithDefaults = useCallback(
@@ -168,15 +176,23 @@ export function CreateTaskModalProvider({
       setRunAtOverride(defaults.runAt ?? null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
+      setOpenedOnPath(pathname);
       setOpen(true);
     },
-    [initialProjectId],
+    [initialProjectId, pathname],
   );
 
   const handleClose = useCallback(() => {
     setOpen(false);
     onClose?.();
   }, [onClose]);
+
+  useCreateTaskModalRouteClose({
+    open,
+    openedOnPath,
+    onLeave: handleClose,
+    onHide: () => setOpen(false),
+  });
 
   const clearPromptOverride = useCallback(() => {
     setPromptOverride(null);
@@ -259,12 +275,20 @@ export function CreateTaskModal({
   const t = useTranslations("App.Tasks.NewTask");
   const tTasksErrors = useTranslations("App.Tasks.Errors");
   const [isDismissDisabled, setIsDismissDisabled] = useState(false);
-  // True once the task is created and the success step is showing — the dismiss
-  // button then means "close", not "cancel".
-  const [isCreated, setIsCreated] = useState(false);
   // Bumped to remount the form with a clean slate for "Create another task".
   const [resetKey, setResetKey] = useState(0);
-  const hasTypedTextRef = useRef(false);
+  // Every open bumps formInstanceKey, so state keyed to the form cannot leak
+  // into the next open, even when a route change closed the modal without
+  // going through handleDismiss.
+  const formKey = `${formInstanceKey}-${resetKey}`;
+  // Set once the task is created and the success step is showing — the dismiss
+  // button then means "close", not "cancel".
+  const [createdFormKey, setCreatedFormKey] = useState<string | null>(null);
+  const isCreated = createdFormKey === formKey;
+  const setIsCreated = (created: boolean) => {
+    setCreatedFormKey(created ? formKey : null);
+  };
+  const typedFormKeyRef = useRef<string | null>(null);
   const ownsCreateData = agentNameByIdProp !== undefined;
   const loadedCreateData = useCreateTaskModalData({
     ownsCreateData,
@@ -305,8 +329,8 @@ export function CreateTaskModal({
     // Only the `?create=true` deep link put those params in the URL; a wizard
     // opened in place must leave the page's own URL alone.
     if (initialCreateTaskOpen) stripCreateTaskSearchParams();
-    setIsCreated(false);
-    hasTypedTextRef.current = false;
+    setCreatedFormKey(null);
+    typedFormKeyRef.current = null;
     handleClose();
   }, [handleClose, initialCreateTaskOpen, stripCreateTaskSearchParams]);
 
@@ -322,13 +346,13 @@ export function CreateTaskModal({
       cancelLabel={isCreated ? t("close") : t("cancel")}
       isDismissDisabled={isDismissDisabled}
       variant="composer"
-      hasUnsavedText={() => !isCreated && hasTypedTextRef.current}
+      hasUnsavedText={() => !isCreated && typedFormKeyRef.current === formKey}
     >
       {isLoadingOptions ? (
         <NewTaskWizardLoading />
       ) : (
         <TaskForm
-          key={`${formInstanceKey}-${resetKey}`}
+          key={formKey}
           mode="create"
           showCancel={false}
           labels={{
@@ -415,7 +439,7 @@ export function CreateTaskModal({
           onCancel={handleDismiss}
           onSubmittingChange={setIsDismissDisabled}
           onDirtyChange={(dirty) => {
-            hasTypedTextRef.current = dirty;
+            typedFormKeyRef.current = dirty ? formKey : null;
           }}
           onCreatedChange={setIsCreated}
           // No router.refresh() here: `createTask` calls revalidatePath, so its
@@ -430,7 +454,7 @@ export function CreateTaskModal({
             router.push(taskHref(task));
           }}
           onCreateAnother={() => {
-            hasTypedTextRef.current = false;
+            typedFormKeyRef.current = null;
             clearPromptOverride();
             setIsCreated(false);
             setResetKey((key) => key + 1);

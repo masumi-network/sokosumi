@@ -40,7 +40,6 @@ export function SeoPlanMessage({
   titleRef,
   pdf,
   status,
-  showDemand = true,
   searchFigures,
 }: {
   model: SeoWorkspaceModel;
@@ -52,8 +51,6 @@ export function SeoPlanMessage({
   pdf?: ReactNode;
   /** Statistics refresh status (or check status when the Checks timeline is hidden). */
   status?: ReactNode;
-  /** Set false when the Search performance hero card directly above already plots keyword demand. */
-  showDemand?: boolean;
   /** How the property does in search: a section of the plan, before the keyword demand. */
   searchFigures?: ReactNode;
 }) {
@@ -201,7 +198,6 @@ export function SeoPlanMessage({
         message={message}
         previousReport={seoPreviousPlanReport(selected.reports, report)}
         titleRef={titleRef}
-        showDemand={showDemand}
         searchFigures={searchFigures}
         onAskQuestion={askQuestion}
         onAskLever={askAboutLever}

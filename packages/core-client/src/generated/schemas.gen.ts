@@ -57268,6 +57268,15 @@ export const SeoAuditPlanSchema = {
                         },
                         maxItems: 8
                     },
+                    keywords: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 200
+                        },
+                        maxItems: 8
+                    },
                     ideas: {
                         type: 'array',
                         items: {
@@ -74383,6 +74392,14 @@ export const CmoOverviewSchema = {
                 'failed'
             ]
         },
+        calendarRevision: {
+            type: 'string',
+            description: 'Server-computed revision token for strategy, calendar, media, post revisions, and production state.'
+        },
+        updatesRevision: {
+            type: 'string',
+            description: 'Server-computed revision token for Cuso\'s report updates.'
+        },
         createdAt: {
             type: 'string',
             format: 'date-time',
@@ -76115,6 +76132,726 @@ export const CmoChannelModeRequestSchema = {
     ]
 } as const;
 
+export const CmoOverviewShellSchema = {
+    type: 'object',
+    properties: {
+        businessName: {
+            type: 'string'
+        },
+        websiteUrl: {
+            type: 'string'
+        },
+        organizationSlug: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        projectName: {
+            type: 'string'
+        },
+        workspaceId: {
+            type: 'string'
+        },
+        sokoBotId: {
+            type: 'string'
+        },
+        projectId: {
+            type: 'string'
+        },
+        roomId: {
+            type: 'string'
+        },
+        botStatus: {
+            type: 'string'
+        },
+        learning: {
+            type: 'string',
+            enum: [
+                'running',
+                'failed',
+                'done'
+            ],
+            description: 'Cuso\'s first look at the business: still running, failed or stuck (offer a retry), or done.'
+        },
+        subscriptionActive: {
+            type: 'boolean',
+            description: 'Whether Cuso may work: his Project has an active CMO subscription (a scheduled cancel counts until the period ends), he is still in free hiring, or he holds Tester credits that are not used up. False means paused, even when the Organization credit pool has credits; `billing.status` says whether a payment failed.'
+        },
+        viewerCanApprove: {
+            type: 'boolean',
+            description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
+        },
+        work: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoWork'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        activity: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoActivity'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month\'s production); null while he rests.'
+        },
+        brandVisual: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoBrandVisual'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        projectLogo: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        presenterSet: {
+            type: 'boolean'
+        },
+        videoSettings: {
+            type: 'object',
+            properties: {
+                music: {
+                    type: 'boolean',
+                    default: true
+                },
+                broll: {
+                    type: 'boolean',
+                    default: true
+                },
+                defaultPresenter: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 40,
+                    default: null
+                },
+                defaultVoice: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 40,
+                    default: null
+                }
+            }
+        },
+        upgrade: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        versionId: {
+                            type: 'string'
+                        },
+                        lines: {
+                            type: 'array',
+                            items: {
+                                type: 'string'
+                            }
+                        }
+                    },
+                    required: [
+                        'versionId',
+                        'lines'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+        },
+        onboardingStep: {
+            type: 'string',
+            enum: [
+                'brandBrain',
+                'strategy',
+                'checkout',
+                'accounts',
+                'done'
+            ],
+            description: 'Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.'
+        },
+        routines: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoRoutine'
+            }
+        },
+        timeZone: {
+            type: 'string',
+            description: 'The time zone Cuso\'s routines run in, as the owner set it.'
+        },
+        brandBrainUpdatedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        brandBrainConfirmedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        strategyVersion: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MarketingStrategyVersion'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.'
+        },
+        hiredAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'When a plan was first approved, so hiring ended. Unlike the approved version\'s approvedAt, a later approval does not move it.'
+        },
+        drafts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoDraft'
+            },
+            description: 'Social posts Cuso made that wait for the owner\'s approval, newest first.'
+        },
+        channels: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoChannel'
+            }
+        },
+        connectChannelUrl: {
+            type: 'string'
+        },
+        tiktokEnabled: {
+            type: 'boolean',
+            description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
+        },
+        adProviders: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        measurement: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoMeasurement'
+            },
+            description: 'Where Cuso reads the funnel\'s numbers: Google Analytics, Search Console and Shopify.'
+        },
+        mailingListSize: {
+            type: 'integer'
+        },
+        comments: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    network: {
+                        type: 'string'
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'replied',
+                            'owner'
+                        ]
+                    },
+                    author: {
+                        anyOf: [
+                            {
+                                type: 'string'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    text: {
+                        type: 'string'
+                    },
+                    reply: {
+                        anyOf: [
+                            {
+                                type: 'string'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    note: {
+                        anyOf: [
+                            {
+                                type: 'string'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    handledAt: {
+                        type: 'string'
+                    },
+                    postUrl: {
+                        anyOf: [
+                            {
+                                type: 'string'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'network',
+                    'status',
+                    'author',
+                    'text',
+                    'reply',
+                    'note',
+                    'handledAt',
+                    'postUrl'
+                ]
+            },
+            description: 'Comments on the brand\'s posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.'
+        },
+        billing: {
+            type: 'object',
+            properties: {
+                tier: {
+                    anyOf: [
+                        {
+                            type: 'string'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ],
+                    description: 'The CMO plan\'s tier, as its Polar product names it.'
+                },
+                interval: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            enum: [
+                                'month',
+                                'year'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                status: {
+                    anyOf: [
+                        {
+                            type: 'string'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ],
+                    description: 'Polar\'s subscription status, as sent.'
+                },
+                periodEnd: {
+                    anyOf: [
+                        {
+                            type: 'string',
+                            format: 'date-time',
+                            example: '2021-01-01T00:00:00.000Z'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                cancelAtPeriodEnd: {
+                    type: 'boolean'
+                },
+                pendingTier: {
+                    anyOf: [
+                        {
+                            type: 'string'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ],
+                    description: 'The tier a scheduled downgrade moves to at period end.'
+                },
+                availableCredits: {
+                    type: 'number'
+                },
+                viewerCanManage: {
+                    type: 'boolean',
+                    description: 'Whether this member may change the plan and open the customer portal: the organization\'s owners and admins only.'
+                },
+                hasTesterCredits: {
+                    type: 'boolean',
+                    description: 'This Cuso was granted Tester credits (by a tester, or at a hire before CMO plans), spent or not, so his hiring ends without a checkout.'
+                },
+                maySkipSubscription: {
+                    type: 'boolean',
+                    description: 'The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.'
+                },
+                vipFreeMonth: {
+                    type: 'boolean',
+                    description: 'The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.'
+                },
+                usage: {
+                    $ref: '#/components/schemas/CmoCreditUsage'
+                }
+            },
+            required: [
+                'tier',
+                'interval',
+                'status',
+                'periodEnd',
+                'cancelAtPeriodEnd',
+                'pendingTier',
+                'availableCredits',
+                'viewerCanManage',
+                'hasTesterCredits',
+                'maySkipSubscription'
+            ],
+            description: 'Cuso\'s CMO plan, read from his Project\'s CMO subscription that has not ended; the plan fields are null without one.'
+        },
+        posts: {
+            type: 'object',
+            properties: {
+                draft: {
+                    type: 'number'
+                },
+                scheduled: {
+                    type: 'number'
+                },
+                published: {
+                    type: 'number'
+                },
+                failed: {
+                    type: 'number'
+                }
+            },
+            required: [
+                'draft',
+                'scheduled',
+                'published',
+                'failed'
+            ]
+        },
+        calendarRevision: {
+            type: 'string',
+            description: 'Server-computed revision token for strategy, calendar, media, post revisions, and production state.'
+        },
+        updatesRevision: {
+            type: 'string',
+            description: 'Server-computed revision token for Cuso\'s report updates.'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'businessName',
+        'websiteUrl',
+        'organizationSlug',
+        'projectName',
+        'workspaceId',
+        'sokoBotId',
+        'projectId',
+        'roomId',
+        'botStatus',
+        'learning',
+        'subscriptionActive',
+        'viewerCanApprove',
+        'work',
+        'activity',
+        'brandVisual',
+        'projectLogo',
+        'presenterSet',
+        'upgrade',
+        'onboardingStep',
+        'routines',
+        'timeZone',
+        'brandBrainUpdatedAt',
+        'brandBrainConfirmedAt',
+        'strategyVersion',
+        'hiredAt',
+        'drafts',
+        'channels',
+        'connectChannelUrl',
+        'tiktokEnabled',
+        'adProviders',
+        'measurement',
+        'mailingListSize',
+        'comments',
+        'billing',
+        'posts',
+        'calendarRevision',
+        'updatesRevision',
+        'createdAt'
+    ]
+} as const;
+
+export const CmoCalendarSchema = {
+    type: 'object',
+    properties: {
+        strategy: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoPlan'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        approvedStrategy: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoPlan'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The approved version as Cuso carries it out, with the pieces he made: the month the Calendar shows. Differs from strategy while a change waits for approval.'
+        },
+        strategyShort: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        planned: {
+                            type: 'integer',
+                            description: 'Pieces the calendar plans.'
+                        },
+                        promised: {
+                            type: 'integer',
+                            description: 'About how many its pace and cadences promise.'
+                        }
+                    },
+                    required: [
+                        'planned',
+                        'promised'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Set while the newest draft does not hold what it promises: fewer pieces than its own pace and cadences, or no video where its funnel or a video network promises one (after Cuso\'s finish turns). Approving it is refused (409); the owner asks for a new strategy instead. `promised` equals `planned` when only a video is missing.'
+        },
+        strategyCalendarIncomplete: {
+            type: 'boolean',
+            description: 'True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).'
+        },
+        strategyVersion: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MarketingStrategyVersion'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.'
+        },
+        strategyVersions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MarketingStrategyVersion'
+            },
+            description: 'Every version, newest first. At most one is approved; approving an older one reverts to it.'
+        },
+        media: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    entryId: {
+                        type: 'string'
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'image',
+                            'video'
+                        ]
+                    },
+                    url: {
+                        type: 'string'
+                    },
+                    slides: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    }
+                },
+                required: [
+                    'entryId',
+                    'kind',
+                    'url'
+                ]
+            },
+            description: 'The image or video Cuso attached to each calendar piece, by entry id.'
+        },
+        postRevisions: {
+            type: 'object',
+            additionalProperties: {
+                type: 'integer'
+            },
+            description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
+        },
+        production: {
+            $ref: '#/components/schemas/CmoProduction'
+        },
+        upNext: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoUpNextItem'
+            }
+        },
+        calendarRevision: {
+            type: 'string'
+        }
+    },
+    required: [
+        'strategy',
+        'approvedStrategy',
+        'strategyShort',
+        'strategyVersion',
+        'strategyVersions',
+        'media',
+        'postRevisions',
+        'production',
+        'upNext',
+        'calendarRevision'
+    ]
+} as const;
+
+export const CmoUpdatesSchema = {
+    type: 'object',
+    properties: {
+        updates: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoUpdate'
+            }
+        },
+        nextCursor: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        nextCursorId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        updatesRevision: {
+            type: 'string'
+        }
+    },
+    required: [
+        'updates',
+        'nextCursor',
+        'updatesRevision'
+    ]
+} as const;
+
+export const CmoBrandMediaResponseSchema = {
+    type: 'object',
+    properties: {
+        brandMedia: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoBrandMedia'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'brandMedia'
+    ]
+} as const;
+
 export const CmoChatWorkSchema = {
     type: 'object',
     properties: {
@@ -76319,9 +77056,9 @@ export const CmoChatWorkItemSchema = {
         suggestions: {
             type: 'array',
             items: {
-                $ref: '#/components/schemas/CmoSeoSuggestion'
+                $ref: '#/components/schemas/CmoChatSeoSuggestion'
             },
-            description: 'seo_saved: what Cuso saved to the SEO page, as the page shows it.'
+            description: 'seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.'
         }
     },
     required: [
@@ -76373,7 +77110,7 @@ export const CmoChatTableSchema = {
     ]
 } as const;
 
-export const CmoSeoSuggestionSchema = {
+export const CmoChatSeoSuggestionSchema = {
     type: 'object',
     properties: {
         id: {
@@ -76501,27 +77238,22 @@ export const CmoSeoSuggestionSchema = {
                 'null'
             ],
             format: 'date-time'
+        },
+        hasDraft: {
+            type: 'boolean',
+            description: 'Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.'
         }
     },
     required: [
         'id',
         'kind',
-        'source',
         'title',
         'keyword',
         'pageUrl',
         'why',
-        'body',
         'newText',
         'currentText',
-        'element',
-        'draft',
-        'sources',
-        'evidence',
-        'status',
-        'createdAt',
-        'doneAt',
-        'verifiedAt'
+        'element'
     ]
 } as const;
 
@@ -78260,6 +78992,158 @@ export const CmoSearchConsoleSchema = {
         'previousTotals',
         'nearFirstPage',
         'lowClickRate'
+    ]
+} as const;
+
+export const CmoSeoSuggestionSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'article',
+                'page_change',
+                'landing_page'
+            ]
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'audit',
+                'cuso'
+            ]
+        },
+        title: {
+            type: 'string'
+        },
+        keyword: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        pageUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        why: {
+            type: 'string'
+        },
+        body: {
+            type: 'string'
+        },
+        newText: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        currentText: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        element: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'title',
+                'description',
+                'heading',
+                'text',
+                null
+            ]
+        },
+        draft: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sources: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    text: {
+                        type: 'string'
+                    },
+                    sourceUrl: {
+                        type: 'string'
+                    },
+                    quote: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'text',
+                    'sourceUrl',
+                    'quote'
+                ]
+            }
+        },
+        evidence: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoEvidence'
+            }
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'open',
+                'done',
+                'verified',
+                'dismissed'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        doneAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        verifiedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        }
+    },
+    required: [
+        'id',
+        'kind',
+        'source',
+        'title',
+        'keyword',
+        'pageUrl',
+        'why',
+        'body',
+        'newText',
+        'currentText',
+        'element',
+        'draft',
+        'sources',
+        'evidence',
+        'status',
+        'createdAt',
+        'doneAt',
+        'verifiedAt'
     ]
 } as const;
 

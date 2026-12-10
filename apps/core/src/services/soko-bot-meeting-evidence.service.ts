@@ -21,6 +21,7 @@ import {
   type MeetingParticipantContact,
   meetingParticipantContacts,
 } from "@/services/contacts-context.service";
+import { guestHistoryLines } from "@/services/soko-bot-guest-familiarity.service";
 import {
   activeIntegrationsForBot,
   fetchInboxPage,
@@ -296,6 +297,8 @@ interface MeetingPeople {
 export interface WindowMeetings {
   events: MeetingCalendarEvent[];
   people: MeetingPeople;
+  /** Guests (lowercased) met in the last 30 days; set by the brief. */
+  regulars?: ReadonlySet<string>;
 }
 
 /**
@@ -471,6 +474,13 @@ export async function meetingEvidence(
       unresolved,
     } = meetingGuests(meetings, event);
     if (allExternalGuests.length === 0) continue;
+    // A daily or weekly with people the owner sees anyway needs no prep.
+    const { regulars } = meetings;
+    if (
+      regulars &&
+      allExternalGuests.every(({ email }) => regulars.has(email.toLowerCase()))
+    )
+      continue;
 
     const externalGuests = allExternalGuests.slice(
       0,
@@ -519,6 +529,25 @@ export async function meetingEvidence(
     });
     if (contactNotes.length > 0) {
       lines.push("- From Contacts:", ...contactNotes);
+    }
+    const ownerUserId = rhythmTaskScope(bot).ownerUserId;
+    // Without the Contacts lookup every guest would read as a first meeting.
+    if (ownerUserId && contacts) {
+      const contactIdByEmail = new Map(
+        [...contacts].map(([email, contact]) => [email, contact.id]),
+      );
+      // Context only, like the Contacts lookup above.
+      lines.push(
+        ...(await guestHistoryLines({
+          workspaceId: bot.workspaceId,
+          ownerUserId,
+          guests: externalGuests,
+          contactIdByEmail,
+          regulars: meetings.regulars ?? new Set(),
+          now: mailBefore,
+          timeZone: bot.ingestTimezone,
+        }).catch(() => [])),
+      );
     }
     if (unresolved.size)
       lines.push(

@@ -235,14 +235,26 @@ describe("setNetworkAction", () => {
     ).toBe("/history");
   });
 
-  it("uses the Preprod catalog target even with preserveDetail", async () => {
+  it("preserves Preprod detail path and strips network param when preserveDetail is set", async () => {
     readsWorkspaces(workspace({}));
     const { redirectedTo } = await run({
       network: "preprod",
-      returnTo: "/agents/a/jobs/b?tab=output",
+      returnTo: "/agents/a/jobs/b?tab=output&network=preprod",
       preserveDetail: true,
     });
-    expect(redirectedTo).toBe("/agents");
+    expect(redirectedTo).toBe("/agents/a/jobs/b?tab=output");
+  });
+
+  it("refuses Preprod with preserveDetail when active Workspace lacks Preprod access", async () => {
+    readsWorkspaces(workspace({ canUsePreprod: false }));
+    const { result, redirectedTo } = await run({
+      network: "preprod",
+      returnTo: "/agents/a/jobs/b?network=preprod",
+      preserveDetail: true,
+    });
+    expect(result).toEqual({ ok: false, error: { code: "UNAUTHORIZED" } });
+    expect(redirectedTo).toBeNull();
+    expect(storeSet).not.toHaveBeenCalled();
   });
 
   it("preserves Mainnet detail paths with query on a stale reset, while still sanitizing foreign targets", async () => {

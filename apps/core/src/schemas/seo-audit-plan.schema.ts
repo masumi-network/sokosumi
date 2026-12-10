@@ -19,6 +19,7 @@ export const SEO_AUDIT_PLAN_LIMITS = {
   implication: 200,
   leverWhy: 200,
   queries: 8,
+  keywords: 8,
   ideas: 4,
   steps: 7,
   insights: 4,
@@ -101,6 +102,8 @@ export const seoAuditPlanStepSchema = z.object({
   /** Why the step stands at this position of the plan. */
   order: words(limits.order).optional(),
   queries: z.array(words(limits.phrase)).max(limits.queries).optional(),
+  /** The keywords of the audit records the step cites. The worker's code writes them, never a model. */
+  keywords: z.array(words(limits.phrase)).max(limits.keywords).optional(),
   ideas: z.array(words(limits.phrase)).max(limits.ideas).optional(),
   wording: words(limits.wording).optional(),
   window: seoAuditPlanMonth.optional(),
