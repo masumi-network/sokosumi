@@ -8,6 +8,13 @@ import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import enMessages from "../../../messages/en.json";
 import { PreprodStrip, runNetworkSwitch } from "./preprod-strip.client";
 
+vi.mock("@/app/components/app-shell-safe-area", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/app/components/app-shell-safe-area")
+  >()),
+  APP_PREPROD_STRIP_STYLE: { "--app-strip-height": "3rem" },
+}));
+
 const setNetworkActionMock = vi.fn();
 
 vi.mock("@/lib/actions/network/set-network-action", () => ({
@@ -43,8 +50,9 @@ describe("PreprodStrip", () => {
     expect(strip).toHaveClass(
       "bg-foreground",
       "text-background",
-      "h-[var(--app-strip-height,2.5rem)]",
+      "h-[var(--app-strip-height)]",
     );
+    expect(strip.style.getPropertyValue("--app-strip-height")).toBe("3rem");
     expect(strip.className).not.toContain("warning");
     const copy = strip.querySelector("p");
     expect(copy).toHaveClass("truncate");

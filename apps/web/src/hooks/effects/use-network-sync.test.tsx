@@ -1,5 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readNetworkChoice } from "@/lib/network/network-choice";
 import { serializedNetworkCookie } from "@/test-fixtures/network-cookie";
 import { useNetworkSync } from "./use-network-sync";
 
@@ -10,119 +11,137 @@ function clearNetworkCookie() {
   document.cookie = "sokosumi_network=; path=/; max-age=0";
 }
 
+function visibility(state: "visible" | "hidden") {
+  Object.defineProperty(document, "visibilityState", {
+    value: state,
+    configurable: true,
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+function returnEvents() {
+  window.dispatchEvent(new Event("focus"));
+  window.dispatchEvent(new Event("pageshow"));
+  window.dispatchEvent(new Event("popstate"));
+  visibility("visible");
+}
+
 describe("useNetworkSync", () => {
   const reloadMock = vi.fn();
 
   beforeEach(() => {
     reloadMock.mockReset();
     clearNetworkCookie();
-    sessionStorage.clear();
-    vi.stubGlobal("location", {
-      ...window.location,
-      reload: reloadMock,
-    });
+    visibility("visible");
+    vi.stubGlobal("location", { ...window.location, reload: reloadMock });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("does nothing on Mainnet with no cookie on mount or across sync events", () => {
+  it("keeps an unchanged Mainnet choice without requests, writes or storage access", () => {
+    const fetch = vi.fn();
+    const storage = vi.fn(() => {
+      throw new Error("storage is outside Network synchronization");
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(storage);
+    vi.spyOn(window, "localStorage", "get").mockImplementation(storage);
+    const cookieWrite = vi.spyOn(document, "cookie", "set");
     renderHook(() => useNetworkSync(null));
-
-    window.dispatchEvent(new Event("focus"));
-    window.dispatchEvent(new Event("pageshow"));
-    window.dispatchEvent(new Event("popstate"));
-    Object.defineProperty(document, "visibilityState", {
-      value: "visible",
-      configurable: true,
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-
+    returnEvents();
     expect(reloadMock).not.toHaveBeenCalled();
-    expect(document.cookie).not.toContain("sokosumi_network=");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(cookieWrite).not.toHaveBeenCalled();
+    expect(storage).not.toHaveBeenCalled();
   });
 
-  it("does nothing on Preprod while the cookie still names the hydrated Workspace", () => {
-    document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
-    renderHook(() => useNetworkSync(WORKSPACE_A));
-
-    window.dispatchEvent(new Event("focus"));
-    window.dispatchEvent(new Event("pageshow"));
-    window.dispatchEvent(new Event("popstate"));
-
+  it.each([
+    "",
+    "sokosumi_network=",
+    "sokosumi_network=%",
+    "sokosumi_network=unknown",
+    `sokosumi_network=preprod:${WORKSPACE_A}`,
+    serializedNetworkCookie(WORKSPACE_A),
+    `sokosumi_network=${encodeURIComponent(encodeURIComponent(`preprod:${WORKSPACE_A}`))}`,
+    serializedNetworkCookie(WORKSPACE_B),
+  ])("agrees with the choice the server received from %j", (header) => {
+    if (header) document.cookie = `${header}; path=/`;
+    const received = readNetworkChoice(header)?.workspaceId ?? null;
+    renderHook(() => useNetworkSync(received));
+    returnEvents();
     expect(reloadMock).not.toHaveBeenCalled();
   });
 
-  it("reloads once on mount when the cookie already disagrees before hydration", () => {
-    renderHook(() => useNetworkSync(WORKSPACE_A));
-
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-    window.dispatchEvent(new Event("focus"));
-    window.dispatchEvent(new Event("pageshow"));
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("prevents a reload loop across remounts when a mismatch persists, and clears once agreed", () => {
+  it("compares the received choice on mount and agrees on the next document", () => {
     const first = renderHook(() => useNetworkSync(WORKSPACE_A));
-    expect(reloadMock).toHaveBeenCalledTimes(1);
+    expect(reloadMock).toHaveBeenCalled();
+    reloadMock.mockClear();
+    returnEvents();
+    expect(reloadMock).not.toHaveBeenCalled();
     first.unmount();
-
-    // Simulated reload where server still renders WORKSPACE_A while cookie is cleared.
-    const second = renderHook(() => useNetworkSync(WORKSPACE_A));
-    window.dispatchEvent(new Event("focus"));
-    window.dispatchEvent(new Event("pageshow"));
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-    second.unmount();
-
-    // Once hydrated state agrees with the cookie, the guard clears for future switches.
-    const agreed = renderHook(() => useNetworkSync(null));
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-    agreed.unmount();
-
-    renderHook(() => useNetworkSync(WORKSPACE_A));
-    expect(reloadMock).toHaveBeenCalledTimes(2);
+    renderHook(() =>
+      useNetworkSync(readNetworkChoice(document.cookie)?.workspaceId ?? null),
+    );
+    returnEvents();
+    expect(reloadMock).not.toHaveBeenCalled();
   });
 
-  it("reloads on pageshow (Back) when the cookie clears after mount", () => {
+  it.each(["focus", "pageshow", "popstate", "visibilitychange"])(
+    "compares the received choice on %s",
+    (event) => {
+      document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
+      renderHook(() => useNetworkSync(WORKSPACE_A));
+      expect(reloadMock).not.toHaveBeenCalled();
+      clearNetworkCookie();
+      if (event === "visibilitychange") {
+        visibility("hidden");
+        expect(reloadMock).not.toHaveBeenCalled();
+        visibility("visible");
+      } else window.dispatchEvent(new Event(event));
+      expect(reloadMock).toHaveBeenCalled();
+    },
+  );
+
+  it.each(["visibility", "blur"])(
+    "retries after Stay on a later %s departure and return",
+    (departure) => {
+      document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
+      renderHook(() => useNetworkSync(WORKSPACE_A));
+      reloadMock.mockImplementation(() => {
+        // Closing the native prompt may focus the surviving document.
+        window.dispatchEvent(new Event("focus"));
+      });
+      clearNetworkCookie();
+      window.dispatchEvent(new Event("focus"));
+      expect(reloadMock).toHaveBeenCalled();
+      reloadMock.mockClear();
+      returnEvents();
+      expect(reloadMock).not.toHaveBeenCalled();
+      if (departure === "visibility") visibility("hidden");
+      else window.dispatchEvent(new Event("blur"));
+      returnEvents();
+      expect(reloadMock).toHaveBeenCalled();
+      reloadMock.mockClear();
+      returnEvents();
+      expect(reloadMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("retries a new cookie choice after Stay in the same document", () => {
     document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
     renderHook(() => useNetworkSync(WORKSPACE_A));
-    expect(reloadMock).not.toHaveBeenCalled();
-
     clearNetworkCookie();
-    window.dispatchEvent(new Event("pageshow"));
-
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("reloads on focus when the cookie changes to another Workspace after mount", () => {
-    document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
-    renderHook(() => useNetworkSync(WORKSPACE_A));
-    expect(reloadMock).not.toHaveBeenCalled();
-
+    returnEvents();
+    expect(reloadMock).toHaveBeenCalled();
+    reloadMock.mockClear();
     document.cookie = `${serializedNetworkCookie(WORKSPACE_B)}; path=/`;
-    window.dispatchEvent(new Event("focus"));
-
-    expect(reloadMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("reloads on visibilitychange only when visible", () => {
-    document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
-    renderHook(() => useNetworkSync(WORKSPACE_A));
-
-    clearNetworkCookie();
-    Object.defineProperty(document, "visibilityState", {
-      value: "hidden",
-      configurable: true,
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnEvents();
+    expect(reloadMock).toHaveBeenCalled();
+    reloadMock.mockClear();
+    returnEvents();
     expect(reloadMock).not.toHaveBeenCalled();
-
-    Object.defineProperty(document, "visibilityState", {
-      value: "visible",
-      configurable: true,
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-    expect(reloadMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -23,11 +23,13 @@ export function PreprodStatusGate({
   const tStrip = useTranslations("App.Network.Strip");
   const [isPending, startTransition] = useTransition();
   const isStale = status === "stale";
-  const failed = useStalePreprodReset(isStale ? t("unavailable") : null);
+  const { failed, retry } = useStalePreprodReset(
+    isStale ? t("unavailable") : null,
+  );
 
   const switchMainnet = () =>
     startTransition(() =>
-      runNetworkSwitch(MAINNET, tStrip("switchError"), isStale),
+      isStale ? retry() : runNetworkSwitch(MAINNET, tStrip("switchError")),
     );
 
   return (

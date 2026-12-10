@@ -1,59 +1,56 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { setNetworkAction } from "@/lib/actions/network/set-network-action";
 import { MAINNET, readNetworkChoice } from "@/lib/network/network-choice";
 
-const RELOAD_GUARD_KEY = "sokosumi:network-sync-reload";
-
-function syncReloadGuard(next?: string | null): string | null {
-  try {
-    if (next === undefined) return sessionStorage.getItem(RELOAD_GUARD_KEY);
-    if (next === null) sessionStorage.removeItem(RELOAD_GUARD_KEY);
-    else sessionStorage.setItem(RELOAD_GUARD_KEY, next);
-  } catch {}
-  return null;
-}
-
-// Synchronizes the rendered Network with browser document.cookie on mount, focus, visibility, and Back/Forward navigation.
-export function useNetworkSync(hydratedWorkspaceId: string | null): void {
-  const reloadingRef = useRef(false);
-  const sync = useEffectEvent((expectedId = hydratedWorkspaceId) => {
-    if (reloadingRef.current || typeof document === "undefined") return;
+// Synchronizes the rendered Network document with the cookie choice received by the server on mount, focus, visibility, and Back/Forward navigation.
+export function useNetworkSync(receivedWorkspaceId: string | null): void {
+  const attemptedChoice = useRef<string | null | undefined>(undefined);
+  const sync = useEffectEvent((expectedId = receivedWorkspaceId) => {
     const cookieId = readNetworkChoice(document.cookie)?.workspaceId ?? null;
     if (cookieId === expectedId) {
-      if (syncReloadGuard() !== null) syncReloadGuard(null);
+      attemptedChoice.current = undefined;
       return;
     }
-    const mismatchKey = `${expectedId ?? ""}->${cookieId ?? ""}`;
-    if (syncReloadGuard() === mismatchKey) return;
-    reloadingRef.current = true;
-    syncReloadGuard(mismatchKey);
+    if (attemptedChoice.current === cookieId) return;
+    attemptedChoice.current = cookieId;
     window.location.reload();
+    // A surviving document retries after the next tab departure, not prompt focus.
+    attemptedChoice.current = cookieId;
   });
 
   useEffect(() => {
-    sync(hydratedWorkspaceId);
-  }, [hydratedWorkspaceId]);
+    sync(receivedWorkspaceId);
+  }, [receivedWorkspaceId]);
 
+  useEventListener("window", "blur", () => {
+    attemptedChoice.current = undefined;
+  });
   useEventListener("window", "focus", () => sync());
   useEventListener("window", "pageshow", () => sync());
   useEventListener("window", "popstate", () => sync());
   useEventListener("document", "visibilitychange", () => {
     if (document.visibilityState === "visible") sync();
+    else attemptedChoice.current = undefined;
   });
 }
 
 // Synchronizes a stale browser Preprod cookie with the server action reset on mount.
-export function useStalePreprodReset(noticeMessage: string | null): boolean {
+export function useStalePreprodReset(noticeMessage: string | null) {
   const startedRef = useRef(false);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    if (!noticeMessage || startedRef.current) return;
-    startedRef.current = true;
+  const retry = useCallback(async () => {
+    if (!noticeMessage) return;
     const returnTo = `${window.location.pathname}${window.location.search}`;
     const finish = (ok: boolean) => {
       if (ok && readNetworkChoice(document.cookie) === null)
@@ -61,7 +58,7 @@ export function useStalePreprodReset(noticeMessage: string | null): boolean {
       else setFailed(true);
     };
     const opts = { network: MAINNET, returnTo, preserveDetail: true };
-    void setNetworkAction(opts).then(
+    await setNetworkAction(opts).then(
       (res) => finish(!res || res.ok),
       (err: unknown) =>
         finish(
@@ -72,5 +69,11 @@ export function useStalePreprodReset(noticeMessage: string | null): boolean {
     );
   }, [noticeMessage]);
 
-  return failed;
+  useEffect(() => {
+    if (!noticeMessage || startedRef.current) return;
+    startedRef.current = true;
+    void retry();
+  }, [noticeMessage, retry]);
+
+  return { failed, retry };
 }

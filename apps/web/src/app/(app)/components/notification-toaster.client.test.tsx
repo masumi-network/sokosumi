@@ -12,7 +12,12 @@ vi.mock("next-themes", () => ({
 
 import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { NOTIFICATION_TOASTER_ID } from "@/lib/constants/notification-toaster";
+import { APP_PREPROD_STRIP_STYLE } from "./app-shell-safe-area";
 import { NotificationToaster } from "./notification-toaster.client";
+
+vi.mock("./app-shell-safe-area", () => ({
+  APP_PREPROD_STRIP_STYLE: { "--app-strip-height": "3rem" },
+}));
 
 describe("NotificationToaster", () => {
   afterEach(() => {
@@ -67,7 +72,11 @@ describe("NotificationToaster", () => {
       expect(list?.style.getPropertyValue("--offset-top")).toBe(
         "calc(76px + var(--app-strip-height, 0px))",
       );
-      expect(list?.style.getPropertyValue("--app-strip-height")).toBe("2.5rem");
+      expect(list?.style.getPropertyValue("--app-strip-height")).toBe(
+        APP_PREPROD_STRIP_STYLE[
+          "--app-strip-height" as keyof typeof APP_PREPROD_STRIP_STYLE
+        ],
+      );
     });
   });
 });

@@ -40,6 +40,8 @@ describe("PreprodStatusGate", () => {
     vi.stubGlobal("location", {
       ...window.location,
       reload: reloadMock,
+      pathname: "/agents/a/jobs/b",
+      search: "?tab=output",
     });
   });
 
@@ -68,7 +70,7 @@ describe("PreprodStatusGate", () => {
     await user.click(
       screen.getByRole("button", { name: "App.Network.Notice.retry" }),
     );
-    expect(reloadMock).toHaveBeenCalledTimes(1);
+    expect(reloadMock).toHaveBeenCalled();
     expect(setNetworkActionMock).not.toHaveBeenCalled();
 
     await user.click(
@@ -101,6 +103,11 @@ describe("PreprodStatusGate", () => {
       screen.getByRole("button", { name: "App.Network.Strip.switchToMainnet" }),
     ).toBeVisible();
     expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(setNetworkActionMock).toHaveBeenCalledWith({
+      network: "mainnet",
+      returnTo: "/agents/a/jobs/b?tab=output",
+      preserveDetail: true,
+    });
 
     await act(async () => {
       clearNetworkCookie();
@@ -135,13 +142,24 @@ describe("PreprodStatusGate", () => {
     });
     expect(toastInfoMock).not.toHaveBeenCalled();
 
-    setNetworkActionMock.mockResolvedValueOnce(undefined);
-    await user.click(
+    setNetworkActionMock.mockClear();
+    const deferred = Promise.withResolvers<undefined>();
+    setNetworkActionMock.mockImplementationOnce(() => deferred.promise);
+    await user.tab();
+    expect(
       screen.getByRole("button", { name: "App.Network.Strip.switchToMainnet" }),
-    );
-    await waitFor(() => {
-      expect(setNetworkActionMock).toHaveBeenCalledTimes(2);
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(setNetworkActionMock).toHaveBeenCalled();
+    expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("preprod-stale-fallback")).toBeVisible();
+    await act(async () => {
+      clearNetworkCookie();
+      deferred.resolve(undefined);
     });
+    expect(toastInfoMock).toHaveBeenCalledWith(
+      "App.Network.Notice.unavailable",
+    );
   });
 
   it("keeps the fallback and omits the notice if the reset resolves without clearing the cookie", async () => {

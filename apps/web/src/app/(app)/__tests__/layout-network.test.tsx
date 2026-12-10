@@ -128,9 +128,11 @@ describe("AppLayout server-rendered Preprod strip", () => {
       strip.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    const content = container.querySelector("[data-app-content]");
+    const content = container.querySelector<HTMLElement>("[data-app-content]");
     const main = container.querySelector("[data-app-main]");
-    expect(content?.className).toContain("[--app-strip-height:2.5rem]");
+    expect(content?.style.getPropertyValue("--app-strip-height")).toBe(
+      "2.5rem",
+    );
     expect(content?.className).toContain(
       "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );
@@ -168,7 +170,7 @@ describe("AppLayout server-rendered Preprod strip", () => {
     );
 
     expect(screen.queryByTestId("preprod-strip")).not.toBeInTheDocument();
-    const content = container.querySelector("[data-app-content]");
+    const content = container.querySelector<HTMLElement>("[data-app-content]");
     const main = container.querySelector("[data-app-main]");
     expect(content?.className).not.toContain("--app-strip-height:2.5rem");
     expect(content?.className).toContain(

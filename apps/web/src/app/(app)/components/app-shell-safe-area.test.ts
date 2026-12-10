@@ -6,7 +6,7 @@ import {
   APP_HEADER_SAFE_AREA_UNDERLAY_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
   APP_MAIN_MOBILE_SCROLL_MT_CLASS,
-  APP_PREPROD_STRIP_HEIGHT_CLASS,
+  APP_PREPROD_STRIP_STYLE,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS,
@@ -64,7 +64,7 @@ describe("app-shell-safe-area", () => {
   });
 
   it("exposes a single Preprod strip height custom property and desktop clearance", () => {
-    expect(APP_PREPROD_STRIP_HEIGHT_CLASS).toBe("[--app-strip-height:2.5rem]");
+    expect(APP_PREPROD_STRIP_STYLE).toEqual({ "--app-strip-height": "2.5rem" });
     expect(APP_CONTENT_MD_PT_CLASS).toBe(
       "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );

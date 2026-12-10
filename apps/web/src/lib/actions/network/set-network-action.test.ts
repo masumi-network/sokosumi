@@ -235,6 +235,16 @@ describe("setNetworkAction", () => {
     ).toBe("/history");
   });
 
+  it("uses the Preprod catalog target even with preserveDetail", async () => {
+    readsWorkspaces(workspace({}));
+    const { redirectedTo } = await run({
+      network: "preprod",
+      returnTo: "/agents/a/jobs/b?tab=output",
+      preserveDetail: true,
+    });
+    expect(redirectedTo).toBe("/agents");
+  });
+
   it("preserves Mainnet detail paths with query on a stale reset, while still sanitizing foreign targets", async () => {
     expect(
       (

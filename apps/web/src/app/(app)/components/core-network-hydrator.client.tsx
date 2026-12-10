@@ -18,7 +18,11 @@ export function CoreNetworkHydrator({ workspaceId }: CoreNetworkHydratorProps) {
 }
 
 /** Mounted only when Preprod is active or permitted in the active Workspace. */
-export function NetworkSync({ workspaceId }: { workspaceId: string | null }) {
-  useNetworkSync(workspaceId);
+export function NetworkSync({
+  receivedWorkspaceId,
+}: {
+  receivedWorkspaceId: string | null;
+}) {
+  useNetworkSync(receivedWorkspaceId);
   return null;
 }
