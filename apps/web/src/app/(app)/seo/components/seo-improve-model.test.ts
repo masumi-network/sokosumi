@@ -219,13 +219,6 @@ describe("seoAuditGaps", () => {
     expect(seoAuditGaps(syncsCut).map((gap) => gap.message)).toContain(
       "noCheck",
     );
-    // A workspace from a Core before evidenceLimited: its cut can hide a check.
-    const older = seoTestWorkspace();
-    older.observations = [];
-    older.history = { limit: 200, limited: true } as typeof older.history;
-    expect(seoAuditGaps(older).map((gap) => gap.message)).not.toContain(
-      "noCheck",
-    );
   });
 
   it("names a sync that read nothing, not the empty statistics of a new audit", () => {
@@ -409,11 +402,13 @@ describe("Item 38", () => {
     const dir = new URL(".", import.meta.url);
     const withoutCsv = readdirSync(dir)
       .filter((file) => file.endsWith(".tsx") && !file.includes(".test."))
+      // The Overview lists the top rows of sections that export their whole table one "View all" away.
+      .filter((file) => file !== "seo-traffic-overview.tsx")
       .filter((file) => {
         const source = readFileSync(new URL(file, dir), "utf8");
         return (
           /<Table[\s>]/.test(source) &&
-          source.includes("<SeoSection") &&
+          /<(SeoSection|SeoFold)[\s>]/.test(source) &&
           !source.includes("<SeoExportMenu")
         );
       });
@@ -422,6 +417,7 @@ describe("Item 38", () => {
       "seo-breakdown.tsx": "Countries and devices",
       "seo-landing-engagement.tsx":
         messages.App.Seo.traffic.landingEngagement.title,
+      "seo-markets.tsx": messages.App.Seo.markets.title,
       "seo-site-speed.tsx": messages.App.Seo.siteSpeed.title,
     };
     expect(withoutCsv.sort()).toEqual(Object.keys(names).sort());

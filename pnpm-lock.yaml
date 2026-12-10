@@ -958,9 +958,6 @@ importers:
       '@sokosumi/net':
         specifier: workspace:*
         version: link:../net
-      '@sokosumi/utils':
-        specifier: workspace:*
-        version: link:../utils
     devDependencies:
       '@ai-sdk/provider-utils':
         specifier: 5.0.85

@@ -82,7 +82,7 @@ export interface CmoMcpClientOptions {
 }
 
 /**
- * Stateless Streamable HTTP MCP client for `https://mcp.cmo.xyz`.
+ * Stateless Streamable HTTP MCP client for `https://api.sokosumi.com/mcp/cmo`.
  * Supports both JSON and SSE responses (`notifications/progress` from `cuso_wait`).
  */
 export class CmoMcpClient {

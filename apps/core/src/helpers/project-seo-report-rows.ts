@@ -1,12 +1,12 @@
 import { z } from "@hono/zod-openapi";
 import {
-  seoDeviceSchema,
   seoEditorialKeywordSchema,
   seoIdeaRankSchema,
-  seoSeveritySchema,
   seoUrlSchema,
 } from "@/schemas/project-seo.schema";
 import { seoBodyDraftSchema } from "@/schemas/project-seo-action.schema";
+import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import { difficulty, storedEstimate } from "./project-seo-report-keywords";
 
 /** The stored rows of an SEO report: findings, keywords, competitors and actions. */
@@ -45,6 +45,10 @@ export const competitor = source.extend({
   backlinks: nullableNumber,
   referringDomains: nullableNumber,
   rank: nullableNumber.optional(),
+  keywords: z
+    .array(z.object({ keyword: text, position: nullableNumber }))
+    .max(30)
+    .optional(),
   source: text.optional(),
 });
 export const action = z.object({

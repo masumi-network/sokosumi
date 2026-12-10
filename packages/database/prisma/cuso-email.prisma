@@ -21,11 +21,15 @@ enum CusoEmailAuthVerdict {
 }
 
 enum CusoEmailMessageStatus {
-  /// Inbound, stored and not yet handled.
+  /// Inbound, stored before any check and not yet handled. The retry job picks these up.
   RECEIVED
+  /// Inbound, held while the sender says which business; posted once they do.
+  AWAITING_CHOICE
   /// Inbound, posted to the room as the sender's member message.
   POSTED
-  /// Inbound, handled without a turn (loop guard, failed check, refusal). See reason.
+  /// Inbound, answered with a fixed reply and no turn (unknown sender, failed DKIM). See reason.
+  REFUSED
+  /// Inbound, ignored without a reply (loop guard, bulk mail, daily reply cap). See reason.
   DROPPED
   /// Outbound, accepted by Resend. A refused send writes no row; its
   /// SokoBotDelivery keeps the attempts.
@@ -61,11 +65,13 @@ model CusoEmailThread {
   @@map("cuso_email_thread")
 }
 
-/// One email in an Email thread, in either direction. Keeps the Message-ID
-/// chain for In-Reply-To/References and makes a repeated webhook a no-op.
+/// One email to or from Cuso. Keeps the Message-ID chain for
+/// In-Reply-To/References and makes a repeated webhook a no-op.
 model CusoEmailMessage {
   id              String                 @id @default(uuid(7)) @db.Uuid
-  threadId        String                 @db.Uuid
+  /// Null until the sender is verified and the thread is known; stays null for
+  /// mail that never reaches a thread (unknown sender, dropped before routing).
+  threadId        String?                @db.Uuid
   direction       CusoEmailDirection
   /// Resend's id: the received email (IN) or the sent email (OUT).
   providerEmailId String                 @unique
@@ -81,16 +87,17 @@ model CusoEmailMessage {
   /// IN only.
   authVerdict     CusoEmailAuthVerdict?
   status          CusoEmailMessageStatus
-  /// Why it was DROPPED.
+  /// Why it was REFUSED or DROPPED.
   reason          String?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
 
-  thread      CusoEmailThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread      CusoEmailThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
   chatMessage ChatRoomMessage? @relation("CusoEmailMessageChat", fields: [chatMessageId], references: [id], onDelete: SetNull)
 
   @@index([threadId, createdAt])
   @@index([messageIdHeader])
   @@index([chatMessageId])
+  @@index([status, createdAt])
   @@map("cuso_email_message")
 }

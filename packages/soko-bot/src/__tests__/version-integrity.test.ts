@@ -131,6 +131,7 @@ describe("version integrity", () => {
       "v40",
       "v41",
       "v42",
+      "v43",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",
@@ -198,6 +199,40 @@ describe("version integrity", () => {
     expect(
       versionIntegrityProblems(
         { ...cmoV25, strongPostWriter: true },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps postWriterModel off on frozen versions before cmo-v32 and enforces CMO + provider/model format", () => {
+    expect(
+      VERSIONS.filter((version) => version.postWriterModel !== undefined).map(
+        (version) => [version.id, version.postWriterModel],
+      ),
+    ).toEqual([
+      ["cmo-v32", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v33", "deepseek/deepseek-v4.1-flash"],
+    ]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, postWriterModel: "deepseek/deepseek-v4.1-flash" },
+        everyTurn(v36),
+      ),
+    ).toContain("postWriterModel is only supported on CMO versions");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, postWriterModel: "invalid-model-id" },
+        everyTurn(cmoV25),
+      ),
+    ).toContain("postWriterModel must be a non-empty provider/model id");
+
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, postWriterModel: "deepseek/deepseek-v4.1-flash" },
         everyTurn(cmoV25),
       ),
     ).toEqual([]);

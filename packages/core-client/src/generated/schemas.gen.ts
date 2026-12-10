@@ -6981,6 +6981,26 @@ export const SokoBotSchema = {
         proactiveDailyLimit: {
             type: 'integer'
         },
+        meetingPrep: {
+            type: 'object',
+            properties: {
+                inBrief: {
+                    type: 'boolean'
+                },
+                guestResearch: {
+                    type: 'boolean'
+                },
+                researchCredits: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'inBrief',
+                'guestResearch',
+                'researchCredits'
+            ],
+            description: 'Meeting prep in the morning brief, and the guest research budget per brief in credits.'
+        },
         createdAt: {
             type: 'string',
             format: 'date-time',
@@ -16647,7 +16667,7 @@ export const CreateChatRoomMessageRequestSchema = {
         content: {
             type: 'string',
             maxLength: 10000,
-            description: 'Message body. May be empty only when `quote` is set: a quote can be the whole message.',
+            description: 'Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images. May be empty only when `quote` is set: a quote can be the whole message.',
             example: '@coworker:elena Can you summarize this launch risk?'
         },
         mentionedCoworkerIds: {
@@ -16741,6 +16761,7 @@ export const UpdateChatRoomMessageRequestSchema = {
             type: 'string',
             minLength: 1,
             maxLength: 10000,
+            description: 'Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images.',
             example: 'Fixed typo in the launch summary'
         }
     },
@@ -16821,10 +16842,16 @@ export const ChatRoomFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -21537,10 +21564,16 @@ export const DriveFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -29916,10 +29949,16 @@ export const UserFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -31453,10 +31492,16 @@ export const OrganizationLogoUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -54093,6 +54138,12 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoCompetitor'
             }
         },
+        productCompetitors: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSeoProductCompetitor'
+            }
+        },
         findings: {
             type: 'array',
             items: {
@@ -54151,6 +54202,13 @@ export const ProjectSeoWorkspaceSchema = {
             items: {
                 type: 'string'
             }
+        },
+        brandTermsSource: {
+            type: 'string',
+            enum: [
+                'saved',
+                'detected'
+            ]
         },
         landingPages: {
             anyOf: [
@@ -57073,7 +57131,7 @@ export const SeoAuditPlanSchema = {
         strategy: {
             type: 'string',
             minLength: 1,
-            maxLength: 500
+            maxLength: 750
         },
         thesis: {
             type: 'string',
@@ -58423,6 +58481,39 @@ export const ProjectSeoCompetitorSchema = {
                 'string',
                 'null'
             ]
+        },
+        keywords: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    keyword: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    position: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'keyword',
+                    'position'
+                ]
+            },
+            maxItems: 50
+        },
+        scopePageUrls: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 4096,
+                format: 'uri'
+            },
+            maxItems: 10
         }
     },
     required: [
@@ -58439,6 +58530,103 @@ export const ProjectSeoCompetitorSchema = {
         'version',
         'canConfirm',
         'exclusionReason'
+    ]
+} as const;
+
+export const ProjectSeoProductCompetitorSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            minLength: 1
+        },
+        name: {
+            type: 'string'
+        },
+        host: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        websiteUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        pricingUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'audit',
+                'project',
+                'both'
+            ]
+        },
+        priceModel: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'free',
+                'freemium',
+                'subscription',
+                'one-time',
+                'unknown',
+                null
+            ]
+        },
+        priceQuote: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        estimatedMonthlyVisits: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        keywordCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        trackedCompetitorId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        auditStatus: {
+            type: 'string',
+            enum: [
+                'product',
+                'not_product',
+                'unchecked'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'host',
+        'websiteUrl',
+        'pricingUrl',
+        'source',
+        'auditStatus'
     ]
 } as const;
 
@@ -60217,6 +60405,114 @@ export const ProjectSeoStrategySchema = {
                 'unavailable'
             ]
         },
+        business: {
+            type: 'object',
+            properties: {
+                site: {
+                    type: 'object',
+                    properties: {
+                        model: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'freemium',
+                                'subscription',
+                                'one-time',
+                                'unknown'
+                            ]
+                        },
+                        quote: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 300
+                        }
+                    },
+                    required: [
+                        'model',
+                        'quote'
+                    ]
+                },
+                competitors: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            host: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 255
+                            },
+                            product: {
+                                type: 'boolean'
+                            },
+                            name: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 80
+                            },
+                            model: {
+                                type: 'string',
+                                enum: [
+                                    'free',
+                                    'freemium',
+                                    'subscription',
+                                    'one-time',
+                                    'unknown'
+                                ]
+                            },
+                            quote: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 300
+                            },
+                            url: {
+                                type: 'string',
+                                maxLength: 2048
+                            },
+                            pricingUrl: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            source: {
+                                type: 'string',
+                                enum: [
+                                    'owner',
+                                    'discovered'
+                                ]
+                            }
+                        },
+                        required: [
+                            'host',
+                            'product',
+                            'model',
+                            'quote'
+                        ]
+                    },
+                    maxItems: 30
+                },
+                conflict: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 400
+                }
+            },
+            required: [
+                'site',
+                'competitors',
+                'conflict'
+            ]
+        },
         verdict: {
             type: 'string',
             maxLength: 100
@@ -61979,6 +62275,23 @@ export const ProjectSeoRunDiffSchema = {
             type: 'integer',
             minimum: 0
         },
+        actions: {
+            type: 'object',
+            properties: {
+                newCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                solvedCount: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'newCount',
+                'solvedCount'
+            ]
+        },
         notCheckedAgain: {
             type: 'integer',
             minimum: 0
@@ -63159,6 +63472,11 @@ export const RequestProjectSeoAnalysisRequestSchema = {
             enum: [
                 true
             ]
+        },
+        analyticsPropertyId: {
+            type: 'string',
+            pattern: '^properties\\/[1-9]\\d{0,19}$',
+            description: 'The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.'
         },
         publicSitemapUrl: {
             type: 'string',
@@ -78828,6 +79146,26 @@ export const SokoBotStateSchema = {
                 proactiveDailyLimit: {
                     type: 'integer'
                 },
+                meetingPrep: {
+                    type: 'object',
+                    properties: {
+                        inBrief: {
+                            type: 'boolean'
+                        },
+                        guestResearch: {
+                            type: 'boolean'
+                        },
+                        researchCredits: {
+                            type: 'integer'
+                        }
+                    },
+                    required: [
+                        'inBrief',
+                        'guestResearch',
+                        'researchCredits'
+                    ],
+                    description: 'Meeting prep in the morning brief, and the guest research budget per brief in credits.'
+                },
                 createdAt: {
                     type: 'string',
                     format: 'date-time',
@@ -79733,6 +80071,34 @@ export const UpdateSokoBotProactiveRequestSchema = {
         },
         mailAutoRead: {
             type: 'boolean'
+        },
+        meetingPrepInBrief: {
+            type: 'boolean'
+        },
+        meetingGuestResearch: {
+            type: 'boolean'
+        },
+        meetingResearchCredits: {
+            anyOf: [
+                {
+                    type: 'number',
+                    enum: [
+                        20
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        50
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        100
+                    ]
+                }
+            ]
         }
     },
     additionalProperties: false
@@ -82988,6 +83354,11 @@ export const CreateTaskScheduleRunRequestSchema = {
             enum: [
                 true
             ]
+        },
+        analyticsPropertyId: {
+            type: 'string',
+            pattern: '^properties\\/[1-9]\\d{0,19}$',
+            description: 'The GA4 property this full-audit Run may also read. Optional: the Run never waits for Google Analytics.'
         }
     },
     required: [
@@ -84515,6 +84886,555 @@ export const SeoTaskSearchAnalyticsQuerySchema = {
     additionalProperties: false
 } as const;
 
+export const SeoTaskGoogleAnalyticsStatusSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string',
+            enum: [
+                'google-analytics'
+            ]
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'NOT_CONNECTED',
+                'PENDING',
+                'CONNECTED',
+                'UNAVAILABLE'
+            ]
+        },
+        reason: {
+            type: 'string',
+            enum: [
+                'not_connected',
+                'reconnect',
+                'property',
+                'unavailable'
+            ]
+        },
+        authenticationUrl: {
+            type: 'string'
+        },
+        expiresAt: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        propertyId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The GA4 property frozen when the audit was approved. Null unless the status is CONNECTED. A read names exactly this property.'
+        },
+        includePropertyTotals: {
+            type: 'boolean',
+            description: 'True when the owner approved reports beyond the audit\'s pages. False means every report filters on an audit page path and names no other page dimension.'
+        }
+    },
+    required: [
+        'provider',
+        'status',
+        'authenticationUrl',
+        'expiresAt',
+        'propertyId',
+        'includePropertyTotals'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskGoogleAnalyticsReplySchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'integer',
+            minimum: 200,
+            maximum: 599
+        },
+        body: {
+            type: 'object',
+            additionalProperties: {},
+            description: 'GA4\'s native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata'
+        }
+    },
+    required: [
+        'status',
+        'body'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskGoogleAnalyticsReadSchema = {
+    type: 'object',
+    properties: {
+        operation: {
+            type: 'string',
+            enum: [
+                'runReport'
+            ]
+        },
+        propertyId: {
+            type: 'string',
+            pattern: '^properties\\/[1-9]\\d{0,19}$'
+        },
+        report: {
+            $ref: '#/components/schemas/SeoTaskGoogleAnalyticsReport'
+        },
+        expectedOwnerId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128
+        },
+        expectedOrganizationId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 128
+        }
+    },
+    required: [
+        'operation',
+        'propertyId',
+        'report',
+        'expectedOwnerId',
+        'expectedOrganizationId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskGoogleAnalyticsReportSchema = {
+    type: 'object',
+    properties: {
+        dateRanges: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    startDate: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    endDate: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    }
+                },
+                required: [
+                    'startDate',
+                    'endDate'
+                ],
+                additionalProperties: false
+            },
+            minItems: 1,
+            maxItems: 2
+        },
+        dimensions: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    name: {
+                        type: 'string',
+                        enum: [
+                            'date',
+                            'yearMonth',
+                            'landingPage',
+                            'landingPagePlusQueryString',
+                            'pagePath',
+                            'sessionDefaultChannelGroup',
+                            'sessionSourceMedium',
+                            'deviceCategory',
+                            'country'
+                        ]
+                    }
+                },
+                required: [
+                    'name'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 3
+        },
+        metrics: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    name: {
+                        type: 'string',
+                        enum: [
+                            'sessions',
+                            'engagedSessions',
+                            'engagementRate',
+                            'averageSessionDuration',
+                            'bounceRate',
+                            'totalUsers',
+                            'newUsers',
+                            'screenPageViews',
+                            'keyEvents',
+                            'sessionKeyEventRate',
+                            'eventCount'
+                        ]
+                    }
+                },
+                required: [
+                    'name'
+                ],
+                additionalProperties: false
+            },
+            minItems: 1,
+            maxItems: 8
+        },
+        dimensionFilter: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        andGroup: {
+                            type: 'object',
+                            properties: {
+                                expressions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            filter: {
+                                                anyOf: [
+                                                    {
+                                                        type: 'object',
+                                                        properties: {
+                                                            fieldName: {
+                                                                type: 'string',
+                                                                enum: [
+                                                                    'date',
+                                                                    'yearMonth',
+                                                                    'landingPage',
+                                                                    'landingPagePlusQueryString',
+                                                                    'pagePath',
+                                                                    'sessionDefaultChannelGroup',
+                                                                    'sessionSourceMedium',
+                                                                    'deviceCategory',
+                                                                    'country'
+                                                                ]
+                                                            },
+                                                            stringFilter: {
+                                                                type: 'object',
+                                                                properties: {
+                                                                    matchType: {
+                                                                        type: 'string',
+                                                                        enum: [
+                                                                            'EXACT',
+                                                                            'BEGINS_WITH',
+                                                                            'CONTAINS'
+                                                                        ]
+                                                                    },
+                                                                    value: {
+                                                                        type: 'string',
+                                                                        minLength: 1,
+                                                                        maxLength: 2048
+                                                                    },
+                                                                    caseSensitive: {
+                                                                        type: 'boolean'
+                                                                    }
+                                                                },
+                                                                required: [
+                                                                    'matchType',
+                                                                    'value'
+                                                                ],
+                                                                additionalProperties: false
+                                                            }
+                                                        },
+                                                        required: [
+                                                            'fieldName',
+                                                            'stringFilter'
+                                                        ],
+                                                        additionalProperties: false
+                                                    },
+                                                    {
+                                                        type: 'object',
+                                                        properties: {
+                                                            fieldName: {
+                                                                type: 'string',
+                                                                enum: [
+                                                                    'date',
+                                                                    'yearMonth',
+                                                                    'landingPage',
+                                                                    'landingPagePlusQueryString',
+                                                                    'pagePath',
+                                                                    'sessionDefaultChannelGroup',
+                                                                    'sessionSourceMedium',
+                                                                    'deviceCategory',
+                                                                    'country'
+                                                                ]
+                                                            },
+                                                            inListFilter: {
+                                                                type: 'object',
+                                                                properties: {
+                                                                    values: {
+                                                                        type: 'array',
+                                                                        items: {
+                                                                            type: 'string',
+                                                                            minLength: 1,
+                                                                            maxLength: 2048
+                                                                        },
+                                                                        minItems: 1,
+                                                                        maxItems: 50
+                                                                    },
+                                                                    caseSensitive: {
+                                                                        type: 'boolean'
+                                                                    }
+                                                                },
+                                                                required: [
+                                                                    'values'
+                                                                ],
+                                                                additionalProperties: false
+                                                            }
+                                                        },
+                                                        required: [
+                                                            'fieldName',
+                                                            'inListFilter'
+                                                        ],
+                                                        additionalProperties: false
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        required: [
+                                            'filter'
+                                        ],
+                                        additionalProperties: false
+                                    },
+                                    minItems: 1,
+                                    maxItems: 4
+                                }
+                            },
+                            required: [
+                                'expressions'
+                            ],
+                            additionalProperties: false
+                        }
+                    },
+                    required: [
+                        'andGroup'
+                    ],
+                    additionalProperties: false
+                },
+                {
+                    type: 'object',
+                    properties: {
+                        filter: {
+                            anyOf: [
+                                {
+                                    type: 'object',
+                                    properties: {
+                                        fieldName: {
+                                            type: 'string',
+                                            enum: [
+                                                'date',
+                                                'yearMonth',
+                                                'landingPage',
+                                                'landingPagePlusQueryString',
+                                                'pagePath',
+                                                'sessionDefaultChannelGroup',
+                                                'sessionSourceMedium',
+                                                'deviceCategory',
+                                                'country'
+                                            ]
+                                        },
+                                        stringFilter: {
+                                            type: 'object',
+                                            properties: {
+                                                matchType: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'EXACT',
+                                                        'BEGINS_WITH',
+                                                        'CONTAINS'
+                                                    ]
+                                                },
+                                                value: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2048
+                                                },
+                                                caseSensitive: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'matchType',
+                                                'value'
+                                            ],
+                                            additionalProperties: false
+                                        }
+                                    },
+                                    required: [
+                                        'fieldName',
+                                        'stringFilter'
+                                    ],
+                                    additionalProperties: false
+                                },
+                                {
+                                    type: 'object',
+                                    properties: {
+                                        fieldName: {
+                                            type: 'string',
+                                            enum: [
+                                                'date',
+                                                'yearMonth',
+                                                'landingPage',
+                                                'landingPagePlusQueryString',
+                                                'pagePath',
+                                                'sessionDefaultChannelGroup',
+                                                'sessionSourceMedium',
+                                                'deviceCategory',
+                                                'country'
+                                            ]
+                                        },
+                                        inListFilter: {
+                                            type: 'object',
+                                            properties: {
+                                                values: {
+                                                    type: 'array',
+                                                    items: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 2048
+                                                    },
+                                                    minItems: 1,
+                                                    maxItems: 50
+                                                },
+                                                caseSensitive: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'values'
+                                            ],
+                                            additionalProperties: false
+                                        }
+                                    },
+                                    required: [
+                                        'fieldName',
+                                        'inListFilter'
+                                    ],
+                                    additionalProperties: false
+                                }
+                            ]
+                        }
+                    },
+                    required: [
+                        'filter'
+                    ],
+                    additionalProperties: false
+                }
+            ]
+        },
+        orderBys: {
+            type: 'array',
+            items: {
+                anyOf: [
+                    {
+                        type: 'object',
+                        properties: {
+                            metric: {
+                                type: 'object',
+                                properties: {
+                                    metricName: {
+                                        type: 'string',
+                                        enum: [
+                                            'sessions',
+                                            'engagedSessions',
+                                            'engagementRate',
+                                            'averageSessionDuration',
+                                            'bounceRate',
+                                            'totalUsers',
+                                            'newUsers',
+                                            'screenPageViews',
+                                            'keyEvents',
+                                            'sessionKeyEventRate',
+                                            'eventCount'
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'metricName'
+                                ],
+                                additionalProperties: false
+                            },
+                            desc: {
+                                type: 'boolean'
+                            }
+                        },
+                        required: [
+                            'metric'
+                        ],
+                        additionalProperties: false
+                    },
+                    {
+                        type: 'object',
+                        properties: {
+                            dimension: {
+                                type: 'object',
+                                properties: {
+                                    dimensionName: {
+                                        type: 'string',
+                                        enum: [
+                                            'date',
+                                            'yearMonth',
+                                            'landingPage',
+                                            'landingPagePlusQueryString',
+                                            'pagePath',
+                                            'sessionDefaultChannelGroup',
+                                            'sessionSourceMedium',
+                                            'deviceCategory',
+                                            'country'
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'dimensionName'
+                                ],
+                                additionalProperties: false
+                            },
+                            desc: {
+                                type: 'boolean'
+                            }
+                        },
+                        required: [
+                            'dimension'
+                        ],
+                        additionalProperties: false
+                    }
+                ]
+            },
+            maxItems: 2
+        },
+        limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000
+        },
+        offset: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 10000
+        }
+    },
+    required: [
+        'dateRanges',
+        'dimensions',
+        'metrics',
+        'limit',
+        'offset'
+    ],
+    additionalProperties: false
+} as const;
+
 export const SendTaskToChatRequestSchema = {
     type: 'object',
     properties: {
@@ -84816,10 +85736,16 @@ export const TaskFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -86917,10 +87843,16 @@ export const VendorLogoUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },

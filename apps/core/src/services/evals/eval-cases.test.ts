@@ -43,6 +43,11 @@ function toolsCaseChecks(): Set<string> {
  * case before it ships, and a tool that gains one leaves the list.
  */
 const NOT_YET_COVERED = new Set([
+  // Off for every workspace (SOKO_BOT_X402_WORKSPACE_IDS) until their
+  // ownerbench journey lands.
+  "list_x402_resources",
+  "quote_x402_resource",
+  "call_x402_resource",
   "create_project",
   "enrich_contact",
   "log_contact_interaction",
@@ -101,7 +106,6 @@ const NOT_YET_COVERED = new Set([
   "search_exa",
   "stop_background_run",
   "update_company",
-  "update_emails",
   "update_newsletter_issue",
   "update_newsletter_settings",
   "update_newsletter_subscriber",

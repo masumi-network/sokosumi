@@ -70,3 +70,8 @@ export const createSeoScopeSchema = z
 export const updateSeoScopeSchema = createSeoScopeSchema
   .extend({ expectedVersion: z.number().int().positive() })
   .openapi("UpdateProjectSeoScopeRequest");
+
+/** A GA4 property id, as Google's Admin API names it. */
+export const ga4PropertyIdSchema = z
+  .string()
+  .regex(/^properties\/[1-9]\d{0,19}$/);

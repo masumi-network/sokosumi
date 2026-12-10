@@ -19,7 +19,10 @@ import { errorHandler } from "@/helpers/error-handler";
 import { createTaskEventTransaction } from "@/helpers/task-credits";
 import { requireTaskWorkerContext } from "@/helpers/task-worker-context";
 import { revokeVendorGrantInWorkspace } from "@/helpers/vendor-grants";
-import type { CreateBlobUploadGrantInput } from "@/lib/blob-upload-grant";
+import type {
+  CreateBlobUploadGrantInput,
+  createBlobUploadGrant,
+} from "@/lib/blob-upload-grant";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { type EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -36,7 +39,7 @@ const notifyLowBalanceAfterChargeMock = vi.hoisted(() => vi.fn());
 const { headMock, delMock, grantMock, fixtureEnv } = vi.hoisted(() => ({
   headMock: vi.fn(),
   delMock: vi.fn(),
-  grantMock: vi.fn(),
+  grantMock: vi.fn<typeof createBlobUploadGrant>(),
   fixtureEnv: {
     publicKey: "",
     globalCoworkerId: null as string | null,
@@ -342,14 +345,17 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
       contentType: "application/json",
     });
     delMock.mockResolvedValue(undefined);
-    grantMock.mockImplementation(async (input: CreateBlobUploadGrantInput) => {
+    grantMock.mockImplementation(async (input) => {
       grantInput = input;
       return {
         uploadUrl: "https://blob.example.test/upload",
         pathname: input.pathname,
         access: "public",
         method: "PUT",
-        headers: { "Content-Type": input.contentType },
+        headers: {
+          "Content-Type": input.contentType,
+          "x-content-type": input.contentType,
+        },
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         maxSizeBytes: input.maxSizeBytes,
         addRandomSuffix: true,

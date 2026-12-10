@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense } from "react";
+import { Fragment, Suspense, useId } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
@@ -14,6 +14,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRowSlot,
+  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
 import {
@@ -32,9 +33,51 @@ import {
   destinationIsActive,
   destinationTarget,
   documentOpenFromFiles,
+  type NavSubGroup,
   type SidebarDestination,
   visibleSidebarDestinations,
 } from "./sidebar-sections";
+
+interface DestinationSection {
+  key: string;
+  subGroup?: NavSubGroup;
+  items: SidebarDestination[];
+}
+
+function groupDestinationsForDisplay(
+  items: readonly SidebarDestination[],
+): DestinationSection[] {
+  const sections: DestinationSection[] = [];
+
+  for (const item of items) {
+    const last = sections.at(-1);
+    if (item.subGroup) {
+      if (last && last.subGroup === item.subGroup) {
+        last.items.push(item);
+      } else {
+        sections.push({
+          key: item.subGroup,
+          subGroup: item.subGroup,
+          items: [item],
+        });
+      }
+      continue;
+    }
+
+    if (item.dividerBefore && last) {
+      sections.push({ key: item.key, items: [item] });
+      continue;
+    }
+
+    if (last && !last.subGroup) {
+      last.items.push(item);
+    } else {
+      sections.push({ key: item.key, items: [item] });
+    }
+  }
+
+  return sections;
+}
 
 /**
  * `newsletterEnabled` is off by default so the Instant Nav shell, which has
@@ -74,6 +117,7 @@ function ScopedMenuItems({
   const searchParams = useSearchParams();
   const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
+  const subGroupIdPrefix = useId();
 
   const { section: group } = useSidebarPanel();
   if (group === "chats") return null;
@@ -125,20 +169,49 @@ function ScopedMenuItems({
     );
   }
 
+  const sections = groupDestinationsForDisplay(
+    visibleSidebarDestinations(
+      { newsletterEnabled, companyManage },
+      isMobile,
+    ).filter((destination) => destination.group === group),
+  );
+
   return (
     <nav aria-label={t(`groups.${group}`)}>
       {/* Keep the padding on the group so destination rows share the
           same inset and top spacing as the Chats panel's rows. */}
       <SidebarGroup>
         <SidebarGroupContent>
-          <SidebarMenu className="gap-0">
-            {visibleSidebarDestinations(
-              { newsletterEnabled, companyManage },
-              isMobile,
-            )
-              .filter((destination) => destination.group === group)
-              .map(renderItem)}
-          </SidebarMenu>
+          {sections.map((section, index) => {
+            if (section.subGroup) {
+              const headingId = `${subGroupIdPrefix}-${section.subGroup}`;
+              return (
+                <div
+                  key={section.key}
+                  className={index > 0 ? "mt-3" : undefined}
+                >
+                  <h2
+                    id={headingId}
+                    className="text-muted-foreground px-2 py-1 text-xs font-medium"
+                  >
+                    {t(`subGroups.${section.subGroup}`)}
+                  </h2>
+                  <SidebarMenu className="gap-0" aria-labelledby={headingId}>
+                    {section.items.map(renderItem)}
+                  </SidebarMenu>
+                </div>
+              );
+            }
+
+            return (
+              <Fragment key={section.key}>
+                {index > 0 ? <SidebarSeparator className="my-1.5" /> : null}
+                <SidebarMenu className="gap-0">
+                  {section.items.map(renderItem)}
+                </SidebarMenu>
+              </Fragment>
+            );
+          })}
           {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
         </SidebarGroupContent>
       </SidebarGroup>

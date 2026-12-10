@@ -39,6 +39,7 @@ import type {
 } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
 import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
+import { listTrackedCompetitors } from "./competitors.service";
 import { requestProjectSeoAnalysisBatch } from "./project-seo-analysis-batch";
 import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
 import {
@@ -64,6 +65,10 @@ import {
 } from "./project-seo-store";
 import { requireLockedOpenProject } from "./project-social-connections.service";
 import { pinSeoAuditBrief } from "./seo-audit-brief-dispatch";
+import {
+  type AuditGoogleAnalyticsProof,
+  checkAuditGoogleAnalytics,
+} from "./seo-audit-google-analytics";
 import {
   type AuditSearchConsoleProof,
   assertAuditSearchConsoleCurrent,
@@ -222,9 +227,14 @@ export async function requestProjectSeoAnalysis(
     ready.pages,
     input.searchConsolePropertyId,
   );
+  const analyticsAccess = await checkAuditGoogleAnalytics(
+    actor,
+    input.analyticsPropertyId,
+  );
   return serializableTransaction(
     (tx) =>
       requestProjectSeoAnalysisInTransaction(actor, input, tx, hooks, {
+        analyticsAccess,
         searchConsoleAccess: {
           ...proof,
           ...(input.includePageDiscovery && { includePageDiscovery: true }),
@@ -245,6 +255,8 @@ export async function requestProjectSeoAnalysisInTransaction(
   hooks: SeoMutationHooks = {},
   options: {
     searchConsoleAccess?: AuditSearchConsoleProof | null;
+    /** Optional GA4 grant. Absent means the audit reads no Google Analytics. */
+    analyticsAccess?: AuditGoogleAnalyticsProof;
     pages?: AuditPage[];
     frozenScopeVersion?: number;
     requireScheduledExecutor?: boolean;
@@ -330,6 +342,12 @@ export async function requestProjectSeoAnalysisInTransaction(
           input.setupGoal,
         )
       : undefined;
+  const seedCompetitors =
+    input.kind === "audit_full" && projectId
+      ? (await listTrackedCompetitors(projectId, tx)).flatMap((row) =>
+          row.websiteUrl ? [row.websiteUrl] : [],
+        )
+      : [];
   const packet = seoTaskPacket(
     input,
     pageUrls,
@@ -337,6 +355,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     context,
     options.lightAuditPrice,
     options.excludePageUrls,
+    seedCompetitors,
   );
   const task = await createTaskForActor(
     {
@@ -368,6 +387,10 @@ export async function requestProjectSeoAnalysisInTransaction(
     ...(access !== undefined && {
       searchConsoleAccess: access && { ...access },
     }),
+    ...(access &&
+      options.analyticsAccess && {
+        analyticsAccess: { ...options.analyticsAccess },
+      }),
     ...((input.fullAuditPrice || input.lightAudit) && {
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),

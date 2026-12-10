@@ -12,4 +12,18 @@ else if (command === "--bootstrap" && !args.length)
 else if (command !== undefined) {
   console.info("deployment command refused");
   process.exitCode = 2;
-} else process.exitCode = await runGuardedDeploy();
+} else {
+  const stop = new AbortController();
+  const handleSignal = () => {
+    if (stop.signal.aborted) process.exit(1);
+    stop.abort();
+  };
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.on(signal, handleSignal);
+  try {
+    process.exitCode = await runGuardedDeploy({ signal: stop.signal });
+  } finally {
+    for (const signal of ["SIGTERM", "SIGINT"] as const)
+      process.off(signal, handleSignal);
+  }
+}

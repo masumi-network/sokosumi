@@ -1,5 +1,6 @@
 import type {
   ProjectSeoMetric,
+  ProjectSeoRun,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
 import {
@@ -7,7 +8,7 @@ import {
   seoStatisticsLostData,
 } from "@sokosumi/utils";
 import { seoWindowDays } from "./seo-performance-model";
-import type { SeoChartMarker } from "./seo-trend-model";
+import type { SeoChartMarker, SeoChartMarkerDetail } from "./seo-trend-model";
 
 /**
  * The days every sync reads; the reader does not choose a range. A quarter gives the trend a
@@ -279,13 +280,42 @@ export function seoSearchTraffic(metrics: ProjectSeoMetric[]) {
       };
 }
 
+function buildRunMarkerDetail(
+  run: ProjectSeoRun,
+  summary?: string,
+): SeoChartMarkerDetail | undefined {
+  const diff = run.runDiff;
+  if (!diff?.comparable) return undefined;
+  return {
+    ...(summary ? { summary } : {}),
+    fixed: diff.fixed.map((issue) => issue.title),
+    fixedTotal: diff.fixedCount,
+    added: diff.new.map((issue) => issue.title),
+    addedTotal: diff.newCount,
+    ...(diff.numbers.issues.to !== null
+      ? {
+          issueDelta: {
+            from: diff.numbers.issues.from,
+            to: diff.numbers.issues.to,
+          },
+        }
+      : {}),
+    observationId: run.observationId,
+  };
+}
+
 /**
- * What happened on the site, as chart markers: recorded page changes, full audits, Tasks that completed a
- * recommended action, and checks that confirmed a fix. Each lands on its day in the metric's time zone,
- * so it sits on the same day as the measurements around it.
+ * What happened on the site, as chart markers: recorded page changes, full audits, checks that fixed
+ * issues, Tasks that completed a recommended action, and checks that confirmed a fix. Each lands on its
+ * day in the metric's time zone, so it sits on the same day as the measurements around it.
  */
 export function seoChartMarkers(
-  workspace: Pick<ProjectSeoWorkspace, "timeline" | "actions" | "observations">,
+  workspace: Pick<
+    ProjectSeoWorkspace,
+    "timeline" | "actions" | "observations"
+  > & {
+    runs?: ProjectSeoWorkspace["runs"];
+  },
   timeZone: string,
 ): SeoChartMarker[] {
   const isoDay = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
@@ -300,21 +330,62 @@ export function seoChartMarkers(
   const observedAt = new Map(
     workspace.observations.map((row) => [row.id, row.observedAt]),
   );
+  const runs = workspace.runs ?? [];
+  const runByObservation = Object.create(null) as Record<string, ProjectSeoRun>;
+  for (const run of runs) {
+    runByObservation[run.observationId] = run;
+  }
+  const timelineTitleByObservation = Object.create(null) as Record<
+    string,
+    string
+  >;
+  for (const item of workspace.timeline) {
+    if (item.observationId && item.title) {
+      timelineTitleByObservation[item.observationId] = item.title;
+    }
+  }
   return [
-    ...workspace.timeline.flatMap((item): SeoChartMarker[] =>
-      item.kind === "page_change"
-        ? [{ date: on(item.at), kind: "change", label: item.title }]
-        : // An audit counts on the day it read the site, not the day its report was saved.
-          item.kind === "audit" && item.observationId
-          ? [
-              {
-                date: on(observedAt.get(item.observationId) ?? item.at),
-                kind: "audit",
-                label: "",
-              },
-            ]
-          : [],
-    ),
+    ...workspace.timeline.flatMap((item): SeoChartMarker[] => {
+      if (item.kind === "page_change") {
+        return [{ date: on(item.at), kind: "change", label: item.title }];
+      }
+      // An audit counts on the day it read the site, not the day its report was saved.
+      if (item.kind === "audit" && item.observationId) {
+        const run = runByObservation[item.observationId];
+        const detail = run
+          ? buildRunMarkerDetail(run, item.title || undefined)
+          : undefined;
+        return [
+          {
+            date: on(observedAt.get(item.observationId) ?? item.at),
+            kind: "audit",
+            label: "",
+            ...(detail ? { detail } : {}),
+          },
+        ];
+      }
+      return [];
+    }),
+    ...runs.flatMap((run): SeoChartMarker[] => {
+      const diff = run.runDiff;
+      if (!diff?.comparable || diff.fixedCount <= 0) return [];
+      const label =
+        diff.fixedCount === 1 && diff.fixed[0]?.title
+          ? diff.fixed[0].title
+          : `${diff.fixedCount} fixed`;
+      const detail = buildRunMarkerDetail(
+        run,
+        timelineTitleByObservation[run.observationId],
+      );
+      return [
+        {
+          date: on(observedAt.get(run.observationId) ?? run.observedAt),
+          kind: "fixed",
+          label,
+          ...(detail ? { detail } : {}),
+        },
+      ];
+    }),
     ...workspace.actions.flatMap((action) => [
       ...(action.completedAt
         ? [

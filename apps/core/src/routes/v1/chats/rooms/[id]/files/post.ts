@@ -52,7 +52,7 @@ const route = withOrganizationSlugHeaderParameter(
       "",
       "Flow:",
       "1. POST this endpoint with `filename`, `contentType`, and `size`.",
-      "2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.",
+      "2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).",
       "3. Insert the public URL into `POST …/messages` content.",
       "",
       `Max size: ${CHAT_ROOM_FILE_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads.`,

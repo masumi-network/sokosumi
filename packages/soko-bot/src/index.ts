@@ -214,6 +214,7 @@ export {
 } from "./policy.js";
 export {
   dueFollowUps,
+  isRetiredSokoBotSystemSchedule,
   isSokoBotSilentAnswer,
   SOKO_BOT_BRIEF_FORMAT,
   SOKO_BOT_PROACTIVE_RULES,
@@ -361,6 +362,7 @@ export {
   type SokoBotToolSchemaOptions,
   sokoBotAgentIdInputSchema,
   sokoBotAskCoworkerInputSchema,
+  sokoBotCallX402ResourceInputSchema,
   sokoBotCreateScheduleInputSchema,
   sokoBotDeleteFileInputSchema,
   sokoBotDeleteTaskScheduleInputSchema,
@@ -381,6 +383,7 @@ export {
   sokoBotListRecipientsInputSchema,
   sokoBotListSchedulesInputSchema,
   sokoBotListSkillsInputSchema,
+  sokoBotListX402ResourcesInputSchema,
   sokoBotManageReminderInputSchema,
   sokoBotMemoryUpdateInputSchema,
   sokoBotMoveFileInputSchema,
@@ -388,6 +391,7 @@ export {
   sokoBotPlanLoopUpdatePlanInputSchema,
   sokoBotPostChatInputSchema,
   sokoBotProvideJobInputSchema,
+  sokoBotQuoteX402ResourceInputSchema,
   sokoBotReadChatInputSchema,
   sokoBotReadContextInputSchema,
   sokoBotReadEmailInputSchema,
@@ -428,7 +432,6 @@ export {
   trendHookTypeSchema,
   trendPatternExtractionSchema,
   trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
 } from "./trends.js";
 export {
@@ -580,6 +583,10 @@ export {
   type SkillOccasion,
   splitSkillsForTurn,
 } from "./versions/skill-index.js";
+export {
+  SLACK_INBOX_SKILL_ID,
+  sokoBotReadsSlack,
+} from "./versions/slack-skills.js";
 export {
   SOCIAL_POSTING_ACCOUNT_SKILL,
   SOKO_BOT_PLAYBOOKS_SKILL,

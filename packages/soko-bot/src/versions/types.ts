@@ -72,6 +72,14 @@ export interface SokoBotVersion {
    * until opted in on a new version.
    */
   strongPostWriter?: true;
+  /**
+   * CMO only: dedicated model for `write_month_pieces` (piece point assignment
+   * and chunk copywriting across all channels, for example
+   * `deepseek/deepseek-v4.1-flash`), keeping owner chat, strategy, and
+   * month-review rewrite turns on `strongModel`. Takes precedence over
+   * `strongPostWriter` inside `write_month_pieces` when set.
+   */
+  postWriterModel?: string;
   systemPrompt: string;
   skills: readonly string[];
   /**

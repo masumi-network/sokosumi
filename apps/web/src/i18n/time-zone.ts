@@ -9,7 +9,7 @@ const TIME_ZONE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 /**
  * Zone the request renders dates in. The browser writes its own zone into the
- * cookie ({@link TimeZoneSync}); until then the server falls back to UTC so
+ * cookie (`BrowserTimeSync`); until then the server falls back to UTC so
  * server and client still agree on the first paint.
  */
 export function resolveRequestTimeZone(

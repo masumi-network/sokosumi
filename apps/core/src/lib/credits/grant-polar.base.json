@@ -10489,11 +10489,11 @@
             "values": ["<closing subscriber's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<closing subscriber's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<closing subscriber's Cuso's Project>",
               "<closing subscriber's Workspace>"
@@ -11205,11 +11205,11 @@
             "values": ["<racing close's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<racing close's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<racing close's Cuso's Project>",
               "<racing close's Workspace>"
@@ -11861,11 +11861,11 @@
             "values": ["<paying while closing's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<paying while closing's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<paying while closing's Cuso's Project>",
               "<paying while closing's Workspace>"
@@ -23074,11 +23074,11 @@
             "values": ["<closing subscriber's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<closing subscriber's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<closing subscriber's Cuso's Project>",
               "<closing subscriber's Workspace>"
@@ -23776,11 +23776,11 @@
             "values": ["<racing close's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<racing close's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<racing close's Cuso's Project>",
               "<racing close's Workspace>"
@@ -24428,11 +24428,11 @@
             "values": ["<paying while closing's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<paying while closing's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<paying while closing's Cuso's Project>",
               "<paying while closing's Workspace>"

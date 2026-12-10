@@ -15,14 +15,6 @@ export const SEO_VITAL_LIMITS = {
   cls: { good: 0.1, poor: 0.25 },
 } as const;
 
-/** Finer speed tiers within Google's good Core Web Vitals range so fast pages stand out from borderline ones. */
-export const SEO_SPEED_TIERS = {
-  veryFast: { lcp: 1200, inp: 100, cls: 0.05 },
-  fast: { lcp: 1800, inp: 200, cls: 0.1 },
-} as const;
-
-export type SeoSpeedPace = "very_fast" | "fast" | "good";
-
 export type SeoVitalStatus =
   | "good"
   | "needs_improvement"
@@ -151,8 +143,6 @@ export interface SeoPageVerdict {
   verdict: SeoSpeedVerdict;
   over: SeoVital[];
   worst: SeoVitalStatus;
-  /** Speed tier for passing pages: very fast, fast, or good (within Google limits). Null unless verdict is pass. */
-  pace: SeoSpeedPace | null;
   /** Highest measured LCP (ms) across the deciding devices, so rows show how fast the page actually loaded. */
   worstLcp: number | null;
   /** The source of the devices that decided the verdict. Null: no device decided one. */
@@ -190,25 +180,7 @@ export function seoPageVerdict(rows: SeoSpeedDevice[]): SeoPageVerdict {
       )
       .filter((value): value is number => value != null);
   const lcps = metricValues("lcp");
-  const clss = metricValues("cls");
-  const inps = metricValues("inp");
   const worstLcp = lcps.length ? Math.max(...lcps) : null;
-  const worstCls = clss.length ? Math.max(...clss) : null;
-  const worstInp = inps.length ? Math.max(...inps) : null;
-  const pace: SeoSpeedPace | null =
-    verdict !== "pass"
-      ? null
-      : worstLcp !== null &&
-          worstLcp <= SEO_SPEED_TIERS.veryFast.lcp &&
-          (worstCls === null || worstCls <= SEO_SPEED_TIERS.veryFast.cls) &&
-          (worstInp === null || worstInp <= SEO_SPEED_TIERS.veryFast.inp)
-        ? "very_fast"
-        : worstLcp !== null &&
-            worstLcp <= SEO_SPEED_TIERS.fast.lcp &&
-            (worstCls === null || worstCls <= SEO_SPEED_TIERS.fast.cls) &&
-            (worstInp === null || worstInp <= SEO_SPEED_TIERS.fast.inp)
-          ? "fast"
-          : "good";
   return {
     verdict,
     over: SEO_VITALS.filter((metric) => over.has(metric)),
@@ -216,7 +188,6 @@ export function seoPageVerdict(rows: SeoSpeedDevice[]): SeoPageVerdict {
       WORST_FIRST.find((status) =>
         deciding.some((device) => device.worst === status),
       ) ?? "too_little_data",
-    pace,
     worstLcp,
     source: sources.size > 1 ? "mixed" : (deciding[0]?.source ?? null),
     // A pass holds only for the devices that passed. A device without a verdict, or one the caller left out (the

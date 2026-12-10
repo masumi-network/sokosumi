@@ -28,7 +28,10 @@ describe("remembered sidebar destinations", () => {
   beforeEach(() => localStorage.clear());
 
   it("uses the first visible destination for an unvisited section", () => {
+    expect(resolve("work")).toBe("/tasks");
+    expect(resolve("records")).toBe("/drive");
     expect(resolve("company")).toBe("/company");
+    expect(resolve("marketing")).toBe("/studio");
   });
 
   it.each([

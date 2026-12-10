@@ -130,8 +130,8 @@ const PARALLEL = 3;
 /** Words of a page the summary reads and its note keeps. */
 const SUMMARY_TEXT = 8_000;
 const NOTE_TEXT = 6_000;
-const SUMMARY_MODEL = "anthropic/claude-haiku-4.5";
-const PRICE = { input: 1 / 1e6, output: 5 / 1e6 };
+const SUMMARY_MODEL = "deepseek/deepseek-v4.1-flash";
+const PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
 
 const summarySchema = z.object({
   summary: z.string(),
@@ -163,7 +163,7 @@ async function summarisePage(
         words: (capture.text ?? "").slice(0, SUMMARY_TEXT),
       }),
       output: Output.object({ schema: summarySchema }),
-      maxOutputTokens: 600,
+      maxOutputTokens: 1_600,
       abortSignal: AbortSignal.timeout(30_000),
     }).catch(rethrowAiGatewayFailure);
     const { summary, facts } = summarySchema.parse(result.output);
