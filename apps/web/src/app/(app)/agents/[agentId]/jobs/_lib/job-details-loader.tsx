@@ -40,13 +40,11 @@ export async function JobDetailsLoader({
     ],
   );
   if ("notFoundOnNetwork" in jobDetails) {
-    const offer = (
-      <NetworkNotFoundOffer kind="job" network={jobDetails.network} />
-    );
-    if (!modal) return offer;
+    const el = <NetworkNotFoundOffer kind="job" network={jobDetails.network} />;
+    if (!modal) return el;
     return (
       <JobDetailsModal agentId={agentId} jobId={jobId}>
-        {offer}
+        {el}
       </JobDetailsModal>
     );
   }

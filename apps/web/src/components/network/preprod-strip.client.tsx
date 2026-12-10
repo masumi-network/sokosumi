@@ -28,11 +28,8 @@ export async function runNetworkSwitch(
       ? `${window.location.pathname}${window.location.search}${window.location.hash}`
       : "/";
   try {
-    const res = await setNetworkAction(
-      detail
-        ? { network, returnTo, preserveDetail: true }
-        : { network, returnTo },
-    );
+    const opts = detail ? { preserveDetail: true } : {};
+    const res = await setNetworkAction({ network, returnTo, ...opts });
     if (!res || res.ok) return;
     const refused = res.error.code === CommonErrorCode.UNAUTHORIZED;
     toast.error(refused && detail ? detail.refusedMessage : errorMessage);

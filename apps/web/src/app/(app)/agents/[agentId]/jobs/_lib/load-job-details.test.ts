@@ -226,4 +226,27 @@ describe("loadJobDetails", () => {
       expect(setQueryDataMock).not.toHaveBeenCalled();
     },
   );
+
+  it.each([401, 403, 500])(
+    "propagates Core %i errors instead of mapping them to a cross-Network offer",
+    async (status) => {
+      const error = new MockCoreApiRequestError(`Core error ${status}`, {
+        status,
+      });
+      getNotFoundOfferNetworkMock.mockResolvedValue("mainnet");
+      getSessionMock.mockResolvedValue({
+        user: { id: "user-1" },
+        session: { activeOrganizationId: "org-1" },
+      });
+      getJobByIdMock.mockRejectedValue(error);
+
+      const { loadJobDetails } = await import("./load-job-details");
+      await expect(
+        loadJobDetails({ agentId: "agent-1", jobId: "job-1" }),
+      ).rejects.toBe(error);
+      expect(notFoundMock).not.toHaveBeenCalled();
+      expect(getNotFoundOfferNetworkMock).not.toHaveBeenCalled();
+      expect(setQueryDataMock).not.toHaveBeenCalled();
+    },
+  );
 });

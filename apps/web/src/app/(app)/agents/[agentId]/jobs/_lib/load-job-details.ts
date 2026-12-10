@@ -4,10 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
-import {
-  getNotFoundOfferNetwork,
-  getRequestNetwork,
-} from "@/lib/network/request-network.server";
+import * as requestNetwork from "@/lib/network/request-network.server";
 import { projectService } from "@/lib/services/project.service";
 import { userService } from "@/lib/services/user.service";
 import { getQueryClient } from "@/queries/get-query-client";
@@ -45,23 +42,18 @@ const getCachedJob = cache(async (jobId: string) => {
   }
 });
 
-export async function loadJobDetails({
-  agentId,
-  jobId,
-}: LoadJobDetailsParams): Promise<
-  LoadJobDetailsResult | { notFoundOnNetwork: true; network: SokosumiNetwork }
-> {
+export async function loadJobDetails({ agentId, jobId }: LoadJobDetailsParams) {
   const session = await getSession();
   if (!session) {
     notFound();
   }
 
-  const { network } = await getRequestNetwork();
+  const { network } = await requestNetwork.getRequestNetwork();
   const job = await getCachedJob(jobId);
   if (!job || job.agent.id !== agentId) {
-    const offer = await getNotFoundOfferNetwork(session);
+    const offer = await requestNetwork.getNotFoundOfferNetwork(session);
     if (!offer) notFound();
-    return { notFoundOnNetwork: true, network: offer };
+    return { notFoundOnNetwork: true as const, network: offer };
   }
 
   const queryClient = getQueryClient();
@@ -83,5 +75,5 @@ export async function loadJobDetails({
       session.user.name?.trim() || session.user.email?.trim() || null,
     projectName: project?.name ?? null,
     readOnly: job.ownerId !== null && job.ownerId !== session.user.id,
-  };
+  } satisfies LoadJobDetailsResult;
 }

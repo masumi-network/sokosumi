@@ -4,13 +4,7 @@ import type { Job, MemberWithOrganization } from "@sokosumi/core-client";
 import { ArrowLeft } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  type ReactNode,
-  type TouchEvent,
-  useCallback,
-  useRef,
-  useState,
-} from "react";
+import { type TouchEvent, useCallback, useRef, useState } from "react";
 import { useJobsTwoPaneFit } from "@/app/agents/[agentId]/jobs/components/use-jobs-two-pane-fit";
 import JobDetails from "@/components/jobs/job-details/job-details";
 import { Button } from "@/components/ui/button";
@@ -26,7 +20,7 @@ interface JobDetailsModalProps {
   agentId: string;
   job?: Job;
   jobId?: string;
-  children?: ReactNode;
+  children?: React.ReactNode;
   organizations?: MemberWithOrganization[];
   hasPersonalWorkspace?: boolean;
   personalWorkspaceLabel?: string;
@@ -57,8 +51,8 @@ export function JobDetailsModal({
     setClosedPathname(pathname);
     setClosed(false);
   }
-  const isOpen =
-    !closed && pathname === `/agents/${agentId}/jobs/${job?.id ?? jobId}`;
+  const basePath = `/agents/${agentId}/jobs`;
+  const isOpen = !closed && pathname === `${basePath}/${job?.id ?? jobId}`;
   const twoPaneFits = useJobsTwoPaneFit();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -68,9 +62,8 @@ export function JobDetailsModal({
   const handleClose = useCallback(() => {
     setClosed(true);
     const qs = searchParams.toString();
-    const basePath = `/agents/${agentId}/jobs`;
     router.replace(qs ? `${basePath}?${qs}` : basePath);
-  }, [agentId, router, searchParams]);
+  }, [basePath, router, searchParams]);
 
   const handleTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
     const touch = event.changedTouches[0];
@@ -142,19 +135,18 @@ export function JobDetailsModal({
                 <span>{t("back")}</span>
               </Button>
             </div>
-            {job ? (
-              <JobDetails
-                job={job}
-                organizations={organizations}
-                hasPersonalWorkspace={hasPersonalWorkspace}
-                personalWorkspaceLabel={personalWorkspaceLabel}
-                projectName={projectName}
-                readOnly={readOnly}
-                showAgentHeader={false}
-              />
-            ) : (
-              children
-            )}
+            {children ??
+              (job && (
+                <JobDetails
+                  job={job}
+                  organizations={organizations}
+                  hasPersonalWorkspace={hasPersonalWorkspace}
+                  personalWorkspaceLabel={personalWorkspaceLabel}
+                  projectName={projectName}
+                  readOnly={readOnly}
+                  showAgentHeader={false}
+                />
+              ))}
           </div>
         </ScrollArea>
       </DialogContent>

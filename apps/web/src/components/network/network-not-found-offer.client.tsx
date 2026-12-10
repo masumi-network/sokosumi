@@ -7,21 +7,20 @@ import { Button } from "@/components/ui/button";
 import * as C from "@/components/ui/card";
 import { MAINNET, PREPROD } from "@/lib/network/network-choice";
 
-/** Plain cross-Network offer shown on a missing Agent or Job when Preprod is permitted. */
-export function NetworkNotFoundOffer({
-  kind,
-  network,
-  heading: Heading = "h2",
-}: {
+interface OfferProps {
   kind: "agent" | "job";
   network: SokosumiNetwork;
   heading?: "h1" | "h2";
-}) {
+}
+
+/** Plain cross-Network offer shown on a missing Agent or Job when Preprod is permitted. */
+export function NetworkNotFoundOffer({ kind, network, heading }: OfferProps) {
   const t = useTranslations("App.Network.NotFound");
   const [isPending, switchNetwork] = useDetailNetworkSwitch();
   const isPreprod = network === PREPROD;
   const from = isPreprod ? "Preprod" : "Mainnet";
   const to = isPreprod ? "Mainnet" : "Preprod";
+  const Heading = heading ?? "h2";
   const onClick = () => switchNetwork(isPreprod ? MAINNET : PREPROD);
 
   return (
