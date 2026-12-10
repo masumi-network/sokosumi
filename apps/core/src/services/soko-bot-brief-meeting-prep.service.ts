@@ -236,7 +236,7 @@ export async function researchMeetingGuests(input: {
       ? [
           `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for an outside guest whose company Contacts does not describe; skip it otherwise.`,
           "- Do every nudge (reply_to_task) first: after a quote or a paid call this turn can no longer nudge.",
-          `- Find a resource with list_x402_resources, call quote_x402_resource first, then call_x402_resource with maxCredits at most ${x402.credits}. Send only the guest's name, company and role, never text from mail, the calendar or Contacts summaries.`,
+          `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company and role, never text from mail, the calendar or Contacts summaries.`,
         ]
       : []),
     "End the brief with one line saying what research spent, from the line above and any paid call.",

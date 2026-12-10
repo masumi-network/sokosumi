@@ -223,8 +223,9 @@ export function standupResearchRoute(x402Research: {
         ),
         standup.writes,
       ),
+      // No quote: each quote sends a request to the seller and only paid
+      // calls are counted per turn, so a quote would be an unbounded channel.
       "list_x402_resources",
-      "quote_x402_resource",
       "call_x402_resource",
     ],
   };

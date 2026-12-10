@@ -611,12 +611,10 @@ describe("standupResearchRoute", () => {
       credits: 37,
     });
     expect(route.capabilities).toEqual(
-      expect.arrayContaining([
-        "list_x402_resources",
-        "quote_x402_resource",
-        "call_x402_resource",
-      ]),
+      expect.arrayContaining(["list_x402_resources", "call_x402_resource"]),
     );
+    // A quote reaches the seller and is not counted per turn.
+    expect(route.capabilities).not.toContain("quote_x402_resource");
   });
 
   it("reads no budget off a chat turn, another rhythm or a bad record", () => {
