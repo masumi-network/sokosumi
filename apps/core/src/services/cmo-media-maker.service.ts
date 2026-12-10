@@ -67,6 +67,12 @@ import {
 } from "@/services/cmo-brand-visual.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
+  buildMemeScenePrompt,
+  chooseMemeLayout,
+  composeMemeImage,
+  deriveMemeCaptions,
+} from "@/services/cmo-meme-composer";
+import {
   cmoPictureStyle,
   referenceComposition,
 } from "@/services/cmo-picture-style.service";
@@ -548,34 +554,51 @@ function hasBrief(
 /** A piece as the media maker reads it. */
 export interface CmoMediaPiece
   extends Pick<
-    CmoCalendarEntry,
-    | "id"
-    | "channel"
-    | "format"
-    | "status"
-    | "title"
-    | "visual"
-    | "visualFileIds"
-    | "styleReferenceId"
-    | "pictureKind"
-    | "headline"
-    | "slides"
-    | "slideHeadlines"
-    | "script"
-    | "presenter"
-    | "voice"
-    | "shortFormat"
-    | "hookLine"
-    | "languageCode"
-    | "socialPostId"
-    | "videoOf"
-    | "mediaRegenVersion"
-    | "mediaRegenNote"
-  > {
+      CmoCalendarEntry,
+      | "id"
+      | "channel"
+      | "format"
+      | "status"
+      | "title"
+      | "visual"
+      | "visualFileIds"
+      | "styleReferenceId"
+      | "pictureKind"
+      | "headline"
+      | "slides"
+      | "slideHeadlines"
+      | "script"
+      | "presenter"
+      | "voice"
+      | "shortFormat"
+      | "hookLine"
+      | "languageCode"
+      | "socialPostId"
+      | "videoOf"
+      | "mediaRegenVersion"
+      | "mediaRegenNote"
+    >,
+    Partial<Pick<CmoCalendarEntry, "angle" | "draft">> {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
   /** Optional owner video preferences attached at load time for pure key hashing. */
   videoSettings?: CmoVideoSettings;
+}
+
+/**
+ * Whether Core builds this piece's graphic via the Meme Composer (text-free
+ * visual scene + deterministic sharp caption bar/overlay) instead of the
+ * vintage print-ad style pipeline. Applies to single-image humor/meme posts
+ * in both monthly production and daily reactive runs.
+ */
+export function isCmoMemePiece(
+  piece: Pick<CmoMediaPiece, "channel" | "format" | "slides" | "angle">,
+): boolean {
+  return (
+    piece.angle === "industry_humor" &&
+    cmoPieceTakesStyle(piece) &&
+    cmoPieceSlides(piece) === 0
+  );
 }
 
 /** One studio job Core started for a piece. */
@@ -650,6 +673,8 @@ export function cmoVisualKey(
     | "mediaRegenVersion"
     | "mediaRegenNote"
     | "videoSettings"
+    | "angle"
+    | "headline"
   >,
 ): string {
   // Non-default video settings and regen counts join the key only when set, so
@@ -691,9 +716,12 @@ export function cmoVisualKey(
   }
   // A style, headline or slide's words joins the key only when set, so the
   // keys of pieces made before them do not change.
-  const style = piece.styleReferenceId
-    ? `|style:${piece.styleReferenceId}|${piece.headline ?? ""}${piece.slideHeadlines?.length ? `|${piece.slideHeadlines.join("|")}` : ""}`
-    : "";
+  const isMemeAngle = piece.angle === "industry_humor";
+  const style = isMemeAngle
+    ? `|meme:${piece.angle}|${piece.headline ?? ""}`
+    : piece.styleReferenceId
+      ? `|style:${piece.styleReferenceId}|${piece.headline ?? ""}${piece.slideHeadlines?.length ? `|${piece.slideHeadlines.join("|")}` : ""}`
+      : "";
   return createHash("sha256")
     .update(
       `${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${piece.slides?.length ? `|${piece.slides.join("|")}` : ""}${style}${regen}`,
@@ -703,15 +731,29 @@ export function cmoVisualKey(
 }
 
 /** A styled picture gets one try per entry of the style models; any other, two. */
-function attemptsFor(piece: Pick<CmoMediaPiece, "styleReferenceId">): number {
-  return piece.styleReferenceId ? REFERENCE_STYLE_MODELS.length : ATTEMPTS;
+function attemptsFor(
+  piece: Pick<
+    CmoMediaPiece,
+    "styleReferenceId" | "channel" | "format" | "slides" | "angle"
+  >,
+): number {
+  return piece.styleReferenceId && !isCmoMemePiece(piece)
+    ? REFERENCE_STYLE_MODELS.length
+    : ATTEMPTS;
 }
 
 /** Whether Core makes this piece's picture in a reference library style. */
 function styled(
-  piece: Pick<CmoMediaPiece, "styleReferenceId">,
+  piece: Pick<
+    CmoMediaPiece,
+    "styleReferenceId" | "channel" | "format" | "slides" | "angle"
+  >,
 ): piece is CmoMediaPiece & { styleReferenceId: string } {
-  return Boolean(piece.styleReferenceId) && referenceLibraryAvailable();
+  return (
+    Boolean(piece.styleReferenceId) &&
+    !isCmoMemePiece(piece) &&
+    referenceLibraryAvailable()
+  );
 }
 
 /** Slots a piece shows: its slides, or one picture or video. */
@@ -732,6 +774,7 @@ export function cmoSlotAction(
 ): CmoSlotAction {
   const picker =
     piece.styleReferenceId &&
+    !isCmoMemePiece(piece) &&
     !cmoPieceIsVideo(piece) &&
     !cmoPieceIsTalking(piece) &&
     (options.picker || jobs.some((job) => /^[pr]\d/.test(job.attempt)));
@@ -2089,7 +2132,9 @@ export async function advanceCmoMedia(
             references:
               action.step === "short"
                 ? cmoShortPictures(piece, brandPictures)
-                : action.step === "video" || action.step === "talking"
+                : action.step === "video" ||
+                    action.step === "talking" ||
+                    isCmoMemePiece(piece)
                   ? []
                   : styled(piece)
                     ? (styledMedia?.photos ?? [])
@@ -2533,20 +2578,25 @@ async function start(
       return "started";
     }
     await ensureImageCatalogFresh();
+    const meme = isCmoMemePiece(piece);
     // A styled picture's try picks its model: the next one after a refusal,
-    // or a cmo-v11 alternative's own model.
-    const style = styled(piece) ? piece.styleReferenceId : null;
+    // or a cmo-v11 alternative's own model. Meme pieces use text-free Muse
+    // scene generation and composite crisp text in attachFile.
+    const style = !meme && styled(piece) ? piece.styleReferenceId : null;
     const picked = style && typeof action.attempt === "string" && input.layout;
     const model = imageModel(
-      style
-        ? typeof action.attempt === "string"
-          ? cmoPickModel(action.attempt, aspectRatio(piece))
-          : REFERENCE_STYLE_MODELS[
-              (action.attempt - 1) % REFERENCE_STYLE_MODELS.length
-            ]
-        : undefined,
+      meme
+        ? "muse-image"
+        : style
+          ? typeof action.attempt === "string"
+            ? cmoPickModel(action.attempt, aspectRatio(piece))
+            : REFERENCE_STYLE_MODELS[
+                (action.attempt - 1) % REFERENCE_STYLE_MODELS.length
+              ]
+          : undefined,
     );
     const logoFileId = style ? (input.logoFileId ?? null) : null;
+    const memeLayout = meme ? chooseMemeLayout(piece) : null;
     await createImageJob({
       ...scope,
       ...(picked
@@ -2556,39 +2606,44 @@ async function start(
               LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT,
           }
         : {}),
-      prompt: picked
-        ? cmoLayoutPrompt({
-            piece,
-            slot,
-            businessName: context.cuso.businessName,
-            brandPictures: input.references.length,
-            screen: input.screen ?? false,
-            noScreens: input.noScreens ?? false,
-            composition: input.layout?.composition ?? null,
-            pictureStyle: input.layout?.pictureStyle ?? "",
-            logo: Boolean(logoFileId),
-            previousFailure: input.previousFailure,
+      prompt: meme
+        ? buildMemeScenePrompt({
+            scene: piece.visual?.trim() || piece.title,
+            layout: memeLayout!,
           })
-        : style
-          ? cmoStylePrompt({
+        : picked
+          ? cmoLayoutPrompt({
               piece,
               slot,
               businessName: context.cuso.businessName,
-              colours: input.colours,
-              darkSurface: input.darkSurface === true,
               brandPictures: input.references.length,
               screen: input.screen ?? false,
               noScreens: input.noScreens ?? false,
-              traits: await readStyleTraits(style),
+              composition: input.layout?.composition ?? null,
+              pictureStyle: input.layout?.pictureStyle ?? "",
               logo: Boolean(logoFileId),
               previousFailure: input.previousFailure,
             })
-          : cmoImagePrompt({
-              piece,
-              slot,
-              businessName: context.cuso.businessName,
-              references: input.references.length,
-            }),
+          : style
+            ? cmoStylePrompt({
+                piece,
+                slot,
+                businessName: context.cuso.businessName,
+                colours: input.colours,
+                darkSurface: input.darkSurface === true,
+                brandPictures: input.references.length,
+                screen: input.screen ?? false,
+                noScreens: input.noScreens ?? false,
+                traits: await readStyleTraits(style),
+                logo: Boolean(logoFileId),
+                previousFailure: input.previousFailure,
+              })
+            : cmoImagePrompt({
+                piece,
+                slot,
+                businessName: context.cuso.businessName,
+                references: input.references.length,
+              }),
       modelId: model.id,
       settings: {
         ...DEFAULT_SETTINGS,
@@ -2599,9 +2654,11 @@ async function start(
       },
       referenceAssetIds: [],
       ...(logoFileId ? { brandReferenceCount: 1 } : {}),
-      referenceFileIds: logoFileId
-        ? [logoFileId, ...input.references]
-        : input.references,
+      referenceFileIds: meme
+        ? []
+        : logoFileId
+          ? [logoFileId, ...input.references]
+          : input.references,
       referenceLibraryIds: style ? [style] : [],
       parentAssetId: null,
     });
@@ -2732,33 +2789,39 @@ async function attachFile(
   const layoutOnly =
     job.styleLayoutOnly === true ||
     (context.picksPictures === true && /^[pr]\d/.test(job.attempt));
-  const finished = style
-    ? await checkAndBrand(
-        context,
-        {
-          styleReferenceId: piece.styleReferenceId,
-          headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
-          visual: visualWithRegenNote(
-            piece.slides?.[job.slot]?.trim() || piece.visual,
-            piece.mediaRegenNote,
-          ),
-          lines: jobStyleLines(
-            job.prompt,
-            layoutOnly
-              ? [context.cuso.businessName]
-              : cmoStyleLines(piece, context.cuso.businessName),
-          ),
-          layoutOnly,
-        },
-        job,
-        style,
-        job.step === "image" && jobWantsPlacedScreen(job.prompt)
-          ? await pieceScreen(context, drive, piece, {
-              includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
-            })
-          : null,
-      )
-    : null;
+  const memeFinished =
+    isCmoMemePiece(piece) && job.step === "image"
+      ? await composeCmoMemeAsset(piece, job.assetId)
+      : null;
+  const finished =
+    memeFinished ??
+    (style
+      ? await checkAndBrand(
+          context,
+          {
+            styleReferenceId: piece.styleReferenceId,
+            headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
+            visual: visualWithRegenNote(
+              piece.slides?.[job.slot]?.trim() || piece.visual,
+              piece.mediaRegenNote,
+            ),
+            lines: jobStyleLines(
+              job.prompt,
+              layoutOnly
+                ? [context.cuso.businessName]
+                : cmoStyleLines(piece, context.cuso.businessName),
+            ),
+            layoutOnly,
+          },
+          job,
+          style,
+          job.step === "image" && jobWantsPlacedScreen(job.prompt)
+            ? await pieceScreen(context, drive, piece, {
+                includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
+              })
+            : null,
+        )
+      : null);
   if (finished && "rejected" in finished) return false;
   const file = await ensureStudioAssetDriveFile({
     projectId: context.cuso.projectId,
@@ -3030,6 +3093,97 @@ async function checkAndBrand(
         contentType: "image/jpeg",
         verdict: judged.error,
       };
+}
+
+/**
+ * Composites crisp zero-typo meme captions onto a completed text-free scene
+ * asset for `industry_humor` / `entertainment` CMO posts.
+ */
+async function composeCmoMemeAsset(
+  piece: Pick<CmoMediaPiece, "id" | "title" | "headline" | "visual" | "draft">,
+  assetId: string,
+): Promise<{ bytes: Buffer; contentType: string } | null> {
+  const asset = await prisma.projectImageAsset.findUnique({
+    where: { id: assetId },
+    select: { blobPathname: true, contentType: true },
+  });
+  if (!asset) return null;
+  const rawBytes = await readAssetBytes(asset.blobPathname);
+  const layout = chooseMemeLayout(piece);
+  const captions = deriveMemeCaptions({
+    layout,
+    headline: piece.headline,
+    draft: piece.draft,
+    title: piece.title,
+  });
+  if (!captions.topText) return null;
+  const composed = await composeMemeImage({
+    sceneBuffer: Buffer.from(rawBytes),
+    layout,
+    topText: captions.topText,
+    bottomText: captions.bottomText,
+    format: asset.contentType === "image/png" ? "png" : "jpeg",
+  });
+  return {
+    bytes: composed.buffer,
+    contentType: composed.mimeType,
+  };
+}
+
+/**
+ * Finishes an interactive chat `generate_image({ meme })` job by compositing
+ * crisp meme captions onto the text-free scene and writing the final file into
+ * the owner's Drive.
+ */
+export async function finishCmoChatMeme(input: {
+  projectId: string;
+  drive: CusoDrive;
+  job: { id: string; assetId: string; prompt: string };
+  meme: {
+    layout: "top_bar" | "overlay" | "two_panel";
+    topText: string;
+    bottomText?: string;
+    theme?: "light" | "dark";
+  };
+}) {
+  const asset = await prisma.projectImageAsset.findUnique({
+    where: { id: input.job.assetId },
+    select: { blobPathname: true, contentType: true },
+  });
+  if (!asset) return null;
+  const rawBytes = await readAssetBytes(asset.blobPathname);
+  const composed = await composeMemeImage({
+    sceneBuffer: Buffer.from(rawBytes),
+    layout: input.meme.layout,
+    topText: input.meme.topText,
+    bottomText: input.meme.bottomText ?? null,
+    theme: input.meme.theme ?? "light",
+    format: asset.contentType === "image/png" ? "png" : "jpeg",
+  });
+  const file = await ensureStudioAssetDriveFile({
+    projectId: input.projectId,
+    assetId: input.job.assetId,
+    workspaceId: input.drive.workspaceId,
+    organizationId: input.drive.organizationId,
+    userId: input.drive.userId,
+    prompt: input.job.prompt,
+    jobId: input.job.id,
+  });
+  if (!file) return null;
+  const saved = await saveCusoProjectFile(
+    input.drive,
+    { pathname: file.pathname, filename: file.name },
+    composed.buffer,
+    composed.mimeType,
+  );
+  if (!saved) return null;
+  return {
+    id: file.id,
+    name: file.name,
+    pathname: file.pathname,
+    mimeType: composed.mimeType,
+    size: composed.buffer.byteLength,
+  };
 }
 
 /**
