@@ -315,6 +315,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
 
   it("skips guests the owner knows and offers x402 only for a first meeting", async () => {
     const day = 24 * 60 * 60 * 1_000;
+    const base = Date.now();
     async function guestWithMeetings(email: string, daysAgo: number[]) {
       const { contact } = await inContactTransaction((tx) =>
         upsertContact(tx, actor, {
@@ -329,7 +330,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
           workspaceId,
           contactId: contact.id,
           userId: owner,
-          occurredAt: new Date(Date.now() - ago * day),
+          occurredAt: new Date(base - ago * day),
           channel: "MEETING" as const,
           summary: "Earlier meeting",
           sourceRef: `test:${email}:${i}`,
@@ -338,6 +339,8 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
     }
     // Met last week, and three times this year (last one long ago).
     await guestWithMeetings("recent@known.test", [7]);
+    // One meeting held in two calendars counts once: still worth a refresher.
+    await guestWithMeetings("twice@met.test", [150, 150, 250]);
     await guestWithMeetings("regular@known.test", [120, 200, 300]);
     // Met once, half a year ago: worth a refresher.
     await guestWithMeetings("once@met.test", [180]);
@@ -353,13 +356,14 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
             { email: "recent@known.test", name: "Recent" },
             { email: "regular@known.test", name: "Regular" },
             { email: "once@met.test", name: "Once" },
+            { email: "twice@met.test", name: "Twice" },
           ]),
         ]),
         since,
         network: "mainnet",
         deps,
       });
-      expect(deps.searched).toHaveLength(1);
+      expect(deps.searched).toHaveLength(2);
       expect(research?.x402).toBeNull();
       expect(research?.lines.join("\n")).toContain(
         "2 guests the owner met lately or often were not researched",

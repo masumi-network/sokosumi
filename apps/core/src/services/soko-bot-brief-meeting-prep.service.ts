@@ -288,7 +288,7 @@ export async function researchMeetingGuests(input: {
     `- Before this brief: ${enriched} guest Contacts filled from the web, ${convertCentsToCredits(enrichCents)} credits. Budget per brief: ${settings.meetingResearchCredits} credits.`,
     ...(skippedKnown > 0
       ? [
-          `- ${skippedKnown} guests the owner met lately or often were not researched.`,
+          `- ${skippedKnown === 1 ? "1 guest" : `${skippedKnown} guests`} the owner met lately or often ${skippedKnown === 1 ? "was" : "were"} not researched.`,
         ]
       : []),
     ...(x402

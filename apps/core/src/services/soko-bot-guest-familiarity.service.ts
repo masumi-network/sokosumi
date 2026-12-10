@@ -48,8 +48,10 @@ export async function guestFamiliarity(input: {
     contactIds.map((id) => [id, { tier: "new", meetings: 0, lastMetAt: null }]),
   );
   if (contactIds.length === 0) return result;
+  // One row per calendar, event and address: the same meeting held in two
+  // calendars, or attended from two addresses, counts once by its start.
   const groups = await prisma.contactInteraction.groupBy({
-    by: ["contactId"],
+    by: ["contactId", "occurredAt"],
     where: {
       workspaceId: input.workspaceId,
       contactId: { in: contactIds },
@@ -60,13 +62,18 @@ export async function guestFamiliarity(input: {
         lt: input.now,
       },
     },
-    _count: { _all: true },
-    _max: { occurredAt: true },
   });
-  for (const group of groups) {
-    const meetings = group._count._all;
-    const lastMetAt = group._max.occurredAt;
-    result.set(group.contactId, {
+  const met = new Map<string, { meetings: number; lastMetAt: Date }>();
+  for (const { contactId, occurredAt } of groups) {
+    const seen = met.get(contactId);
+    met.set(contactId, {
+      meetings: (seen?.meetings ?? 0) + 1,
+      lastMetAt:
+        seen && seen.lastMetAt > occurredAt ? seen.lastMetAt : occurredAt,
+    });
+  }
+  for (const [contactId, { meetings, lastMetAt }] of met) {
+    result.set(contactId, {
       tier: familiarityTier(meetings, lastMetAt, input.now),
       meetings,
       lastMetAt,

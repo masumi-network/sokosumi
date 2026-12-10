@@ -522,9 +522,10 @@ export async function meetingEvidence(
       lines.push("- From Contacts:", ...contactNotes);
     }
     const ownerUserId = rhythmTaskScope(bot).ownerUserId;
-    if (ownerUserId) {
+    // Without the Contacts lookup every guest would read as a first meeting.
+    if (ownerUserId && contacts) {
       const contactIdByEmail = new Map(
-        [...(contacts ?? [])].map(([email, contact]) => [email, contact.id]),
+        [...contacts].map(([email, contact]) => [email, contact.id]),
       );
       // Context only, like the Contacts lookup above.
       lines.push(
