@@ -606,6 +606,7 @@ export function SokoBotConsole({
                             initial={{
                               paused: bot.proactivePaused,
                               dailyLimit: bot.proactiveDailyLimit,
+                              dailyCreditCap: bot.dailyCreditCap,
                               timezone: bot.ingestTimezone,
                             }}
                             usedToday={stats?.proactive.usedToday ?? null}

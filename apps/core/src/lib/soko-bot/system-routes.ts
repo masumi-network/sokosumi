@@ -191,6 +191,28 @@ export const SYSTEM_TURN_ROUTES = {
   },
 } as const satisfies Record<string, PresetRoute>;
 
+/**
+ * x402 on a DIRECT_RESPONSE route lets the bot buy data to answer a person's
+ * question. A preset turn (inbox check, summaries, owner schedules) is not
+ * one, so it keeps the old rule: no quote and no paid call. A replay of a
+ * question that had them (`failedTurnRoute`) names them in `writes`.
+ */
+export function presetRouteAllows(
+  preset: PresetRoute,
+  capability: string,
+): boolean {
+  if (
+    preset.route !== "DIRECT_RESPONSE" ||
+    (capability !== "quote_x402_resource" &&
+      capability !== "call_x402_resource")
+  )
+    return true;
+  return (
+    (preset.writes as readonly string[] | undefined)?.includes(capability) ??
+    false
+  );
+}
+
 export function systemScheduleRoute(
   systemKey: string | null,
 ): PresetRoute | undefined {

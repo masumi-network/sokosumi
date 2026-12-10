@@ -76,7 +76,7 @@ const MIN_CONFIRMATION_CONFIDENCE = 0.85;
 
 const ROUTE_CRITERIA: Record<SokoBotRoute, string> = {
   DIRECT_RESPONSE:
-    "Conversation, a question, or work the assistant does on its own without changing anything in Sokosumi or for other people: greetings, explanations, status of tasks or jobs, connected Project social accounts and social posts, Project ad accounts, campaigns (including one campaign's details) and Market keywords, what is on the calendar or in the inbox, what is in files, tables, chats or memory, saved SEO pages and configuration, stored SEO findings and statistics connections, and research it does itself on the web right now, reading pages, analysing data, scratch files it keeps for itself in its own workspace or running commands there. Nothing in Sokosumi is created or changed and nothing is sent to anyone.",
+    "Conversation, a question, or work the assistant does on its own without changing anything in Sokosumi or for other people: greetings, explanations, status of tasks or jobs, connected Project social accounts and social posts, Project ad accounts, campaigns (including one campaign's details) and Market keywords, what is on the calendar or in the inbox, what is in files, tables, chats or memory, saved SEO pages and configuration, stored SEO findings and statistics connections, and research it does itself on the web right now (including buying one small piece of paid x402 data to answer a question), reading pages, analysing data, scratch files it keeps for itself in its own workspace or running commands there. Nothing in Sokosumi is created or changed and nothing is sent to anyone.",
   CLARIFY:
     "Nothing can be acted on yet: the owner refuses or postpones the action they mention (do not, not yet, wait until), is thinking aloud (what if, should we, do you think), quotes someone else, gives a bare confirmation with nothing in the previous reply or pending proposals to confirm, or leaves out what is needed (which task, what outcome, or who when it names neither a person nor a role). Asking the assistant to stop, cancel or forget something is not a refusal; that is a change.",
   DELEGATE_TASK:
@@ -678,8 +678,9 @@ function routeFromAnswers(
       `Jev: ${route} (${percent(confidence)}).`,
       confidence,
     );
-  // DIRECT_RESPONSE grants no more than CLARIFY (reads and the sandbox), so
-  // it needs no bar; between the two, the reply follows Jev's lean.
+  // DIRECT_RESPONSE grants reads, the sandbox and one small x402 data buy
+  // (Core caps it per turn and by the daily credit limit), so it needs no
+  // bar; between it and CLARIFY, the reply follows Jev's lean.
   if (route === "DIRECT_RESPONSE" || route === "CLARIFY")
     return baseClassification(
       route,
