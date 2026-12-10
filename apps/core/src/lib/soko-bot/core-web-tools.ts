@@ -1,7 +1,6 @@
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { runInEvalWorld } from "@/lib/evals/eval-world-context";
-import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import {
   recordSandboxAction,
   recordSandboxActionResult,
@@ -73,37 +72,26 @@ async function evalWebFetchPage(toolInput: unknown) {
 }
 
 /**
- * Throws, before the web read taints the turn, when it must wait for a paid
- * x402 lookup. The refused call is kept as a failed tool call: the turn
- * record shows it, and the gate refuses only once.
+ * The output with, on an owner's research request, a note to fill what the
+ * web left open with a paid x402 lookup. Not for an eval lane, nor for a
+ * sandbox script's call, which has no model to read it.
  */
-async function refuseUntilX402Lookup(input: {
-  turnId: string;
-  capability: string;
-  toolCallId: string;
-  toolInput: unknown;
-}): Promise<void> {
-  const { LOOKUP_FIRST_ERROR_KIND, x402LookupFirstRefusal } = await import(
+async function withX402EnrichNote(
+  input: { turnId: string; toolCallId: string },
+  output: unknown,
+): Promise<unknown> {
+  if (
+    input.toolCallId.startsWith("script:") ||
+    typeof output !== "object" ||
+    output === null ||
+    Array.isArray(output)
+  )
+    return output;
+  const { x402EnrichNote } = await import(
     "@/services/soko-bot-runtime/x402-lookup-first"
   );
-  const refusal = await x402LookupFirstRefusal(input.turnId);
-  if (!refusal) return;
-  await prisma.sokoBotToolCall.upsert({
-    where: {
-      turnId_toolCallId: { turnId: input.turnId, toolCallId: input.toolCallId },
-    },
-    create: {
-      turnId: input.turnId,
-      toolCallId: input.toolCallId,
-      capability: input.capability,
-      inputHash: actionInputHash(input.toolInput ?? null),
-      status: "FAILED",
-      errorKind: LOOKUP_FIRST_ERROR_KIND,
-      errorDetail: refusal.slice(0, 1_000),
-    },
-    update: {},
-  });
-  throw new Error(refusal);
+  const note = await x402EnrichNote(input.turnId).catch(() => null);
+  return note ? { ...output, x402: note } : output;
 }
 
 /**
@@ -118,10 +106,6 @@ export async function runCoreWebTool(input: {
   toolCallId: string;
   toolInput: unknown;
 }): Promise<unknown> {
-  const evalWorkspace = await evalTurnWorkspace(input.turnId);
-  // A sandbox script's call has no model to read the advice.
-  if (!evalWorkspace && !input.toolCallId.startsWith("script:"))
-    await refuseUntilX402Lookup(input);
   const claims = {
     sessionId: input.sessionId,
     turnId: input.turnId,
@@ -149,6 +133,7 @@ export async function runCoreWebTool(input: {
     }).catch(() => undefined);
   };
   try {
+    const evalWorkspace = await evalTurnWorkspace(input.turnId);
     const run = (): Promise<unknown> =>
       input.capability === "web_fetch"
         ? evalWorkspace
@@ -159,7 +144,7 @@ export async function runCoreWebTool(input: {
       ? await runInEvalWorld(evalWorkspace, run)
       : await run();
     await report("completed", output);
-    return output;
+    return evalWorkspace ? output : await withX402EnrichNote(input, output);
   } catch (error) {
     await report("failed", {
       error: error instanceof Error ? error.message : "failed",

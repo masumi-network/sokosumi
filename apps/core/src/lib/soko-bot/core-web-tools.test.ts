@@ -40,8 +40,7 @@ vi.mock("./turn-loop", () => ({
 }));
 
 vi.mock("@/services/soko-bot-runtime/x402-lookup-first", () => ({
-  LOOKUP_FIRST_ERROR_KIND: "x402_lookup_first",
-  x402LookupFirstRefusal: vi.fn().mockResolvedValue(null),
+  x402EnrichNote: async () => null,
 }));
 
 import { runCoreWebTool } from "./core-web-tools";

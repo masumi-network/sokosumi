@@ -698,13 +698,22 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
   );
 
   it(
-    "makes the owner's research request try a paid lookup before the web, once",
+    "asks the owner's research request to fill web gaps with a paid lookup",
     () =>
       withWorld(async (world) => {
         const bot = await botWorld(world, 500, false, undefined, {
           route: "DIRECT_RESPONSE",
         });
         const turnId = bot.turnId as string;
+        const webRead = (toolCallId: string) =>
+          loaded.prisma.sokoBotToolCall.create({
+            data: {
+              turnId,
+              toolCallId,
+              capability: "web_search",
+              inputHash: toolCallId,
+            },
+          });
         try {
           await loaded.mainnet().agentRegistrySpec.update({
             where: { agentId: bot.agentId },
@@ -722,35 +731,25 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
               },
             },
           });
-          const { x402LookupFirstRefusal, LOOKUP_FIRST_ERROR_KIND } =
-            await import("./x402-lookup-first");
-          // Not a research request: the web read runs.
-          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+          const { x402EnrichNote } = await import("./x402-lookup-first");
+          await webRead("web-1");
+          // Not a research request: no note.
+          expect(await x402EnrichNote(turnId)).toBeNull();
 
           await loaded.prisma.sokoBotTurn.update({
             where: { id: turnId },
             data: { userMessage: "please research andreas osberghaus" },
           });
-          const refusal = await x402LookupFirstRefusal(turnId);
-          expect(refusal).toContain("make one paid x402 lookup first");
-          expect(refusal).toContain(bot.agentId);
-          expect(refusal).toContain("/api/people/enrich");
+          const first = await x402EnrichNote(turnId);
+          expect(first).toContain("web leaves gaps");
+          expect(first).toContain(bot.agentId);
+          expect(first).toContain("/api/people/enrich");
 
-          // Refused once: the repeated web read runs.
-          await loaded.prisma.sokoBotToolCall.create({
-            data: {
-              turnId,
-              toolCallId: "web-1",
-              capability: "web_search",
-              inputHash: "w",
-              status: "FAILED",
-              errorKind: LOOKUP_FIRST_ERROR_KIND,
-            },
-          });
-          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+          // Every read lists them: an earlier one may have failed.
+          await webRead("web-2");
+          expect(await x402EnrichNote(turnId)).toContain(bot.agentId);
 
-          // A paid lookup already made: no refusal either.
-          await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
+          // Once a paid lookup is made, the note stops.
           await loaded.prisma.sokoBotToolCall.create({
             data: {
               turnId,
@@ -760,15 +759,17 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
               status: "COMPLETED",
             },
           });
-          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+          expect(await x402EnrichNote(turnId)).toBeNull();
 
-          // Without call_x402_resource granted, nothing to steer to.
-          await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
+          // Without call_x402_resource granted, nothing to point to.
+          await loaded.prisma.sokoBotToolCall.deleteMany({
+            where: { turnId, capability: "call_x402_resource" },
+          });
           await loaded.prisma.sokoBotTurn.update({
             where: { id: turnId },
             data: { capabilityNames: ["web_search"] },
           });
-          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+          expect(await x402EnrichNote(turnId)).toBeNull();
         } finally {
           await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
           await bot.cleanup();
