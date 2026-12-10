@@ -2796,6 +2796,7 @@
         "opensInNewTab": "(öffnet in einem neuen Tab)",
         "expand": "Agent-Details zeigen",
         "collapse": "Agent-Details ausblenden",
+        "describe": "Beschreib, was du willst.",
         "needs": "Gib ihm <inputs></inputs>.",
         "optional": "Optional: <inputs></inputs>.",
         "moreInputs": "{count, plural, one {# weitere} other {# weitere}}",

@@ -151,7 +151,6 @@ function AgentBriefNeeds({
   const t = useTranslations("App.Tasks.AgentBrief");
   const format = useFormatter();
   const [showAll, setShowAll] = useState(false);
-  if (required.length === 0 && optional.length === 0) return null;
 
   const visibleOptional =
     showAll || optional.length <= AGENT_BRIEF_MAX_VISIBLE_OPTIONAL + 1
@@ -183,10 +182,11 @@ function AgentBriefNeeds({
 
   return (
     <p className="text-muted-foreground text-sm text-pretty">
+      {/* With nothing required, the description is the whole brief. */}
       {required.length > 0
         ? t.rich("needs", { inputs: () => tokens(required) })
-        : null}
-      {required.length > 0 && optional.length > 0 ? " " : null}
+        : t("describe")}
+      {optional.length > 0 ? " " : null}
       {optional.length > 0
         ? t.rich("optional", {
             inputs: () => tokens(visibleOptional, more),

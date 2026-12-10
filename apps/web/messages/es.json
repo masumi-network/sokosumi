@@ -2796,6 +2796,7 @@
         "opensInNewTab": "(se abre en una pestaña nueva)",
         "expand": "Mostrar detalles del agente",
         "collapse": "Ocultar detalles del agente",
+        "describe": "Describe lo que quieres.",
         "needs": "Indícale <inputs></inputs>.",
         "optional": "Opcionalmente, añade <inputs></inputs>.",
         "moreInputs": "{count, plural, one {# más} other {# más}}",
