@@ -272,9 +272,9 @@ jobs:
   # Most files cannot pass here until Core reads each Network's tables through
   # that Network's client and raw SQL names its schema. They are listed, each
   # with the ticket it waits for, in `apps/core/src/test/split-layout-pending.txt`.
-  # Every other file, a new one included, must pass here as on today's layout;
+  # Every other file, a new one included, must pass here, as in `Test Core PostgreSQL`;
   # a listed file that starts passing fails the job until its line goes.
-  # Preprod tests run only here (`onSplitLayout` in
+  # Preprod tests run only on this layout (`onSplitLayout` in
   # `apps/core/src/test/split-layout.ts`); `SPLIT_LAYOUT_RUN` refuses to start
   # off the split layout, so they cannot skip here.
   core-postgres-split:
@@ -330,7 +330,7 @@ jobs:
       - *dump-postgres-locks
 
   # One job for the same reason as `web`: the unit suite, behind the same
-  # `Setup`. Its PostgreSQL suites, migrations and drift check run beside it
+  # `Setup`. Its PostgreSQL suites run beside it
   # in `Test Core PostgreSQL`, so neither waits on the other.
   core:
     name: Test Core
