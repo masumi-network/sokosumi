@@ -218,7 +218,8 @@ export interface MarkdownEditorHandle {
   appendText: (text: string) => void;
   insertLink: (label: string, url: string) => void;
   openDrivePicker: () => void;
-  focus: () => void;
+  /** `atEnd` puts the caret after the content instead of before it. */
+  focus: (options?: { atEnd?: boolean }) => void;
 }
 
 export const MarkdownEditor = forwardRef<
@@ -854,7 +855,17 @@ export const MarkdownEditor = forwardRef<
       appendText,
       insertLink,
       openDrivePicker: () => setDrivePickerOpen(true),
-      focus: () => editorRef.current?.focus(),
+      focus: (options) => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        editor.focus();
+        if (!options?.atEnd) return;
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+      },
     }),
     [insertText, appendText, insertLink],
   );

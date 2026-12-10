@@ -4774,6 +4774,37 @@ describe("TaskForm composer", () => {
     expect(screen.getByTestId("markdown-editor")).toHaveFocus();
   });
 
+  it("starts on the title, or on the brief when a coworker takes the Task", async () => {
+    const { unmount } = render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ assigneeUserId: "user-1" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Task name")).toHaveFocus(),
+    );
+    unmount();
+
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ assigneeId: "coworker-2" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("markdown-editor")).toHaveFocus(),
+    );
+  });
+
   it("fills the title and brief from the assignee's template", async () => {
     const user = userEvent.setup();
     render(

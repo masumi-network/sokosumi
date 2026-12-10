@@ -162,8 +162,18 @@ export function TaskComposer({
     setDescription(offer.prompt);
   }
 
-  // Deferred a frame so it lands after the dialog's own first focus.
-  useFocusWhen(titleRef, true, { deferToFrame: true, resetKey: composeKey });
+  // Deferred a frame so it lands after the dialog's own first focus. A Task
+  // for a coworker or agent starts with what to tell it, so that gets the
+  // caret; the title can follow.
+  const startsWithDescription = isAgentAssignee || briefAgentId !== null;
+  useFocusWhen(
+    () =>
+      startsWithDescription
+        ? { focus: () => markdownEditorRef.current?.focus({ atEnd: true }) }
+        : titleRef.current,
+    true,
+    { deferToFrame: true, resetKey: composeKey },
+  );
 
   const attachDisabled = isSubmitting || isUploadingAttachments;
   const submitLabel = hasRunAt
