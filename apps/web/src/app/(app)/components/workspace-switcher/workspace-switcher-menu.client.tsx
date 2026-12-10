@@ -17,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_CONTROL_INTERACTION_CLASS } from "@/components/ui/sidebar-classes";
 import { isOrganizationOwnerOrAdmin } from "@/lib/helpers/organization-member";
 import { MAINNET, PREPROD } from "@/lib/network/network-choice";
@@ -139,6 +140,8 @@ function ActiveOrganizationHeader({
   onInvite,
 }: ActiveOrganizationHeaderProps) {
   const t = useTranslations("Components.OrganizationSwitcher");
+  // The phone drawer stays open across route changes; close it like other nav links.
+  const { setOpenMobile } = useSidebar();
   const canInvite =
     workspace.role !== null && isOrganizationOwnerOrAdmin(workspace.role);
 
@@ -187,7 +190,10 @@ function ActiveOrganizationHeader({
             )}
             disabled={disabled}
           >
-            <Link href={canInvite ? "/organization" : "/company/team"}>
+            <Link
+              href={canInvite ? "/organization" : "/company/team"}
+              onClick={() => setOpenMobile(false)}
+            >
               <Settings className="text-current" />
               {canInvite ? t("organizationSettings") : t("membersAndSettings")}
             </Link>

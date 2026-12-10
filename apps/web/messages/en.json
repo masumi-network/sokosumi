@@ -9728,6 +9728,7 @@
           "description": "Manage your organization"
         },
         "roleIndicator": "View as:",
+        "loading": "Loading organization settings",
         "slugLabel": "Slug",
         "stripeCustomerIdLabel": "Stripe customer ID",
         "websiteLabel": "Website",

@@ -9672,6 +9672,7 @@
           "description": "Gestiona tu organización"
         },
         "roleIndicator": "Vista como:",
+        "loading": "Cargando la configuración de la organización",
         "slugLabel": "Slug",
         "stripeCustomerIdLabel": "Stripe customer ID",
         "websiteLabel": "Sitio web",
