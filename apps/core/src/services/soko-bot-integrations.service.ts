@@ -563,8 +563,21 @@ export async function inboxDraftMessageId(
     draft_id: draftId,
     format: "minimal",
   }).catch(() => null);
-  const draft = pick(data, "draft") ?? data;
-  return str(pick(pick(draft, "message"), "id")) || null;
+  return draftMessageIdIn(data);
+}
+
+/** A draft's message id wherever the toolkit put it: `message.id` or `message_id`, possibly wrapped. */
+export function draftMessageIdIn(value: unknown, depth = 0): string | null {
+  if (!value || typeof value !== "object" || depth > 3) return null;
+  const direct =
+    str(pick(pick(value, "message"), "id")) ||
+    str(pick(value, "message_id", "messageId"));
+  if (direct) return direct;
+  for (const nested of Object.values(value as Record<string, unknown>)) {
+    const found = draftMessageIdIn(nested, depth + 1);
+    if (found) return found;
+  }
+  return null;
 }
 
 export async function fetchInboxMessages(

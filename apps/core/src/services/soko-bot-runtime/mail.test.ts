@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   turn: vi.fn(),
   active: vi.fn(),
   draftMessageId: vi.fn(),
+  fetchMessage: vi.fn(),
   send: vi.fn(),
 }));
 
@@ -27,6 +28,7 @@ vi.mock("@/lib/soko-bot/mail-send-guard", () => ({
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   activeIntegrationsForBot: mocks.active,
   inboxDraftMessageId: mocks.draftMessageId,
+  fetchInboxMessage: mocks.fetchMessage,
   sendInboxDraft: mocks.send,
 }));
 
@@ -56,6 +58,80 @@ const runtime = {
 
 const send = (draftId: string) =>
   sendEmailDraft(runtime, authorized, { draftId }, "call-1");
+
+/**
+ * Joseph, 2026-12-10: draft_email stored r-3046874614713417007 (subject
+ * "Re: Order #32352 confirmed", a reply in thread 1a224cbb06973d71); the next
+ * turn found it with search_inbox as message 1a2612cfe7f1b1bc, and Gmail's
+ * get-draft answer gave no message id Core could read.
+ */
+const omiDraft = { ...draft, id: "row-omi", draftId: "r-3046874614713417007" };
+const omiMessage = (
+  labels: string[],
+  subject = "Re: Re: Order #32352 confirmed",
+) => ({
+  provider: "gmail",
+  id: "1a2612cfe7f1b1bc",
+  threadId: "1a224cbb06973d71",
+  from: "Patrick Tobler <patrick@yellowhouse.gmbh>",
+  to: ["email@omi.me"],
+  subject,
+  snippet: "Hi Omi Support, I'm following up on order #32352.",
+  receivedAt: "2026-12-10T18:17:48.000Z",
+  unread: false,
+  labels,
+  body: "Hi Omi Support",
+  attachments: [],
+});
+
+describe("sendEmailDraft, the production shapes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.turn.mockResolvedValue({ userMessage: "send that email to omi" });
+    mocks.active.mockResolvedValue([gmail]);
+    mocks.findUnique.mockResolvedValue(null);
+    mocks.findMany.mockResolvedValue([omiDraft]);
+    mocks.draftMessageId.mockResolvedValue(null);
+  });
+
+  it("sends the draft whose message search_inbox listed, by recipient and subject", async () => {
+    mocks.fetchMessage.mockResolvedValue(omiMessage(["DRAFT"]));
+    await expect(send("1a2612cfe7f1b1bc")).resolves.toMatchObject({
+      sent: true,
+    });
+    expect(mocks.fetchMessage).toHaveBeenCalledWith(gmail, "1a2612cfe7f1b1bc");
+    expect(mocks.send).toHaveBeenCalledWith(gmail, "r-3046874614713417007");
+  });
+
+  it("never sends for a message that is not a draft", async () => {
+    mocks.fetchMessage.mockResolvedValue(omiMessage(["SENT"]));
+    await expect(send("1a2443ea61cbc0a1")).rejects.toBeInstanceOf(
+      SokoBotRefusedUnsentError,
+    );
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses when two unsent drafts fit the message", async () => {
+    mocks.findMany.mockResolvedValue([
+      omiDraft,
+      { ...omiDraft, id: "row-omi-2", draftId: "r-2" },
+    ]);
+    mocks.fetchMessage.mockResolvedValue(omiMessage(["DRAFT"]));
+    await expect(send("1a2612cfe7f1b1bc")).rejects.toBeInstanceOf(
+      SokoBotRefusedUnsentError,
+    );
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses a draft on another subject", async () => {
+    mocks.fetchMessage.mockResolvedValue(
+      omiMessage(["DRAFT"], "Re: Something else"),
+    );
+    await expect(send("1a2612cfe7f1b1bc")).rejects.toBeInstanceOf(
+      SokoBotRefusedUnsentError,
+    );
+  });
+});
 
 describe("sendEmailDraft", () => {
   beforeEach(() => {
@@ -87,6 +163,7 @@ describe("sendEmailDraft", () => {
 
   it("refuses, unsent, an id that is no draft of the bot's", async () => {
     mocks.draftMessageId.mockResolvedValue("another-message");
+    mocks.fetchMessage.mockRejectedValue(new Error("not found"));
     await expect(send("1a2612cfe7f1b1bc")).rejects.toBeInstanceOf(
       SokoBotRefusedUnsentError,
     );
