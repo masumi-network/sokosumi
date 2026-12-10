@@ -121,7 +121,7 @@ export async function calendarRegulars(
 const BACKGROUND_CHARS = { new: 1_500, met: 600 } as const;
 const PROFILE_LINKS = 4;
 
-async function contactProfiles(contactIds: readonly string[]) {
+export async function contactProfiles(contactIds: readonly string[]) {
   return prisma.contact.findMany({
     where: {
       id: { in: [...contactIds] },
@@ -143,7 +143,7 @@ async function contactProfiles(contactIds: readonly string[]) {
 }
 
 /** Public profile URLs from stored channels (X and GitHub store a handle). */
-function profileLinks(
+export function profileLinks(
   channels: readonly { type: string; value: string }[],
 ): string[] {
   const links = channels.flatMap(({ type, value }) => {
