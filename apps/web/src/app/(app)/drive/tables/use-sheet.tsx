@@ -302,6 +302,16 @@ export function useSheet({
       const changes: Change[] = [];
       const inserts: Record<string, Value>[] = [];
       let cut = false;
+      let skipped = 0;
+      // A value that doesn't fit its column is left out, never guessed.
+      const parse = (c: number, cell: string) => {
+        try {
+          return { value: parseTableInput(cols[c], cell) };
+        } catch {
+          skipped++;
+          return null;
+        }
+      };
       for (let i = 0; i < height; i++) {
         const r = at.r0 + i;
         const added: Record<string, Value> = {};
@@ -310,16 +320,17 @@ export function useSheet({
           const cell = (one ? tsv[0][0] : tsv[i][j]) ?? "";
           if (cols[c].type === "last_updated") continue;
           if (r < rows.length) {
-            if (writable(r, c))
-              changes.push({ r, c, value: parseTableInput(cols[c], cell) });
+            const parsed = writable(r, c) && parse(c, cell);
+            if (parsed) changes.push({ r, c, value: parsed.value });
           } else if (!hasMore) {
-            const value = parseTableInput(cols[c], cell);
-            if (value !== null) added[cols[c].id] = value;
+            const value = parse(c, cell)?.value;
+            if (value != null) added[cols[c].id] = value;
           } else cut = true;
         }
         if (r >= rows.length && !hasMore) inserts.push(added);
       }
       if (cut) toast(t("pageLimit"));
+      if (skipped) toast(t("pasteSkipped", { count: skipped }));
       apply(
         changes,
         inserts,
@@ -462,6 +473,8 @@ export function useSheet({
       const index =
         where === "end" ? rows.length : where === "above" ? at : at + 1;
       select(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      // From the New row button too, so Ctrl+V pastes into the new row.
+      refocus();
       // The toast undoes this row only while it is still the newest step.
       if (label)
         toast(label, {

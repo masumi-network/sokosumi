@@ -1,5 +1,6 @@
 import type { TableColumn, TableRow } from "@sokosumi/core-client";
 import { act, renderHook } from "@testing-library/react";
+import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { useSheet } from "./use-sheet";
 
@@ -53,10 +54,42 @@ function setup(cols: TableColumn[] = columns, readOnly = false) {
         ...mods,
       } as never),
     );
-  return { hook, send, key, live };
+  return { hook, send, key, live, el };
 }
 
 describe("useSheet", () => {
+  it("gives the grid focus back after New row, so Ctrl+V pastes into it", async () => {
+    const { hook, el } = setup();
+    const focus = vi.spyOn(el, "focus");
+    await act(async () => hook.result.current.actions.insertRow("end"));
+    await vi.waitFor(() => expect(focus).toHaveBeenCalled());
+  });
+  it("pastes rows below like Sheets and leaves out values that don't fit", async () => {
+    const { hook, send, key } = setup();
+    key("ArrowDown");
+    key("ArrowDown");
+    const el = document.createElement("div");
+    await act(async () =>
+      hook.result.current.props.onPaste({
+        target: el,
+        currentTarget: el,
+        preventDefault() {},
+        clipboardData: { getData: () => "Pens\tmany\nInk\t7\n" },
+      } as never),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = (send.mock.calls[0] as unknown[])[0] as {
+      patch: { id: string; values: object }[];
+      insert: { values: object }[];
+    };
+    // "many" is not a number: the cell keeps its value, nothing is guessed.
+    expect(body.patch).toEqual([
+      expect.objectContaining({ id: "r3", values: { a: "Pens" } }),
+    ]);
+    expect(body.insert.map((row) => row.values)).toEqual([{ a: "Ink", b: 7 }]);
+    expect(toast).toHaveBeenCalledWith("pasteSkipped");
+    expect(hook.result.current.canUndo).toBe(true);
+  });
   it("moves the cursor and extends a range with shift", () => {
     const { hook, key } = setup();
     key("ArrowDown");

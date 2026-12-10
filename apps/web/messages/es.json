@@ -13119,6 +13119,7 @@
         "redo": "Rehacer",
         "pageLimit": "El pegado se detiene al final de esta página. Ve a la última página para añadir filas.",
         "pasteBlocked": "Permite el acceso al portapapeles o pulsa Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# valor no encajaba en su columna y se omitió.} other {# valores no encajaban en sus columnas y se omitieron.}}",
         "cut": "Cortar",
         "copy": "Copiar",
         "paste": "Pegar",
