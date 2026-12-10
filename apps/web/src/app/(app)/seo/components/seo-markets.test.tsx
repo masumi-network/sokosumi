@@ -154,6 +154,7 @@ it("shows primary vs international split share and expandable country table", as
           countryRow("FR", 3, 0),
           countryRow("JP", 2, 0),
           countryRow("AU", 2, 0),
+          countryRow("ZZ", 1200, 4),
         ],
         truncated: false,
         rowLimit: 50,
@@ -168,6 +169,10 @@ it("shows primary vs international split share and expandable country table", as
   expect(screen.getByText("40% outside United States")).toBeVisible();
   expect(screen.getByTestId("seo-markets-split")).toHaveTextContent(
     "United States · 60%",
+  );
+  // ZZ names no country: it stays out of the shares, and the split says so.
+  expect(screen.getByTestId("seo-markets-split")).toHaveTextContent(
+    "1,200 impressions from unidentified countries are left out of these shares.",
   );
   expect(screen.getByText("Germany")).toBeVisible();
   expect(screen.queryByText("Australia")).toBeNull();

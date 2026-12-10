@@ -488,12 +488,7 @@ export function SeoPlanBriefBubble({
               </div>
 
               {/* The steps come right after the headline: what to do next is the focus, the evidence follows. */}
-              <div
-                className={cn(
-                  "min-w-0",
-                  !compact && "border-border border-t pt-7",
-                )}
-              >
+              <div className="border-border min-w-0 border-t pt-7">
                 <SeoPlanHandoff
                   message={message}
                   compact={compact}
@@ -562,6 +557,21 @@ export function SeoPlanBriefBubble({
                       demand={demand}
                       onSelectKeyword={onNavigateToActions}
                       onAskQuestion={onAskQuestion}
+                      steps={message.steps}
+                      onOpenStep={(step, trigger) => {
+                        dialogTriggerRef.current = trigger;
+                        jumpingToActionsRef.current = false;
+                        setInspectedActionKey(null);
+                        setInspectedStepRef({
+                          index: step.index,
+                          lever:
+                            message.levers.find((lever) =>
+                              lever.steps.some(
+                                (leverStep) => leverStep.index === step.index,
+                              ),
+                            )?.lever ?? null,
+                        });
+                      }}
                     />
                   ) : null
                 }

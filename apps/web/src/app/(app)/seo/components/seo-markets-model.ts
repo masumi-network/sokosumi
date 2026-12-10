@@ -65,12 +65,15 @@ export function seoMarketEvidence(
       .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks) ??
     [];
   const primaryImpressions = primaryRow?.impressions ?? 0;
-  const primaryClicks = primaryRow?.clicks ?? 0;
   const foreignImpressions = foreign.reduce(
     (sum, row) => sum + row.impressions,
     0,
   );
-  const foreignClicks = foreign.reduce((sum, row) => sum + row.clicks, 0);
+  // Rows Search Console names no country for (ZZ) stay out of the shares; the split says how many impressions that leaves out.
+  const unidentifiedImpressions =
+    evidence?.countries?.rows
+      .filter((row) => row.key === "ZZ")
+      .reduce((sum, row) => sum + row.impressions, 0) ?? 0;
   const totalImpressions = primaryImpressions + foreignImpressions;
   const internationalShare =
     totalImpressions > 0 && primaryRow
@@ -96,9 +99,8 @@ export function seoMarketEvidence(
     primaryCountryCode,
     primaryRow,
     primaryImpressions,
-    primaryClicks,
     foreignImpressions,
-    foreignClicks,
+    unidentifiedImpressions,
     totalImpressions,
     primaryShare,
     internationalShare,
