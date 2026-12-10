@@ -94,6 +94,7 @@ export function FundraisingBoard({
   // The sheet has no Radix trigger, so closing it puts focus back on what opened it.
   const opener = useRef<HTMLElement | null>(null);
   const board = useRef<HTMLDivElement>(null);
+  const allToggle = useRef<HTMLButtonElement>(null);
   const openSheet = (contactId: string, from: HTMLElement | null) => {
     opener.current = from;
     setOpenId(contactId);
@@ -149,7 +150,11 @@ export function FundraisingBoard({
         }}
         className="justify-start overflow-x-auto"
       >
-        <ToggleGroupItem value={ALL} className="flex-none gap-1.5">
+        <ToggleGroupItem
+          ref={allToggle}
+          value={ALL}
+          className="flex-none gap-1.5"
+        >
           {t("all")}
           <span className="text-muted-foreground text-xs tabular-nums">
             {pipeline.prospects.length}
@@ -181,6 +186,24 @@ export function FundraisingBoard({
             </Link>
           </Button>
         </Empty>
+      ) : rows.length === 0 ? (
+        <Empty
+          title={t("stageEmpty", {
+            stage: stageFilter === ALL ? "" : t(`stages.${stageFilter}`),
+          })}
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              // The button leaves with this block; focus moves to the filter it resets.
+              allToggle.current?.focus();
+              setStageFilter(ALL);
+            }}
+          >
+            {t("showAll")}
+          </Button>
+        </Empty>
       ) : (
         <div className="border-border-tertiary overflow-x-auto rounded-xl border">
           <Table className="min-w-[880px] table-fixed">
@@ -210,26 +233,6 @@ export function FundraisingBoard({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 && stageFilter !== ALL ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell
-                    colSpan={7}
-                    className="text-muted-foreground px-3 py-10 text-center text-sm"
-                  >
-                    <p>
-                      {t("stageEmpty", { stage: t(`stages.${stageFilter}`) })}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-3"
-                      onClick={() => setStageFilter(ALL)}
-                    >
-                      {t("showAll")}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ) : null}
               {rows.map((prospect) => {
                 const { contact } = prospect;
                 const email = primaryEmail(contact.channels);
@@ -382,15 +385,17 @@ function Empty({
   children,
 }: {
   title: string;
-  body: string;
+  body?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="border-border-tertiary flex flex-col items-center gap-3 rounded-xl border px-6 py-16 text-center">
       <h3 className="font-semibold">{title}</h3>
-      <p className="text-muted-foreground max-w-md text-sm text-pretty">
-        {body}
-      </p>
+      {body ? (
+        <p className="text-muted-foreground max-w-md text-sm text-pretty">
+          {body}
+        </p>
+      ) : null}
       {children}
     </div>
   );

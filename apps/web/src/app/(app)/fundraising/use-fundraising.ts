@@ -93,6 +93,8 @@ export function useProspectUpdate() {
     optimistic: (prospect: FundraisingProspect) => FundraisingProspect,
     save: () => Promise<FundraisingProspect>,
   ): Promise<boolean> {
+    // A read already on its way has the old row; it must not land over this write.
+    await cache.cancelQueries({ queryKey: key, exact: true });
     const before = cache.getQueryData<FundraisingPipeline>(key);
     write(contactId, optimistic);
     try {
@@ -103,6 +105,8 @@ export function useProspectUpdate() {
       if (before) cache.setQueryData(key, before);
       toast.error(coreErrorOf(error).message ?? t("saveFailed"));
       return false;
+    } finally {
+      void cache.invalidateQueries({ queryKey: key, exact: true });
     }
   }
 

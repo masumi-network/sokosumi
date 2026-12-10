@@ -67,14 +67,16 @@ describe("FundraisingBoard", () => {
     await user.click(screen.getByRole("radio", { name: /Passed/ }));
     expect(screen.getByText("Nobody at Passed yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Ivy Investor/ })).toBeNull();
+    // Outside the wide table, so the message and its button fit a phone.
+    expect(screen.queryByRole("table")).toBeNull();
 
-    await user.click(
-      screen.getByRole("button", { name: "Show all investors" }),
-    );
+    screen.getByRole("button", { name: "Show all investors" }).focus();
+    await user.keyboard("{Enter}");
     expect(investorButton()).toBeTruthy();
-    expect(
-      screen.getByRole("radio", { name: /All/ }).getAttribute("aria-checked"),
-    ).toBe("true");
+    const all = screen.getByRole("radio", { name: /All/ });
+    expect(all.getAttribute("aria-checked")).toBe("true");
+    // The button leaves with the empty state; focus stays in the filter.
+    expect(document.activeElement).toBe(all);
   });
 
   it("opens an investor from the keyboard and returns focus on close", async () => {
