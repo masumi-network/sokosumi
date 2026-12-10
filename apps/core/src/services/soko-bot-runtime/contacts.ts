@@ -333,7 +333,7 @@ function researchNext(
 ): string {
   if (!x402)
     return "Add your own web_search where it helps, then write the profile.";
-  const rule = `Before any web_search or web_fetch (a web read blocks paid calls for the rest of this turn), make one call_x402_resource with maxCredits at most ${x402.maxCredits}, sending only their name, company, role and LinkedIn URL, and say in your answer what it cost.`;
+  const rule = `Before any web_search or web_fetch (on a turn the owner did not start, a web read blocks paid calls), make one call_x402_resource with maxCredits at most ${x402.maxCredits}, sending only their name, company, role and LinkedIn URL, and say in your answer what it cost.`;
   return x402.resources.length > 0
     ? `${rule} Pick the best fitting resource in x402.resources and pass its agentId, resource and method exactly; when its inputSchema is null, or none fits, call list_x402_resources on that agent first. Then add your own web_search where it helps, and write the profile.`
     : `${rule} First find a person or profile lookup with find_agents and list_x402_resources. Then add your own web_search where it helps, and write the profile.`;

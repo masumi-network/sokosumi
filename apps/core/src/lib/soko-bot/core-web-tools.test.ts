@@ -39,6 +39,11 @@ vi.mock("./turn-loop", () => ({
   runtimeEvent: (type: string, data: unknown) => ({ type, data }),
 }));
 
+vi.mock("@/services/soko-bot-runtime/x402-lookup-first", () => ({
+  LOOKUP_FIRST_ERROR_KIND: "x402_lookup_first",
+  x402LookupFirstRefusal: vi.fn().mockResolvedValue(null),
+}));
+
 import { runCoreWebTool } from "./core-web-tools";
 import { ExaUnavailableError } from "./exa";
 

@@ -696,4 +696,84 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
       }),
     CASE_TIMEOUT,
   );
+
+  it(
+    "makes the owner's research request try a paid lookup before the web, once",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500, false, undefined, {
+          route: "DIRECT_RESPONSE",
+        });
+        const turnId = bot.turnId as string;
+        try {
+          await loaded.mainnet().agentRegistrySpec.update({
+            where: { agentId: bot.agentId },
+            data: {
+              spec: {
+                resources: [
+                  ...SPEC.resources,
+                  {
+                    resource: "https://agent.example.com/api/people/enrich",
+                    method: "POST",
+                    description: "Enrich a person's LinkedIn profile",
+                    inputSchema: null,
+                  },
+                ],
+              },
+            },
+          });
+          const { x402LookupFirstRefusal, LOOKUP_FIRST_ERROR_KIND } =
+            await import("./x402-lookup-first");
+          // Not a research request: the web read runs.
+          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: { userMessage: "please research andreas osberghaus" },
+          });
+          const refusal = await x402LookupFirstRefusal(turnId);
+          expect(refusal).toContain("make one paid x402 lookup first");
+          expect(refusal).toContain(bot.agentId);
+          expect(refusal).toContain("/api/people/enrich");
+
+          // Refused once: the repeated web read runs.
+          await loaded.prisma.sokoBotToolCall.create({
+            data: {
+              turnId,
+              toolCallId: "web-1",
+              capability: "web_search",
+              inputHash: "w",
+              status: "FAILED",
+              errorKind: LOOKUP_FIRST_ERROR_KIND,
+            },
+          });
+          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+
+          // A paid lookup already made: no refusal either.
+          await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
+          await loaded.prisma.sokoBotToolCall.create({
+            data: {
+              turnId,
+              toolCallId: "x402-1",
+              capability: "call_x402_resource",
+              inputHash: "x",
+              status: "COMPLETED",
+            },
+          });
+          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+
+          // Without call_x402_resource granted, nothing to steer to.
+          await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: { capabilityNames: ["web_search"] },
+          });
+          expect(await x402LookupFirstRefusal(turnId)).toBeNull();
+        } finally {
+          await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
 });

@@ -1,6 +1,7 @@
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { runInEvalWorld } from "@/lib/evals/eval-world-context";
+import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import {
   recordSandboxAction,
   recordSandboxActionResult,
@@ -72,6 +73,40 @@ async function evalWebFetchPage(toolInput: unknown) {
 }
 
 /**
+ * Throws, before the web read taints the turn, when it must wait for a paid
+ * x402 lookup. The refused call is kept as a failed tool call: the turn
+ * record shows it, and the gate refuses only once.
+ */
+async function refuseUntilX402Lookup(input: {
+  turnId: string;
+  capability: string;
+  toolCallId: string;
+  toolInput: unknown;
+}): Promise<void> {
+  const { LOOKUP_FIRST_ERROR_KIND, x402LookupFirstRefusal } = await import(
+    "@/services/soko-bot-runtime/x402-lookup-first"
+  );
+  const refusal = await x402LookupFirstRefusal(input.turnId);
+  if (!refusal) return;
+  await prisma.sokoBotToolCall.upsert({
+    where: {
+      turnId_toolCallId: { turnId: input.turnId, toolCallId: input.toolCallId },
+    },
+    create: {
+      turnId: input.turnId,
+      toolCallId: input.toolCallId,
+      capability: input.capability,
+      inputHash: actionInputHash(input.toolInput ?? null),
+      status: "FAILED",
+      errorKind: LOOKUP_FIRST_ERROR_KIND,
+      errorDetail: refusal.slice(0, 1_000),
+    },
+    update: {},
+  });
+  throw new Error(refusal);
+}
+
+/**
  * Runs a read-only web tool in Core: every web search, and a fetch for a turn
  * without a sandbox. It writes the same audit row, web-taint mark and citable
  * sources through the sandbox service as the runner's own tools.
@@ -83,6 +118,10 @@ export async function runCoreWebTool(input: {
   toolCallId: string;
   toolInput: unknown;
 }): Promise<unknown> {
+  const evalWorkspace = await evalTurnWorkspace(input.turnId);
+  // A sandbox script's call has no model to read the advice.
+  if (!evalWorkspace && !input.toolCallId.startsWith("script:"))
+    await refuseUntilX402Lookup(input);
   const claims = {
     sessionId: input.sessionId,
     turnId: input.turnId,
@@ -110,7 +149,6 @@ export async function runCoreWebTool(input: {
     }).catch(() => undefined);
   };
   try {
-    const evalWorkspace = await evalTurnWorkspace(input.turnId);
     const run = (): Promise<unknown> =>
       input.capability === "web_fetch"
         ? evalWorkspace
