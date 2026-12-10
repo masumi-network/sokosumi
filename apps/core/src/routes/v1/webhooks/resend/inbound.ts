@@ -10,8 +10,8 @@ import {
 } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { parseAddress } from "@/lib/contacts/capture-provider";
 import { cusoEmailConfig, isForThisDeployment } from "@/lib/cuso-email/config";
-import { bareAddress } from "@/lib/cuso-email/reply-token";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
 import { defaultValidationHook } from "@/lib/hono";
@@ -88,7 +88,8 @@ app.openapi(route, async (c) => {
       direction: "IN",
       providerEmailId: data.email_id,
       messageIdHeader: data.message_id ?? null,
-      fromAddress: bareAddress(data.from),
+      fromAddress:
+        parseAddress(data.from, "invitation")?.email ?? data.from.toLowerCase(),
       status: "RECEIVED",
     },
     skipDuplicates: true,

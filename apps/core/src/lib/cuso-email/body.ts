@@ -1,3 +1,5 @@
+import { htmlToText } from "@/soko-bot-runner/local-tools";
+
 /** Longer mail is cut: Cuso reads a message, not an attached document. */
 export const CUSO_EMAIL_BODY_MAX_CHARS = 8_000;
 
@@ -31,12 +33,16 @@ function historyStart(lines: string[]): number {
   return lines.length;
 }
 
+const BLOCKQUOTE = /<blockquote[\s\S]*?<\/blockquote>/gi;
+
 /**
  * What the sender wrote in this email: the plain text without the quoted
  * history, quoted lines or signature, capped at `CUSO_EMAIL_BODY_MAX_CHARS`.
+ * Mail with only an HTML part is read from its HTML, quotes removed.
  */
-export function newEmailText(text: string): string {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+export function newEmailText(text: string, html = ""): string {
+  const plain = text.trim() ? text : htmlToText(html.replace(BLOCKQUOTE, " "));
+  const lines = plain.replace(/\r\n?/g, "\n").split("\n");
   return lines
     .slice(0, historyStart(lines))
     .filter((line) => !line.startsWith(">"))

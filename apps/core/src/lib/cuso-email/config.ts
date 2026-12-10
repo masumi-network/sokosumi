@@ -1,6 +1,6 @@
 import type { EnvConfig } from "@/config/env";
 
-import { bareAddress } from "./reply-token";
+import { parseAddress } from "@/lib/contacts/capture-provider";
 
 export interface CusoEmailConfig {
   webhookSecret: string;
@@ -53,11 +53,11 @@ export function isForThisDeployment(
 ): boolean {
   const onReplyDomain = (address: string) =>
     address.endsWith(`@${config.replyDomain}`);
+  const addresses = (values: string[]) =>
+    values.flatMap((value) => parseAddress(value, "invitation")?.email ?? []);
   if (recipients.receivedFor.length === 0)
-    return recipients.to.map(bareAddress).some(onReplyDomain);
-  return recipients.receivedFor
-    .map(bareAddress)
-    .some(
-      (address) => onReplyDomain(address) || address === config.fromAddress,
-    );
+    return addresses(recipients.to).some(onReplyDomain);
+  return addresses(recipients.receivedFor).some(
+    (address) => onReplyDomain(address) || address === config.fromAddress,
+  );
 }

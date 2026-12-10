@@ -84,6 +84,15 @@ describe("the new text of a reply", () => {
     );
   });
 
+  it("reads mail that has only an HTML part, without its quote", () => {
+    expect(
+      newEmailText(
+        "",
+        '<div dir="ltr">Yes, the second one.</div><br><div class="gmail_quote"><div>On Wed, Dec 9, 2026 Cuso wrote:</div><blockquote>Which one?</blockquote></div>',
+      ),
+    ).toBe("Yes, the second one.");
+  });
+
   it("caps the length", () => {
     expect(
       newEmailText("a".repeat(CUSO_EMAIL_BODY_MAX_CHARS + 50)),

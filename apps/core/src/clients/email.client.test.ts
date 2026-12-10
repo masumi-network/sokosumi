@@ -491,6 +491,7 @@ describe("getReceivedEmail", () => {
       messageId: "<CAF=m1@mail.gmail.com>",
       headers: { "mime-version": "1.0" },
       text: "Can you plan next week's posts?\n",
+      html: "<p>Can you plan next week's posts?</p>",
       rawDownloadUrl: "https://inbound.resend.example/raw/4ef9a417?signature=x",
       authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
     });
@@ -504,6 +505,7 @@ describe("getReceivedEmail", () => {
         authentication: "pass",
         headers: null,
         text: null,
+        html: null,
       }),
       error: null,
     });
@@ -515,6 +517,7 @@ describe("getReceivedEmail", () => {
       authentication: null,
       headers: {},
       text: "",
+      html: "",
     });
   });
 

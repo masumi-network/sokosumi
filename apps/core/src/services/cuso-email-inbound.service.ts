@@ -6,33 +6,42 @@ import {
   type ReceivedEmail,
 } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
+import { parseAddress } from "@/lib/contacts/capture-provider";
 import { newEmailText } from "@/lib/cuso-email/body";
 import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
 import {
   type AlignedDkimResult,
   verifyAlignedDkim,
 } from "@/lib/cuso-email/dkim";
-import { loopGuardReason } from "@/lib/cuso-email/guards";
+import { type LoopGuardReason, loopGuardReason } from "@/lib/cuso-email/guards";
 import {
   type CusoFixedReplyKind,
   claimFixedReply,
+  type InboundRateLimitScope,
   inboundRateLimitScope,
 } from "@/lib/cuso-email/limits";
-import {
-  bareAddress,
-  threadIdFromReplyAddress,
-} from "@/lib/cuso-email/reply-token";
+import { threadIdFromReplyAddress } from "@/lib/cuso-email/reply-token";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { listCusosForUser } from "@/services/cmo-cuso.service";
+
+export type CusoInboundDropReason =
+  | LoopGuardReason
+  | "unknown_sender"
+  | "unverified_sender"
+  | "dkim_fail"
+  | "not_member"
+  | `rate_limited_${Exclude<InboundRateLimitScope, "unavailable">}`
+  | "empty"
+  | "retry_exhausted";
 
 export type CusoInboundOutcome =
   | { outcome: "skipped" }
   | { outcome: "retry" }
   | {
       outcome: "dropped";
-      reason: string;
+      reason: CusoInboundDropReason;
       /** The fixed reply this email earned and claimed (SOKD-704 sends it). */
       fixedReply: CusoFixedReplyKind | null;
     }
@@ -51,6 +60,11 @@ const UNDECIDED = { status: "RECEIVED", threadId: null } as const;
 /** Another attempt decided the email first; this one writes nothing. */
 class AlreadyDecidedError extends Error {
   override name = "AlreadyDecidedError";
+}
+
+/** The limiter cannot count; a later attempt checks again. */
+class RateLimitUnavailableError extends Error {
+  override name = "RateLimitUnavailableError";
 }
 
 /** Resend has the email but no raw MIME yet; a later attempt asks again. */
@@ -76,15 +90,32 @@ async function verifySender(
   email: ReceivedEmail,
   lastAttempt: boolean,
 ): Promise<AlignedDkimResult> {
+  // ADR 0093: no raw MIME after the retries means the mail is unverified.
+  const unverified: AlignedDkimResult = {
+    verdict: "FAIL",
+    from: null,
+    signingDomains: [],
+  };
   if (!email.rawDownloadUrl) {
-    // ADR 0093: no raw MIME after the retries means the mail is unverified.
-    if (lastAttempt) return { verdict: "FAIL", from: null, signingDomains: [] };
+    if (lastAttempt) return unverified;
     throw new RawEmailUnavailableError("Resend returned no raw MIME");
   }
-  return verifyAlignedDkim(
-    await downloadReceivedEmailRaw(email.rawDownloadUrl),
-  );
+  let raw: Buffer;
+  try {
+    raw = await downloadReceivedEmailRaw(email.rawDownloadUrl);
+  } catch (error) {
+    if (lastAttempt) return unverified;
+    throw error;
+  }
+  return verifyAlignedDkim(raw);
 }
+
+const THREAD_SELECT = {
+  id: true,
+  userId: true,
+  sokoBotId: true,
+  state: true,
+} as const;
 
 interface ThreadRoute {
   existingThreadId: string | null;
@@ -111,7 +142,7 @@ async function findThread(
     if (!threadId) continue;
     const thread = await prisma.cusoEmailThread.findUnique({
       where: { id: threadId },
-      select: { id: true, userId: true, sokoBotId: true, state: true },
+      select: THREAD_SELECT,
     });
     if (thread?.userId === userId) return thread;
   }
@@ -127,12 +158,12 @@ async function findThread(
       thread: { userId },
     },
     select: { threadId: true },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   if (!earlier?.threadId) return null;
   return prisma.cusoEmailThread.findUnique({
     where: { id: earlier.threadId },
-    select: { id: true, userId: true, sokoBotId: true, state: true },
+    select: THREAD_SELECT,
   });
 }
 
@@ -168,7 +199,7 @@ function routeThread(
 }
 
 interface Drop {
-  reason: string;
+  reason: CusoInboundDropReason;
   fixedReply?: CusoFixedReplyKind | null;
 }
 
@@ -226,8 +257,7 @@ export async function processCusoInboundEmail(
       },
       fields,
     );
-    await recordDrop(row.id, { reason: "retry_exhausted" }, {});
-    return { outcome: "dropped", reason: "retry_exhausted", fixedReply: null };
+    return recordDrop(row.id, { reason: "retry_exhausted" }, {}, null);
   }
 }
 
@@ -238,70 +268,66 @@ async function decide(
   lastAttempt: boolean,
 ): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
   const email = await getReceivedEmail(providerEmailId);
-  let sender = bareAddress(email.from);
-  let dkimLog: Record<string, unknown> | undefined;
   const headers = lowercaseKeys(email.headers);
   const threading = {
     inReplyTo: messageIds(headers["in-reply-to"])[0] ?? null,
     references: messageIds(headers.references),
   };
-  const resendVerdict = email.authentication;
-
+  const ownAddresses = new Set([
+    config.fromAddress,
+    `cuso@${config.replyDomain}`,
+  ]);
+  const guard = (from: string) =>
+    loopGuardReason({ from, subject: email.subject, headers, ownAddresses });
+  const log: Record<string, unknown> = {
+    resendVerdict: email.authentication,
+  };
   const dropped = async (
+    sender: string,
     drop: Drop,
     fields: Prisma.CusoEmailMessageUpdateManyMutationInput,
   ) => {
-    const claimed = await recordDrop(messageId, drop, {
-      ...threading,
-      ...fields,
-    });
-    if (!claimed) return { outcome: { outcome: "skipped" } as const, log: {} };
-    // Claimed only after the drop is recorded, so a second attempt at the
-    // same email cannot take today's reply.
-    const fixedReply =
-      drop.fixedReply && (await claimFixedReply(drop.fixedReply, sender))
-        ? drop.fixedReply
-        : null;
-    if (fixedReply) {
-      await prisma.cusoEmailMessage.update({
-        where: { id: messageId },
-        data: { status: "REFUSED" },
-      });
-    }
+    const recorded = await recordDrop(
+      messageId,
+      drop,
+      { ...threading, ...fields },
+      sender,
+    );
     return {
-      outcome: { outcome: "dropped", reason: drop.reason, fixedReply } as const,
+      outcome: recorded,
       log: {
-        outcome: fixedReply ? "refused" : "dropped",
+        ...log,
+        outcome:
+          recorded.outcome === "dropped" && recorded.fixedReply
+            ? "refused"
+            : recorded.outcome,
         reason: drop.reason,
-        fixedReply,
-        dkim: dkimLog,
-        resendVerdict,
       },
     };
   };
 
-  const guard = loopGuardReason({
-    from: sender,
-    subject: email.subject,
-    headers,
-    ownAddresses: new Set([config.fromAddress, `cuso@${config.replyDomain}`]),
-  });
-  if (guard) return dropped({ reason: guard }, {});
+  const headerFrom = addressOf(email.from);
+  const unverifiedGuard = guard(headerFrom);
+  if (unverifiedGuard)
+    return dropped(headerFrom, { reason: unverifiedGuard }, {});
 
   const dkim = await verifySender(email, lastAttempt);
-  sender = dkim.from ?? sender;
-  const verified = {
-    authVerdict: dkim.verdict,
-    fromAddress: sender,
-  } as const;
-  dkimLog = { verdict: dkim.verdict, signingDomains: dkim.signingDomains };
+  const sender = dkim.from ?? headerFrom;
+  log.dkim = { verdict: dkim.verdict, signingDomains: dkim.signingDomains };
+  const verified = { authVerdict: dkim.verdict, fromAddress: sender } as const;
+  // Resend's `from` and the signed From header can differ.
+  const verifiedGuard = sender === headerFrom ? null : guard(sender);
+  if (verifiedGuard)
+    return dropped(sender, { reason: verifiedGuard }, verified);
 
+  // Better Auth stores emails lowercased; `sender` is lowercased too.
   const user = await prisma.user.findUnique({
     where: { email: sender },
     select: { id: true, emailVerified: true },
   });
   if (!user?.emailVerified) {
     return dropped(
+      sender,
       {
         reason: user ? "unverified_sender" : "unknown_sender",
         fixedReply: dkim.verdict === "PASS" ? "unknown_sender" : null,
@@ -314,6 +340,7 @@ async function decide(
   );
   if (dkim.verdict === "FAIL") {
     return dropped(
+      sender,
       {
         reason: "dkim_fail",
         fixedReply: cusoIds.length > 0 ? "unverified_mail" : null,
@@ -323,10 +350,13 @@ async function decide(
   }
   if (cusoIds.length === 0) {
     return dropped(
+      sender,
       { reason: "not_member", fixedReply: "unknown_sender" },
       verified,
     );
   }
+  if (!newEmailText(email.text, email.html))
+    return dropped(sender, { reason: "empty" }, verified);
 
   const route = routeThread(
     await findThread(user.id, email, headers, config),
@@ -336,8 +366,10 @@ async function decide(
     sender,
     sokoBotId: route.sokoBotId,
   });
-  if (limited) return dropped({ reason: `rate_limited_${limited}` }, verified);
-  if (!newEmailText(email.text)) return dropped({ reason: "empty" }, verified);
+  if (limited === "unavailable")
+    throw new RateLimitUnavailableError("Redis cannot count inbound email");
+  if (limited)
+    return dropped(sender, { reason: `rate_limited_${limited}` }, verified);
 
   let threadId: string;
   try {
@@ -378,27 +410,47 @@ async function decide(
   return {
     outcome: { outcome: "accepted", threadId, fixedReply: null },
     log: {
+      ...log,
       outcome: "accepted",
       threadId,
       threadState: route.state,
       newThread: route.existingThreadId === null,
-      dkim: dkimLog,
-      resendVerdict,
     },
   };
 }
 
-/** Records a drop unless another attempt already recorded this email. */
+/**
+ * Records a drop unless another attempt already decided this email. An
+ * email that earned a fixed reply and got today's slot is REFUSED (SOKD-704
+ * sends it); one whose slot was taken is DROPPED.
+ */
 async function recordDrop(
   messageId: string,
   drop: Drop,
   fields: Prisma.CusoEmailMessageUpdateManyMutationInput,
-): Promise<boolean> {
+  sender: string | null,
+): Promise<Extract<CusoInboundOutcome, { outcome: "dropped" | "skipped" }>> {
+  const fixedReply =
+    drop.fixedReply &&
+    sender &&
+    (await claimFixedReply(drop.fixedReply, sender))
+      ? drop.fixedReply
+      : null;
   const { count } = await prisma.cusoEmailMessage.updateMany({
     where: { id: messageId, ...UNDECIDED },
-    data: { ...fields, status: "DROPPED", reason: drop.reason },
+    data: {
+      ...fields,
+      status: fixedReply ? "REFUSED" : "DROPPED",
+      reason: drop.reason,
+    },
   });
-  return count === 1;
+  if (count === 0) return { outcome: "skipped" };
+  return { outcome: "dropped", reason: drop.reason, fixedReply };
+}
+
+/** The bare, lowercased address of a header value such as `Name <a@b.c>`. */
+function addressOf(value: string): string {
+  return parseAddress(value, "invitation")?.email ?? value.trim().toLowerCase();
 }
 
 /** Leaves the webhook's own background run time to finish first. */

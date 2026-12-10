@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { parseAddress } from "@/lib/contacts/capture-provider";
+
 /**
  * The signed plus-address Reply-To of an Email thread (ADR 0093):
  * `cuso+<threadId>.<hmac>@<reply domain>`. The token only routes a reply to
@@ -30,20 +32,14 @@ export function replyAddress(
   return `${LOCAL_PART}+${threadId}.${sign(threadId, secret)}@${domain}`;
 }
 
-/** The bare address of a header value such as `Name <a@b.c>`, lowercased. */
-export function bareAddress(value: string): string {
-  const angle = /<([^<>]+)>/.exec(value);
-  return (angle?.[1] ?? value).trim().toLowerCase();
-}
-
 /** The thread a signed Reply-To address names, or null when it names none. */
 export function threadIdFromReplyAddress(
   value: string,
   { domain, secret }: ReplyTokenOptions,
 ): string | null {
-  const address = bareAddress(value);
-  const at = address.lastIndexOf("@");
-  if (at < 0 || address.slice(at + 1) !== domain.toLowerCase()) return null;
+  const address = parseAddress(value, "invitation")?.email;
+  const at = address?.lastIndexOf("@") ?? -1;
+  if (!address || address.slice(at + 1) !== domain.toLowerCase()) return null;
   const match = TOKEN.exec(address.slice(0, at));
   const [, threadId, signature] = match ?? [];
   if (!threadId || signature?.length !== SIGNATURE_HEX_LENGTH) return null;

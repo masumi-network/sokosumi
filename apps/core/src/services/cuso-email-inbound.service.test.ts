@@ -43,6 +43,10 @@ const m = vi.hoisted(() => ({
   fixedReply: true,
   getReceivedEmail: vi.fn(),
   downloadRaw: vi.fn(),
+  verifyAlignedDkim: vi.fn(),
+  inboundRateLimitScope: vi.fn(),
+  claimFixedReply: vi.fn(),
+  listCusosForUser: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -54,14 +58,14 @@ vi.mock("@/clients/email.client", () => ({
   downloadReceivedEmailRaw: m.downloadRaw,
 }));
 vi.mock("@/lib/cuso-email/dkim", () => ({
-  verifyAlignedDkim: vi.fn(async () => m.dkim),
+  verifyAlignedDkim: m.verifyAlignedDkim,
 }));
 vi.mock("@/lib/cuso-email/limits", () => ({
-  inboundRateLimitScope: vi.fn(async () => m.limited),
-  claimFixedReply: vi.fn(async () => m.fixedReply),
+  inboundRateLimitScope: m.inboundRateLimitScope,
+  claimFixedReply: m.claimFixedReply,
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
-  listCusosForUser: vi.fn(async () => m.cusos),
+  listCusosForUser: m.listCusosForUser,
 }));
 vi.mock("@/lib/db/prisma", () => {
   const matches = (
@@ -204,6 +208,10 @@ beforeEach(() => {
   m.fixedReply = true;
   m.getReceivedEmail.mockResolvedValue(mapped(receivedEmail()));
   m.downloadRaw.mockResolvedValue(Buffer.from("raw mime"));
+  m.verifyAlignedDkim.mockImplementation(async () => m.dkim);
+  m.inboundRateLimitScope.mockImplementation(async () => m.limited);
+  m.claimFixedReply.mockImplementation(async () => m.fixedReply);
+  m.listCusosForUser.mockImplementation(async () => m.cusos);
 });
 
 /** `getReceivedEmail`'s result for a Resend fixture. */
@@ -217,6 +225,7 @@ function mapped(email: ReturnType<typeof receivedEmail>) {
     messageId: email.message_id,
     headers: email.headers ?? {},
     text: email.text ?? "",
+    html: email.html ?? "",
     rawDownloadUrl: email.raw?.download_url ?? null,
     authentication: email.authentication,
   };
@@ -363,6 +372,34 @@ describe("processing an inbound email", () => {
       fixedReply: null,
     });
     expect(row).toMatchObject({ status: "DROPPED", reason: "unknown_sender" });
+  });
+
+  it("drops mail whose signed From is Cuso's own address", async () => {
+    m.dkim = {
+      verdict: "PASS",
+      from: "cuso@sokosumi.com",
+      signingDomains: ["sokosumi.com"],
+    };
+    const row = storedMessage();
+
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID),
+    ).resolves.toMatchObject({ reason: "own_address" });
+    expect(row).toMatchObject({
+      status: "DROPPED",
+      fromAddress: "cuso@sokosumi.com",
+    });
+  });
+
+  it("leaves the email for a retry while the rate limiter cannot count", async () => {
+    m.limited = "unavailable";
+    const row = storedMessage();
+    expectCoreLog("warn", "Could not process an inbound Cuso email");
+
+    await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
+      outcome: "retry",
+    });
+    expect(row.status).toBe("RECEIVED");
   });
 
   it("drops mail over a rate limit", async () => {
@@ -524,6 +561,22 @@ describe("processing an inbound email", () => {
     await expect(
       processCusoInboundEmail(RECEIVED_EMAIL_ID, { lastAttempt: true }),
     ).resolves.toMatchObject({ reason: "dkim_fail" });
+  });
+
+  it("treats a failed raw download as unverified on the last attempt", async () => {
+    const row = storedMessage();
+    m.downloadRaw.mockRejectedValue(
+      new Error("Resend raw email download failed"),
+    );
+
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID, { lastAttempt: true }),
+    ).resolves.toEqual({
+      outcome: "dropped",
+      reason: "dkim_fail",
+      fixedReply: "unverified_mail",
+    });
+    expect(row).toMatchObject({ status: "REFUSED", authVerdict: "FAIL" });
   });
 
   it("gives up on the last attempt", async () => {

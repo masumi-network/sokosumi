@@ -226,6 +226,7 @@ const receivedEmailSchema = z.object({
   message_id: z.string().nullish(),
   headers: z.record(z.string(), z.string()).nullish(),
   text: z.string().nullish(),
+  html: z.string().nullish(),
   raw: z.object({ download_url: z.url() }).nullish(),
   authentication: z
     .object({
@@ -248,6 +249,7 @@ export interface ReceivedEmail {
   /** One value per header name: repeated headers collapse, so never verify from it. */
   headers: Record<string, string>;
   text: string;
+  html: string;
   /** A signed URL to the original MIME, valid about an hour; null when Resend has none. */
   rawDownloadUrl: string | null;
   authentication: {
@@ -271,6 +273,7 @@ export async function getReceivedEmail(id: string): Promise<ReceivedEmail> {
     messageId: email.message_id ?? null,
     headers: email.headers ?? {},
     text: email.text ?? "",
+    html: email.html ?? "",
     rawDownloadUrl: email.raw?.download_url ?? null,
     authentication: email.authentication ?? null,
   };
