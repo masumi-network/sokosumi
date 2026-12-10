@@ -2787,6 +2787,10 @@ model SokoBot {
   meetingGuestResearch Boolean  @default(true)
   /// Credits one brief may spend on guest research: 20, 50 or 100.
   meetingResearchCredits Int    @default(50)
+  /// Optional limit on the credits this bot may spend in any 24 hours:
+  /// model turns, x402 calls, hires, Contacts lookups and media. Null: no
+  /// limit beyond the balance and the workspace x402 cap.
+  dailyCreditCap       Int?
   /// Each mail check marks the mail Jev tags bulk as read in the owner's
   /// mailbox; urgent and notable mail stays unread for them.
   mailAutoRead        Boolean   @default(false)

@@ -144,6 +144,11 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
     cap: number,
     shared = false,
     research?: { credits: number; since?: Date },
+    extra: {
+      dailyCreditCap?: number;
+      /** A stored owner chat turn on this route (model calls, tool calls). */
+      route?: "DIRECT_RESPONSE" | "HIRE_AGENT";
+    } = {},
   ) {
     const agentId = await world.agent();
     await loaded.mainnet().agentRegistrySpec.create({
@@ -157,7 +162,11 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
     });
     const person = await world.person("bot payer");
     const bot = await loaded.prisma.sokoBot.create({
-      data: { userId: person.userId, workspaceId: person.workspaceId },
+      data: {
+        userId: person.userId,
+        workspaceId: person.workspaceId,
+        dailyCreditCap: extra.dailyCreditCap ?? null,
+      },
     });
     const config = env.getEnv();
     const kept = config.SOKO_BOT_X402_DAILY_CREDITS;
@@ -195,14 +204,33 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             select: { id: true },
           })
         ).id
-      : null;
+      : extra.route
+        ? (
+            await loaded.prisma.sokoBotTurn.create({
+              data: {
+                sokoBotId: bot.id,
+                workspaceId: person.workspaceId,
+                requestedByUserId: person.userId,
+                clientTurnId: `chat-${randomUUID()}`,
+                source: "CHAT",
+                status: "RUNNING",
+                route: extra.route,
+                userMessage: "What does Acme charge?",
+                capabilityNames: ["call_x402_resource"],
+                classifierVersion: PRESET_VERSION,
+                deadlineAt: new Date(Date.now() + 600_000),
+              },
+              select: { id: true },
+            })
+          ).id
+        : null;
     const turn = (userId = person.userId) =>
       ({
         scope: scopes.createNetworkScope("mainnet"),
         reader: { userId, audience: undefined, sharedScope },
         turn: {
           id: briefTurnId ?? randomUUID(),
-          source: briefTurnId ? "SCHEDULE" : "CHAT",
+          source: briefTurnId && !extra.route ? "SCHEDULE" : "CHAT",
           chainDepth: 0,
           sokoBotId: bot.id,
           workspaceId: person.workspaceId,
@@ -238,7 +266,15 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
         .job.deleteMany({ where: { creatorSokoBotId: bot.id } });
       await loaded.prisma.sokoBot.delete({ where: { id: bot.id } });
     };
-    return { agentId, person, call, quote, cleanup };
+    return {
+      agentId,
+      person,
+      botId: bot.id,
+      turnId: briefTurnId,
+      call,
+      quote,
+      cleanup,
+    };
   }
 
   it(
@@ -462,6 +498,153 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
           );
           expect(await world.debits()).toHaveLength(0);
         } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "charges model use and the x402 price to one payer, and the daily limit counts both",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500, false, undefined, {
+          route: "HIRE_AGENT",
+          dailyCreditCap: 3,
+        });
+        try {
+          const { recordSokoBotTurnUsage } = await import(
+            "@/services/soko-bot-billing.service"
+          );
+          const cap = await import("@/lib/soko-bot/daily-credit-cap");
+          serveResource(outside.resource, () => demandOf());
+          const paid = await bot.call({ prompt: "acme" });
+          expect(paid.chargedCredits).toBe(2);
+          // The turn ends: its model use (0.01 USD, 1 credit) is billed.
+          const mainnet = scopes.createNetworkScope("mainnet");
+          await loaded.prisma.$transaction((tx) =>
+            recordSokoBotTurnUsage(
+              {
+                turnId: bot.turnId as string,
+                sokoBotId: bot.botId,
+                userId: bot.person.userId,
+                costUsdMicros: 10_000n,
+                ranModel: true,
+              },
+              tx,
+              mainnet as never,
+            ),
+          );
+          const debits = await world.debits();
+          expect(debits).toHaveLength(2);
+          expect(new Set(debits.map((d) => d.userId))).toEqual(
+            new Set([bot.person.userId]),
+          );
+          const spent = await cap.botCreditsSpentSince(
+            loaded.prisma,
+            { id: bot.botId, workspaceId: bot.person.workspaceId },
+            new Date(Date.now() - cap.DAILY_CREDIT_CAP_WINDOW_MS),
+          );
+          expect(spent).toBe(-debits.reduce((sum, d) => sum + d.amount, 0n));
+          // 3 of 3 spent: the next turn is refused before it starts.
+          expect(
+            await cap.dailyCreditCapRefusal(loaded.prisma, bot.botId, 0n),
+          ).toContain("daily credit limit is 3 credits");
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses an x402 price past the daily credit limit, charging nothing",
+    () =>
+      withWorld(async (world) => {
+        // Each call is charged 2: after one, 2 + 2 passes a limit of 3.
+        const bot = await botWorld(world, 500, false, undefined, {
+          dailyCreditCap: 3,
+        });
+        try {
+          serveResource(outside.resource, () => demandOf());
+          await bot.call({ prompt: "one" });
+          await expect(bot.call({ prompt: "two" })).rejects.toThrow(
+            "daily credit limit is 3 credits",
+          );
+          expect(await world.debits()).toHaveLength(1);
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "keeps room for the turn's model use before paying a seller",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500, false, undefined, {
+          route: "HIRE_AGENT",
+        });
+        try {
+          // 0.03 USD of model use: 3 credits; 2 + 3 passes the 4 the person has.
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: bot.turnId as string },
+            data: { costUsdMicros: 30_000n },
+          });
+          serveResource(outside.resource, () => demandOf());
+          await expect(bot.call({ prompt: "acme" })).rejects.toThrow(
+            "this turn's model use",
+          );
+          expect(await world.debits()).toHaveLength(0);
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "lets a question buy one small x402 answer per turn",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500, false, undefined, {
+          route: "DIRECT_RESPONSE",
+        });
+        const config = env.getEnv();
+        const kept = config.SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS;
+        config.SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS = 3;
+        try {
+          serveResource(outside.resource, () => demandOf());
+          await expect(
+            bot.call({ prompt: "acme" }, { maxCredits: 4 }),
+          ).rejects.toThrow("at most 3 credits");
+          // A refused call left a FAILED row: it does not use up the turn.
+          await loaded.prisma.sokoBotToolCall.create({
+            data: {
+              turnId: bot.turnId as string,
+              toolCallId: "refused",
+              capability: "call_x402_resource",
+              inputHash: "x",
+              status: "FAILED",
+            },
+          });
+          await bot.call({ prompt: "acme" });
+          await loaded.prisma.sokoBotToolCall.create({
+            data: {
+              turnId: bot.turnId as string,
+              toolCallId: "paid",
+              capability: "call_x402_resource",
+              inputHash: "y",
+              status: "COMPLETED",
+            },
+          });
+          await expect(bot.call({ prompt: "more" })).rejects.toThrow(
+            "one x402 call per turn",
+          );
+          expect(await world.debits()).toHaveLength(1);
+        } finally {
+          config.SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS = kept;
           await bot.cleanup();
         }
       }),
