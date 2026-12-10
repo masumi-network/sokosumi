@@ -117,6 +117,29 @@ describe("describeAgentInputs", () => {
     });
   });
 
+  it("reads the accept list from data, where Knight sends it", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        {
+          id: "file",
+          type: "file",
+          name: "file",
+          data: { accept: "image/,video/", outputFormat: "url" },
+        },
+        {
+          id: "mediaType",
+          type: "option",
+          name: "mediaType",
+          data: { values: ["image", "video"] },
+        },
+      ],
+    });
+
+    const inputs = describeAgentInputs(schema);
+    expect(inputs.attachments[0]?.kinds).toEqual(["image", "video"]);
+    expect(inputs.required).toEqual([]);
+  });
+
   it("names no kind when the accept list has one it cannot name", () => {
     const schema = inputSchemaSchema.parse({
       input_data: [

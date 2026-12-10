@@ -100,9 +100,10 @@ const FILE_KIND_PATTERNS: readonly [AgentBriefFileKind, RegExp][] = [
  */
 function fileKindsOf(field: InputFieldSchemaType): AgentBriefFileKind[] {
   if (field.type !== InputType.FILE) return [];
-  const accept = field.validations?.find(
-    (validation) => validation.validation === InputValidation.ACCEPT,
-  )?.value;
+  const accept =
+    field.validations?.find(
+      (validation) => validation.validation === InputValidation.ACCEPT,
+    )?.value ?? field.data.accept;
   const entries = String(accept ?? "")
     .split(",")
     .map((entry) => entry.trim().toLowerCase())

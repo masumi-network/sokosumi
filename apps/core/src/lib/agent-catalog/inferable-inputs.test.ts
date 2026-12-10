@@ -1,13 +1,17 @@
 import type { InputSchemaSchemaType } from "@sokosumi/masumi/schemas";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { askJev, getRedisClient, redis } = vi.hoisted(() => ({
+const { askJev, getRedisClient, redis, stored } = vi.hoisted(() => ({
   askJev: vi.fn(),
   getRedisClient: vi.fn(),
-  redis: { get: vi.fn(), set: vi.fn() },
+  redis: { set: vi.fn() },
+  stored: { findUnique: vi.fn(), upsert: vi.fn() },
 }));
 vi.mock("@/lib/soko-bot/jev", () => ({ askJev }));
 vi.mock("@/lib/redis", () => ({ getRedisClient }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: { agentInputInference: stored },
+}));
 
 import { expectCoreLogWhys } from "@/test/core-log";
 import {
@@ -39,13 +43,14 @@ const knight = {
 
 beforeEach(() => {
   askJev.mockReset();
-  redis.get.mockReset().mockResolvedValue(null);
   redis.set.mockReset().mockResolvedValue("OK");
+  stored.findUnique.mockReset().mockResolvedValue(null);
+  stored.upsert.mockReset().mockResolvedValue({});
   getRedisClient.mockReset().mockReturnValue(redis);
 });
 
 describe("getInferableInputIds", () => {
-  it("asks Jev about every input but the file and caches what clears the bar", async () => {
+  it("asks Jev about every input but the file and stores what clears the bar", async () => {
     askJev.mockResolvedValue(
       new Map([
         ["input0", MIN_INFERABLE_PROBABILITY],
@@ -53,52 +58,50 @@ describe("getInferableInputIds", () => {
       ]),
     );
 
-    expect(await getInferableInputIds("agent-1", knight)).toEqual([
-      "mediaType",
-    ]);
+    expect(await getInferableInputIds(knight)).toEqual(["mediaType"]);
 
     const call = askJev.mock.calls[0]?.[0];
     expect(Object.keys(call.questions)).toEqual(["input0", "input1"]);
     expect(
       call.state.inputs.map((input: { name: string }) => input.name),
     ).toEqual(["mediaType", "Topic"]);
-    expect(redis.set).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^agent-brief:inferable:v1:[0-9a-f]{64}$/),
-      JSON.stringify(["mediaType"]),
-      "EX",
-      expect.any(Number),
-    );
+    expect(stored.upsert).toHaveBeenCalledWith({
+      where: { schemaHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      create: {
+        schemaHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        inferableInputIds: ["mediaType"],
+      },
+      update: {},
+    });
   });
 
-  it("answers from the cache without asking Jev", async () => {
-    redis.get.mockResolvedValue(JSON.stringify(["mediaType"]));
-    expect(await getInferableInputIds("agent-1", knight)).toEqual([
-      "mediaType",
-    ]);
+  it("answers from Postgres without asking Jev, even without Redis", async () => {
+    getRedisClient.mockReturnValue(null);
+    stored.findUnique.mockResolvedValue({ inferableInputIds: ["mediaType"] });
+    expect(await getInferableInputIds(knight)).toEqual(["mediaType"]);
     expect(askJev).not.toHaveBeenCalled();
   });
 
   it("asks nothing while another request holds the lease", async () => {
     redis.set.mockResolvedValue(null);
-    expect(await getInferableInputIds("agent-1", knight)).toEqual([]);
+    expect(await getInferableInputIds(knight)).toEqual([]);
     expect(askJev).not.toHaveBeenCalled();
   });
 
-  it("asks nothing without Redis, since nothing could be cached", async () => {
+  it("asks nothing without Redis, since nothing would hold the lease", async () => {
     getRedisClient.mockReturnValue(null);
-    expect(await getInferableInputIds("agent-1", knight)).toEqual([]);
+    expect(await getInferableInputIds(knight)).toEqual([]);
     expect(askJev).not.toHaveBeenCalled();
   });
 
-  it("lists every input when Jev fails, and caches nothing", async () => {
+  it("lists every input when Jev fails, and stores nothing", async () => {
     expectCoreLogWhys(
       "warn",
       "Could not check which agent inputs a Coworker can infer",
-      ["Jev or Redis failed or timed out"],
+      ["Jev, Redis or Postgres failed or timed out"],
     );
     askJev.mockRejectedValue(new Error("timeout"));
-    expect(await getInferableInputIds("agent-1", knight)).toEqual([]);
-    expect(redis.set).toHaveBeenCalledTimes(1);
-    expect(redis.set.mock.calls[0]?.[0]).toMatch(/:lease$/);
+    expect(await getInferableInputIds(knight)).toEqual([]);
+    expect(stored.upsert).not.toHaveBeenCalled();
   });
 });

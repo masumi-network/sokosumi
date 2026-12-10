@@ -68,7 +68,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const inputSchema = inputSchemaSchema.parse(inputSchemaResult.value);
     return ok(c, {
-      inputIds: await getInferableInputIds(id, inputSchema),
+      inputIds: await getInferableInputIds(inputSchema),
     });
   });
 }

@@ -30923,6 +30923,7 @@ export type GetAgentsByIdInputSchemaResponses = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -31392,6 +31393,7 @@ export type GetAgentsByIdInputSchemaResponses = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
@@ -32084,6 +32086,7 @@ export type PostAgentsByIdJobsData = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -32553,6 +32556,7 @@ export type PostAgentsByIdJobsData = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
@@ -125246,6 +125250,7 @@ export type PostTasksByIdJobsData = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -125715,6 +125720,7 @@ export type PostTasksByIdJobsData = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
