@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../baseline-reference/replay-fixture.js";
@@ -68,6 +71,28 @@ function deployAll(url: URL, dir: string) {
   }
 }
 
+// The split layout the generator reads: the committed baselines, without a
+// ledger in their schemas.
+async function deployReference(url: URL) {
+  deployAll(url, join(packageRoot, "network-migrations"));
+  await withClient(url, async (db) => {
+    for (const role of roles)
+      await db.query(`DROP TABLE ${quote(role)}._prisma_migrations`);
+  });
+}
+
+async function freePort() {
+  const listener = createServer().listen(0, "127.0.0.1");
+  try {
+    await once(listener, "listening");
+    const a = listener.address();
+    if (!a || typeof a === "string") throw Error("Missing listener.");
+    return a.port;
+  } finally {
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+  }
+}
+
 describe.skipIf(!source)("Three-schema drift check", () => {
   let admin: Client;
   let work: string;
@@ -91,12 +116,8 @@ describe.skipIf(!source)("Three-schema drift check", () => {
 
     // A round trip: the reference is built from the committed baselines.
     ref = await create();
-    deployAll(ref, join(packageRoot, "network-migrations"));
     // The split layout the generator reads has no ledger in its schemas.
-    await withClient(ref, async (db) => {
-      for (const role of roles)
-        await db.query(`DROP TABLE ${quote(role)}._prisma_migrations`);
-    });
+    await deployReference(ref);
 
     await withClient(ref, (db) => generateBaselines(db, out, migration));
     fresh = await create();
@@ -552,7 +573,8 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       expect(dumpError).toBeInstanceOf(Error);
       const message = (dumpError as Error).message;
       expect(message).toMatch(/pg_dump failed/);
-      expect(message).not.toContain(fresh.password);
+      // A URL without a password has nothing to leak, and "" is in every text.
+      if (fresh.password) expect(message).not.toContain(fresh.password);
       expect(message).not.toContain(fresh.host);
       // A failed dump leaves no transaction and no exported snapshot behind.
       expect(target.getTransactionStatus()).toBe("I");
@@ -828,6 +850,8 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     // Synthetic cluster roles: `owner` owns an outside schema; `host` and `second`
     // create default privileges and have no member; `lead` has one; `login` can log in.
+    // Their names are random and no other database holds an object, a schema or a
+    // setting of theirs, so no check on another database of the cluster reads them.
     const owner = quote(`drift_owner_${suffix}`);
     const host = quote(`drift_host_${suffix}`);
     const second = quote(`drift_second_${suffix}`);
@@ -835,14 +859,39 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     const group = quote(`drift_group_${suffix}`);
     const login = quote(`drift_login_${suffix}`);
     const everyRole = [owner, host, second, lead, group, login].join(", ");
+    const createRoles = `
+      CREATE ROLE ${owner} NOLOGIN; CREATE ROLE ${host} NOLOGIN;
+      CREATE ROLE ${second} NOLOGIN; CREATE ROLE ${lead} NOLOGIN;
+      CREATE ROLE ${group} NOLOGIN; CREATE ROLE ${login} LOGIN;
+      GRANT ${lead} TO ${login};
+    `;
+    // What registration tolerates on the target, in one database.
+    const tolerated = `
+      CREATE EXTENSION pg_stat_statements WITH SCHEMA public;
+      CREATE SCHEMA drift_types;
+      CREATE EXTENSION hstore WITH SCHEMA drift_types;
+      CREATE SCHEMA drift_outside AUTHORIZATION ${owner};
+      CREATE TYPE drift_outside.kind AS ENUM ('a', 'b');
+      CREATE TABLE drift_outside.item (id integer PRIMARY KEY, kind drift_outside.kind);
+      CREATE FUNCTION drift_outside.one() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      ALTER TYPE drift_outside.kind OWNER TO ${owner};
+      ALTER TABLE drift_outside.item OWNER TO ${owner};
+      ALTER FUNCTION drift_outside.one() OWNER TO ${owner};
+      CREATE FUNCTION drift_outside.on_ddl() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END';
+      CREATE EVENT TRIGGER drift_event ON ddl_command_start EXECUTE FUNCTION drift_outside.on_ddl();
+      ALTER EVENT TRIGGER drift_event DISABLE;
+      ALTER DEFAULT PRIVILEGES FOR ROLE ${host} IN SCHEMA public GRANT ALL ON TABLES TO ${group} WITH GRANT OPTION;
+      ALTER DEFAULT PRIVILEGES FOR ROLE ${host} IN SCHEMA public GRANT ALL ON SEQUENCES TO ${group} WITH GRANT OPTION;
+      UPDATE pg_catalog.pg_extension SET extowner = '${host}'::regrole WHERE oid < 16384;
+    `;
     let moved: URL;
     let mark: number;
 
     type Result = Awaited<ReturnType<typeof checkThreeSchemaDrift>>;
-    const check = (target: URL, expected: URL = ref) =>
+    const check = (target: URL, expected: URL = ref, pgDump?: string) =>
       withPair(target, expected, (t, e) =>
         checkThreeSchemaDrift(t, e, {
-          dump: { targetUrl: target, expectedUrl: expected },
+          dump: { targetUrl: target, expectedUrl: expected, pgDump },
         }),
       );
     const sources = (result: Result) =>
@@ -874,33 +923,9 @@ describe.skipIf(!source)("Three-schema drift check", () => {
 
     beforeAll(async () => {
       mark = owned.length;
-      await admin.query(`
-        CREATE ROLE ${owner} NOLOGIN; CREATE ROLE ${host} NOLOGIN;
-        CREATE ROLE ${second} NOLOGIN; CREATE ROLE ${lead} NOLOGIN;
-        CREATE ROLE ${group} NOLOGIN; CREATE ROLE ${login} LOGIN;
-        GRANT ${lead} TO ${login};
-      `);
+      await admin.query(createRoles);
       moved = await create(fresh);
-      await withClient(moved, (db) =>
-        db.query(`
-          CREATE EXTENSION pg_stat_statements WITH SCHEMA public;
-          CREATE SCHEMA drift_types;
-          CREATE EXTENSION hstore WITH SCHEMA drift_types;
-          CREATE SCHEMA drift_outside AUTHORIZATION ${owner};
-          CREATE TYPE drift_outside.kind AS ENUM ('a', 'b');
-          CREATE TABLE drift_outside.item (id integer PRIMARY KEY, kind drift_outside.kind);
-          CREATE FUNCTION drift_outside.one() RETURNS integer LANGUAGE sql AS 'SELECT 1';
-          ALTER TYPE drift_outside.kind OWNER TO ${owner};
-          ALTER TABLE drift_outside.item OWNER TO ${owner};
-          ALTER FUNCTION drift_outside.one() OWNER TO ${owner};
-          CREATE FUNCTION drift_outside.on_ddl() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END';
-          CREATE EVENT TRIGGER drift_event ON ddl_command_start EXECUTE FUNCTION drift_outside.on_ddl();
-          ALTER EVENT TRIGGER drift_event DISABLE;
-          ALTER DEFAULT PRIVILEGES FOR ROLE ${host} IN SCHEMA public GRANT ALL ON TABLES TO ${group} WITH GRANT OPTION;
-          ALTER DEFAULT PRIVILEGES FOR ROLE ${host} IN SCHEMA public GRANT ALL ON SEQUENCES TO ${group} WITH GRANT OPTION;
-          UPDATE pg_catalog.pg_extension SET extowner = '${host}'::regrole WHERE oid < 16384;
-        `),
-      );
+      await withClient(moved, (db) => db.query(tolerated));
     }, 60_000);
 
     afterAll(async () => {
@@ -1245,44 +1270,113 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       30_000,
     );
 
-    // These two settings and the login below exist in the whole cluster for the
-    // length of one check.
-    it.each<[string, string, string]>([
-      [
-        "a path setting of one role in every database",
-        `ALTER ROLE ${login} SET search_path = public`,
-        `ALTER ROLE ${login} RESET search_path`,
-      ],
-      [
-        "a setting of every role in every database",
-        "ALTER ROLE ALL SET lock_timeout = 0",
-        "ALTER ROLE ALL RESET lock_timeout",
-      ],
-    ])(
-      "refuses %s",
-      async (_rule, set, reset) => {
-        await admin.query(set);
+    // A role setting without a database, a setting of every role and a login are
+    // rows of the whole cluster: every database on it reads them. These cases run
+    // on a cluster of their own, so no other test file sees them.
+    describe("on a cluster of its own", () => {
+      let server: ReturnType<typeof spawn> | undefined;
+      let closed: Promise<unknown> | undefined;
+      let own: Client | undefined;
+      let target: URL;
+      let expected: URL;
+      let pgDump: string | undefined;
+
+      beforeAll(async () => {
+        const port = await freePort();
+        server = spawn(
+          "bash",
+          [
+            join(import.meta.dirname, "__fixtures__", "postgres.sh"),
+            String(port),
+          ],
+          { stdio: ["pipe", "pipe", "pipe"] },
+        );
+        closed = once(server, "close");
+        let stderr = "";
+        server.stderr!.on("data", (chunk) => {
+          stderr += String(chunk);
+        });
+        const output = createInterface({ input: server.stdout! })[
+          Symbol.asyncIterator
+        ]();
+        if (!(await output.next()).value?.startsWith("CA "))
+          throw Error("Fixture unavailable.");
+        server.stdin!.write("plain\n");
+        if ((await output.next()).value !== "READY")
+          throw Error("Fixture unavailable.");
+        if (process.platform === "linux") {
+          // The fixture's cluster is reachable from its own container only.
+          const container = /CONTAINER ([a-z0-9-]+)\r?\n/.exec(stderr)?.[1];
+          if (!container) throw Error("Missing fixture container.");
+          pgDump = `docker exec ${container} pg_dump`;
+        }
+        const base = `postgresql://canary_user:canary_pw@127.0.0.1:${port}/`;
+        own = await connect(new URL("postgres", base));
+        const make = async () => {
+          const name = "drift_" + randomUUID().replaceAll("-", "");
+          await own!.query(`CREATE DATABASE ${quote(name)} TEMPLATE template0`);
+          return new URL(name, base);
+        };
+        expected = await make();
+        await deployReference(expected);
+        target = await make();
+        deployAll(target, join(work, "baselines"));
+        await own.query(createRoles);
+        await withClient(target, (db) => db.query(tolerated));
+        // Before any case changes the cluster, the tolerated target passes on it.
+        expect(await check(target, expected, pgDump)).toEqual({
+          ok: true,
+          differences: [],
+        });
+      }, 300_000);
+
+      afterAll(async () => {
         try {
-          const result = await check(moved);
+          await own?.end();
+        } finally {
+          // The fixture stops its cluster and removes it when its input ends.
+          server?.stdin!.end();
+          await closed;
+        }
+      }, 60_000);
+
+      it.each<[string, string, string]>([
+        [
+          "a path setting of one role in every database",
+          `ALTER ROLE ${login} SET search_path = public`,
+          `ALTER ROLE ${login} RESET search_path`,
+        ],
+        [
+          "a setting of every role in every database",
+          "ALTER ROLE ALL SET lock_timeout = 0",
+          "ALTER ROLE ALL RESET lock_timeout",
+        ],
+      ])(
+        "refuses %s",
+        async (_rule, set, reset) => {
+          await own!.query(set);
+          try {
+            const result = await check(target, expected, pgDump);
+            expect(result.ok).toBe(false);
+            expect(sources(result)).toEqual(["boundary"]);
+          } finally {
+            await own!.query(reset);
+          }
+        },
+        30_000,
+      );
+
+      it("refuses a role schema named like a role that can log in", async () => {
+        await own!.query("CREATE ROLE mainnet LOGIN");
+        try {
+          const result = await check(target, expected, pgDump);
           expect(result.ok).toBe(false);
           expect(sources(result)).toEqual(["boundary"]);
         } finally {
-          await admin.query(reset);
+          await own!.query("DROP ROLE mainnet");
         }
-      },
-      30_000,
-    );
-
-    it("refuses a role schema named like a role that can log in", async () => {
-      await admin.query("CREATE ROLE mainnet LOGIN");
-      try {
-        const result = await check(moved);
-        expect(result.ok).toBe(false);
-        expect(sources(result)).toEqual(["boundary"]);
-      } finally {
-        await admin.query("DROP ROLE mainnet");
-      }
-    }, 30_000);
+      }, 30_000);
+    });
 
     it("refuses a session whose default path is not the standard one", async () => {
       const target = new Client({
