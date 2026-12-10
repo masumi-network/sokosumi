@@ -1,10 +1,7 @@
 "use client";
 
-import type { AgentExampleOutput } from "@sokosumi/core-client";
 import { inputSchemaSchema } from "@sokosumi/masumi/schemas";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronDown, FileText } from "lucide-react";
-import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { type ReactElement, useState } from "react";
 import {
@@ -31,10 +28,10 @@ import { networkQueryKey } from "@/lib/network/network-query-key";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/utils/duration";
 import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
+import { BriefAvatarTile, BriefShell } from "./brief-shell";
 
 // The agent and its inputs rarely change while a Task is being written.
 const STALE_MS = 5 * 60 * 1000;
-const MAX_EXAMPLES = 6;
 
 /**
  * The marketplace agent a new Task mentions: who it is, what it does, what to
@@ -51,7 +48,6 @@ export function AgentBrief({
   const t = useTranslations("App.Tasks.AgentBrief");
   const tDuration = useTranslations("Library.Duration.Long");
   const network = useCoreNetwork();
-  const [isCollapsed, setIsCollapsed] = useState(false);
 
   const agentQuery = useQuery({
     queryKey: networkQueryKey(network, ["agent-brief", "agent", agentId]),
@@ -105,89 +101,40 @@ export function AgentBrief({
     averageTime ? t("usually", { duration: averageTime }) : null,
   ].filter((fact) => fact !== null);
   const lead = stripInlineMarkdown(agent.summary ?? agent.description ?? "");
-  const examples = getAgentExampleOutputs(agent).slice(0, MAX_EXAMPLES);
-  const contentId = `agent-brief-${agentId}`;
+  const examples = getAgentExampleOutputs(agent).map((example, index) => ({
+    key: `${example.url}-${index}`,
+    href: example.url,
+    name: example.name,
+    imageSrc: example.mimeType.startsWith("image/") ? example.url : null,
+  }));
 
   return (
-    <section
-      aria-label={t("label", { agent: name })}
-      className="bg-card-background mb-4 flex flex-col gap-3 rounded-lg p-4"
-    >
-      <div className="flex items-center gap-3">
-        <span className="border-border bg-background flex size-10 shrink-0 items-center justify-center rounded-lg border">
+    <BriefShell
+      label={t("label", { agent: name })}
+      avatar={
+        <BriefAvatarTile>
           <AgentIcon
             agent={{ name, icon: getAgentResolvedIcon(agent) }}
             className="size-5"
           />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{name}</p>
-          <p className="text-muted-foreground truncate text-xs">
-            {facts.join(" · ")}
-          </p>
-        </div>
-        <Link
-          href={`/agents/${agentId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-0.5 rounded-sm text-xs"
-        >
-          {t("profile")}
-          <ArrowUpRight className="size-3.5" aria-hidden />
-          <span className="sr-only">{t("opensInNewTab")}</span>
-        </Link>
-        <button
-          type="button"
-          aria-expanded={!isCollapsed}
-          aria-controls={contentId}
-          aria-label={isCollapsed ? t("expand") : t("collapse")}
-          onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-          className="text-muted-foreground hover:text-foreground -mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md"
-        >
-          <ChevronDown
-            className={cn(
-              "size-4 transition-transform",
-              !isCollapsed && "rotate-180",
-            )}
-            aria-hidden
-          />
-        </button>
-      </div>
-
-      <div id={contentId} hidden={isCollapsed} className="flex flex-col gap-3">
-        {lead ? (
-          <p className="line-clamp-3 text-sm text-pretty">{lead}</p>
-        ) : null}
-
-        {inputsQuery.data ? (
-          <AgentBriefNeeds
-            required={inputsQuery.data.required}
-            optional={inputsQuery.data.optional}
-            onInsertInput={onInsertInput}
-          />
-        ) : inputsQuery.isPending ? (
-          <Skeleton className="h-4 w-3/4" />
-        ) : null}
-
-        {examples.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground text-xs">
-              {t("examplesTitle")}
-            </p>
-            <ul className="app-scrollbar -mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1">
-              {examples.map((example, index) => (
-                <li key={`${example.url}-${index}`} className="shrink-0">
-                  <AgentBriefExample
-                    example={example}
-                    openLabel={t("openExample", { name: example.name })}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-    </section>
+        </BriefAvatarTile>
+      }
+      name={name}
+      facts={facts}
+      profileHref={`/agents/${agentId}`}
+      lead={lead}
+      examples={examples}
+    >
+      {inputsQuery.data ? (
+        <AgentBriefNeeds
+          required={inputsQuery.data.required}
+          optional={inputsQuery.data.optional}
+          onInsertInput={onInsertInput}
+        />
+      ) : inputsQuery.isPending ? (
+        <Skeleton className="h-4 w-3/4" />
+      ) : null}
+    </BriefShell>
   );
 }
 
@@ -302,44 +249,5 @@ function InputToken({
           })})`
         : null}
     </span>
-  );
-}
-
-/** One example the agent sent back: images show themselves, files show a card. */
-function AgentBriefExample({
-  example,
-  openLabel,
-}: {
-  example: AgentExampleOutput;
-  openLabel: string;
-}) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const isImage = example.mimeType.startsWith("image/") && !imageFailed;
-  return (
-    <a
-      href={example.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={openLabel}
-      className="border-border bg-background hover:bg-accent flex w-36 flex-col overflow-hidden rounded-md border transition-colors"
-    >
-      <span className="bg-muted flex h-24 items-center justify-center overflow-hidden">
-        {isImage ? (
-          // Agent-hosted URL on any host; next/image would need each host allow-listed.
-          <img
-            src={example.url}
-            alt=""
-            loading="lazy"
-            onError={() => setImageFailed(true)}
-            className="size-full object-cover"
-          />
-        ) : (
-          <FileText className="text-muted-foreground size-6" aria-hidden />
-        )}
-      </span>
-      <span className="text-muted-foreground truncate px-2 py-1.5 text-xs">
-        {example.name}
-      </span>
-    </a>
   );
 }

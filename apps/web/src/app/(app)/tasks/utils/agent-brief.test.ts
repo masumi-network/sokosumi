@@ -1,6 +1,11 @@
 import { inputSchemaSchema } from "@sokosumi/masumi/schemas";
 import { describe, expect, it } from "vitest";
-import { describeAgentInputs, pickBriefAgentId } from "./agent-brief";
+import type { CoworkerOption } from "@/lib/types/coworker";
+import {
+  describeAgentInputs,
+  isTaskOnlyCoworker,
+  pickBriefAgentId,
+} from "./agent-brief";
 
 describe("pickBriefAgentId", () => {
   const known = new Set(["logo-agent", "seo-agent"]);
@@ -81,5 +86,37 @@ describe("describeAgentInputs", () => {
     });
 
     expect(describeAgentInputs(schema).required[0]?.name).toBe("Brand name");
+  });
+});
+
+describe("isTaskOnlyCoworker", () => {
+  const coworker = (overrides: Partial<CoworkerOption>): CoworkerOption => ({
+    id: "c",
+    slug: "c",
+    name: "C",
+    image: "",
+    vendor: {
+      id: "v",
+      name: "V",
+      slug: "v",
+      logos: { light: null, dark: null },
+    },
+    ...overrides,
+  });
+
+  it("is true only for a marketplace coworker with tasks and no chat", () => {
+    expect(isTaskOnlyCoworker(coworker({ capabilities: ["tasks"] }))).toBe(
+      true,
+    );
+    expect(
+      isTaskOnlyCoworker(coworker({ capabilities: ["tasks", "chat"] })),
+    ).toBe(false);
+    expect(isTaskOnlyCoworker(coworker({ capabilities: [] }))).toBe(false);
+    expect(
+      isTaskOnlyCoworker(
+        coworker({ kind: "sokoBot", capabilities: ["tasks"] }),
+      ),
+    ).toBe(false);
+    expect(isTaskOnlyCoworker(null)).toBe(false);
   });
 });

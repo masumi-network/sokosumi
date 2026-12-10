@@ -13,7 +13,10 @@ import { useTranslations } from "next-intl";
 import { useId, useMemo, useRef, useState } from "react";
 import { TableAttachDialog } from "@/app/drive/tables/table-attach-dialog";
 import { InlineCreateProjectModal } from "@/app/projects/components/inline-create-project-modal";
-import { pickBriefAgentId } from "@/app/tasks/utils/agent-brief";
+import {
+  isTaskOnlyCoworker,
+  pickBriefAgentId,
+} from "@/app/tasks/utils/agent-brief";
 import { isOtherHumanAssignee } from "@/app/tasks/utils/coworker-options";
 import { AttachmentSubmenu } from "@/components/drive/attachment-submenu";
 import { FileChipMiniPreviewWithMetadata } from "@/components/jobs/job-details/file-chip-with-metadata";
@@ -26,8 +29,10 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import type { useSession } from "@/lib/auth/auth.client";
+import type { CoworkerOffer } from "@/lib/types/coworker";
 import { cn } from "@/lib/utils";
 import { AgentBrief } from "./agent-brief";
+import { CoworkerBrief } from "./coworker-brief";
 import { MarkdownEditor } from "./markdown-editor";
 import { SimilarTasksHint } from "./similar-tasks-hint";
 import { TaskAssigneePicker } from "./task-assignee-picker";
@@ -147,6 +152,15 @@ export function TaskComposer({
     [mentionOptions],
   );
   const briefAgentId = pickBriefAgentId(description, agentIds);
+  const briefCoworker =
+    !briefAgentId && !isCopy && isTaskOnlyCoworker(selectedOption)
+      ? selectedOption
+      : null;
+
+  function applyOffer(offer: CoworkerOffer) {
+    if (!name.trim()) setName(offer.title);
+    setDescription(offer.prompt);
+  }
 
   // Deferred a frame so it lands after the dialog's own first focus.
   useFocusWhen(titleRef, true, { deferToFrame: true, resetKey: composeKey });
@@ -200,6 +214,12 @@ export function TaskComposer({
                 description.trim() ? `\n${text}` : text,
               )
             }
+          />
+        ) : briefCoworker ? (
+          <CoworkerBrief
+            key={briefCoworker.id}
+            coworker={briefCoworker}
+            onUseOffer={applyOffer}
           />
         ) : null}
         <textarea
@@ -458,13 +478,7 @@ export function TaskComposer({
             />
           ) : null}
           {selectedOption && !isCopy ? (
-            <TemplatePill
-              assignee={selectedOption}
-              onPick={(offer) => {
-                if (!name.trim()) setName(offer.title);
-                setDescription(offer.prompt);
-              }}
-            />
+            <TemplatePill assignee={selectedOption} onPick={applyOffer} />
           ) : null}
           <TaskContextAttachmentsField
             layout="inline"

@@ -2805,6 +2805,9 @@
         "optionalInput": "{input} · optional",
         "insertInput": "{input} zur Beschreibung hinzufügen",
         "insertHint": "Klicken, um es zur Beschreibung hinzuzufügen.",
+        "goodAt": "Stark in <items></items>.",
+        "startFrom": "Starte mit <items></items>.",
+        "useTemplate": "Vorlage {title} verwenden",
         "examplesTitle": "Was du zurückbekommst",
         "openExample": "Beispiel {name} öffnen"
       },

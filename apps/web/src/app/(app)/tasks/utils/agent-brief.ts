@@ -5,6 +5,7 @@ import type {
 import { InputType } from "@sokosumi/masumi/types";
 import { isOptional } from "@/components/job-input/util";
 import { flattenInputs } from "@/lib/schemas/job";
+import type { CoworkerOption } from "@/lib/types/coworker";
 import { parseMentions } from "@/lib/utils/mention-parser";
 
 /** More than this many inputs and the optional ones fold behind "N more". */
@@ -43,6 +44,18 @@ export function pickBriefAgentId(
   );
   if (mentioned.size !== 1) return null;
   return mentioned.values().next().value ?? null;
+}
+
+/**
+ * A marketplace coworker that takes Tasks but not chat. Writing its Task is
+ * the whole hand-off, so the composer introduces it.
+ */
+export function isTaskOnlyCoworker(
+  option: CoworkerOption | null | undefined,
+): option is CoworkerOption {
+  if (!option || (option.kind ?? "coworker") !== "coworker") return false;
+  const capabilities = option.capabilities ?? [];
+  return capabilities.includes("tasks") && !capabilities.includes("chat");
 }
 
 function optionsOf(field: InputFieldSchemaType): string[] {
