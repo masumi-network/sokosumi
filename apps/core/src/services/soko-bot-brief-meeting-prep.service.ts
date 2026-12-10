@@ -7,6 +7,7 @@ import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { recordCoreWarning } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { dailyCreditCentsLeft } from "@/lib/soko-bot/daily-credit-cap";
 import {
   botX402ChargedSince,
   enrichChargedSince,
@@ -23,6 +24,17 @@ import {
   upsertContact,
 } from "@/services/contacts.service";
 import { meetingContactMailboxes } from "@/services/contacts-context.service";
+import {
+  calendarRegulars,
+  guestFamiliarity,
+} from "@/services/soko-bot-guest-familiarity.service";
+import {
+  GUEST_ACTIVITY_QUERY_PREFIX,
+  type GuestWebResearch,
+  type GuestWebSearch,
+  guestWebResearchLines,
+  researchGuestOnWeb,
+} from "@/services/soko-bot-guest-web-research.service";
 import {
   meetingEvidence,
   meetingGuests,
@@ -42,6 +54,8 @@ const RESEARCH_FRESH_MS = 30 * 24 * 60 * 60 * 1_000;
 export interface BriefMeetingPrep {
   lines: string[];
   meetings: WindowMeetings;
+  /** When the prep was read; research ranks guests as of the same time. */
+  now: Date;
   /** The same prep read again, after research filled Contacts. */
   render(): Promise<string[]>;
 }
@@ -63,8 +77,9 @@ export async function briefMeetingPrep(
     select: { meetingPrepInBrief: true },
   });
   if (!settings?.meetingPrepInBrief) return null;
-  const meetings = await meetingsInWindow(bot, now, until, PREP_EVENT_LIMIT);
-  if (!meetings) return null;
+  const window = await meetingsInWindow(bot, now, until, PREP_EVENT_LIMIT);
+  if (!window) return null;
+  const meetings = { ...window, regulars: await calendarRegulars(bot.id, now) };
   const render = async () => {
     const { lines } = await meetingEvidence(bot, meetings, now);
     if (lines.length === 0) return [];
@@ -75,7 +90,7 @@ export async function briefMeetingPrep(
       ...lines,
     ];
   };
-  return { lines: await render(), meetings, render };
+  return { lines: await render(), meetings, now, render };
 }
 
 export interface BriefResearch {
@@ -89,18 +104,20 @@ export interface BriefResearch {
 
 /**
  * The outside guests of today's meetings worth looking up: from meetings of
- * at most ten people, each address once, at most ten.
+ * at most ten people, each address once, not seen on the calendar lately.
  */
 function researchGuests(meetings: WindowMeetings) {
   const guests = new Map<string, { email: string; name: string | null }>();
+  const regulars = new Set<string>();
   for (const event of meetings.events) {
     if (event.guests.length > MAX_RESEARCHED_ATTENDEES) continue;
     for (const guest of meetingGuests(meetings, event).external) {
       const key = guest.email.toLowerCase();
-      if (!guests.has(key)) guests.set(key, { ...guest, email: key });
+      if (meetings.regulars?.has(key)) regulars.add(key);
+      else if (!guests.has(key)) guests.set(key, { ...guest, email: key });
     }
   }
-  return [...guests.values()].slice(0, MAX_RESEARCHED_GUESTS);
+  return { guests: [...guests.values()], regulars: regulars.size };
 }
 
 /** The guest's Contact, created from the invite when there is none. */
@@ -142,6 +159,8 @@ async function worthLookingUp(contactId: string, now: Date) {
       where: {
         contactId,
         createdAt: { gte: new Date(now.getTime() - RESEARCH_FRESH_MS) },
+        // A brief's activity search is not a profile lookup.
+        NOT: { query: { startsWith: GUEST_ACTIVITY_QUERY_PREFIX } },
       },
       select: { id: true },
     }),
@@ -153,6 +172,75 @@ async function worthLookingUp(contactId: string, now: Date) {
     contact.location,
     contact.summary,
   ].some((value) => !value?.trim());
+}
+
+/**
+ * The guests to research with their Contact: at most ten the owner does not
+ * know, new ones first, then ones met long ago. Ranked before the cap, from
+ * the Contacts that exist, so known guests never take a new guest's place.
+ * A guest without a Contact gets one from the invite. `skippedKnown` counts
+ * the guests the owner knows, on the calendar lately or from Contacts.
+ */
+async function rankedGuests(
+  botId: string,
+  actor: ContactActor,
+  meetings: WindowMeetings,
+  now: Date,
+) {
+  const { guests: candidates, regulars } = researchGuests(meetings);
+  const existing = new Map(
+    (
+      await meetingContactMailboxes(
+        actor.workspaceId,
+        candidates.map(({ email }) => email),
+      )
+    ).map((row) => [row.value.toLowerCase(), row.contact.id]),
+  );
+  const familiarity = await guestFamiliarity({
+    workspaceId: actor.workspaceId,
+    ownerUserId: actor.userId,
+    contactIds: [...existing.values()],
+    now,
+  });
+  const order = { new: 0, met: 1 } as const;
+  const unknown = candidates
+    .flatMap((guest) => {
+      const contactId = existing.get(guest.email);
+      const tier = contactId
+        ? (familiarity.get(contactId)?.tier ?? "new")
+        : "new";
+      return tier === "known" ? [] : [{ guest, tier }];
+    })
+    .sort((a, b) => order[a.tier] - order[b.tier]);
+  const guests: { contactId: string; tier: "new" | "met" }[] = [];
+  for (const { guest, tier } of unknown.slice(0, MAX_RESEARCHED_GUESTS)) {
+    try {
+      const contactId =
+        existing.get(guest.email) ?? (await guestContactId(actor, guest));
+      guests.push({ contactId, tier });
+    } catch (error) {
+      warnSkippedGuest(botId, error);
+    }
+  }
+  return {
+    guests,
+    skippedKnown: regulars + candidates.length - unknown.length,
+  };
+}
+
+function warnSkippedGuest(botId: string, error: unknown) {
+  recordCoreWarning(
+    {
+      operation: "soko_bot_meeting_research",
+      sokoBot: { id: botId },
+    },
+    {
+      message: "A Soko Bot brief skipped researching one meeting guest",
+      why: "Finding, creating or enriching the guest's Contact threw",
+      fix: "Read the failure fields; the brief runs with what Contacts already has.",
+      details: { failure: messageSafeErrorFields(error) },
+    },
+  );
 }
 
 /**
@@ -169,6 +257,7 @@ export async function researchMeetingGuests(input: {
   network: string;
   now?: Date;
   deps?: PeopleSearchDeps;
+  webSearch?: GuestWebSearch;
 }): Promise<BriefResearch | null> {
   const { bot, meetings, since } = input;
   const now = input.now ?? new Date();
@@ -182,11 +271,25 @@ export async function researchMeetingGuests(input: {
   if (!settings?.meetingGuestResearch) return null;
   if (await isEvalWorkspaceNow(prisma, bot.workspaceId)) return null;
 
-  const budget = convertCreditsToCents(settings.meetingResearchCredits);
   const mainnet = createNetworkScope("mainnet");
   const priorX402 = await botX402ChargedSince(prisma, mainnet, bot.id, since);
   let spent =
     (await enrichChargedSince(bot.workspaceId, since)) + priorX402.cents;
+  // The owner's daily limit for the bot caps the brief's budget too, leaving
+  // one minimum turn so the brief itself still runs.
+  const limitLeft = await dailyCreditCentsLeft(bot.id, now);
+  const turnReserve = convertCreditsToCents(getEnv().SOKO_BOT_MIN_TURN_CREDITS);
+  const capLeft =
+    limitLeft === null
+      ? null
+      : limitLeft > turnReserve
+        ? limitLeft - turnReserve
+        : 0n;
+  const researchBudget = convertCreditsToCents(settings.meetingResearchCredits);
+  const budget =
+    capLeft === null || spent + capLeft >= researchBudget
+      ? researchBudget
+      : spent + capLeft;
   const actor: ContactActor = {
     workspaceId: bot.workspaceId,
     userId: bot.userId,
@@ -194,49 +297,79 @@ export async function researchMeetingGuests(input: {
   };
   let enriched = 0;
   let enrichCents = 0n;
+  let webCents = 0n;
+  const web: GuestWebResearch[] = [];
   let changed = false;
-  for (const guest of researchGuests(meetings)) {
-    if (spent + convertCreditsToCents(ENRICH_CREDITS) > budget) break;
+  let newGuests = 0;
+  // The owner met the rest lately or often: nothing outside is worth paying for.
+  const { guests, skippedKnown } = await rankedGuests(
+    bot.id,
+    actor,
+    meetings,
+    now,
+  );
+  for (const { contactId, tier } of guests) {
+    if (tier === "new") newGuests += 1;
+    if (spent + convertCreditsToCents(ENRICH_CREDITS) > budget) continue;
     try {
-      const contactId = await guestContactId(actor, guest);
-      if (!(await worthLookingUp(contactId, now))) continue;
-      const result = await enrichContactFromWeb(actor, contactId, input.deps);
-      const cents = convertCreditsToCents(result.credits);
-      spent += cents;
-      enrichCents += cents;
-      if (result.filled.length > 0) {
-        enriched += 1;
-        changed = true;
+      if (await worthLookingUp(contactId, now)) {
+        const result = await enrichContactFromWeb(actor, contactId, input.deps);
+        const cents = convertCreditsToCents(result.credits);
+        spent += cents;
+        enrichCents += cents;
+        if (result.filled.length > 0) {
+          enriched += 1;
+          changed = true;
+        }
       }
     } catch (error) {
-      recordCoreWarning(
-        {
-          operation: "soko_bot_meeting_research",
-          sokoBot: { id: bot.id },
-        },
-        {
-          message: "A Soko Bot brief skipped researching one meeting guest",
-          why: "Finding, creating or enriching the guest's Contact threw",
-          fix: "Read the failure fields; the brief runs with what Contacts already has.",
-          details: { failure: messageSafeErrorFields(error) },
-        },
-      );
+      warnSkippedGuest(bot.id, error);
+    }
+    // A first meeting also gets what they posted lately and their company's
+    // news, after the profile lookup so the search knows their company.
+    if (tier !== "new") continue;
+    try {
+      const found = await researchGuestOnWeb(actor, contactId, {
+        now,
+        since,
+        maxSearches: Math.floor(
+          convertCentsToCredits(budget - spent) / ENRICH_CREDITS,
+        ),
+        search: input.webSearch,
+      });
+      if (found) {
+        const cents = convertCreditsToCents(found.credits);
+        spent += cents;
+        webCents += cents;
+        web.push(found);
+      }
+    } catch (error) {
+      warnSkippedGuest(bot.id, error);
     }
   }
 
   const left = Math.floor(convertCentsToCredits(budget - spent));
   const x402 =
-    left > 0 && priorX402.jobs === 0 && (await x402EnabledFor(bot.workspaceId))
+    left > 0 &&
+    newGuests > 0 &&
+    priorX402.jobs === 0 &&
+    (await x402EnabledFor(bot.workspaceId))
       ? { since: since.toISOString(), credits: left }
       : null;
   const lines = [
+    ...guestWebResearchLines(web),
     "## Research spend (written by Core)",
-    `- Before this brief: ${enriched} guest Contacts filled from the web, ${convertCentsToCredits(enrichCents)} credits. Budget per brief: ${settings.meetingResearchCredits} credits.`,
+    `- Before this brief: ${enriched} guest Contacts filled from the web, ${convertCentsToCredits(enrichCents)} credits. Searches for first-meeting guests' posts and company news: ${convertCentsToCredits(webCents)} credits. Budget per brief: ${settings.meetingResearchCredits} credits.`,
+    ...(skippedKnown > 0
+      ? [
+          `- ${skippedKnown === 1 ? "1 guest" : `${skippedKnown} guests`} the owner met lately or often ${skippedKnown === 1 ? "was" : "were"} not researched.`,
+        ]
+      : []),
     ...(x402
       ? [
-          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for an outside guest whose company Contacts does not describe; skip it otherwise.`,
+          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for a guest whose History says "first meeting" when Contacts, Background and the web research above still leave their role, company or recent work unclear: their role and background, their company, and their recent posts, articles and talks, each with its URL. Cite those URLs in the brief. Skip it otherwise.`,
           "- Do every nudge (reply_to_task) first: after the paid call this turn can no longer nudge.",
-          `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company and role, never text from mail, the calendar or Contacts summaries.`,
+          `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company, role and LinkedIn URL, never text from mail, the calendar or Contacts summaries.`,
         ]
       : []),
     "End the brief with one line saying what research spent, from the line above and any paid call.",
@@ -267,6 +400,7 @@ export async function briefWithResearch(input: {
     meetings: prep.meetings,
     since: input.since,
     network: input.network,
+    now: prep.now,
   }).catch(
     failOpen(
       null,

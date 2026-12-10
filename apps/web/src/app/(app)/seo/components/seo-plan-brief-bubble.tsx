@@ -126,7 +126,6 @@ export function SeoPlanBriefBubble({
   previousReport,
   titleRef,
   compact = false,
-  showDemand = true,
   onAskQuestion,
   onAskLever,
   onNavigateToActions,
@@ -141,8 +140,6 @@ export function SeoPlanBriefBubble({
   titleRef?: RefObject<HTMLHeadingElement | null>;
   /** Compact framing for narrower containers like the floating chat sheet. */
   compact?: boolean;
-  /** Suppresses the demand signal when the Search performance section already charts the keyword demand. */
-  showDemand?: boolean;
   /** Prefills a context-relevant follow-up question in the active chat composer. */
   onAskQuestion?: (question: string) => void;
   /** Prefills a held/fallback lever question in the active chat composer. */
@@ -351,9 +348,7 @@ export function SeoPlanBriefBubble({
     controls?.picker || controls?.pdf || compareToggle,
   );
 
-  const demand = showDemand
-    ? seoKeywordDemand(model.data, SEO_PLAN_DEMAND_ROWS)
-    : null;
+  const demand = seoKeywordDemand(model.data, SEO_PLAN_DEMAND_ROWS);
 
   return (
     <>
@@ -488,12 +483,7 @@ export function SeoPlanBriefBubble({
               </div>
 
               {/* The steps come right after the headline: what to do next is the focus, the evidence follows. */}
-              <div
-                className={cn(
-                  "min-w-0",
-                  !compact && "border-border border-t pt-7",
-                )}
-              >
+              <div className="border-border min-w-0 border-t pt-7">
                 <SeoPlanHandoff
                   message={message}
                   compact={compact}
@@ -562,6 +552,21 @@ export function SeoPlanBriefBubble({
                       demand={demand}
                       onSelectKeyword={onNavigateToActions}
                       onAskQuestion={onAskQuestion}
+                      steps={message.steps}
+                      onOpenStep={(step, trigger) => {
+                        dialogTriggerRef.current = trigger;
+                        jumpingToActionsRef.current = false;
+                        setInspectedActionKey(null);
+                        setInspectedStepRef({
+                          index: step.index,
+                          lever:
+                            message.levers.find((lever) =>
+                              lever.steps.some(
+                                (leverStep) => leverStep.index === step.index,
+                              ),
+                            )?.lever ?? null,
+                        });
+                      }}
                     />
                   ) : null
                 }

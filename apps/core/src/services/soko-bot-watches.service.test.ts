@@ -606,6 +606,25 @@ describe("syncSokoBotWatches", () => {
     });
   });
 
+  it("puts it back for the next tick when the daily credit limit is used up", async () => {
+    const { SokoBotBillingAccessError } = await import(
+      "@/services/soko-bot-billing.service"
+    );
+    db.sokoBotWatch.findMany.mockResolvedValue([waiting()]);
+    db.projectImageJob.findUnique.mockResolvedValue({
+      status: "SUCCEEDED",
+      kind: "GENERATE",
+    });
+    startTurnMock.mockRejectedValueOnce(
+      new SokoBotBillingAccessError("Daily credit limit used up", "daily_cap"),
+    );
+    expect(await sync()).toMatchObject({ deferred: 1 });
+    expect(db.sokoBotWatch.update).toHaveBeenCalledWith({
+      where: { id: "watch-1" },
+      data: { status: "WAITING", firedAt: null, outcome: null },
+    });
+  });
+
   describe("an app being connected", () => {
     const app = (overrides: Record<string, unknown> = {}) =>
       waiting({

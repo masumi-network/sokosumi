@@ -113,6 +113,7 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.HistorySearchDialog",
   "App.LowCreditsNotice",
   "App.Metadata",
+  "App.Network.LinkPrompt",
   "App.Network.MainnetOnly",
   "App.Network.Notice",
   "App.Network.Strip",
@@ -181,7 +182,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Tasks.personalAssistant",
   ],
   ads: ["App.Ads"],
-  agents: ["App.Chat", "App.SokoBots"],
+  agents: ["App.Chat", "App.Network.NotFound", "App.SokoBots"],
   billing: ["App.Credits", "App.Organizations", "App.Subscriptions"],
   calendar: [
     "App.Calendar",

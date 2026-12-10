@@ -160,6 +160,11 @@ function SeoTrafficContent({
     pending &&
     model.data.availableActions.canSyncMetrics;
   const livePages = Boolean(hasReport && live.pages.length);
+  // The saved top pages are the whole site's: under a live page set they would list other pages. They hold the
+  // key events, the query figures and the export, so they stay below the live pages.
+  const savedPages =
+    !(canChooseScope && scope === "selected") &&
+    seoTopPagesRows(model.data) !== null;
   // A live report can list pages: the tab stays while a new page set loads, so a filter change keeps the reader on it.
   const views = seoTrafficViews(model.data, {
     pageId: model.filters.pageId,
@@ -400,7 +405,7 @@ function SeoTrafficContent({
         <TabsContent value="queries">
           <SeoSearchQueries model={model} />
         </TabsContent>
-        <TabsContent value="pages">
+        <TabsContent value="pages" className="space-y-6">
           {livePages && live ? (
             <SeoSiteTrafficPages report={live} />
           ) : loading ? (
@@ -410,9 +415,7 @@ function SeoTrafficContent({
             <p role="status" className="text-muted-foreground text-sm">
               {t("selectPagesLimit", { count: SEO_MAX_PAGES })}
             </p>
-          ) : seoTopPagesRows(model.data) ? (
-            <SeoTopPages model={model} />
-          ) : retry && !live ? (
+          ) : savedPages ? null : retry && !live ? (
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <p role="alert">{t("siteTraffic.failed")}</p>
               <Button size="sm" variant="outline" onClick={() => void retry()}>
@@ -425,6 +428,7 @@ function SeoTrafficContent({
               {t(live ? "siteTraffic.noRows" : "siteTraffic.unavailable")}
             </p>
           )}
+          {savedPages && <SeoTopPages model={model} />}
         </TabsContent>
         <TabsContent value="markets" className="space-y-6">
           <SeoMarkets

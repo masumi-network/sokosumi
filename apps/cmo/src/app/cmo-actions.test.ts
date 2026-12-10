@@ -33,8 +33,13 @@ const forProject = Object.fromEntries(
     "finalizeCmoMeasurementForProject",
     "finalizeCmoSocialConnectionForProject",
     "fixCmoBrandSectionForProject",
+    "getCmoBrandMediaForProject",
     "getCmoCalendarEntryTextForProject",
+    "getCmoCalendarForProject",
+    "getCmoChatWorkForProject",
+    "getCmoOverviewShellForProject",
     "getCmoTrendPostForProject",
+    "getCmoUpdatesForProject",
     "createCmoStrategyShareForProject",
     "discoverCmoTrendWatchlistForProject",
     "getCmoTrendWatchlistForProject",
@@ -630,10 +635,62 @@ describe("start over", () => {
 
 describe("the app's poll", () => {
   const month = cmoOverview({ approvedStrategy: cmoStrategy });
+  const shellOf = (
+    calendarRevision: string,
+    updatesRevision = "u1",
+    overrides: Partial<typeof month> = {},
+  ) => {
+    const {
+      strategy: _s,
+      approvedStrategy: _a,
+      strategyShort: _ss,
+      strategyCalendarIncomplete: _sci,
+      media: _m,
+      postRevisions: _pr,
+      strategyVersions: _sv,
+      updates: _u,
+      brandBrain: _bb,
+      brandMedia: _bm,
+      upNext: _un,
+      production: _p,
+      ...rest
+    } = { ...month, ...overrides };
+    return { ...rest, calendarRevision, updatesRevision };
+  };
+  const calendarOf = (
+    calendarRevision: string,
+    approvedStrategy = cmoStrategy,
+  ) => ({
+    strategy: cmoStrategy,
+    approvedStrategy,
+    strategyShort: null,
+    strategyCalendarIncomplete: false,
+    strategyVersion: month.strategyVersion,
+    strategyVersions: month.strategyVersions,
+    media: month.media,
+    postRevisions: month.postRevisions,
+    production: month.production,
+    upNext: month.upNext,
+    calendarRevision,
+  });
 
   beforeEach(() => {
-    getCmoOverviewForProject.mockResolvedValue({
-      data: { data: month },
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r1", "upd-r1") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockResolvedValue({
+      data: { data: calendarOf("cal-r1") },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValue({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r1" },
+      },
+      response: { status: 200 },
+    });
+    forProject.getCmoChatWorkForProject.mockResolvedValue({
+      data: { data: { items: [] } },
       response: { status: 200 },
     });
     standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
@@ -641,20 +698,30 @@ describe("the app's poll", () => {
     });
   });
 
-  it("transfers no calendar while the month the page holds is unchanged", async () => {
+  it("polls /shell and skips /calendar while calendarRevision is unchanged", async () => {
     const first = await loadApp("project-1");
-    const revision = first.overview?.monthRevision;
-    expect(revision).toEqual(expect.any(String));
+    expect(forProject.getCmoChatWorkForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { projection: "slim" } }),
+    );
+    expect(forProject.getCmoOverviewShellForProject).toHaveBeenCalledTimes(1);
+    expect(forProject.getCmoCalendarForProject).toHaveBeenCalledTimes(1);
+    expect(getCmoOverviewForProject).not.toHaveBeenCalled();
+    expect(first.overview?.monthRevision).toBe("cal-r1");
     expect(first.overview?.approvedStrategy).toEqual(cmoStrategy);
 
-    const again = await loadApp("project-1", revision);
+    const again = await loadApp("project-1", {
+      view: "calendar",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
 
-    expect(again.overview?.monthRevision).toBe(revision);
+    expect(forProject.getCmoCalendarForProject).toHaveBeenCalledTimes(1);
+    expect(again.overview?.monthRevision).toBe("cal-r1");
     expect(again.overview?.businessName).toBe("Acme");
     expect(JSON.stringify(again)).not.toContain('"calendar"');
   });
 
-  it("sends the month again once it changed", async () => {
+  it("fetches /calendar again once calendarRevision changes", async () => {
     const first = await loadApp("project-1");
     const rewritten = {
       ...cmoStrategy,
@@ -663,17 +730,124 @@ describe("the app's poll", () => {
         status: "scheduled" as const,
       })),
     };
-    getCmoOverviewForProject.mockResolvedValue({
-      data: { data: { ...month, approvedStrategy: rewritten } },
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r2", "upd-r1") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockResolvedValue({
+      data: { data: calendarOf("cal-r2", rewritten) },
       response: { status: 200 },
     });
 
     const next = await loadApp("project-1", first.overview?.monthRevision);
 
     expect(next.overview?.approvedStrategy).toEqual(rewritten);
-    expect(next.overview?.monthRevision).not.toBe(
-      first.overview?.monthRevision,
+    expect(next.overview?.monthRevision).toBe("cal-r2");
+  });
+
+  it("skips chat-work, messages, and updates when polling off the chat tab", async () => {
+    const polled = await loadApp("project-1", {
+      view: "today",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+
+    expect(forProject.getCmoOverviewShellForProject).toHaveBeenCalledTimes(1);
+    expect(forProject.getCmoChatWorkForProject).not.toHaveBeenCalled();
+    expect(forProject.getCmoCalendarForProject).not.toHaveBeenCalled();
+    expect(forProject.getCmoUpdatesForProject).not.toHaveBeenCalled();
+    expect(standardRoutes.getChatsRoomsByIdMessages).not.toHaveBeenCalled();
+    expect(polled.messages).toBeUndefined();
+    expect(polled.work).toBeUndefined();
+  });
+
+  it("falls back to legacy overview when /shell returns 404 on old Core", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValueOnce({
+      data: undefined,
+      response: { status: 404 },
+    });
+    getCmoOverviewForProject.mockResolvedValueOnce({
+      data: { data: month },
+      response: { status: 200 },
+    });
+
+    const polled = await loadApp("project-1", { view: "chat" });
+    expect(getCmoOverviewForProject).toHaveBeenCalledTimes(1);
+    expect(polled.overview?.businessName).toBe("Acme");
+    expect(polled.overview?.approvedStrategy).toEqual(cmoStrategy);
+  });
+
+  it("does not advance updatesRevision on off-tab polls so switching to chat/results fetches new reports (limit 60)", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r1", "upd-r2") },
+      response: { status: 200 },
+    });
+
+    const offTab = await loadApp("project-1", {
+      view: "today",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+    expect(forProject.getCmoUpdatesForProject).not.toHaveBeenCalled();
+    // Must keep upd-r1, NOT advance to shell's upd-r2.
+    expect(offTab.overview?.updatesRevision).toBe("upd-r1");
+
+    forProject.getCmoUpdatesForProject.mockResolvedValueOnce({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r2" },
+      },
+      response: { status: 200 },
+    });
+    const onChat = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: offTab.overview?.monthRevision,
+      updatesRevision: offTab.overview?.updatesRevision,
+    });
+    expect(forProject.getCmoUpdatesForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { limit: 60 } }),
     );
+    expect(onChat.overview?.updatesRevision).toBe("upd-r2");
+  });
+
+  it("does not advance revisions when /calendar or /updates fails so the next poll retries", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r2", "upd-r2") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockRejectedValueOnce(
+      new Error("network"),
+    );
+    forProject.getCmoUpdatesForProject.mockRejectedValueOnce(
+      new Error("network"),
+    );
+
+    const failed = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+    expect(failed.overview?.monthRevision).toBe("cal-r1");
+    expect(failed.overview?.calendarRevision).toBe("cal-r1");
+    expect(failed.overview?.updatesRevision).toBe("upd-r1");
+
+    forProject.getCmoCalendarForProject.mockResolvedValueOnce({
+      data: { data: calendarOf("cal-r2") },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValueOnce({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r2" },
+      },
+      response: { status: 200 },
+    });
+
+    const retried = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: failed.overview?.monthRevision,
+      updatesRevision: failed.overview?.updatesRevision,
+    });
+    expect(retried.overview?.monthRevision).toBe("cal-r2");
+    expect(retried.overview?.updatesRevision).toBe("upd-r2");
   });
 });
 
@@ -858,6 +1032,52 @@ describe("the Cuso on screen", () => {
     const chatInBeta = {
       headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
     };
+    const {
+      strategy: _s,
+      approvedStrategy: _a,
+      strategyShort: _ss,
+      strategyCalendarIncomplete: _sci,
+      media: _m,
+      postRevisions: _pr,
+      strategyVersions: _sv,
+      updates: _u,
+      brandBrain: _bb,
+      brandMedia: _bm,
+      upNext: _un,
+      production: _p,
+      ...betaShell
+    } = { ...cmoOverview(), ...onScreen };
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: {
+        data: { ...betaShell, calendarRevision: "c-2", updatesRevision: "u-2" },
+      },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockResolvedValue({
+      data: {
+        data: {
+          strategy: null,
+          approvedStrategy: null,
+          strategyShort: null,
+          strategyVersion: null,
+          strategyVersions: [],
+          media: [],
+          postRevisions: {},
+          production: cmoOverview().production,
+          upNext: [],
+          calendarRevision: "c-2",
+        },
+      },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValue({
+      data: { data: { updates: [], nextCursor: null, updatesRevision: "u-2" } },
+      response: { status: 200 },
+    });
+    forProject.getCmoChatWorkForProject.mockResolvedValue({
+      data: { data: { items: [] } },
+      response: { status: 200 },
+    });
     standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
       data: { data: [] },
     });

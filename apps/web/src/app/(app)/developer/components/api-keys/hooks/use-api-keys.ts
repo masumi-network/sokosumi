@@ -1,12 +1,15 @@
 "use client";
 
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useApiKeysList } from "@/hooks/effects/use-api-keys-list";
 import { authClient } from "@/lib/auth/auth.client";
 import { getNetworkAuthErrorMessageKey } from "@/lib/auth/network-auth-error";
+import { PREPROD } from "@/lib/network/network-choice";
 
 import type {
   CreateApiKeyRequest,
@@ -19,6 +22,7 @@ import { getToggleActionText } from "../utils";
 
 export function useApiKeys(): UseApiKeysReturn {
   const t = useTranslations("App.Account.ApiKeys");
+  const network = useCoreNetwork();
   const { apiKeys, setApiKeys, isInitialLoading, error, refresh } =
     useApiKeysList(t);
   // Keys with a toggle on the wire. A second click on one is dropped until
@@ -28,9 +32,13 @@ export function useApiKeys(): UseApiKeysReturn {
   const create = useCallback(
     async (data: CreateApiKeyRequest): Promise<CreateApiKeyResult> => {
       try {
-        const result = await authClient.apiKey.create({
-          name: data.name,
-        });
+        const body: Parameters<typeof authClient.apiKey.create>[0] & {
+          network?: SokosumiNetwork;
+        } =
+          network === PREPROD
+            ? { name: data.name, network: PREPROD }
+            : { name: data.name };
+        const result = await authClient.apiKey.create(body);
 
         if (result.data) {
           toast.success(t("Messages.createSuccess"));
@@ -66,7 +74,7 @@ export function useApiKeys(): UseApiKeysReturn {
         };
       }
     },
-    [refresh, t],
+    [network, refresh, t],
   );
 
   const update = useCallback(

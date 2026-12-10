@@ -52,10 +52,7 @@ import {
   seoRunDiffView,
 } from "./seo-run-diff-model";
 import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
-import {
-  SeoSearchPerformance,
-  seoSyncedSearchSeries,
-} from "./seo-search-performance";
+import { SeoSearchPerformance } from "./seo-search-performance";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
 import {
   seoCheckRunning,
@@ -382,10 +379,6 @@ function SeoAgentPanel({
       traffic,
   );
   const hasPlanFigures = Boolean(hasSearchSummary || graphic);
-  const searchTrendShown = Object.keys(seoSyncedSearchSeries(model)).length > 0;
-  // When the plan's Search overview section already falls back to the keyword demand chart,
-  // avoid repeating the same demand bar list inside the Strategy brief right beneath it.
-  const showPlanDemand = !hasPlanFigures || searchTrendShown;
   // A missing Analytics connection is a notice of the tab, not a row of its results: it stands before the gray
   // holder, on the page background, with a gap of its own. The line is one mounted instance in one place: a
   // state change re-skins it, it never moves, so its status node, its focus handoff and an approval in flight
@@ -424,7 +417,6 @@ function SeoAgentPanel({
             model={model}
             message={message}
             titleRef={verdict}
-            showDemand={showPlanDemand}
             searchFigures={
               hasPlanFigures ? (
                 <SeoSearchPerformance
