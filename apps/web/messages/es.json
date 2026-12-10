@@ -2799,7 +2799,7 @@
         "collapse": "Ocultar detalles del agente",
         "needs": "Indícale <inputs></inputs>.",
         "optional": "Opcionalmente, añade <inputs></inputs>.",
-        "onlyOptional": "Todo es opcional. Puedes añadir <inputs></inputs>.",
+        "onlyOptional": "Añade <inputs></inputs> si los tienes.",
         "moreInputs": "{count, plural, one {# más} other {# más}}",
         "requiredInput": "{input} · obligatorio",
         "optionalInput": "{input} · opcional",
