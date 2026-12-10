@@ -14,6 +14,7 @@ import {
 import { notificationFeedWhere } from "@/helpers/notification-feed";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
+import type { AuthenticationContext } from "@/middleware/auth";
 
 /**
  * Mark a reader's unread notification-center rows as read.
@@ -35,14 +36,14 @@ import { runAsBackgroundWork } from "@/lib/evlog";
 export async function markNotificationsRead(
   userId: string,
   scope: Prisma.NotificationWhereInput = {},
-  includePreprod = false,
+  authContext?: AuthenticationContext,
 ): Promise<{ count: number; clearedRoomIds: string[] }> {
   const clearedRows = await prisma.notification.updateManyAndReturn({
     where: {
       ...scope,
       userId,
       isRead: false,
-      ...notificationFeedWhere(undefined, includePreprod),
+      ...notificationFeedWhere(undefined, authContext),
     },
     data: {
       isRead: true,

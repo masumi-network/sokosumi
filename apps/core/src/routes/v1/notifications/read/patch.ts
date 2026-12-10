@@ -12,7 +12,7 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
-import { hasPreprodAccess, requestNetwork } from "@/middleware/network-scope";
+import { requestNetwork } from "@/middleware/network-scope";
 
 /**
  * Upper bound on one request. The notification center holds ten rows, so a
@@ -113,7 +113,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const { count, clearedRoomIds } = await markNotificationsRead(
         userContext.userId,
         { id: { in: body.ids } },
-        await hasPreprodAccess(c.var.authContext, c),
+        c.var.authContext,
       );
 
       // Scheduled rather than awaited, for the same reason the single-row
@@ -137,22 +137,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // task or job row has no such banner.
     const jobNetwork =
       body.kind === NotificationKind.JOB ? requestNetwork(c) : undefined;
-    const includePreprod =
-      jobNetwork !== "mainnet" &&
-      (await hasPreprodAccess(c.var.authContext, c));
-    const scope = {
-      kind: body.kind,
-      referenceId: body.referenceId,
-      // The legacy untagged Job rows belong to Mainnet too.
-      ...(jobNetwork === "mainnet" && {
-        AND: [{ OR: [{ network: "mainnet" }, { network: null }] }],
-      }),
-      ...(jobNetwork === "preprod" && { network: jobNetwork }),
-    };
     const { count } = await markNotificationsRead(
       userContext.userId,
-      scope,
-      includePreprod,
+      {
+        kind: body.kind,
+        referenceId: body.referenceId,
+        // The legacy untagged Job rows belong to Mainnet too.
+        ...(jobNetwork === "mainnet" && {
+          AND: [{ OR: [{ network: "mainnet" }, { network: null }] }],
+        }),
+        ...(jobNetwork === "preprod" && { network: jobNetwork }),
+      },
+      jobNetwork === "mainnet" ? undefined : c.var.authContext,
     );
 
     return ok(c, responseSchema.parse({ count }));

@@ -14,7 +14,6 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
-import { hasPreprodAccess } from "@/middleware/network-scope";
 import { notificationItemSchema } from "@/schemas/notification.schema";
 
 const paramsSchema = z.object({
@@ -79,9 +78,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // sits in the notification center, which lists only feed rows, and a row
     // outside the feed put back to unread would count towards the room's
     // sidebar badge with nothing in the center able to clear it again.
-    const includePreprod = await hasPreprodAccess(c.var.authContext, c);
     const notification = await prisma.notification.findFirst({
-      where: { id, ...notificationFeedWhere(undefined, includePreprod) },
+      where: { id, ...notificationFeedWhere(undefined, c.var.authContext) },
     });
 
     if (!notification) {

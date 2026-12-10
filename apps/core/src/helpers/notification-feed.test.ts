@@ -17,6 +17,7 @@ import {
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { getEnv } from "@/config/env";
+import type { AuthenticationContext } from "@/middleware/auth";
 
 import {
   excludeResolvedCoworkerAccessNotificationsWhere,
@@ -175,12 +176,39 @@ describe("notificationFeedWhere", () => {
     });
   });
 
-  it("includes Preprod rows only when Preprod is on and the caller includes Preprod", () => {
+  it("includes a caller's Preprod rows only while Preprod is on and the caller's active Workspace has Preprod access", () => {
     onTestFinished(() => {
       getEnv().NETWORK_PREPROD_ENABLED = false;
     });
 
-    expect(notificationFeedWhere(undefined, true)).toEqual({
+    const adminSession: AuthenticationContext = {
+      actor: "user",
+      userId: "user_1",
+      organizationId: null,
+      role: "admin",
+      authenticationMethod: "session",
+    };
+    const personalSession: AuthenticationContext = {
+      ...adminSession,
+      role: "user",
+    };
+    const orgSession: AuthenticationContext = {
+      ...personalSession,
+      organizationId: "org_1",
+    };
+    const mcpToken: AuthenticationContext = {
+      ...personalSession,
+      authenticationMethod: "oauth",
+    };
+    const withPreprodBranch = (preprod: Record<string, unknown>) => ({
+      inApp: true,
+      OR: FEED_OR.map((branch) => ({
+        ...branch,
+        OR: [...branch.OR, preprod],
+      })),
+    });
+
+    expect(notificationFeedWhere(undefined, adminSession)).toEqual({
       inApp: true,
       OR: FEED_OR,
     });
@@ -190,10 +218,39 @@ describe("notificationFeedWhere", () => {
       inApp: true,
       OR: FEED_OR,
     });
-    expect(notificationFeedWhere(undefined, true)).toEqual({
+    expect(notificationFeedWhere(undefined, mcpToken)).toEqual({
       inApp: true,
-      OR: FEED_OR.map(({ OR: _visibleNetworks, ...branch }) => branch),
+      OR: FEED_OR,
     });
+    expect(
+      notificationFeedWhere(undefined, {
+        actor: "coworker",
+        coworkerId: "cw_1",
+        vendorId: "v_1",
+      }),
+    ).toEqual({
+      inApp: true,
+      OR: FEED_OR,
+    });
+    expect(notificationFeedWhere(undefined, adminSession)).toEqual(
+      withPreprodBranch({ userId: "user_1" }),
+    );
+    expect(notificationFeedWhere(undefined, personalSession)).toEqual(
+      withPreprodBranch({ userId: "user_1", user: { preprodEnabled: true } }),
+    );
+    expect(notificationFeedWhere(undefined, orgSession)).toEqual(
+      withPreprodBranch({
+        userId: "user_1",
+        user: {
+          members: {
+            some: {
+              organizationId: "org_1",
+              organization: { preprodEnabled: true },
+            },
+          },
+        },
+      }),
+    );
   });
 });
 

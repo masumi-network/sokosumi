@@ -84,7 +84,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (
       !notification ||
       (notification.network === "preprod" &&
-        !(await hasPreprodAccess(c.var.authContext, c)))
+        (notification.userId !== userContext.userId ||
+          !(await hasPreprodAccess(c.var.authContext, c))))
     ) {
       throw notFound("Notification not found");
     }

@@ -24,7 +24,6 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
-import { hasPreprodAccess } from "@/middleware/network-scope";
 import {
   notificationKindSchema,
   notificationListSchema,
@@ -168,19 +167,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("exceptWorkspaceTasks requires needsAction=true");
     }
 
-    const includePreprod = await hasPreprodAccess(c.var.authContext, c);
     const [where, needsActionIds] = await Promise.all([
       resolvedNotificationFeedWhere(
         userContext.userId,
         queryParams.kind,
-        includePreprod,
+        c.var.authContext,
       ),
       queryParams.needsAction
         ? findNeedsActionNotificationIds(
             userContext.userId,
             queryParams.projectId,
             {
-              includePreprod,
+              authContext: c.var.authContext,
               ...(queryParams.exceptWorkspaceTasks && {
                 exceptTasksIn: activeWorkspaceOf(userContext),
               }),

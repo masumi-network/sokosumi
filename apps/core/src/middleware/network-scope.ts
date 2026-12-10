@@ -84,11 +84,14 @@ export const requestNetworkMiddleware = createMiddleware(async (c, next) => {
 
 /**
  * Whether the caller may use Preprod in the Workspace of the request: a
- * person's browser session, API key or OAuth token (first- or third-party).
+ * person's browser session, API key or OAuth token (first- or third-party),
+ * and never while Preprod is off.
  * A platform admin always; otherwise the user's flag for the personal
  * Workspace, the Organization's flag and the membership for an Organization
  * Workspace. An impersonated session carries the impersonated person's user
  * and role, so it gets their access.
+ * `c` is the request `authContext` belongs to; a Preprod request this
+ * middleware already let through (after Organization resolution) skips the read.
  *
  * Still refused: an MCP token (its context has no `oauthClientId`, and its
  * tool calls send no header; ticket 36), a Coworker key (its payments ask

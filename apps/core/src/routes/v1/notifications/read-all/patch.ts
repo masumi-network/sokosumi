@@ -11,7 +11,6 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
-import { hasPreprodAccess } from "@/middleware/network-scope";
 
 const responseSchema = z
   .object({
@@ -54,7 +53,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { count, clearedRoomIds } = await markNotificationsRead(
       userContext.userId,
       {},
-      await hasPreprodAccess(c.var.authContext, c),
+      c.var.authContext,
     );
 
     // Scheduled rather than awaited, for the same reason the single-row route
