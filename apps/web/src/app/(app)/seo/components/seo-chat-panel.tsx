@@ -3,7 +3,7 @@
 import type { SendSeoAuditChatRequest } from "@sokosumi/core-client";
 import { RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -169,9 +169,20 @@ function SeoChatThread({
       : last && !last.turn
         ? last.key
         : null;
+  // A report picked, or a newer report shown, after a reply landed wins over
+  // that reply: remember which reply was in view when the report changed.
+  const [shownReport, setShownReport] = useState({
+    key: selectedMessage?.key,
+    sentId: chat.sentId,
+  });
+  if (shownReport.key !== selectedMessage?.key) {
+    setShownReport({ key: selectedMessage?.key, sentId: chat.sentId });
+  }
+  const replyFirst =
+    landed && shownReport.sentId !== chat.sentId && Boolean(last?.turn);
   const startAt = inFlight
     ? null
-    : landed
+    : replyFirst
       ? SEO_CHAT_LAST_TURN_SELECTOR
       : anchor
         ? `[data-seo-thread-message="${anchor}"]`
