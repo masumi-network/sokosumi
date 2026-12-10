@@ -23,6 +23,6 @@ If Cuso cannot answer because his usage limit is reached, Core shows the usage-l
 
 If Cuso's background run fails for an unclassified reason, its report names the run and gives a short support message.
 
-**The member who emailed should see:** Cuso's answer as a reply in their inbox that reads complete without the app, and the same exchange in his room marked "by email".
+**The member who emailed should see:** Cuso's answer as a reply in their inbox that reads complete without the app, and the same exchange in his room.
 
-**Missing today:** chat asks and Today's "Needs you" are kept separately; a question asked only in chat has no row. Cuso on `cmo-v32` and `cmo-v33` does not know a reply leaves as an email, so he may still write chat-style answers to emailed messages until a Cuso is moved to `cmo-v34`. He never starts an email himself (SOKD-706).
+**Missing today:** chat asks and Today's "Needs you" are kept separately; a question asked only in chat has no row. Cuso on `cmo-v32` and `cmo-v33` sees the email flag but has no rules for it, so he may still write chat-style answers to emailed messages until a Cuso is moved to `cmo-v34`. He never starts an email himself (SOKD-706).

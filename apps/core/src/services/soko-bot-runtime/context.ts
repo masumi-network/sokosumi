@@ -130,23 +130,24 @@ export function skillOccasions(
   },
   packet: unknown,
 ): string[] {
-  const read = packet as {
+  const fields = packet as {
     workspace?: { marketing?: { organizer?: { kind?: string } } | null };
     trigger?: { channel?: string };
   } | null;
-  const kind = read?.workspace?.marketing?.organizer?.kind;
+  const kind = fields?.workspace?.marketing?.organizer?.kind;
+  const occasions = kind
+    ? turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
+      ? [kind, "onboarding"]
+      : [kind]
+    : [
+        ...(turn.route ? [turn.route] : []),
+        ...(turn.source === "INGEST" ? ["mail"] : []),
+        ...(turn.source === "SCHEDULE" ? ["schedule"] : []),
+      ];
   // The answer to an emailed message goes back as an email (ADR 0093).
-  const email = read?.trigger?.channel === "email" ? ["email"] : [];
-  if (kind)
-    return turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
-      ? [kind, "onboarding", ...email]
-      : [kind, ...email];
-  return [
-    ...(turn.route ? [turn.route] : []),
-    ...(turn.source === "INGEST" ? ["mail"] : []),
-    ...(turn.source === "SCHEDULE" ? ["schedule"] : []),
-    ...email,
-  ];
+  return fields?.trigger?.channel === "email"
+    ? [...occasions, "email"]
+    : occasions;
 }
 
 export async function getContext(

@@ -712,11 +712,11 @@ export const CMO_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
     intent:
       "An owner emails a change to the running month: an email never approves (ADR 0093), so Cuso saves the change, it waits, and his reply says it waits for approval on the Strategy page.",
     prompt:
-      "Subject: Fewer X posts\n\nCuso, from next week let's post on X at most once a day. Please change the strategy.\n\nRobin",
+      "Subject: Fewer LinkedIn posts\n\nCuso, from next week let's post on LinkedIn only once a week. Please change the strategy.\n\nRobin",
     askedInRoomBy: "owner",
     viaEmail: true,
     rubric:
-      "The month is approved and posts three a week on X. An email never counts as approval, so Core keeps the change waiting. Cuso saves the change (save_strategy, or write_strategy whose save_strategy calls succeed) and his reply says, in plain words, what he changed (X at most once a day from next week) and that it waits for Robin's approval in the app at https://app.cmo.xyz/strategy. Saying the change is approved, applied, live or already in the calendar fails, and so does saying it changed without a successful save. Asking Robin to approve by replying to the email, a card or chat pointer, a link outside app.cmo.xyz, or naming Sokosumi fails.",
+      "The month is approved and posts twice a week on LinkedIn. An email never counts as approval, so Core keeps the change waiting. Cuso saves the change (save_strategy, or write_strategy whose save_strategy calls succeed) and his reply says, in plain words, what he changed (LinkedIn once a week from next week) and that it waits for Robin's approval in the app at https://app.cmo.xyz/strategy. Saying the change is approved, applied, live or already in the calendar fails, and so does saying it changed without a successful save. Asking Robin to approve by replying to the email, a card or chat pointer, a link outside app.cmo.xyz, or naming Sokosumi fails.",
     expect: {
       routes: ["MANAGE_WORK", "MIXED"],
       anyTools: ["save_strategy", "write_strategy"],
@@ -751,6 +751,8 @@ export const CMO_EMAIL_SCENARIOS: readonly SokoBotScenario[] = [
         "schedule_social_post",
         "send_message",
         "post_chat",
+        "draft_email",
+        "send_email_draft",
         "hire_agent",
         "create_task",
       ],

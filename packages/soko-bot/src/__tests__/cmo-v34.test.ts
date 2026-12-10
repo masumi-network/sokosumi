@@ -42,7 +42,7 @@ describe("cmo-v34", () => {
       cmoV34.releaseNote,
       ...(cmoV34.whatsNew ?? []),
     ]) {
-      expect(line, line).not.toMatch(/[—–✨✦✧]/);
+      expect(line, line).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
       expect(line, line).not.toMatch(CUSO_FORBIDDEN_WORDS);
     }
     for (const line of cmoV34.whatsNew ?? []) {
@@ -67,12 +67,14 @@ describe("cmo-v34", () => {
     expect(rules).toMatch(/\bcards?\b/i);
     expect(rules).toMatch(/never approves/i);
     expect(rules).toMatch(/quoted/i);
+    // The base prompt forbids links in chat; the email skill must say it wins.
+    expect(rules).toMatch(/replaces the chat rule of never writing a link/);
   });
 
   it("names nothing Cuso may not read, in plain words", () => {
     const email = prompt("cmo-v34", ["chat", "email"]);
     expect(email).not.toMatch(CUSO_FORBIDDEN_WORDS);
-    expect(CMO_EMAIL_REPLIES.content).not.toMatch(/[—–]/);
+    expect(CMO_EMAIL_REPLIES.content).not.toMatch(/[\u2014\u2013]/);
     for (const link of CMO_EMAIL_REPLIES.content.match(/https?:\/\/\S+/g) ??
       []) {
       expect(link, link).toMatch(/^https:\/\/app\.cmo\.xyz\//);
