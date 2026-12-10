@@ -95,7 +95,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "Strict NO FABRICATION: never invent numbers, derived arithmetic, customer names, features, dates, quotes, times of day, or URLs not already in the input draft or brief. Keep every exact price, metric, brand name, and product term accurate.",
   "Remove AI slop & theatrics:",
   "- Cut AI vocabulary ('Excited to announce', 'In today's fast-paced world', 'game-changer', 'revolutionize', 'unlock', 'elevate', 'seamless', 'robust', 'tapestry', 'pivotal', 'delve', 'leverage').",
-  "- Cut negative parallelisms ('It is not just X, it is Y', 'X is not Y. Z is.'), reflexive rule-of-three lists, fake contrarian takes, fake vulnerability, invented suspense ('The catch?', 'Here is the thing', 'Let that sink in', 'Read that again'), and generic inspirational endings.",
+  "- Cut negative parallelisms ('It is not just X, it is Y', 'X is not Y. Z is.'), reflexive rule-of-three lists, fake vulnerability, and generic inspirational endings.",
   "- DO NOT make a simple thought sound profound, and DO NOT chop normal sentences into staccato 3-word LinkedIn-broetry fragment trios ('Posts written. Visuals matched. Video scripts drafted.').",
   "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably') and agentless passive voice. Cut throat-clearing, repetition, and redundant wrap-up sentences.",
   "- Zero em dashes, zero en dashes, zero Markdown (**bold**, # headings), zero sparkles.",
@@ -253,10 +253,31 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
     return { pieces: original, humanizedCount: 0, skipped: true };
   }
 
+  // Deduplicate identical productContext excerpts across pieces in the same batch
+  // so shared pages (e.g. homepage or pricing) are sent once instead of N times.
+  const contextCounts = new Map<string, number>();
+  for (const piece of targets) {
+    const prod = contextById.get(piece.id)?.productContext?.trim();
+    if (prod) contextCounts.set(prod, (contextCounts.get(prod) ?? 0) + 1);
+  }
+  const sharedRefIdByText = new Map<string, string>();
+  const sharedRefEntries: string[] = [];
+  for (const [text, count] of contextCounts) {
+    if (count >= 2) {
+      const refId = `ref-${sharedRefEntries.length + 1}`;
+      sharedRefIdByText.set(text, refId);
+      sharedRefEntries.push(`[${refId}]\n${text}`);
+    }
+  }
+
   const promptBlocks = targets.map((piece) => {
     const ctx = contextById.get(piece.id)!;
     const voiceProfile = cmoHumanizerVoiceForChannel(ctx.channel);
     const hasOfferLink = ctx.isOffer || Boolean(piece.firstComment?.trim());
+    const trimmedProductContext = ctx.productContext?.trim();
+    const sharedRefId = trimmedProductContext
+      ? sharedRefIdByText.get(trimmedProductContext)
+      : undefined;
     const lines = [
       `id: ${piece.id}`,
       `channel: ${ctx.channel} | format: ${ctx.format}${ctx.approach ? ` | approach: ${ctx.approach}` : ""} | voice: ${voiceProfile} | offer: ${ctx.isOffer ? "yes" : "no"}${ctx.angle ? ` | angle: ${ctx.angle}` : ""}`,
@@ -278,11 +299,15 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
           ]
         : []),
       `source brief (facts only, no fabrication): ${ctx.brief}`,
-      ...(ctx.productContext
+      ...(sharedRefId
         ? [
-            `product page reference (for fact-checking existing mechanics ONLY; do NOT add new facts from here): ${ctx.productContext}`,
+            `product page reference (fact-check existing mechanics ONLY; do NOT add new facts): see [${sharedRefId}] above`,
           ]
-        : []),
+        : trimmedProductContext
+          ? [
+              `product page reference (for fact-checking existing mechanics ONLY; do NOT add new facts from here): ${trimmedProductContext}`,
+            ]
+          : []),
     ];
     if (piece.draft?.trim()) {
       lines.push(`draft:\n${piece.draft.trim()}`);
@@ -323,6 +348,13 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       prompt: [
         "Humanize every piece below and return JSON matching the schema.",
         "Return null for draft or script whenever the input was null.",
+        ...(sharedRefEntries.length > 0
+          ? [
+              "",
+              "Shared product page references (for fact-checking existing mechanics ONLY; do NOT add new facts from here):",
+              sharedRefEntries.join("\n\n"),
+            ]
+          : []),
         "",
         promptBlocks.join("\n\n---\n\n"),
       ].join("\n"),

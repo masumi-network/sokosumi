@@ -743,9 +743,9 @@ describe("the brief", () => {
       proof: [],
       industry: [],
     });
-    expect(system).toContain("NEVER put internal research item ids");
-    expect(system).toContain("contrarian =");
-    expect(system).toContain("trend_adapted =");
+    expect(system).toContain("NEVER put internal research ids");
+    expect(system).toContain("contrarian (");
+    expect(system).toContain("trend_adapted (");
 
     const angledSlot = slot("m-x-20261209-1", {
       angle: "trend_adapted",
@@ -874,9 +874,7 @@ describe("the brief", () => {
       proof: [],
       industry: [],
     });
-    expect(legacySystem).toContain(
-      "Product facts (features, prices, plans, customers) come only from the Brand Brain.",
-    );
+    expect(legacySystem).toContain("product facts come only from Brand Brain.");
     expect(legacySystem).not.toContain("assigned story theme");
 
     answerEvery();
@@ -955,7 +953,7 @@ describe("the brief", () => {
       new Set(generateText.mock.calls.map(([call]) => call.system)).size,
     ).toBe(1);
     expect(String(generateText.mock.calls[0]?.[0]?.system)).toContain(
-      "verified assigned story theme facts and site pages",
+      "assigned story themes, or site pages",
     );
     expect(
       result.entries.some((entry) => entry.sourceIds?.includes("i3")),

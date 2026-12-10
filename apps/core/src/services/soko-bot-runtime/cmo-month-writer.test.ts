@@ -112,6 +112,7 @@ vi.mock("@/services/social-posts.service", () => ({
 import {
   cmoChunkPrompt,
   cmoChunkProof,
+  cmoCompactChannelSkill,
   cmoHandedBackIds,
   cmoMonthWriterBudgetMs,
   cmoShortOf,
@@ -4200,5 +4201,17 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(selected.map((item) => item.id)).toContain("i1");
     expect(selected.map((item) => item.id)).not.toContain("i111");
     expect(selected).toHaveLength(31);
+  });
+
+  it("cmoCompactChannelSkill keeps only the target channel checklist and skips redundant global skill prose", () => {
+    const liSkill = cmoCompactChannelSkill("linkedin");
+    const xSkill = cmoCompactChannelSkill("x");
+    expect(liSkill).toContain("Channel rules (linkedin):");
+    expect(liSkill).not.toContain("brand-voice");
+    expect(liSkill).not.toContain("plain-text");
+    expect(liSkill).not.toContain("<skill id=");
+    expect(liSkill.length).toBeLessThan(2_500);
+    expect(xSkill).toContain("Channel rules (x):");
+    expect(xSkill.length).toBeLessThan(2_500);
   });
 });

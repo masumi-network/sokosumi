@@ -335,4 +335,46 @@ describe("cmo-post-humanizer", () => {
     });
     expect(failed.skipped).toBe(true);
   });
+
+  it("deduplicates identical productContext excerpts shared across multiple pieces in a batch", async () => {
+    const sharedExcerpt =
+      "/: Approve the monthly strategy once and Cuso runs the month automatically.";
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Kept sharp.",
+            draft: "Post one.",
+            script: null,
+          },
+          {
+            id: "p2",
+            selfAudit: "Kept sharp.",
+            draft: "Post two.",
+            script: null,
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({ id: "p1", draft: "Draft one." }),
+        piece({ id: "p2", draft: "Draft two." }),
+      ],
+      contexts: [
+        ctx({ id: "p1", productContext: sharedExcerpt }),
+        ctx({ id: "p2", productContext: sharedExcerpt }),
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).toContain("Shared product page references");
+    expect(prompt).toContain("see [ref-1] above");
+    // Shared excerpt appears only once in the entire prompt instead of twice.
+    expect(prompt.split(sharedExcerpt)).toHaveLength(2);
+  });
 });

@@ -85,12 +85,6 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
       'asks for a like, share or comment in exchange ("Like if you agree"), which networks treat as bait',
   },
   {
-    pattern:
-      /\b(the (result|answer|secret|catch|twist)\?|here'?s the thing\b|let that sink in\b|read that again\b|nobody is talking about this\b)/i,
-    problem:
-      'asks a question it answers itself or pauses for effect ("The result?", "Here\'s the thing", "Let that sink in", "Read that again")',
-  },
-  {
     pattern: /🧵|^\s*(a )?thread:/im,
     problem: 'labels itself ("Thread:", 🧵) instead of opening with the point',
   },
@@ -98,17 +92,6 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
     pattern: /^\s*1\/\s/m,
     problem:
       'opens with a thread number ("1/") instead of leading with the point',
-  },
-  {
-    pattern:
-      /^\s*(?:here'?s why\b|in a world where\b|stop doing\b|nobody talks about this\b|you won'?t believe\b|stop scrolling\b)/im,
-    problem:
-      'opens with a stock hook ("Here\'s why", "In a world where", "Stop doing", "Stop scrolling") instead of a concrete detail from the business',
-  },
-  {
-    pattern: /\bwait for the last (?:cut|step|second|part)\b/i,
-    problem:
-      'uses clickbait ("Wait for the last cut") instead of naming what the viewer gets',
   },
   {
     pattern: /^\s*(?:hook|cta|caption|slide\s*\d+)\s*:/im,
