@@ -7,7 +7,7 @@ import { CURATED_IMAGE_MODEL_IDS } from "../lib/models";
 
 export default defineTool({
   description:
-    "List supported Studio models, placements and settings. Read-only; no generation or charge.",
+    "List supported Studio models and settings, including the placement IDs and their authoritative aspect ratios. Read-only; no generation or charge.",
   inputSchema: z.object({}),
   async execute(_input, ctx) {
     const { catalog } = await listImageOptions(identityFrom(ctx));

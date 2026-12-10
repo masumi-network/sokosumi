@@ -419,6 +419,9 @@ importers:
       '@sparticuz/chromium-min':
         specifier: 158.0.0
         version: 158.0.0
+      '@tesseract.js-data/eng':
+        specifier: 1.0.0
+        version: 1.0.0
       '@vercel/blob':
         specifier: 2.9.0
         version: 2.9.0
@@ -503,6 +506,9 @@ importers:
       stripe:
         specifier: 23.2.0
         version: 23.2.0(@types/node@26.6.11)
+      tesseract.js:
+        specifier: 7.0.0
+        version: 7.0.0
       uuid:
         specifier: 14.0.3
         version: 14.0.3
@@ -519,9 +525,6 @@ importers:
       '@hono/cli':
         specifier: 1.0.0
         version: 1.0.0(@types/node@26.6.11)
-      '@tesseract.js-data/eng':
-        specifier: 1.0.0
-        version: 1.0.0
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
@@ -537,9 +540,6 @@ importers:
       jose:
         specifier: 6.2.18
         version: 6.2.18
-      tesseract.js:
-        specifier: 7.0.0
-        version: 7.0.0
       tsup:
         specifier: 9.0.0
         version: 9.0.0(@swc/core@1.16.22(@swc/helpers@0.5.24))(jiti@2.7.0)(postcss@8.5.33)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)

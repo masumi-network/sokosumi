@@ -16,7 +16,9 @@ import {
   SHORT_VIDEO_MAX_PICTURES,
   SHORT_VIDEO_TEXT_FORMATS,
   type ShortVideoFormat,
+  type StudioImageIntent,
   sniffImageMimeFromBytes,
+  studioImageIntentSchema,
   talkingVideoQuotedSeconds,
   VIDEO_SHAPE_FRAMES,
   type VideoShape,
@@ -120,8 +122,12 @@ import {
   studioBrandPromptBlock,
 } from "@/lib/image-studio/studio-brand";
 import {
+  remakeDirection,
+  resolveStudioIntent,
   type StudioQaState,
+  scenePrompt,
   selectStudioImage,
+  studioSceneDirection,
 } from "@/lib/image-studio/studio-self-qa";
 import {
   buildTalkingVideoBrollInput,
@@ -350,6 +356,8 @@ export const DEFAULT_SETTINGS: ImageJobSettings = {
 
 export interface CreateImageJobInput {
   studioQaBrief?: string;
+  studioImageIntent?: StudioImageIntent;
+  studioPlacementId?: string;
   route?: ImageStudioRoute;
   experimentArm?: StudioRouterArm;
   modelId?: string;
@@ -853,6 +861,18 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           : {}),
         settings: jsonInput({
           ...input.settings,
+          ...(input.studioPlacementId
+            ? { placementId: input.studioPlacementId }
+            : {}),
+          ...(input.studioQaBrief
+            ? {
+                studioImageIntent: resolveStudioIntent(
+                  input.studioQaBrief,
+                  input.settings.aspectRatio === "9:16",
+                  input.studioImageIntent,
+                ),
+              }
+            : {}),
           ...(input.studioQaBrief &&
           process.env.STUDIO_IMAGE_SELF_QA === "1" &&
           !benchmarkLane
@@ -2779,6 +2799,17 @@ async function sendClaimedJob(
         preflightReason = "request_not_supported";
       }
       finalPrompt += brandGuidance + productPhotoGuidance + headlineGuidance;
+      const intent = studioImageIntentSchema.safeParse(
+        readSettingsRecord(job.settings).studioImageIntent,
+      );
+      if (intent.success) {
+        finalPrompt = [
+          scenePrompt(finalPrompt, intent.data),
+          studioSceneDirection(intent.data, settings.aspectRatio === "9:16"),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      }
       input = buildFalInput(
         {
           prompt: finalPrompt,
@@ -3905,6 +3936,8 @@ async function settleStudioQa(
     where: { jobId: job.id },
   });
   const brief = String(settings.studioQaBrief ?? job.prompt);
+  const intent =
+    studioImageIntentSchema.safeParse(settings.studioImageIntent).data ?? {};
   return await selectStudioImage(
     first,
     settings.studioQa as StudioQaState | undefined,
@@ -3962,17 +3995,30 @@ async function settleStudioQa(
           url,
           LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
         );
+        const { inspectStudioPixels } = await import(
+          "@/lib/image-studio/studio-pixel-review"
+        );
+        const review = await inspectStudioPixels(
+          media.bytes,
+          readSettings(job.settings).aspectRatio,
+          intent,
+        ).catch(() => undefined);
         const result = await judgeAdImage({
           image: await judgePreview(media.bytes),
           referenceImage: await judgeReferenceSheet(refs),
           referencePanels: roles.length ? roles : undefined,
-          finalPrompt: brief,
+          finalPrompt: [
+            brief,
+            studioSceneDirection(intent, false),
+            JSON.stringify(review?.findings ?? []),
+          ].join("\n"),
           brandLook:
             snapshot?.brandLook ?? (await loadStudioBrand(job.projectId)).look,
           headline: job.exportHeadline,
           conciseReasons: true,
         });
         return {
+          findings: review?.findings ?? [],
           verdict: result.judge,
           model: result.judgeModel,
           costUsd:
@@ -3987,7 +4033,7 @@ async function settleStudioQa(
         const prompt =
           (snapshot?.finalPrompt ?? job.prompt) +
           "\n\nKeep the original brief, copy and references. Correct these visible defects in this remake: " +
-          critique;
+          remakeDirection(critique, intent);
         const input = buildFalInput(
           {
             ...readSettings(job.settings),

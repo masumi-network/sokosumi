@@ -5,6 +5,9 @@ import {
   SHORT_VIDEO_FORMATS,
   SHORT_VIDEO_LAUNCH_DATE_MAX_LENGTH,
   SHORT_VIDEO_MAX_PICTURES,
+  studioImageIntentSchema,
+  studioPlacementRatios,
+  studioPlacementSchema,
   TALKING_VIDEO_SCRIPT_MAX_LENGTH,
   TALKING_VIDEO_SCRIPT_MIN_LENGTH,
   VIDEO_SHAPES,
@@ -893,6 +896,11 @@ export const createAgentImageJobSchema = createImageJobRequestSchema
   .extend({
     route: imageStudioRouteSchema.optional(),
     experimentArm: studioRouterArmSchema.optional(),
+    placementId: studioPlacementSchema.nullish(),
+    intent: studioImageIntentSchema.optional(),
+    settings: imageStudioSettingsSchema
+      .extend({ aspectRatio: z.enum(IMAGE_ASPECT_RATIOS).optional() })
+      .optional(),
     brandAssetIds: z
       .array(z.uuid())
       .max(LIMITS.IMAGE_STUDIO_MAX_REFERENCES_PER_JOB)
@@ -901,4 +909,24 @@ export const createAgentImageJobSchema = createImageJobRequestSchema
     modelId: z
       .enum(["gemini-pro", "ideogram-v3", "recraft-v4-1-text-to-vector"])
       .default("gemini-pro"),
+  })
+  .transform((input, ctx) => {
+    const placed =
+      input.placementId && studioPlacementRatios[input.placementId];
+    const explicit = input.settings?.aspectRatio;
+    if (placed && explicit && placed !== explicit) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["placementId"],
+        message: `Placement ${input.placementId} requires ${placed}, but the requested canvas is ${explicit}.`,
+      });
+      return z.NEVER;
+    }
+    return {
+      ...input,
+      settings: {
+        ...input.settings,
+        aspectRatio: explicit ?? (placed || "1:1"),
+      },
+    };
   });
