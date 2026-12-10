@@ -86,29 +86,23 @@ describe("resolveUserUploadContentType", () => {
   });
 
   it.each([
+    "application/octet-stream",
+    "",
+    "; charset=utf-8",
     "text/html",
     "text/xml",
     "application/xml",
     "application/x-msdownload",
     "text/javascript",
     "text/x-unknown",
-  ])(
-    "does not infer image/svg+xml from unsupported declared type %s",
-    (declared) => {
-      expect(resolveUserUploadContentType("diagram.svg", declared)).toBeNull();
-    },
-  );
+  ])("does not infer image/svg+xml from declared type %j", (declared) => {
+    expect(resolveUserUploadContentType("diagram.svg", declared)).toBeNull();
+  });
 
-  it("still resolves image/svg+xml for explicit or empty/generic declared types", () => {
+  it("accepts explicitly declared image/svg+xml", () => {
     expect(resolveUserUploadContentType("diagram.svg", "image/svg+xml")).toBe(
       "image/svg+xml",
     );
-    expect(resolveUserUploadContentType("diagram.svg", "")).toBe(
-      "image/svg+xml",
-    );
-    expect(
-      resolveUserUploadContentType("diagram.svg", "application/octet-stream"),
-    ).toBe("image/svg+xml");
   });
 });
 

@@ -196,8 +196,9 @@ export function isPlainSourceFilename(filename: string): boolean {
  * Resolves the effective upload content type. A `PLAIN_SOURCE_EXTENSIONS`
  * file name is always `text/plain`. Otherwise an allowed declared type is
  * trusted, and any other declared type (empty, `application/octet-stream`, or a
- * name the list does not know such as `text/x-markdown`) falls back to the file
- * name extension so direct uploads match server + Vercel Blob constraints.
+ * name the list does not know such as `text/x-markdown`) falls back to an
+ * inactive type by file name extension so direct uploads match server + Vercel
+ * Blob constraints.
  */
 export function resolveUserUploadContentType(
   filename: string,
@@ -213,12 +214,7 @@ export function resolveUserUploadContentType(
   }
   const inferred = EXTENSION_TO_CONTENT_TYPE.get(extension) ?? null;
   // Never infer an active type (image/svg+xml) from an unsupported declared type.
-  if (
-    inferred &&
-    isActiveContentType(inferred) &&
-    normalized !== "" &&
-    normalized !== "application/octet-stream"
-  ) {
+  if (inferred && isActiveContentType(inferred)) {
     return null;
   }
   return inferred;
