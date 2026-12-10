@@ -66,6 +66,8 @@ describe("cmo-v34", () => {
     expect(rules).toMatch(/https:\/\/app\.cmo\.xyz\/strategy/);
     expect(rules).toMatch(/\bcards?\b/i);
     expect(rules).toMatch(/never approves/i);
+    // A waiting change reads as a proposal, or Core's claim check cuts it.
+    expect(rules).toMatch(/as a proposal, not as done/);
     expect(rules).toMatch(/quoted/i);
     // The base prompt forbids links in chat; the email skill must say it wins.
     expect(rules).toMatch(/replaces the chat rule of never writing a link/);
