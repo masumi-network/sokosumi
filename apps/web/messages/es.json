@@ -15362,7 +15362,8 @@
           },
           "why": {
             "recommended": "Por qué se recomienda esta idea",
-            "notRecommended": "Por qué no se recomienda esta idea"
+            "notRecommended": "Por qué no se recomienda esta idea",
+            "seasonal": "Por qué esta idea es estacional"
           }
         },
         "detailsShow": "Detalles",
