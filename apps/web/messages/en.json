@@ -2798,7 +2798,6 @@
         "collapse": "Hide agent details",
         "needs": "Tell it <inputs></inputs>.",
         "optional": "Optionally add <inputs></inputs>.",
-        "onlyOptional": "Add <inputs></inputs> if you have them.",
         "moreInputs": "{count, plural, one {# more} other {# more}}",
         "requiredInput": "{input} · needed",
         "optionalInput": "{input} · optional",

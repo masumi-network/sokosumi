@@ -188,7 +188,7 @@ function AgentBriefNeeds({
         : null}
       {required.length > 0 && optional.length > 0 ? " " : null}
       {optional.length > 0
-        ? t.rich(required.length > 0 ? "optional" : "onlyOptional", {
+        ? t.rich("optional", {
             inputs: () => tokens(visibleOptional, more),
           })
         : null}

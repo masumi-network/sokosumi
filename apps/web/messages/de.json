@@ -2798,7 +2798,6 @@
         "collapse": "Agent-Details ausblenden",
         "needs": "Gib ihm <inputs></inputs>.",
         "optional": "Optional: <inputs></inputs>.",
-        "onlyOptional": "Gib <inputs></inputs> an, wenn du sie hast.",
         "moreInputs": "{count, plural, one {# weitere} other {# weitere}}",
         "requiredInput": "{input} · nötig",
         "optionalInput": "{input} · optional",
