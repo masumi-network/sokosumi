@@ -1981,7 +1981,7 @@ describe("advanceCmoMonthReview", () => {
             format: "reel",
             draft: "Watch our team route leads in real time.",
             script: "Hook: Every lead hits the right rep in seconds.",
-            hookLine: "Wait for the last cut",
+            hookLine: "Unlock a game-changer for routing",
           }),
           entry("v1@youtube", {
             channel: "youtube",
@@ -2011,7 +2011,7 @@ describe("advanceCmoMonthReview", () => {
     expect(call.state.pieces).toHaveLength(3);
     expect(call.state.pieces[0]).toMatchObject({
       script: "Hook: Every lead hits the right rep in seconds.",
-      hookLine: "Wait for the last cut",
+      hookLine: "Unlock a game-changer for routing",
       firstComment: "Unlock — https://acme.io",
     });
     expect(call.state.pieces[2]).toMatchObject({
@@ -2042,7 +2042,7 @@ describe("advanceCmoMonthReview", () => {
     expect(storedReview.writing.v1.problems).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/its script leaks a prompt label/),
-        expect.stringMatching(/its hookLine uses clickbait/),
+        expect.stringMatching(/its hookLine uses a stock phrase/),
         expect.stringMatching(/its firstComment has an em dash/),
       ]),
     );

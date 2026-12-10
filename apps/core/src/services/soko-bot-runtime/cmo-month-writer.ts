@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type BrandBrain,
-  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_PRODUCTION_TURN_PREFIX,
@@ -27,6 +26,7 @@ import {
   type SokoBotVersion,
   WRITING_SKILLS,
   writingSkillsBrief,
+  writingSkillsForChannels,
 } from "@sokosumi/soko-bot";
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
@@ -519,14 +519,21 @@ export function cmoWriterSystem(input: {
     }
     return lines.join("\n");
   })();
+  const isEditorial = cmoUsesEditorialCraft(input.versionSkills);
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
-    `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model", "for illustrative purposes only", or "this general prelaunch test comes from…") unless the Brand Brain explicitly requires one. Write like a sharp founder or product marketer talking to peers, not a QA checklist or UI manual: never repeat the upcoming month name across unrelated evergreen posts, never narrate literal homepage button clicks ("Signup starts from Get Started on our homepage"), never use em dashes, and never invent obscure QA test drills.`,
+    isEditorial
+      ? `Voice & grounding: Write in ${input.businessName}'s first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage). Never self-cite in third person ("${input.businessName}'s page states...", "${input.businessName} offers..."), leak prompt labels ("Hook:", "CTA:", "Slide 1:"), add unprompted compliance disclaimers, repeat the upcoming month name on evergreen posts, narrate homepage button clicks, use em dashes, or connect features to platforms/ecosystems the Brand Brain does not confirm. On named customer stories, state only steps, metrics, and quotes explicitly in the source.`
+      : `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model", "for illustrative purposes only", or "this general prelaunch test comes from…") unless the Brand Brain explicitly requires one. Write like a sharp founder or product marketer talking to peers, not a QA checklist or UI manual: never repeat the upcoming month name across unrelated evergreen posts, never narrate literal homepage button clicks ("Signup starts from Get Started on our homepage"), never use em dashes, and never invent obscure QA test drills.`,
     CMO_HUMAN_POST_CRAFT_GUIDE,
-    "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
-    "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
-    input.picked && cmoUsesEditorialCraft(input.versionSkills)
-      ? CMO_EDITORIAL_PIECE_WRITING_GUIDE
+    isEditorial
+      ? ""
+      : "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
+    isEditorial
+      ? ""
+      : "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
+    input.picked && isEditorial
+      ? CMO_COMPACT_OUTPUT_GUIDE
       : input.picked
         ? CMO_PICKED_PIECE_WRITING_GUIDE
         : input.scenes
@@ -743,19 +750,59 @@ export function cmoChunkPrompt(
 }
 
 /**
+ * Compact per-channel rules for `cmo-v32+` chunks: keeps only the target
+ * network's specific checklist rules and skips the ~11k chars of redundant
+ * global skill prose (`brand-voice`, `plain-text`, `hooks`) already stated once
+ * in `CMO_HUMAN_POST_CRAFT_GUIDE`.
+ */
+const GLOBAL_REDUNDANT_SKILL_IDS = new Set([
+  "brand-voice",
+  "plain-text",
+  "hooks",
+]);
+
+export function cmoCompactChannelSkill(
+  channel: string,
+  revised: readonly (typeof WRITING_SKILLS)[number][] = [],
+): string {
+  const skills = writingSkillsForChannels([channel])
+    .filter((skill) => !GLOBAL_REDUNDANT_SKILL_IDS.has(skill.id))
+    .map((skill) => revised.find((other) => other.id === skill.id) ?? skill);
+  if (skills.length === 0) return "";
+  return skills
+    .map((skill) => {
+      const rules = skill.checklist.map((item) => `- ${item.rule}`).join("\n");
+      return `Channel rules (${skill.id}):\n${rules}`;
+    })
+    .join("\n\n");
+}
+
+/**
+ * Compact schema & media-field instructions for `cmo-v32+` (replaces the 5k
+ * `CMO_EDITORIAL_PIECE_WRITING_GUIDE` so voice/hook/craft rules are not
+ * repeated across multiple overlapping blocks).
+ */
+const CMO_COMPACT_OUTPUT_GUIDE = [
+  "Output fields & media:",
+  "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
+  "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
+  "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When reacting to a verified news study, name it plainly and put its URL in firstComment on X/LinkedIn/Facebook.",
+  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) only when showing a real brand page/screen/product; empty list otherwise.",
+  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (photo, illustration, editorial, diagram, graphic, typography), purpose (scene, product, data, comparison, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
+  "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
+].join("\n");
+
+/**
  * Human-first social-media-editor post craft framework: idea tension before
  * writing, structured Hook Tournament, readable platform-native copy, zero
  * educational pitching, and strict anti-slop discipline.
  */
 export const CMO_HUMAN_POST_CRAFT_GUIDE = [
-  "Social-media-editor mission: Earn attention from the right reader and reward it. A post is not good because it sounds polished; it is good because it communicates something worth knowing in a concrete, memorable way. Write from what the audience wants to read, never a company press release.",
-  "Step 1 — Find the idea before writing (`ideaTension`): Before drafting each new social post, name in one short line the intended reader, the strongest verified factual detail, and the tension between what they expect and what we can credibly say. Do not invent facts, derived arithmetic, anecdotes, metrics, customer quotes, or personal experiences.",
-  "Step 2 — Run a Hook Tournament (`hookCandidates`): Before writing `draft`, generate 4-6 genuinely different candidate hooks across distinct angles (direct benefit, specific result, counterintuitive observation, concrete problem, before/after contrast, candid admission, sharp opinion, timely implication) and score each out of 12 on clarity, specificity, audience relevance, curiosity, originality, and credibility (format: '[11/12 concrete problem] ...'). Reject anything scoring 0 on clarity or credibility; open `draft` with the strongest honest hook (prefer concrete nouns, active verbs, and plain useful statements over manufactured curiosity). Set `ideaTension` and `hookCandidates` to null when a piece is a videoOf copy or already drafted.",
-  "Step 3 — Write around the winning hook & assigned format blueprint: Deliver the hook's promise quickly. Every sentence must add information, evidence, context, or a necessary transition; cut throat-clearing, repetition, and generic wrap-ups. Follow each piece's assigned format blueprint (exact length tier, visual shape such as bullets/numbered/Q&A/labeled-pair/one-liner, and ending rule). Do NOT make a simple thought sound profound, do NOT end every post with a 2-sentence aphorism ('X is not Y. Z is.'), and do NOT force a closing question or CTA unless the format or offer asks for one.",
-  "Platform defaults & channel phrasing: On X, stay concise and standalone (respect `micro` 55-140 char 1-2 line targets and keep standard posts under 270 chars); NEVER write 'first comment' on X (if an offer link is attached in `firstComment`, say 'link in the reply' or 'reply below'; if no link is attached, never mention a reply link). On LinkedIn, put the substance before the fold and use natural, readable 2-3 sentence paragraphs — NO one-sentence-per-line theatrics and NO staccato 3-word broetry fragment trios. On Instagram/TikTok, connect the caption to the visual and make line 1 useful.",
-  "Approach purity & voice: On `educational` pieces that are NOT marked `offer piece:`, write pure standalone audience/industry insight, opinion, teardown, or question with ZERO brand, product, pricing, or waitlist pitch (set `onlyUs: null` on pure educational pieces). On `product-led`, `promotional`, and `social-proof` pieces, write directly in first-person ('we'/'our') — never third-person brochure copy ('Brand offers...'). Avoid conditional 'We'd...' openers and never repeat the same survey stat across more than 2-3 posts in a month.",
-  "Editorial angles & research: When a piece lists `angle:` (contrarian, teardown, myth_buster, receipt, founder_pov, relatable_hook, walkthrough, trend_adapted), commit 100% to that angle's opening tension without hedging. For `trend_adapted`, adopt the listed `trend format:` pacing for this brand's real facts without copying another brand's phrasing. When `research:` lists ids (e.g. i112), use those items silently without printing the id.",
-  "Video scripts: Write natural spoken-word sentences a real founder would actually say to a camera in 150-400 characters (25-40 seconds). Never write robotic bullet-fragment scripts.",
+  "Craft (social-media-editor): Earn attention from the right reader and reward it. Write what buyers actually want to read, never a press release.",
+  "1. Idea tension (`ideaTension`): Name in one line the reader, strongest verified detail, and tension before drafting. Never invent facts, derived math, anecdotes, metrics, or quotes.",
+  "2. Hook Tournament (`hookCandidates`): Generate 4-6 distinct candidate hooks across varied angles (direct benefit, specific result, counterintuitive observation, concrete problem, before/after, candid admission, sharp opinion, timely implication), scored /12 on clarity, specificity, relevance, curiosity, originality, credibility (format: '[11/12 angle] ...'). Drop any 0 on clarity/credibility; open `draft` with the strongest honest line. Set `ideaTension` and `hookCandidates` to null on videoOf/already-drafted pieces.",
+  "3. Format & body: Deliver the hook's promise fast. Every sentence adds signal; cut throat-clearing, repetition, and generic wrap-ups. Follow each piece's assigned format blueprint (exact length tier, visual shape, ending rule). No forced closing questions, no robotic QA/compliance closers, no 'X is not Y. Z is.' aphorism crutch.",
+  "4. Platform & approach rules: X stays tight (micro 55-140 chars, standard <270 chars; NEVER write 'first comment' on X; say 'link in the reply' ONLY when an offer link is attached). LinkedIn puts substance before the fold in natural 2-3 sentence paragraphs (NO 1-sentence-per-line theatrics or 3-word broetry). Pure `educational` pieces (not `offer piece:`) have ZERO brand, product, pricing, or waitlist pitch. Product-led/promo/social-proof use first-person ('we'/'our'), avoid 'We'd...' openers, and cap any single survey stat at 2-3 posts per month. Commit 100% to each slot's `angle:` (or `trend format:`) and never print internal research IDs (e.g. i112).",
 ].join("\n");
 
 /** Max planned entries listed in the system prompt overview to avoid context overflow on large months. */
@@ -1552,12 +1599,15 @@ export async function writeCmoMonthPieces(
       ...(ownerPresenter ? { ownerPresenter: true } : {}),
       batchIds,
     });
+    const revisedWriterSkills = cmoRevisedWritingSkills(
+      versionSkills,
+      WRITING_SKILLS,
+    );
     const skillOf = (channel: string) =>
       points
-        ? writingSkillsBrief(
-            [channel],
-            cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
-          )
+        ? editorialCraft
+          ? cmoCompactChannelSkill(channel, revisedWriterSkills)
+          : writingSkillsBrief([channel], revisedWriterSkills)
         : undefined;
     const gtmGuidanceOf = (channel: string) =>
       gtmChannelWeighting
