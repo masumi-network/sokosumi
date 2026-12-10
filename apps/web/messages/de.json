@@ -16478,9 +16478,10 @@
           "context": "Die {count} beobachteten Keywords mit den meisten monatlichen Suchanfragen und wo deine Website dafür erscheint.",
           "volumePerMonth": "{volume}/Monat",
           "rank": "Rang #{rank}",
-          "searchConsole": "Ø Position {position} in der Search Console",
+          "searchConsole": "Ø Position {position} in der Search Console, alle Länder",
           "pageNotInTop": "{depth, plural, one {Geprüfte Seite nicht das erste Ergebnis} other {Geprüfte Seite nicht in den Top # Ergebnissen}}",
-          "pageNotFound": "Geprüfte Seite nicht in den geprüften Ergebnissen"
+          "pageNotFound": "Geprüfte Seite nicht in den geprüften Ergebnissen",
+          "planStep": "Schritt {number}"
         },
         "posture": {
           "label": "Strategischer Fokus",
@@ -17562,6 +17563,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {# weiteres Land anzeigen} other {# weitere Länder anzeigen}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 Impression aus einem nicht erkannten Land fehlt} other {{impressions} Impressionen aus nicht erkannten Ländern fehlen}} in diesen Anteilen.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

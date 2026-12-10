@@ -84,6 +84,7 @@ export type SeoBrandTerms = { terms: string[]; source: "saved" | "detected" };
 /**
  * The owner's saved brand terms, else the ones the newest site audit found, else none.
  * A saved empty list turns the split off: the detected terms do not come back.
+ * A saved row this version cannot read gives none too: it may hold an empty list.
  */
 export async function loadSeoBrandTerms(
   actor: SeoActor,
@@ -94,8 +95,9 @@ export async function loadSeoBrandTerms(
   });
   if (row) {
     const parsed = seoSettingsPayloadSchema.safeParse(row.payload);
-    if (parsed.success)
-      return { terms: parsed.data.brandTerms, source: "saved" };
+    return parsed.success
+      ? { terms: parsed.data.brandTerms, source: "saved" }
+      : undefined;
   }
   const terms = await loadDetectedSeoBrandTerms(actor);
   return terms ? { terms, source: "detected" } : undefined;

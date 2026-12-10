@@ -133,7 +133,13 @@ describe("the SEO worker's audit plan", () => {
             { lever: "content", status: "in_plan", why: "   " },
           ],
           scope: { pages: 0 },
-          nextSteps: [step({ scope: { pages: 1, sitePages: 1, clicks: 4 } })],
+          keywords: ["x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1)],
+          nextSteps: [
+            step({
+              scope: { pages: 1, sitePages: 1, clicks: 4 },
+              keywords: ["mac charge limiter"],
+            }),
+          ],
         }),
       ),
     );
@@ -148,6 +154,10 @@ describe("the SEO worker's audit plan", () => {
     expect(plan?.steps.map((row) => row.scope)).toEqual([
       undefined,
       { pages: 1, sitePages: 1, clicks: 4 },
+    ]);
+    expect(plan?.steps.map((row) => row.keywords)).toEqual([
+      undefined,
+      ["mac charge limiter"],
     ]);
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });

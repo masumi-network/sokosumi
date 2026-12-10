@@ -16478,9 +16478,10 @@
           "context": "The {count} tracked keywords with the most monthly searches, and where your site shows for each.",
           "volumePerMonth": "{volume}/mo",
           "rank": "Rank #{rank}",
-          "searchConsole": "Avg. position {position} in Search Console",
+          "searchConsole": "Avg. position {position} in Search Console, all countries",
           "pageNotInTop": "{depth, plural, one {Audited page not the top result} other {Audited page not in the top # results}}",
-          "pageNotFound": "Audited page not in the checked results"
+          "pageNotFound": "Audited page not in the checked results",
+          "planStep": "Step {number}"
         },
         "posture": {
           "label": "Strategic focus",
@@ -17562,6 +17563,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impression from an unidentified country is} other {{impressions} impressions from unidentified countries are}} left out of these shares.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

@@ -66,6 +66,7 @@ export function SeoMarkets({
     primaryCountryCode,
     primaryShare,
     internationalShare,
+    unidentifiedImpressions,
     candidates,
     others,
     versions,
@@ -215,6 +216,14 @@ export function SeoMarkets({
                 style={{ width: `${intlBarPct}%` }}
               />
             </div>
+            {unidentifiedImpressions > 0 ? (
+              <p className="text-muted-foreground text-xs">
+                {t("unidentifiedImpressions", {
+                  count: unidentifiedImpressions,
+                  impressions: format.number(unidentifiedImpressions),
+                })}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
