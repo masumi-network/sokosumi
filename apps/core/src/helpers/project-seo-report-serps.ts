@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { seoDeviceSchema } from "@/schemas/project-seo.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 
 /** Organic rows a SERP read keeps, in rank_group order (seo-bot `serps[].top`). */
 const SEO_SERP_TOP_ROWS = 20;

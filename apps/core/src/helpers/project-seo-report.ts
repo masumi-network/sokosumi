@@ -1,10 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { badRequest } from "@/helpers/error";
-import {
-  seoDeviceSchema,
-  seoModuleCoverageSchema,
-  seoUrlSchema,
-} from "@/schemas/project-seo.schema";
+import { seoUrlSchema } from "@/schemas/project-seo.schema";
 import {
   OPEN_STRATEGY,
   publicDecisionSourceSchema,
@@ -14,6 +10,8 @@ import {
 import { seoSeasonalIdeaSchema } from "@/schemas/project-seo-seasonal.schema";
 import { seoStrategyPayloadSchema } from "@/schemas/project-seo-strategy.schema";
 import {
+  seoDeviceSchema,
+  seoModuleCoverageSchema,
   seoPageMarketEvidence,
   seoResearchCoverage,
   storedSeoChecklist,

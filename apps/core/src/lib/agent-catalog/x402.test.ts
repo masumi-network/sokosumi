@@ -5,13 +5,13 @@ import type { Prisma } from "@sokosumi/database";
 import { describe, expect, it, vi } from "vitest";
 
 import { x402ReadySources } from "@/lib/agent-catalog/availability";
-import { createNetworkScope } from "@/lib/db/network-scope";
 import {
   findX402ReadySource,
   getAllowedX402Caip2Networks,
   isX402NetworkAllowed,
   requiresX402AgentCuration,
-} from "./x402-readiness";
+} from "@/lib/agent-catalog/x402";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 const USDC_BASE_SEPOLIA =
   "0x036CbD53842c5426634e7929541eC2318f3dCF7e".toLowerCase();

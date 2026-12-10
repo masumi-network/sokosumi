@@ -24,12 +24,12 @@ vi.mock("./cmo-keyword-editorial", async (original) => ({
 
 import prisma from "@/lib/db/prisma";
 import { parseSeoMonitorPlan } from "@/lib/seo/monitor-plan";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 import { type Cuso, findCusoForBot } from "./cmo-cuso.service";
 import {
   readCmoSeo,
   requestCmoArticleIdeas,
   saveCmoSeoSuggestions,
-  searchCmoKeywords,
 } from "./cmo-seo.service";
 import {
   keepCmoSeoAudit,
