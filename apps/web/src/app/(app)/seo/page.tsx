@@ -4,11 +4,14 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
 import { PageQuerySearchField } from "@/components/page-query-search-field";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
 import { requestClockHourCycle } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import type { SeoOwner } from "@/lib/seo/owner";
 import { seoService } from "@/lib/services/seo.service";
 import { rankPageItems } from "@/lib/utils/page-search";
@@ -37,6 +40,13 @@ export default async function SeoPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const t = await getTranslations("App.Seo");
+  if ((await getRequestNetwork()).network === PREPROD) {
+    return (
+      <WorkspacePageShell title={t("title")}>
+        <MainnetOnlyNotice />
+      </WorkspacePageShell>
+    );
+  }
   const raw = await searchParams;
   const parsed = readSeoPageQuery(raw);
   if (!parsed.success) {

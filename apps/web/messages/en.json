@@ -1213,6 +1213,7 @@
       "title": "Managed by CMO",
       "description": "CMO runs this Project, so changes happen in CMO. Here you can read it.",
       "open": "Open in CMO",
+      "openOnMainnet": "Open CMO on Mainnet",
       "newTab": "(opens in a new tab)"
     },
     "FilesArchive": {
@@ -6329,6 +6330,12 @@
         "message": "Preprod: test data, nothing is charged, may be reset",
         "switchToMainnet": "Switch to Mainnet",
         "switchError": "Could not switch network. Try again."
+      },
+      "MainnetOnly": {
+        "title": "Only on Mainnet",
+        "description": "This feature is not available on Preprod. Switch to Mainnet to use it.",
+        "billingNotice": "Billing is only on Mainnet.",
+        "openMainnetBilling": "Open Mainnet billing"
       }
     },
     "Subscriptions": {

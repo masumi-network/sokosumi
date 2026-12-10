@@ -44,7 +44,9 @@ export function useNetworkSync(receivedWorkspaceId: string | null): void {
   });
 }
 
-// Synchronizes a stale browser Preprod cookie with the server action reset on mount.
+const AUTO_RESET_ATTR = "data-preprod-reset-attempted";
+
+// Synchronizes a stale or billing Preprod cookie with the server action reset on mount.
 export function useStalePreprodReset(noticeMessage: string | null) {
   const startedRef = useRef(false);
   const [failed, setFailed] = useState(false);
@@ -53,9 +55,10 @@ export function useStalePreprodReset(noticeMessage: string | null) {
     if (!noticeMessage) return;
     const returnTo = `${window.location.pathname}${window.location.search}`;
     const finish = (ok: boolean) => {
-      if (ok && readNetworkChoice(document.cookie) === null)
+      if (ok && readNetworkChoice(document.cookie) === null) {
+        document.documentElement.removeAttribute(AUTO_RESET_ATTR);
         toast.info(noticeMessage);
-      else setFailed(true);
+      } else setFailed(true);
     };
     const opts = { network: MAINNET, returnTo, preserveDetail: true };
     await setNetworkAction(opts).then(
@@ -71,7 +74,13 @@ export function useStalePreprodReset(noticeMessage: string | null) {
 
   useEffect(() => {
     if (!noticeMessage || startedRef.current) return;
+    if (readNetworkChoice(document.cookie) === null) return;
     startedRef.current = true;
+    if (document.documentElement.hasAttribute(AUTO_RESET_ATTR)) {
+      setFailed(true);
+      return;
+    }
+    document.documentElement.setAttribute(AUTO_RESET_ATTR, "1");
     void retry();
   }, [noticeMessage, retry]);
 
