@@ -25,35 +25,22 @@ import { tableActor } from "./context";
 /**
  * Each read is a free model call on the shared AI Gateway budget, so one
  * person gets a few a minute (which also bounds how many run at once, at
- * most 25 s each) and a ceiling an hour. Unlike the auth limits, this one
- * fails closed: no counted slot, no model call.
+ * most 25 s each) and a ceiling an hour. Redis down fails open, as every
+ * Core rate limit does.
  */
 const LIMITS = [
   { window: "minute", ms: 60_000, max: 5 },
   { window: "hour", ms: 3_600_000, max: 60 },
 ] as const;
-/** A cold instance's Redis connection is usually ready this soon. */
-const CONNECT_WAIT_MS = 500;
-
-async function takeSlot(key: string, ms: number, max: number) {
-  const waitMs = await consumeRollingRedisRateLimit(key, ms, max);
-  if (typeof waitMs === "number") return waitMs;
-  await new Promise((resolve) => setTimeout(resolve, CONNECT_WAIT_MS));
-  return consumeRollingRedisRateLimit(key, ms, max);
-}
 
 async function limitReads(userId: string): Promise<void> {
   for (const { window, ms, max } of LIMITS) {
-    const waitMs = await takeSlot(
+    const waitMs = await consumeRollingRedisRateLimit(
       `tables:row-from-text:${window}:${userId}`,
       ms,
       max,
     );
-    if (typeof waitMs !== "number")
-      throw serviceUnavailable("Reading text is busy. Try again in a moment.", {
-        retryAfterSeconds: 5,
-      });
-    if (waitMs > 0)
+    if (typeof waitMs === "number" && waitMs > 0)
       throw tooManyRequests("Too many reads. Try again in a moment.", {
         retryAfterSeconds: Math.ceil(waitMs / 1_000),
       });

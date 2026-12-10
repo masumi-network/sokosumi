@@ -1,7 +1,6 @@
 "use client";
 import type { DataTable, TableColumn, TableRow } from "@sokosumi/core-client";
-import { CircleAlert } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { type RefObject, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,12 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { dataTableService } from "@/lib/services/data-table.client";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 import { createTableMutations } from "./table-mutations";
-import {
-  localeNumberText,
-  parseLocaleNumber,
-  parseTableInput,
-  tableError,
-} from "./table-value";
+import { parseTableInput, tableError } from "./table-value";
 
 /** Core reads at most this much pasted text. */
 const MAX_TEXT = 8000;
@@ -34,15 +28,10 @@ type Value = TableRow["values"][string];
 /** What a field holds while the person edits it: text, a tick, or picked options. */
 type Field = string | boolean | string[];
 
-function toField(
-  column: Column,
-  value: Value | undefined,
-  locale: string,
-): Field {
+function toField(column: Column, value: Value | undefined): Field {
   if (column.type === "checkbox") return value === true;
   if (column.type === "multiple_select")
     return Array.isArray(value) ? value : [];
-  if (typeof value === "number") return localeNumberText(value, locale);
   return value == null ? "" : String(value);
 }
 
@@ -53,15 +42,12 @@ function fieldId(column: Column) {
 /** Reads pasted text into a draft row, lets the person correct every field, and adds it as one undoable change. */
 export function TableRowFromText({
   table,
-  open,
   returnFocus,
   onChanged,
   onClose,
   onDone,
 }: {
   table: DataTable;
-  /** Stays mounted while closed, so a save that may have landed keeps its key. */
-  open: boolean;
   returnFocus?: RefObject<HTMLElement | null>;
   /** A save may have landed without an answer: reload the Table. */
   onChanged: () => void;
@@ -69,7 +55,6 @@ export function TableRowFromText({
   onDone: () => void;
 }) {
   const t = useTranslations("App.Tables");
-  const locale = useLocale();
   const [text, setText] = useState("");
   const [fields, setFields] = useState<Record<string, Field>>();
   const [invalid, setInvalid] = useState<Record<string, string>>({});
@@ -94,7 +79,7 @@ export function TableRowFromText({
         Object.fromEntries(
           columns.map((column) => [
             column.id,
-            toField(column, draft[column.id], locale),
+            toField(column, draft[column.id]),
           ]),
         ),
       );
@@ -114,10 +99,7 @@ export function TableRowFromText({
       else if (Array.isArray(field) && field.length) values[column.id] = field;
       else if (typeof field === "string")
         try {
-          const value = parseTableInput(
-            column,
-            column.type === "number" ? parseLocaleNumber(field, locale) : field,
-          );
+          const value = parseTableInput(column, field);
           if (value != null) values[column.id] = value;
         } catch (problem) {
           problems[column.id] = tableError(problem, t);
@@ -140,7 +122,6 @@ export function TableRowFromText({
       await mutate("row-from-text", { insert: [{ values }] }, (body) =>
         dataTableService.batch(table.id, body),
       );
-      reset();
       onDone();
       onClose();
     } catch (error) {
@@ -148,13 +129,6 @@ export function TableRowFromText({
     } finally {
       setPending(false);
     }
-  }
-
-  function reset() {
-    setText("");
-    setFields(undefined);
-    setInvalid({});
-    setError("");
   }
 
   function edit(column: Column, field: Field) {
@@ -165,19 +139,16 @@ export function TableRowFromText({
   const ready = fields && filled > 0 ? fields : undefined;
   return (
     <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next || pending) return;
-        // Kept for Retry with the same key; the reload shows if it landed.
+      open
+      onOpenChange={(open) => {
+        if (open || pending) return;
         if (locked) onChanged();
-        else reset();
         onClose();
       }}
     >
       <DialogContent
         showCloseButton={!pending}
-        // Top-anchored, so the header and text stay put when the draft appears.
-        className="app-scrollbar top-[8dvh] max-h-[84dvh] translate-y-0 overflow-y-auto"
+        className="app-scrollbar max-h-[85dvh] overflow-y-auto"
         onCloseAutoFocus={(event) => {
           if (!returnFocus?.current) return;
           event.preventDefault();
@@ -232,11 +203,6 @@ export function TableRowFromText({
                   field={ready[column.id]}
                   problem={invalid[column.id]}
                   readOnly={pending || locked}
-                  placeholder={
-                    ready[column.id] === ""
-                      ? t("rowFromText.notFound")
-                      : undefined
-                  }
                   onChange={(field) => edit(column, field)}
                 />
               ))}
@@ -247,8 +213,7 @@ export function TableRowFromText({
               {error}
             </p>
           )}
-          {/* Stays in view on a phone while the fields scroll. */}
-          <DialogFooter className="bg-background sticky -bottom-6 -mx-6 -mb-6 px-6 pt-3 pb-6">
+          <DialogFooter>
             <Button type="submit" loading={pending} disabled={!text.trim()}>
               {ready
                 ? t(locked && error ? "retry" : "rowFromText.add")
@@ -272,17 +237,12 @@ interface FieldProps {
   field: Field;
   problem?: string;
   readOnly: boolean;
-  placeholder?: string;
   onChange: (field: Field) => void;
 }
 
 function FieldError({ id, problem }: { id: string; problem?: string }) {
   return problem ? (
-    <p
-      id={`${id}-error`}
-      className="text-destructive flex items-start gap-1.5 text-sm font-medium"
-    >
-      <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+    <p id={`${id}-error`} className="text-destructive text-sm">
       {problem}
     </p>
   ) : null;
@@ -365,25 +325,14 @@ function OptionsField({
   );
 }
 
-function TextField({
-  column,
-  field,
-  problem,
-  readOnly,
-  placeholder,
-  onChange,
-}: FieldProps) {
+function TextField({ column, field, problem, readOnly, onChange }: FieldProps) {
   const id = fieldId(column);
   const shared = {
     id,
     value: typeof field === "string" ? field : "",
-    placeholder,
     readOnly,
     "aria-invalid": problem ? true : undefined,
     "aria-describedby": problem ? `${id}-error` : undefined,
-    // Marked by weight, not colour alone: the brand draws errors in ink.
-    className:
-      "aria-invalid:border-foreground aria-invalid:ring-1 aria-invalid:ring-foreground",
   };
   return (
     <div className="grid gap-1.5">

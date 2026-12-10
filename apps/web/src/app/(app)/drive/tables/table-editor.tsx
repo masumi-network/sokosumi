@@ -1382,10 +1382,9 @@ function TableWorkspace({
           onDone={(count) => toast.success(t("appendCsv.done", { count }))}
         />
       )}
-      {!table.archivedAt && (
+      {rowFromText && (
         <TableRowFromText
           table={table}
-          open={rowFromText}
           returnFocus={tableMenu}
           onChanged={() => void refresh()}
           onClose={() => setRowFromText(false)}

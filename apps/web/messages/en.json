@@ -13201,12 +13201,11 @@
         "description": "Paste an email, message or notes. Sokosumi fills the columns the text mentions, and you check the row before it is added.",
         "text": "Text",
         "placeholder": "Paste the text here",
-        "notFound": "Not in the text",
         "read": "Read text",
         "filled": "Filled {count} of {total} columns from the text. Check and correct them before you add the row.",
         "nothing": "Nothing in the text matches a column. Add more detail, or fill the row by hand.",
         "add": "Add row",
-        "done": "Row added. Undo it in History and sources."
+        "done": "Row added. You can undo it from History and sources."
       },
       "before": "Before",
       "after": "After",

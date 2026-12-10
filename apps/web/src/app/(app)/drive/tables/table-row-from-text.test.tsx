@@ -9,13 +9,8 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TableRowFromText } from "./table-row-from-text";
 
-const f = vi.hoisted(() => ({
-  rowFromText: vi.fn(),
-  batch: vi.fn(),
-  locale: "en",
-}));
+const f = vi.hoisted(() => ({ rowFromText: vi.fn(), batch: vi.fn() }));
 vi.mock("next-intl", () => ({
-  useLocale: () => f.locale,
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key} ${JSON.stringify(values)}` : key,
 }));
@@ -52,25 +47,15 @@ function open() {
   const onDone = vi.fn();
   const onClose = vi.fn();
   const onChanged = vi.fn();
-  const view = (isOpen: boolean) => (
+  render(
     <TableRowFromText
       table={table}
-      open={isOpen}
       onClose={onClose}
       onDone={onDone}
       onChanged={onChanged}
-    />
+    />,
   );
-  const { rerender } = render(view(true));
-  return {
-    onDone,
-    onClose,
-    onChanged,
-    reopen: () => {
-      rerender(view(false));
-      rerender(view(true));
-    },
-  };
+  return { onDone, onClose, onChanged };
 }
 function paste(text: string) {
   fireEvent.change(screen.getByLabelText("rowFromText.text"), {
@@ -91,7 +76,6 @@ describe("TableRowFromText", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
-    f.locale = "en";
   });
 
   it("shows every column as an editable field and adds the edited row", async () => {
@@ -207,65 +191,5 @@ describe("TableRowFromText", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onChanged).toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
-  });
-
-  it("keeps a save that may have landed across close and reopen, and retries it with the same key", async () => {
-    f.batch.mockRejectedValueOnce(new Error("Failed to fetch"));
-    const { onClose, onDone, reopen } = open();
-    await read({ [name.id]: "Ada" });
-    add();
-    await screen.findByRole("alert");
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    });
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-
-    reopen();
-    expect(screen.getByLabelText("Name")).toHaveValue("Ada");
-    f.batch.mockResolvedValueOnce({});
-    fireEvent.click(screen.getByRole("button", { name: "retry" }));
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(f.batch).toHaveBeenCalledTimes(2);
-    expect(f.batch.mock.calls[1]).toEqual(f.batch.mock.calls[0]);
-  });
-
-  it("starts empty when reopened after a clean close", async () => {
-    const { reopen } = open();
-    await read({ [name.id]: "Ada" });
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    });
-    reopen();
-
-    expect(screen.getByLabelText("rowFromText.text")).toHaveValue("");
-    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
-  });
-
-  it("shows and reads numbers the way the app locale writes them", async () => {
-    f.locale = "de";
-    f.batch.mockResolvedValue({});
-    const { onDone } = open();
-    await read({ [name.id]: "Ada", [seats.id]: 1250.5 });
-
-    expect(screen.getByLabelText("Seats")).toHaveValue("1250,5");
-    fireEvent.change(screen.getByLabelText("Seats"), {
-      target: { value: "1.300,25" },
-    });
-    add();
-
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(f.batch.mock.calls[0][1].insert[0].values[seats.id]).toBe(1300.25);
-  });
-
-  it("says which fields the text did not fill", async () => {
-    open();
-    await read({ [name.id]: "Ada" });
-
-    expect(screen.getByLabelText("Email")).toHaveAttribute(
-      "placeholder",
-      "rowFromText.notFound",
-    );
-    expect(screen.getByLabelText("Name")).not.toHaveAttribute("placeholder");
   });
 });
