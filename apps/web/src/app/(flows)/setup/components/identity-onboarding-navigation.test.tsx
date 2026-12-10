@@ -265,7 +265,8 @@ describe("IdentityOnboardingForm navigation", () => {
     });
     expect(mocks.send).toHaveBeenCalledOnce();
   });
-  it("leaves after both activation attempts fail, preserving the caller fallback", async () => {
+  it("stays on setup with a retry after both activation attempts fail", async () => {
+    // Leaving would loop: the app sends a session with no workspace back here.
     expectConsole(
       "error",
       "Identity onboarding organization activation retry failed",
@@ -280,10 +281,18 @@ describe("IdentityOnboardingForm navigation", () => {
     });
     const user = await reachReady();
     await user.click(screen.getByRole("button", { name: /Nav.finish$/i }));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledOnce());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "organizationActivateError",
+    );
     expect(mocks.setActive).toHaveBeenCalledTimes(2);
     expect(mocks.preferred).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith("organizationActivateError");
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    mocks.setActive.mockResolvedValue({ data: null, error: null });
+    await user.click(screen.getByRole("button", { name: "retry" }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledOnce());
+    expect(mocks.setActive).toHaveBeenCalledTimes(3);
   });
   it.each(["Close", "Escape"])(
     "cancels via %s before creation and resets on reopen",
@@ -378,5 +387,35 @@ describe("IdentityOnboardingForm navigation", () => {
     });
     expect(mocks.preferred).toHaveBeenCalledWith({ organizationId: "org-1" });
     expect(mocks.replace).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the open wizard alone when a refresh brings an organization to resume", async () => {
+    const props = {
+      initialName: "Ada Lovelace",
+      initialFirstName: "Ada",
+      initialLastName: "Lovelace",
+      askName: false,
+      returnUrl: "/chat",
+    };
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <IdentityOnboardingForm {...props} workspaceReady={false} />,
+    );
+    await user.click(screen.getByRole("radio", { name: /organizationTitle/i }));
+    await user.click(screen.getByTestId("workspace-gate-identity-submit"));
+    await screen.findByRole("dialog", { name: "title" });
+
+    rerender(
+      <IdentityOnboardingForm
+        {...props}
+        workspaceReady
+        resumeOrganizationId="org-1"
+      />,
+    );
+
+    await act(async () => {});
+    expect(mocks.setActive).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });

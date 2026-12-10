@@ -42,6 +42,7 @@ export function organizationToActivate(
   workspaces: readonly {
     kind: "personal" | "organization";
     organizationId?: string | null;
+    preferred?: boolean;
   }[],
   activeOrganizationId: string | null,
 ): string | null {
@@ -51,9 +52,13 @@ export function organizationToActivate(
   ) {
     return null;
   }
+  // Core's preferred organization first, as a new session would open it.
+  const organizations = workspaces.filter(
+    ({ organizationId }) => organizationId,
+  );
   return (
-    workspaces.find(({ organizationId }) => organizationId)?.organizationId ??
-    null
+    (organizations.find(({ preferred }) => preferred) ?? organizations[0])
+      ?.organizationId ?? null
   );
 }
 

@@ -129,6 +129,12 @@ describe("workspace-gate", () => {
       [ORG_A, ORG_B],
       "org-a",
     ],
+    [
+      "Core's preferred organization listed second",
+      null,
+      [ORG_A, { ...ORG_B, preferred: true }],
+      "org-b",
+    ],
     ["an active organization", "org-b", [ORG_A, ORG_B], null],
     ["a Personal workspace in scope", null, [PERSONAL, ORG_A], null],
     ["no organization to open", null, [], null],
