@@ -1,0 +1,153 @@
+import prisma from "@/lib/db/prisma";
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
+/** How far back earlier meetings count. */
+const HISTORY_DAYS = 365;
+/** A guest met this recently is someone the owner knows. */
+const RECENT_DAYS = 90;
+/** A guest met this often in the last year is someone the owner knows. */
+const REGULAR_MEETINGS = 3;
+
+/**
+ * How well the owner knows a guest, from the owner's earlier calendar
+ * meetings with them. `known` needs no outside research, `met` gets a
+ * refresher, `new` gets the full profile.
+ */
+export interface GuestFamiliarity {
+  tier: "known" | "met" | "new";
+  meetings: number;
+  lastMetAt: Date | null;
+}
+
+export function familiarityTier(
+  meetings: number,
+  lastMetAt: Date | null,
+  now: Date,
+): GuestFamiliarity["tier"] {
+  if (meetings === 0 || !lastMetAt) return "new";
+  if (
+    meetings >= REGULAR_MEETINGS ||
+    now.getTime() - lastMetAt.getTime() <= RECENT_DAYS * DAY_MS
+  )
+    return "known";
+  return "met";
+}
+
+/**
+ * Familiarity per Contact id, from the owner's meeting touchpoints before
+ * `now` (today's meetings are not history). A Contact with none is `new`.
+ */
+export async function guestFamiliarity(input: {
+  workspaceId: string;
+  ownerUserId: string;
+  contactIds: readonly string[];
+  now: Date;
+}): Promise<Map<string, GuestFamiliarity>> {
+  const contactIds = [...new Set(input.contactIds)];
+  const result = new Map<string, GuestFamiliarity>(
+    contactIds.map((id) => [id, { tier: "new", meetings: 0, lastMetAt: null }]),
+  );
+  if (contactIds.length === 0) return result;
+  const groups = await prisma.contactInteraction.groupBy({
+    by: ["contactId"],
+    where: {
+      workspaceId: input.workspaceId,
+      contactId: { in: contactIds },
+      userId: input.ownerUserId,
+      channel: "MEETING",
+      occurredAt: {
+        gte: new Date(input.now.getTime() - HISTORY_DAYS * DAY_MS),
+        lt: input.now,
+      },
+    },
+    _count: { _all: true },
+    _max: { occurredAt: true },
+  });
+  for (const group of groups) {
+    const meetings = group._count._all;
+    const lastMetAt = group._max.occurredAt;
+    result.set(group.contactId, {
+      tier: familiarityTier(meetings, lastMetAt, input.now),
+      meetings,
+      lastMetAt,
+    });
+  }
+  return result;
+}
+
+const BACKGROUND_CHARS = 600;
+
+async function contactProfiles(contactIds: readonly string[]) {
+  return prisma.contact.findMany({
+    where: {
+      id: { in: [...contactIds] },
+      mergedIntoId: null,
+      archivedAt: null,
+    },
+    select: { id: true, name: true, summary: true, location: true },
+  });
+}
+
+function shortDate(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+/**
+ * "History" and "Background" lines for a meeting's outside guests: how well
+ * the owner knows each, and for guests the owner does not know well, the
+ * fuller Contacts profile. Guests without a Contact count as first meetings.
+ */
+export async function guestHistoryLines(input: {
+  workspaceId: string;
+  ownerUserId: string;
+  guests: readonly { email: string; name: string | null }[];
+  contactIdByEmail: ReadonlyMap<string, string>;
+  now: Date;
+  timeZone: string;
+}): Promise<string[]> {
+  if (input.guests.length === 0) return [];
+  const contactIds = input.guests.flatMap(({ email }) => {
+    const id = input.contactIdByEmail.get(email.toLowerCase());
+    return id ? [id] : [];
+  });
+  const [familiarity, profiles] = await Promise.all([
+    guestFamiliarity({ ...input, contactIds }),
+    contactProfiles(contactIds),
+  ]);
+  const profileById = new Map(profiles.map((row) => [row.id, row]));
+  const history: string[] = [];
+  const background: string[] = [];
+  for (const guest of input.guests) {
+    const contactId = input.contactIdByEmail.get(guest.email.toLowerCase());
+    const profile = contactId ? profileById.get(contactId) : undefined;
+    const label = guest.name?.trim() || profile?.name || guest.email;
+    const known = contactId ? familiarity.get(contactId) : undefined;
+    if (!known || known.tier === "new" || !known.lastMetAt) {
+      history.push(`  - ${label}: first meeting, no earlier meeting on record`);
+    } else {
+      const times = known.meetings === 1 ? "once" : `${known.meetings} times`;
+      const last = shortDate(known.lastMetAt, input.timeZone);
+      history.push(
+        known.tier === "known"
+          ? `  - ${label}: met ${times} in the last year, last ${last}; the owner knows them, skip their background`
+          : `  - ${label}: met ${times} in the last year, last ${last}; a short refresher helps`,
+      );
+    }
+    if (known?.tier === "known" || !profile) continue;
+    const parts = [
+      profile.summary?.replace(/\s+/g, " ").trim().slice(0, BACKGROUND_CHARS),
+      profile.location?.trim() ? `based in ${profile.location.trim()}` : null,
+    ].filter(Boolean);
+    if (parts.length > 0) background.push(`  - ${label}: ${parts.join("; ")}`);
+  }
+  return [
+    "- History with the owner:",
+    ...history,
+    ...(background.length > 0 ? ["- Background:", ...background] : []),
+  ];
+}

@@ -21,6 +21,7 @@ import {
   type MeetingParticipantContact,
   meetingParticipantContacts,
 } from "@/services/contacts-context.service";
+import { guestHistoryLines } from "@/services/soko-bot-guest-familiarity.service";
 import {
   activeIntegrationsForBot,
   fetchInboxPage,
@@ -519,6 +520,23 @@ export async function meetingEvidence(
     });
     if (contactNotes.length > 0) {
       lines.push("- From Contacts:", ...contactNotes);
+    }
+    const ownerUserId = rhythmTaskScope(bot).ownerUserId;
+    if (ownerUserId) {
+      const contactIdByEmail = new Map(
+        [...(contacts ?? [])].map(([email, contact]) => [email, contact.id]),
+      );
+      // Context only, like the Contacts lookup above.
+      lines.push(
+        ...(await guestHistoryLines({
+          workspaceId: bot.workspaceId,
+          ownerUserId,
+          guests: externalGuests,
+          contactIdByEmail,
+          now: mailBefore,
+          timeZone: bot.ingestTimezone,
+        }).catch(() => [])),
+      );
     }
     if (unresolved.size)
       lines.push(

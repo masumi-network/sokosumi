@@ -313,6 +313,76 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
     }
   });
 
+  it("skips guests the owner knows and offers x402 only for a first meeting", async () => {
+    const day = 24 * 60 * 60 * 1_000;
+    async function guestWithMeetings(email: string, daysAgo: number[]) {
+      const { contact } = await inContactTransaction((tx) =>
+        upsertContact(tx, actor, {
+          kind: "PERSON",
+          name: email,
+          channels: [{ type: "EMAIL", value: email }],
+          upsert: false,
+        }),
+      );
+      await prisma.contactInteraction.createMany({
+        data: daysAgo.map((ago, i) => ({
+          workspaceId,
+          contactId: contact.id,
+          userId: owner,
+          occurredAt: new Date(Date.now() - ago * day),
+          channel: "MEETING" as const,
+          summary: "Earlier meeting",
+          sourceRef: `test:${email}:${i}`,
+        })),
+      });
+    }
+    // Met last week, and three times this year (last one long ago).
+    await guestWithMeetings("recent@known.test", [7]);
+    await guestWithMeetings("regular@known.test", [120, 200, 300]);
+    // Met once, half a year ago: worth a refresher.
+    await guestWithMeetings("once@met.test", [180]);
+    const config = getEnv();
+    const kept = config.SOKO_BOT_X402_WORKSPACE_IDS;
+    config.SOKO_BOT_X402_WORKSPACE_IDS = [workspaceId];
+    try {
+      const deps = scripted();
+      const research = await researchMeetingGuests({
+        bot: bot(),
+        meetings: meetings([
+          event("a", [
+            { email: "recent@known.test", name: "Recent" },
+            { email: "regular@known.test", name: "Regular" },
+            { email: "once@met.test", name: "Once" },
+          ]),
+        ]),
+        since,
+        network: "mainnet",
+        deps,
+      });
+      expect(deps.searched).toHaveLength(1);
+      expect(research?.x402).toBeNull();
+      expect(research?.lines.join("\n")).toContain(
+        "2 guests the owner met lately or often were not researched",
+      );
+
+      const withNew = await researchMeetingGuests({
+        bot: bot(),
+        meetings: meetings([
+          event("b", [
+            { email: "recent@known.test", name: "Recent" },
+            { email: "first@new.test", name: "First" },
+          ]),
+        ]),
+        since,
+        network: "mainnet",
+        deps: scripted(),
+      });
+      expect(withNew?.x402).not.toBeNull();
+    } finally {
+      config.SOKO_BOT_X402_WORKSPACE_IDS = kept;
+    }
+  });
+
   it("does nothing on Preprod, with the switch off, or in an eval lane", async () => {
     const input = {
       bot: bot(),

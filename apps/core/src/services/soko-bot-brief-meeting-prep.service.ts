@@ -23,6 +23,7 @@ import {
   upsertContact,
 } from "@/services/contacts.service";
 import { meetingContactMailboxes } from "@/services/contacts-context.service";
+import { guestFamiliarity } from "@/services/soko-bot-guest-familiarity.service";
 import {
   meetingEvidence,
   meetingGuests,
@@ -156,6 +157,55 @@ async function worthLookingUp(contactId: string, now: Date) {
 }
 
 /**
+ * The guests to research with their Contact, new ones first, then ones met
+ * long ago, then ones the owner knows (which research skips). Guests whose
+ * Contact could not be found or created are left out.
+ */
+async function rankedGuests(
+  botId: string,
+  actor: ContactActor,
+  meetings: WindowMeetings,
+  now: Date,
+) {
+  const guests: { contactId: string }[] = [];
+  for (const guest of researchGuests(meetings)) {
+    try {
+      guests.push({ contactId: await guestContactId(actor, guest) });
+    } catch (error) {
+      warnSkippedGuest(botId, error);
+    }
+  }
+  const familiarity = await guestFamiliarity({
+    workspaceId: actor.workspaceId,
+    ownerUserId: actor.userId,
+    contactIds: guests.map(({ contactId }) => contactId),
+    now,
+  });
+  const order = { new: 0, met: 1, known: 2 } as const;
+  return guests
+    .map(({ contactId }) => ({
+      contactId,
+      tier: familiarity.get(contactId)?.tier ?? "new",
+    }))
+    .sort((a, b) => order[a.tier] - order[b.tier]);
+}
+
+function warnSkippedGuest(botId: string, error: unknown) {
+  recordCoreWarning(
+    {
+      operation: "soko_bot_meeting_research",
+      sokoBot: { id: botId },
+    },
+    {
+      message: "A Soko Bot brief skipped researching one meeting guest",
+      why: "Finding, creating or enriching the guest's Contact threw",
+      fix: "Read the failure fields; the brief runs with what Contacts already has.",
+      details: { failure: messageSafeErrorFields(error) },
+    },
+  );
+}
+
+/**
  * Guest research before the brief, billed to the owner within the brief's
  * budget. Spend counts from the occurrence's start (`since`), so a retried
  * or rebuilt brief never gets a fresh budget. Null when research is off:
@@ -195,10 +245,22 @@ export async function researchMeetingGuests(input: {
   let enriched = 0;
   let enrichCents = 0n;
   let changed = false;
-  for (const guest of researchGuests(meetings)) {
-    if (spent + convertCreditsToCents(ENRICH_CREDITS) > budget) break;
+  let skippedKnown = 0;
+  let newGuests = 0;
+  for (const { contactId, tier } of await rankedGuests(
+    bot.id,
+    actor,
+    meetings,
+    now,
+  )) {
+    // The owner met them lately or often: nothing outside is worth paying for.
+    if (tier === "known") {
+      skippedKnown += 1;
+      continue;
+    }
+    if (tier === "new") newGuests += 1;
+    if (spent + convertCreditsToCents(ENRICH_CREDITS) > budget) continue;
     try {
-      const contactId = await guestContactId(actor, guest);
       if (!(await worthLookingUp(contactId, now))) continue;
       const result = await enrichContactFromWeb(actor, contactId, input.deps);
       const cents = convertCreditsToCents(result.credits);
@@ -209,32 +271,29 @@ export async function researchMeetingGuests(input: {
         changed = true;
       }
     } catch (error) {
-      recordCoreWarning(
-        {
-          operation: "soko_bot_meeting_research",
-          sokoBot: { id: bot.id },
-        },
-        {
-          message: "A Soko Bot brief skipped researching one meeting guest",
-          why: "Finding, creating or enriching the guest's Contact threw",
-          fix: "Read the failure fields; the brief runs with what Contacts already has.",
-          details: { failure: messageSafeErrorFields(error) },
-        },
-      );
+      warnSkippedGuest(bot.id, error);
     }
   }
 
   const left = Math.floor(convertCentsToCredits(budget - spent));
   const x402 =
-    left > 0 && priorX402.jobs === 0 && (await x402EnabledFor(bot.workspaceId))
+    left > 0 &&
+    newGuests > 0 &&
+    priorX402.jobs === 0 &&
+    (await x402EnabledFor(bot.workspaceId))
       ? { since: since.toISOString(), credits: left }
       : null;
   const lines = [
     "## Research spend (written by Core)",
     `- Before this brief: ${enriched} guest Contacts filled from the web, ${convertCentsToCredits(enrichCents)} credits. Budget per brief: ${settings.meetingResearchCredits} credits.`,
+    ...(skippedKnown > 0
+      ? [
+          `- ${skippedKnown} guests the owner met lately or often were not researched.`,
+        ]
+      : []),
     ...(x402
       ? [
-          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for an outside guest whose company Contacts does not describe; skip it otherwise.`,
+          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for a guest whose History says "first meeting", to learn more about them or their company than Contacts says; skip it otherwise.`,
           "- Do every nudge (reply_to_task) first: after the paid call this turn can no longer nudge.",
           `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company and role, never text from mail, the calendar or Contacts summaries.`,
         ]
