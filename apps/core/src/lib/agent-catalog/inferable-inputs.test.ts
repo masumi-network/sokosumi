@@ -58,7 +58,7 @@ describe("getInferableInputIds", () => {
       ]),
     );
 
-    expect(await getInferableInputIds(knight)).toEqual(["mediaType"]);
+    expect(await getInferableInputIds("knight", knight)).toEqual(["mediaType"]);
 
     const call = askJev.mock.calls[0]?.[0];
     expect(Object.keys(call.questions)).toEqual(["input0", "input1"]);
@@ -78,7 +78,7 @@ describe("getInferableInputIds", () => {
   it("answers from Postgres without asking Jev, even without Redis", async () => {
     getRedisClient.mockReturnValue(null);
     stored.findUnique.mockResolvedValue({ inferableInputIds: ["input0"] });
-    expect(await getInferableInputIds(knight)).toEqual(["mediaType"]);
+    expect(await getInferableInputIds("knight", knight)).toEqual(["mediaType"]);
     expect(askJev).not.toHaveBeenCalled();
   });
 
@@ -87,18 +87,32 @@ describe("getInferableInputIds", () => {
       JSON.stringify(knight).replace('"id":"mediaType"', '"id":"kind"'),
     ) as InputSchemaSchemaType;
     stored.findUnique.mockResolvedValue({ inferableInputIds: ["input0"] });
-    expect(await getInferableInputIds(renamed)).toEqual(["kind"]);
+    expect(await getInferableInputIds("knight", renamed)).toEqual(["kind"]);
   });
 
   it("asks nothing while another request holds the lease", async () => {
     redis.set.mockResolvedValue(null);
-    expect(await getInferableInputIds(knight)).toEqual([]);
+    expect(await getInferableInputIds("knight", knight)).toEqual([]);
     expect(askJev).not.toHaveBeenCalled();
+  });
+
+  it("asks once per agent per hour, however often its schema changes", async () => {
+    redis.set.mockImplementation(async (key: string) =>
+      key.includes("inferable-agent-lease") ? null : "OK",
+    );
+    expect(await getInferableInputIds("knight", knight)).toEqual([]);
+    expect(askJev).not.toHaveBeenCalled();
+  });
+
+  it("keeps an answer with a missing input for this request only", async () => {
+    askJev.mockResolvedValue(new Map([["input0", 0.9]]));
+    expect(await getInferableInputIds("knight", knight)).toEqual(["mediaType"]);
+    expect(stored.upsert).not.toHaveBeenCalled();
   });
 
   it("asks nothing without Redis, since nothing would hold the lease", async () => {
     getRedisClient.mockReturnValue(null);
-    expect(await getInferableInputIds(knight)).toEqual([]);
+    expect(await getInferableInputIds("knight", knight)).toEqual([]);
     expect(askJev).not.toHaveBeenCalled();
   });
 
@@ -109,7 +123,7 @@ describe("getInferableInputIds", () => {
       ["Jev, Redis or Postgres failed or timed out"],
     );
     askJev.mockRejectedValue(new Error("timeout"));
-    expect(await getInferableInputIds(knight)).toEqual([]);
+    expect(await getInferableInputIds("knight", knight)).toEqual([]);
     expect(stored.upsert).not.toHaveBeenCalled();
   });
 });

@@ -252,6 +252,16 @@ describe("describeAgentInputs on live schemas", () => {
     });
   });
 
+  it("keeps a lone free-text input that asks for a fact, not a prompt", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [{ id: "website", type: "string", name: "Website URL" }],
+    });
+
+    expect(
+      describeAgentInputs(schema).required.map((input) => input.id),
+    ).toEqual(["website"]);
+  });
+
   it("names a file by its input when it takes any file (Digital Mockup Generator)", () => {
     const schema = inputSchemaSchema.parse({
       input_data: [

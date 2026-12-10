@@ -100,6 +100,13 @@ function describesTheFile(field: InputFieldSchemaType): boolean {
 
 const GENERIC_FILE_NAME = /^(files?|uploads?|attachments?)$/i;
 
+/**
+ * A lone free-text input the description can stand in for. A "Website URL"
+ * or "Brand name" is a fact the person must be told to give, so it stays.
+ */
+const PROMPT_LIKE =
+  /prompt|text|query|request|description|instruction|message|brief|idea|topic/i;
+
 const FREE_TEXT: ReadonlySet<string> = new Set([
   InputType.STRING,
   InputType.TEXT,
@@ -148,8 +155,8 @@ function hasDefault(field: InputFieldSchemaType): boolean {
  * helps. Left out, because the Coworker fills them: `none` notes, `hidden`
  * fields, `inferableIds` (Core's list of inputs the Coworker can work out), a
  * choice an attached file already answers (image or video), an optional
- * input with a default, and the only free-text input, which the description
- * itself fills.
+ * input with a default, and the only free-text input when it reads like a
+ * prompt, which the description itself fills.
  */
 export function describeAgentInputs(
   schema: InputSchemaSchemaType,
@@ -205,7 +212,11 @@ export function describeAgentInputs(
     (field) => FREE_TEXT.has(field.type) && !inferableIds.has(field.id),
   );
   const [onlyFreeText] = freeText;
-  if (freeText.length === 1 && onlyFreeText) {
+  if (
+    freeText.length === 1 &&
+    onlyFreeText &&
+    PROMPT_LIKE.test(`${onlyFreeText.id} ${onlyFreeText.name}`)
+  ) {
     result.required = result.required.filter(
       (input) => input.id !== onlyFreeText.id,
     );

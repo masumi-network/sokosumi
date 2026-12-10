@@ -18,6 +18,12 @@ import { askJev } from "@/lib/soko-bot/jev";
 const VERSION = "v2";
 /** One Jev call per schema at a time; a failure waits this long. */
 const LEASE_SECONDS = 60;
+/**
+ * One new schema per agent this often at most: an agent whose schema changes
+ * on every fetch (a nonce in a description) would otherwise cost a Jev call
+ * and a row per composer open.
+ */
+const AGENT_LEASE_SECONDS = 60 * 60;
 const REDIS_TIMEOUT_MS = 750;
 const JEV_TIMEOUT_MS = 8_000;
 const MAX_INPUTS = 20;
@@ -87,6 +93,7 @@ function bounded<T>(operation: Promise<T>): Promise<T | null> {
  * nothing is inferable and the brief lists every input.
  */
 export async function getInferableInputIds(
+  agentId: string,
   schema: InputSchemaSchemaType,
 ): Promise<string[]> {
   const fields = flatten(schema)
@@ -128,6 +135,16 @@ export async function getInferableInputIds(
       ),
     );
     if (lease !== "OK") return [];
+    const agentLease = await bounded(
+      redis.set(
+        `agent-brief:inferable-agent-lease:${agentId}`,
+        "1",
+        "EX",
+        AGENT_LEASE_SECONDS,
+        "NX",
+      ),
+    );
+    if (agentLease !== "OK") return [];
 
     const answers = await askJev({
       state: { inputs },
@@ -141,6 +158,9 @@ export async function getInferableInputIds(
         ? [input.key]
         : [],
     );
+    // Jev drops answers it cannot parse; a missing one is not a "no", so
+    // only a full answer is kept for good.
+    if (inputs.some((input) => !answers.has(input.key))) return idsAt(keys);
     await prisma.agentInputInference.upsert({
       where: { schemaHash },
       create: { schemaHash, inferableInputIds: keys },
