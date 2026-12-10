@@ -171,10 +171,11 @@ function SeoChatThread({
         : null;
   // A report picked, or a newer report shown, after a reply landed wins over
   // that reply: remember which reply was in view when the report changed.
-  const [shownReport, setShownReport] = useState({
-    key: selectedMessage?.key,
-    sentId: chat.sentId,
-  });
+  // Starts with no reply, so a thread that mounts after a reply landed opens at it.
+  const [shownReport, setShownReport] = useState<{
+    key: string | undefined;
+    sentId: string | null;
+  }>({ key: selectedMessage?.key, sentId: null });
   if (shownReport.key !== selectedMessage?.key) {
     setShownReport({ key: selectedMessage?.key, sentId: chat.sentId });
   }
