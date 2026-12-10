@@ -55,9 +55,7 @@ import { createSeoBriefRouter } from "./brief";
 import { createSeoConsoleExportsRouter } from "./console-exports";
 import { createSeoCrawlContinuationsRouter } from "./crawl-continuations";
 import { createSeoPageChangesRouter } from "./page-changes";
-import { createSeoStatisticsPropertiesRouter } from "./statistics/properties";
-import { createSeoStatisticsSyncRouter } from "./statistics/sync";
-import { createSeoSiteTrafficRouter } from "./statistics/traffic";
+import { createSeoStatisticsRouter } from "./statistics";
 
 export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
   const app = new OpenAPIHonoWithAuth({
@@ -496,9 +494,7 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
       return c.body(null, 204);
     },
   );
-  app.route("/statistics", createSeoStatisticsPropertiesRouter(ownerKind));
-  app.route("/statistics", createSeoStatisticsSyncRouter(ownerKind));
-  app.route("/statistics", createSeoSiteTrafficRouter(ownerKind));
+  app.route("/statistics", createSeoStatisticsRouter(ownerKind));
   app.route("/", createSeoPageChangesRouter(ownerKind));
   app.route("/", createSeoBrandTermsRouter(ownerKind));
   app.route("/", createSeoBriefRouter(ownerKind));

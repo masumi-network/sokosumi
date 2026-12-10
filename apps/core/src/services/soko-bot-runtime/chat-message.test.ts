@@ -344,21 +344,24 @@ describe("sendMessage", () => {
     expect(await send({ waitSeconds: 30 })).not.toHaveProperty("replyStatus");
   });
 
-  it("puts a question to another assistant in a room they share with a person, mentioning them", async () => {
-    db.chatRoom.findFirst.mockResolvedValue({
-      id: "launch",
-      name: "Launch team",
-    });
-    await send({ to: "Juno" });
-    expect(runtime.postChat).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        roomId: "launch",
-        content: "@Juno What does Langdock cost per seat?",
-      }),
-      expect.anything(),
-    );
-  });
+  it.each(["Juno", "Hannah's assistant"])(
+    "puts a question to another assistant, named as %s, in a room they share with a person, mentioning them",
+    async (to) => {
+      db.chatRoom.findFirst.mockResolvedValue({
+        id: "launch",
+        name: "Launch team",
+      });
+      await send({ to });
+      expect(runtime.postChat).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          roomId: "launch",
+          content: "@Juno What does Langdock cost per seat?",
+        }),
+        expect.anything(),
+      );
+    },
+  );
 
   it("waits in the background with `then` when the answer is not there yet", async () => {
     const result = await send({ then: "Tell Robin the price." });
