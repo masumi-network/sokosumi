@@ -10068,6 +10068,13 @@
       "stopError": "Impersonierung konnte nicht beendet werden."
     },
     "Network": {
+      "Notice": {
+        "unavailable": "Zurück zu Mainnet gewechselt. Preprod ist hier nicht verfügbar.",
+        "staleBody": "Preprod ist hier nicht verfügbar. Wechsle zu Mainnet, um fortzufahren.",
+        "outageTitle": "Preprod ist nicht verfügbar",
+        "outageBody": "Preprod konnte nicht erreicht werden. Versuche es erneut oder wechsle zu Mainnet.",
+        "retry": "Erneut versuchen"
+      },
       "Strip": {
         "message": "Preprod: Testdaten, nichts wird berechnet, kann zurückgesetzt werden",
         "switchToMainnet": "Zu Mainnet wechseln",

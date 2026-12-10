@@ -6318,6 +6318,13 @@
       "stopError": "Failed to stop impersonation."
     },
     "Network": {
+      "Notice": {
+        "unavailable": "Switched back to Mainnet. Preprod is not available here.",
+        "staleBody": "Preprod is not available here. Switch to Mainnet to continue.",
+        "outageTitle": "Preprod is unavailable",
+        "outageBody": "Preprod could not be reached. Try again, or switch to Mainnet.",
+        "retry": "Try again"
+      },
       "Strip": {
         "message": "Preprod: test data, nothing is charged, may be reset",
         "switchToMainnet": "Switch to Mainnet",
