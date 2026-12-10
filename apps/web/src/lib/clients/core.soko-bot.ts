@@ -188,6 +188,7 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     body: {
       paused?: boolean;
       dailyLimit?: number;
+      dailyCreditCap?: number | null;
       timezone?: string;
     },
     sokoBotId?: string,

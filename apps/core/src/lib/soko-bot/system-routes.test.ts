@@ -18,6 +18,7 @@ import {
   isStoredSystemTurnRoute,
   isSystemTurnRoute,
   PERSON_SCHEDULE_CAPABILITIES,
+  presetRouteAllows,
   SYSTEM_TURN_ROUTES,
   scheduleAuthorityRoute,
   standupResearchRoute,
@@ -441,6 +442,42 @@ describe("system turn routes", () => {
       );
     },
   );
+
+  it.each(Object.entries(SYSTEM_TURN_ROUTES))(
+    "never lets the %s turn quote or pay x402",
+    (_key, preset) => {
+      const { classification } = presetClassificationResult("beat", preset);
+      const granted = (
+        ("capabilities" in preset ? preset.capabilities : undefined) ??
+        capabilitiesForClassification(classification)
+      ).filter((capability) => presetRouteAllows(preset, capability));
+      expect(granted).not.toContain("quote_x402_resource");
+      expect(granted).not.toContain("call_x402_resource");
+    },
+  );
+
+  it("keeps x402 on a retry of a question turn that had it", () => {
+    const retry = failedTurnRoute({
+      source: "CHAT",
+      classifierVersion: "jev",
+      classification: null,
+      route: "DIRECT_RESPONSE",
+      capabilityNames: ["call_x402_resource", "quote_x402_resource"],
+    });
+    expect(retry).toBeDefined();
+    if (!retry) return;
+    expect(presetRouteAllows(retry, "call_x402_resource")).toBe(true);
+    expect(presetRouteAllows(retry, "quote_x402_resource")).toBe(true);
+    expect(
+      presetRouteAllows(
+        {
+          ...retry,
+          writes: retry.writes?.filter((c) => c !== "call_x402_resource"),
+        },
+        "call_x402_resource",
+      ),
+    ).toBe(false);
+  });
 
   it("keeps the inbox check read-only and lets the briefing update memory", () => {
     const delta = presetClassificationResult(
