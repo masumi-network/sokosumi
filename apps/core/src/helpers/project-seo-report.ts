@@ -1,10 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { badRequest } from "@/helpers/error";
-import {
-  seoDeviceSchema,
-  seoModuleCoverageSchema,
-  seoUrlSchema,
-} from "@/schemas/project-seo.schema";
+import { seoUrlSchema } from "@/schemas/project-seo.schema";
 import {
   OPEN_STRATEGY,
   publicDecisionSourceSchema,
@@ -14,6 +10,8 @@ import {
 import { seoSeasonalIdeaSchema } from "@/schemas/project-seo-seasonal.schema";
 import { seoStrategyPayloadSchema } from "@/schemas/project-seo-strategy.schema";
 import {
+  seoDeviceSchema,
+  seoModuleCoverageSchema,
   seoPageMarketEvidence,
   seoResearchCoverage,
   storedSeoChecklist,
@@ -505,6 +503,17 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     role: "competitor" as const,
     scopePageUrls: [pageUrl],
     rank: row.rank,
+    ...(row.keywords?.length
+      ? {
+          keywords: row.keywords
+            .filter((entry) => entry.keyword.trim().length > 0)
+            .slice(0, 30)
+            .map((entry) => ({
+              keyword: entry.keyword.trim(),
+              position: entry.position,
+            })),
+        }
+      : {}),
     backlinks: null,
     referringDomains: row.referringDomains ?? null,
     source: row.source,

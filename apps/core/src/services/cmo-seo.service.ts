@@ -49,14 +49,6 @@ import {
   withSiteSearches,
 } from "./cmo-seo-research.service";
 
-export {
-  CMO_KEYWORD_SEARCHES_PER_DAY,
-  keywordSearchesLeft,
-  readCmoSearchConsole,
-  searchCmoKeywords,
-  searchConsoleOpportunities,
-} from "./cmo-seo-research.service";
-
 const KEYWORD_SEARCHES_SHOWN = 3;
 export const CMO_SEO_SUGGESTIONS_PER_SAVE = 5;
 const OPEN_SUGGESTIONS_MAX = 30;
@@ -351,11 +343,6 @@ export function toSuggestion(
     verifiedAt: row.verifiedAt?.toISOString() ?? null,
   };
 }
-
-export {
-  cmoSeoArticleInputSchema,
-  cmoSeoPageChangeInputSchema,
-} from "@/schemas/cmo-seo.schema";
 
 export function sameHost(url: string, websiteUrl: string): boolean {
   const host = (value: string) =>

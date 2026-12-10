@@ -85,6 +85,15 @@ async function handle(
       ...(input.mailAutoRead !== undefined
         ? { mailAutoRead: input.mailAutoRead }
         : {}),
+      ...(input.meetingPrepInBrief !== undefined
+        ? { meetingPrepInBrief: input.meetingPrepInBrief }
+        : {}),
+      ...(input.meetingGuestResearch !== undefined
+        ? { meetingGuestResearch: input.meetingGuestResearch }
+        : {}),
+      ...(input.meetingResearchCredits !== undefined
+        ? { meetingResearchCredits: input.meetingResearchCredits }
+        : {}),
     },
   });
   if (input.timezone) await retimeSystemSchedules(bot.id, input.timezone);

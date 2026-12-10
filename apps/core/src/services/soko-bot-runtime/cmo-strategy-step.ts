@@ -68,7 +68,6 @@ import {
 import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
-import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
   cmoCalendarLanguage,
   cmoSideChannelFit,
@@ -121,8 +120,8 @@ import { type RuntimeOperations } from "./operations";
  * the step's start and end, so every call of the turn sees the same step.
  */
 
-/** The strong model, as for Core's month writer. */
-export const CMO_STRATEGY_STEP_MODEL = CMO_MONTH_CALENDAR_MODEL;
+/** The strong model for once-a-month strategy creation (keeps pillars & product claims disciplined). */
+export const CMO_STRATEGY_STEP_MODEL = "openai/gpt-6.2-sol";
 const STARTED = "cmo.strategy_step.started";
 const ENDED = "cmo.strategy_step.ended";
 /** Core's invocation lives 300 s; the step starts no call after this. */

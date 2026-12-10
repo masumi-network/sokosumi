@@ -2,13 +2,13 @@ import { z } from "@hono/zod-openapi";
 import {
   SEO_AUDIT_IDEA_LIMIT,
   seoConversionSchema,
-  seoDeviceSchema,
 } from "@/schemas/project-seo.schema";
 import {
   seoEstimateReasonFields,
   seoFitSchema,
   seoIntentClassSchema,
 } from "@/schemas/project-seo-keyword-estimate.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import type { LegacySeoReport } from "./project-seo-legacy-report";
 import { omitUndefinedProperties } from "./project-seo-public-report";
 import type { PublicSeoPayload } from "./project-seo-report";

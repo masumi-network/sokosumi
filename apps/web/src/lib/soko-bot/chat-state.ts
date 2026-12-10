@@ -171,6 +171,7 @@ export interface ChatBot {
   ingestTimezone: string;
   proactivePaused: boolean;
   proactiveDailyLimit: number;
+  meetingPrep: MeetingPrepSettings;
   status: SokoBotStatus;
   memoryVersion: number;
   memory: ChatMemory | null;
@@ -335,6 +336,19 @@ export function toChatTurnDetail(turn: SokoBotTurn): ChatTurnDetail {
   };
 }
 
+/** Meeting prep in the daily brief; 100 credits = $1. Mirrors Core's `meetingPrep`. */
+export interface MeetingPrepSettings {
+  inBrief: boolean;
+  guestResearch: boolean;
+  researchCredits: number;
+}
+
+export const DEFAULT_MEETING_PREP: MeetingPrepSettings = {
+  inBrief: true,
+  guestResearch: true,
+  researchCredits: 50,
+};
+
 function toSchedule(schedule: SokoBotSchedule): ChatSchedule {
   return {
     id: schedule.id,
@@ -368,6 +382,7 @@ function toChatBot(bot: SokoBot): ChatBot {
     ingestTimezone: bot.ingestTimezone ?? "Europe/Berlin",
     proactivePaused: bot.proactivePaused ?? false,
     proactiveDailyLimit: bot.proactiveDailyLimit ?? 20,
+    meetingPrep: bot.meetingPrep ?? DEFAULT_MEETING_PREP,
     status: bot.status,
     memoryVersion: bot.memoryVersion,
     memory: memory

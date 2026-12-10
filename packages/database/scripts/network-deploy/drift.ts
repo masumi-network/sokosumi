@@ -9,6 +9,7 @@ import {
   sqlState,
   userSchemas,
 } from "../network-rehearsal/catalog.js";
+import { matchesMoveMarker } from "../network-rehearsal/move.js";
 import { readAssetOutcome } from "../network-rehearsal/outcome.js";
 import { placementRecord } from "../network-rehearsal/record.js";
 import recordedOutcome from "../network-rehearsal/split-outcome.json" with {
@@ -53,6 +54,7 @@ export interface ThreeSchemaDriftDumpOptions {
 
 export interface CheckThreeSchemaDriftOptions {
   allowPlacementRecord?: boolean;
+  allowMoveMarkerRunId?: string;
   expectedOutcome?: AssetOutcome;
   dump?: ThreeSchemaDriftDumpOptions;
 }
@@ -69,6 +71,19 @@ const diff = (
 
 const isTableObject = (row: CatalogObject, table: string) =>
   (row.kind === "table" && row.name === table) || row.table === table;
+const isMainnetMarkerRow = (row: CatalogObject) =>
+  row.kind === "schema comment" && row.schema === "mainnet";
+
+function stripMainnetMarker(dump: Buffer, marker: string): Buffer {
+  const literal = marker
+    .replaceAll("'", "''")
+    .replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const block = new RegExp(
+    `^--\\n-- Name: SCHEMA mainnet; Type: COMMENT; Schema: -; Owner: [^\\n]+\\n--\\n\\nCOMMENT ON SCHEMA mainnet IS '${literal}';\\n\\n\\n`,
+    "m",
+  );
+  return Buffer.from(dump.toString("utf8").replace(block, ""), "utf8");
+}
 
 function filterCatalog(rows: CatalogObject[], allowPlacementRecord: boolean) {
   return rows.filter(
@@ -232,6 +247,7 @@ export async function checkThreeSchemaDrift(
   const differences: DriftDifference[] = [];
   let targetMajor = 0;
   let expectedMajor = 0;
+  let targetMoveMarker: string | null = null;
   let missingRequiredSchema = false;
   let targetTx = false;
   let expectedTx = false;
@@ -262,6 +278,14 @@ export async function checkThreeSchemaDrift(
         await readSplitCatalog(target),
         allowPlacementRecord,
       );
+      if (
+        options?.allowMoveMarkerRunId &&
+        matchesMoveMarker(targetCatalog, options.allowMoveMarkerRunId)
+      ) {
+        const index = targetCatalog.findIndex(isMainnetMarkerRow);
+        targetMoveMarker =
+          targetCatalog.splice(index, 1)[0]?.definition ?? null;
+      }
       const expectedCatalog = filterCatalog(
         await readSplitCatalog(expected),
         allowPlacementRecord,
@@ -283,7 +307,7 @@ export async function checkThreeSchemaDrift(
       const targetMainnet = filterCatalog(
         await readCatalog(target, ["mainnet"]),
         false,
-      );
+      ).filter((row) => !targetMoveMarker || !isMainnetMarkerRow(row));
       const targetPreprod = filterCatalog(
         await readCatalog(target, ["preprod"]),
         false,
@@ -356,7 +380,11 @@ export async function checkThreeSchemaDrift(
         restrictKey,
         "expected",
       );
-      if (!a.equals(b))
+      const actual =
+        schema === "mainnet" && targetMoveMarker
+          ? stripMainnetMarker(a, targetMoveMarker)
+          : a;
+      if (!actual.equals(b))
         differences.push(
           diff("pg_dump", schema, schema, "schema dump differs"),
         );

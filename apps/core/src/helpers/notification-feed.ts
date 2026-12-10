@@ -21,7 +21,13 @@ import {
 import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { isPreprodOn, type Network, networksThatAreOn } from "@/lib/network";
+import {
+  canUsePreprodInWorkspace,
+  isPreprodOn,
+  type Network,
+  networksThatAreOn,
+} from "@/lib/network";
+import type { AuthenticationContext } from "@/middleware/auth";
 
 const BROWSER_ONLY_KIND_FILTER = [
   ...BROWSER_ONLY_NOTIFICATION_KINDS,
@@ -43,6 +49,32 @@ export const NON_PREPROD_NOTIFICATION_WHERE: Prisma.NotificationWhereInput = {
   OR: [{ network: null }, { network: { not: "preprod" } }],
 };
 
+function visibleNotificationNetworks(
+  caller?: AuthenticationContext,
+): Prisma.NotificationWhereInput {
+  if (!isPreprodOn() || caller?.actor !== "user") {
+    return NON_PREPROD_NOTIFICATION_WHERE;
+  }
+  const method = caller.authenticationMethod;
+  if (
+    method !== "session" &&
+    method !== "api_key" &&
+    !(method === "oauth" && caller.oauthClientId)
+  ) {
+    return NON_PREPROD_NOTIFICATION_WHERE;
+  }
+  const { userId, organizationId, role } = caller;
+  const admin = canUsePreprodInWorkspace({}, role, { organization: null });
+  const enabled = { preprodEnabled: true };
+  const user: Prisma.UserWhereInput | undefined = admin
+    ? undefined
+    : organizationId
+      ? { members: { some: { organizationId, organization: enabled } } }
+      : enabled;
+  const preprod = user ? { userId, user } : { userId };
+  return { OR: [{ network: null }, { network: { not: "preprod" } }, preprod] };
+}
+
 /**
  * Prisma filter for the in-app notification feed (list, unread count,
  * mark-all-read).
@@ -54,11 +86,14 @@ export const NON_PREPROD_NOTIFICATION_WHERE: Prisma.NotificationWhereInput = {
  *
  * `requestedKinds` narrows on top rather than replacing the rule, so asking
  * for CHAT returns the mentions and room messages and nothing else.
+ * `authContext` folds the caller's Preprod access in the active Workspace into
+ * the query predicate; Preprod rows stay out without it or while Preprod is off.
  */
 export function notificationFeedWhere(
   requestedKinds?: readonly NotificationKind[],
+  authContext?: AuthenticationContext,
 ): Prisma.NotificationWhereInput {
-  const visibleNetworks = isPreprodOn() ? {} : NON_PREPROD_NOTIFICATION_WHERE;
+  const visibleNetworks = visibleNotificationNetworks(authContext);
   const feedWhere: Prisma.NotificationWhereInput = {
     inApp: true,
     OR: [
@@ -248,6 +283,7 @@ export function mergeAccessNotificationExclusions(
 export async function resolvedNotificationFeedWhere(
   userId: string,
   requestedKinds?: readonly NotificationKind[],
+  authContext?: AuthenticationContext,
 ): Promise<Prisma.NotificationWhereInput> {
   const [staleVendorGrantReferenceIds, staleCoworkerAccessReferenceIds] =
     await Promise.all([
@@ -257,7 +293,7 @@ export async function resolvedNotificationFeedWhere(
 
   return {
     userId,
-    ...notificationFeedWhere(requestedKinds),
+    ...notificationFeedWhere(requestedKinds, authContext),
     ...mergeAccessNotificationExclusions(
       excludeResolvedVendorGrantNotificationsWhere(
         staleVendorGrantReferenceIds,
@@ -349,17 +385,18 @@ export async function findNeedsActionNotificationIds(
   projectId?: string,
   {
     exceptTasksIn,
-    canReadPreprodJobs,
+    authContext,
   }: {
     exceptTasksIn?: ActiveWorkspace;
-    canReadPreprodJobs?: () => Promise<boolean>;
+    authContext?: AuthenticationContext;
   } = {},
 ): Promise<string[]> {
+  const visibleNetworks = visibleNotificationNetworks(authContext);
   const asked: NeedsActionCandidate[] = await prisma.notification.findMany({
     where: {
       userId,
       messageKey: { in: [...NEEDS_ACTION_MESSAGE_KEYS] },
-      ...(isPreprodOn() ? {} : NON_PREPROD_NOTIFICATION_WHERE),
+      ...visibleNetworks,
     },
     select: { id: true, messageKey: true, referenceId: true, network: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -418,7 +455,8 @@ export async function findNeedsActionNotificationIds(
           );
           if (
             jobIds.length === 0 ||
-            (network === "preprod" && !(await canReadPreprodJobs?.()))
+            (network === "preprod" &&
+              visibleNetworks === NON_PREPROD_NOTIFICATION_WHERE)
           ) {
             return [];
           }

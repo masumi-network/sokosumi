@@ -242,6 +242,7 @@ vi.mock("@/lib/db/prisma", () => {
     },
     projectSeoKeyword: { findMany: async () => state.keywords },
     projectSeoCompetitor: { findMany: async () => [] },
+    trackedCompetitor: { findMany: async () => [] },
     projectSeoAnalysis: {
       // A retry check reads the audit's approved connection.
       findMany: async ({ where }: { where?: { taskId?: { in: string[] } } }) =>

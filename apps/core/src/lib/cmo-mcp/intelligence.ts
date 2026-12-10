@@ -16,8 +16,8 @@ import {
   requestCmoArticle,
   requestCmoArticleDraft,
   requestCmoArticleIdeas,
-  searchCmoKeywords,
 } from "@/services/cmo-seo.service";
+import { searchCmoKeywords } from "@/services/cmo-seo-research.service";
 import {
   addTrackedCompetitor,
   removeTrackedCompetitor,

@@ -78,7 +78,8 @@ export const SOKO_BOT_INTEGRATION_PROVIDERS: readonly SokoBotIntegrationProvider
  * `run_integration_tool`), but Core also reads it to capture contacts: whom
  * the owner talks with in direct messages and small channels. These are the
  * Composio slugs that capture calls; Core feature-detects them and skips
- * Slack when they are missing.
+ * Slack when they are missing. The same walk keeps the owner's new Slack
+ * messages for the inbox, and `setReadCursor` marks conversations read.
  */
 export const SOKO_BOT_SLACK_CAPTURE_TOOLS = {
   provider: "slack",
@@ -87,6 +88,8 @@ export const SOKO_BOT_SLACK_CAPTURE_TOOLS = {
   conversationMembers: "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST",
   conversationHistory: "SLACK_FETCH_CONVERSATION_HISTORY",
   userInfo: "SLACK_RETRIEVE_DETAILED_USER_INFORMATION",
+  /** Slack's conversations.mark: everything up to `ts` is read. */
+  setReadCursor: "SLACK_SET_READ_CURSOR_IN_A_CONVERSATION",
 } as const;
 
 /**

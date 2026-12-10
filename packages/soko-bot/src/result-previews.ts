@@ -134,6 +134,7 @@ export const ACTION_RESULT_CARD_KINDS: Readonly<
 
   // Hired Agent Jobs
   hire_agent: "job",
+  call_x402_resource: "job",
   provide_job_input: "job",
 
   // Connected integrations and MCP servers

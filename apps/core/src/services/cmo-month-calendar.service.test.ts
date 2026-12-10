@@ -202,7 +202,7 @@ describe("writeCmoMonthCalendar", () => {
     expect(
       generateText.mock.calls.every(
         ([call]) =>
-          JSON.stringify(call.model).includes("gpt-6.2-sol") ||
+          JSON.stringify(call.model).includes(CMO_MONTH_CALENDAR_MODEL) ||
           call.model === CMO_MONTH_CALENDAR_MODEL,
       ),
     ).toBe(true);
@@ -836,8 +836,14 @@ describe("the brief", () => {
           : JSON.stringify(call.model),
       ),
     );
-    expect([...modelsUsed].some((m) => m.includes("gpt-6.2-sol"))).toBe(true);
-    expect([...modelsUsed].some((m) => m.includes("gpt-6-luna"))).toBe(true);
+    expect(
+      [...modelsUsed].some((m) => m.includes(CMO_MONTH_CALENDAR_MODEL)),
+    ).toBe(true);
+    expect(
+      [...modelsUsed].some((m) =>
+        m.includes(CMO_MONTH_CALENDAR_SUPPORTING_MODEL),
+      ),
+    ).toBe(true);
   });
 
   it("skips optional repair and spread rounds when wall-clock deadline is reached so written entries persist", async () => {

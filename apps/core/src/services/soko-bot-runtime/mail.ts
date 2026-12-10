@@ -5,6 +5,7 @@ import {
   ownerAskedToSend,
 } from "@/lib/soko-bot/mail-send-guard";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import { SLACK_INBOX_PROVIDER } from "@/lib/soko-bot/slack-inbox";
 import {
   activeIntegrationsForBot,
   createInboxDraft,
@@ -14,6 +15,11 @@ import {
   modifyInboxMessages,
   sendInboxDraft,
 } from "@/services/soko-bot-integrations.service";
+import {
+  markAllSlackRead,
+  markSlackMessagesRead,
+  type SlackMarkReadResult,
+} from "@/services/soko-bot-slack.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRefusedUnsentError,
@@ -67,14 +73,22 @@ export async function updateEmails(
   authorized: AuthorizedSokoBotRuntime,
   input: {
     provider?: string;
-    messageIds: string[];
+    messageIds?: string[];
+    all?: true;
+    pageToken?: string;
     read?: boolean;
     archive?: boolean;
   },
   toolCallId: string,
 ) {
+  if (input.provider?.toLowerCase() === SLACK_INBOX_PROVIDER)
+    return markSlackRead(runtime, authorized, input, toolCallId);
   if (input.read === undefined && !input.archive)
     throw new SokoBotRuntimeValidationError("Say read, unread or archive");
+  if (!input.messageIds)
+    throw new SokoBotRefusedUnsentError(
+      "all: true is for Slack only; give the mail's messageIds from search_inbox",
+    );
   const integration = await runtime.mailboxFor(authorized, input.provider);
   try {
     await modifyInboxMessages(integration, input.messageIds, input);
@@ -88,6 +102,53 @@ export async function updateEmails(
     read: input.read,
     archived: Boolean(input.archive),
   });
+}
+
+/**
+ * Marks the owner's Slack read: every conversation they are in, or those of
+ * the given messages. The receipt carries Slack's counts, so the answer can
+ * say what happened; a call that marked nothing is refused instead.
+ */
+async function markSlackRead(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  input: {
+    messageIds?: string[];
+    all?: true;
+    pageToken?: string;
+    read?: boolean;
+    archive?: boolean;
+  },
+  toolCallId: string,
+) {
+  if (input.read === false || input.archive)
+    throw new SokoBotRefusedUnsentError(
+      "Slack can only be marked read: pass read: true, or leave it out",
+    );
+  const [integration] = await activeIntegrationsForBot(
+    authorized.turn.sokoBotId,
+    "generic",
+    SLACK_INBOX_PROVIDER,
+  );
+  if (!integration)
+    throw new SokoBotRefusedUnsentError(
+      "No Slack account is connected; ask the owner to connect Slack in your settings",
+    );
+  let result: SlackMarkReadResult;
+  try {
+    result = input.all
+      ? await markAllSlackRead(integration, { pageToken: input.pageToken })
+      : await markSlackMessagesRead(integration, input.messageIds ?? []);
+  } catch (error) {
+    throw new SokoBotRuntimeValidationError(
+      `Slack refused: ${error instanceof Error ? error.message : "unknown error"}. It may need reconnecting with write access.`,
+    );
+  }
+  if (result.markedRead === 0 && result.failed > 0)
+    throw new SokoBotRuntimeValidationError(
+      `Slack marked nothing read: ${result.failures.map((failure) => `${failure.conversation}: ${failure.error}`).join("; ")}`,
+    );
+  return runtime.commitReceipt(authorized, toolCallId, integration.id, result);
 }
 
 /** Writes a draft in the owner's mailbox; nothing is sent. */

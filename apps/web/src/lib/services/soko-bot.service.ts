@@ -142,6 +142,9 @@ export const sokoBotService = {
       dailyLimit?: number;
       timezone?: string;
       mailAutoRead?: boolean;
+      meetingPrepInBrief?: boolean;
+      meetingGuestResearch?: boolean;
+      meetingResearchCredits?: 20 | 50 | 100;
     },
     botId?: string,
   ): Promise<SokoBot> {

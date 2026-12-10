@@ -184,6 +184,7 @@ function chatState(viewerCanManage: boolean): SokoBotChatState {
       ingestTimezone: "Europe/Berlin",
       proactivePaused: false,
       proactiveDailyLimit: 20,
+      meetingPrep: { inBrief: true, guestResearch: true, researchCredits: 50 },
       status: "IDLE",
       memoryVersion: 0,
       memory: null,
@@ -269,6 +270,23 @@ describe("SokoBotConsole", () => {
     for (const id of ["archive", "delete", "reset", "proactive"]) {
       expect(screen.getByTestId(id)).toBeInTheDocument();
     }
+  });
+
+  it("shows Meetings above Schedules on a personal bot only", () => {
+    viewMock.mockReturnValue(null);
+    const { unmount } = renderConsole({ botId: null });
+    const meetings = screen.getByText("Meetings.title");
+    const schedules = screen.getByText("Schedules.title");
+    expect(
+      meetings.compareDocumentPosition(schedules) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+    renderConsole({ botId: BOT_ID });
+    expect(screen.queryByText("Meetings.title")).not.toBeInTheDocument();
+    cleanup();
+    renderConsole({ botId: null, cmoProjectId: "project-9" });
+    expect(screen.queryByText("Meetings.title")).not.toBeInTheDocument();
   });
 
   it("leaves Cuso's schedules readable but offers no new one", () => {

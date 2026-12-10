@@ -31,8 +31,6 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   // Test results, not the actions of the headline: the headline counts the list under the card.
   const title = useSeoRunDiffTitle(diff, "runDiff.cardTitle");
   const view = seoRunDiffView(diff);
-  const foldBadge =
-    view.kind === "notComparable" ? t("runDiff.notComparableBadge") : null;
   const fold = (label: string, pageLinks: boolean) => (
     <details
       data-testid="seo-agent-run-diff"
@@ -48,14 +46,6 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
             {label}
           </span>
         </span>
-        {foldBadge ? (
-          <span
-            lang="en"
-            className="bg-background border-border text-muted-foreground text-2xs ms-auto shrink-0 rounded-full border px-2 py-0.5 font-normal"
-          >
-            {foldBadge}
-          </span>
-        ) : null}
       </SeoFoldSummary>
       <div className="border-border mt-2.5 border-t pt-2.5">
         {/* The open card shows the link counts itself: its fold leaves them out. */}
@@ -67,8 +57,15 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
   const previous = diff.previousPlan ? (
     <SeoRunDiffPreviousPlan plan={diff.previousPlan} />
   ) : null;
-  // Not comparable, or a check with no issue total, such as a ranking check: three counts would claim a scope it lacks.
-  if (view.kind === "notComparable" || !view.issues)
+  // Not comparable: the check line says why, and a fold would only repeat it. The earlier plan's first move stays.
+  if (view.kind === "notComparable")
+    return previous ? (
+      <div lang="en" className={CARD_CLASS}>
+        {previous}
+      </div>
+    ) : null;
+  // A check with no issue total, such as a ranking check: three counts would claim a scope it lacks.
+  if (!view.issues)
     return previous ? (
       <div lang="en" className={CARD_CLASS}>
         {previous}

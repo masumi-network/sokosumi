@@ -61,7 +61,11 @@ function readsWorkspaces(...rows: UserWorkspace[]) {
   });
 }
 
-async function run(input: { network: string; returnTo?: string }) {
+async function run(input: {
+  network: string;
+  returnTo?: string;
+  preserveDetail?: boolean;
+}) {
   const { setNetworkAction } = await import("./set-network-action");
   return setNetworkAction(input).then(
     (result) => ({ result, redirectedTo: null as string | null }),
@@ -214,6 +218,52 @@ describe("setNetworkAction", () => {
     });
 
     expect(redirectedTo).toBe("/tasks?x=1#top");
+  });
+
+  it("redirects agent and job detail routes to /agents and /billing to /history on Preprod", async () => {
+    readsWorkspaces(workspace({}));
+    expect(
+      (
+        await run({
+          network: "preprod",
+          returnTo: "/agents/agent-1/jobs/job-1",
+        })
+      ).redirectedTo,
+    ).toBe("/agents");
+    expect(
+      (await run({ network: "preprod", returnTo: "/billing" })).redirectedTo,
+    ).toBe("/history");
+  });
+
+  it("uses the Preprod catalog target even with preserveDetail", async () => {
+    readsWorkspaces(workspace({}));
+    const { redirectedTo } = await run({
+      network: "preprod",
+      returnTo: "/agents/a/jobs/b?tab=output",
+      preserveDetail: true,
+    });
+    expect(redirectedTo).toBe("/agents");
+  });
+
+  it("preserves Mainnet detail paths with query on a stale reset, while still sanitizing foreign targets", async () => {
+    expect(
+      (
+        await run({
+          network: "mainnet",
+          returnTo: "/agents/agent-1/jobs/job-1?tab=output",
+          preserveDetail: true,
+        })
+      ).redirectedTo,
+    ).toBe("/agents/agent-1/jobs/job-1?tab=output");
+    expect(
+      (
+        await run({
+          network: "mainnet",
+          returnTo: "https://elsewhere.example/agents/1",
+          preserveDetail: true,
+        })
+      ).redirectedTo,
+    ).toBe("/");
   });
 });
 

@@ -79,7 +79,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // outside the feed put back to unread would count towards the room's
     // sidebar badge with nothing in the center able to clear it again.
     const notification = await prisma.notification.findFirst({
-      where: { id, ...notificationFeedWhere() },
+      where: { id, ...notificationFeedWhere(undefined, c.var.authContext) },
     });
 
     if (!notification) {

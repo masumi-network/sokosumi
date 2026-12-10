@@ -164,7 +164,13 @@ describe("MenuItems", () => {
       (element) => element.textContent ?? "",
     );
 
-    const primaryOrder = ["sokoBotNav", "taskManager", "schedules"];
+    const primaryOrder = [
+      "taskManager",
+      "schedules",
+      "agentsNav",
+      "sokoBotNav",
+      "connections",
+    ];
     const positions = primaryOrder.map((label) =>
       menuLabels.findIndex((text) => text.includes(label)),
     );
@@ -239,6 +245,40 @@ function destinationsUnder(label: string) {
     .map((link) => link.textContent);
 }
 
+function dividedSectionsUnder(label: string) {
+  const nav = screen.getByRole("navigation", { name: label });
+  const content = nav.querySelector('[data-slot="sidebar-group-content"]');
+  if (!content) throw new Error(`Missing sidebar group content for ${label}`);
+
+  return Array.from(content.children).map((child) => {
+    const slot = child.getAttribute("data-slot");
+    if (slot === "sidebar-separator") return "divider";
+    if (slot === "sidebar-menu") {
+      return within(child as HTMLElement)
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+    }
+    return slot ?? child.tagName.toLowerCase();
+  });
+}
+
+function subGroupsUnder(label: string) {
+  const nav = screen.getByRole("navigation", { name: label });
+  const headings = within(nav).getAllByRole("heading");
+  expect(within(nav).getAllByRole("list")).toHaveLength(headings.length);
+
+  return headings.map((heading) => {
+    const name = heading.textContent ?? "";
+    const list = within(nav).getByRole("list", { name });
+    return [
+      name,
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ];
+  });
+}
+
 describe("MenuItems groups", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -249,51 +289,48 @@ describe("MenuItems groups", () => {
   it("lists destinations in each section's named navigation landmark", () => {
     const { unmount } = renderMenu(true, false);
 
-    expect(destinationsUnder("groups.work")).toEqual([
-      "sokoBotNav",
-      "agentsNav",
-      "taskManager",
-      "schedules",
-      "connections",
+    expect(dividedSectionsUnder("groups.work")).toEqual([
+      ["taskManager", "schedules"],
+      "divider",
+      ["agentsNav", "sokoBotNav"],
+      "divider",
+      ["connections"],
     ]);
     unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
     expect(destinationsUnder("groups.records")).toEqual([
-      "contacts",
-      "tables",
       "drive",
+      "tables",
+      "contacts",
     ]);
     records.unmount();
     pathnameRef.current = "/company/team";
     const company = renderMenu(true, false, false, true);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
-      "companyDataRooms",
       "companyTeam",
-      "companyHolidays",
-      "companyFundraising",
       "companyProfile",
+      "companyHolidays",
+      "companyDataRooms",
+      "companyFundraising",
     ]);
     company.unmount();
     // A member keeps the rows that are theirs; Fundraising and Profile are the owner's.
     const member = renderMenu(true, false);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
-      "companyDataRooms",
       "companyTeam",
       "companyHolidays",
+      "companyDataRooms",
     ]);
     member.unmount();
     pathnameRef.current = "/seo/audit";
     renderMenu(true, false);
-    expect(destinationsUnder("groups.marketing")).toEqual([
-      "contentStudio",
-      "tiktokStudio",
-      "social",
-      "seo",
-      "ads",
-      "competitors",
+    expect(subGroupsUnder("groups.marketing")).toEqual([
+      ["subGroups.create", ["contentStudio", "tiktokStudio"]],
+      ["subGroups.publish", ["social", "ads"]],
+      ["subGroups.research", ["seo", "competitors"]],
     ]);
   });
 
@@ -384,14 +421,23 @@ describe("MenuItems groups", () => {
 
   // The phone keeps Home on the Sokosumi icon in its top bar.
   it("groups the phone sheet the same way, without Home", () => {
-    renderMenu(true, true);
+    const { unmount } = renderMenu(true, true);
 
-    expect(destinationsUnder("groups.work")).toEqual([
-      "sokoBotNav",
-      "agentsNav",
-      "taskManager",
-      "schedules",
-      "connections",
+    expect(dividedSectionsUnder("groups.work")).toEqual([
+      ["taskManager", "schedules"],
+      "divider",
+      ["agentsNav", "sokoBotNav"],
+      "divider",
+      ["connections"],
+    ]);
+    unmount();
+
+    pathnameRef.current = "/studio";
+    renderMenu(true, true);
+    expect(subGroupsUnder("groups.marketing")).toEqual([
+      ["subGroups.create", ["contentStudio", "tiktokStudio"]],
+      ["subGroups.publish", ["social", "ads"]],
+      ["subGroups.research", ["seo", "competitors"]],
     ]);
   });
 });
@@ -436,18 +482,14 @@ describe("MenuItems newsletter", () => {
     );
   });
 
-  it("files Newsletter under Marketing, after Social and Ads", () => {
+  it("files Newsletter under Marketing Publish, between Social posts and Ads", () => {
     pathnameRef.current = "/studio";
     renderMenu(true, false, true);
 
-    expect(destinationsUnder("groups.marketing")).toEqual([
-      "contentStudio",
-      "tiktokStudio",
-      "social",
-      "seo",
-      "ads",
-      "competitors",
-      "newsletter",
+    expect(subGroupsUnder("groups.marketing")).toEqual([
+      ["subGroups.create", ["contentStudio", "tiktokStudio"]],
+      ["subGroups.publish", ["social", "newsletter", "ads"]],
+      ["subGroups.research", ["seo", "competitors"]],
     ]);
   });
 

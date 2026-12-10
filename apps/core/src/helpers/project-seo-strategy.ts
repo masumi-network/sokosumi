@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-
+import { detectedSeoBrandTerms } from "@/lib/seo/site-traffic-brand";
 import { seoUrlSchema } from "@/schemas/project-seo.schema";
 import {
   importedSeoForumQuestions,
@@ -17,6 +17,7 @@ import {
 } from "@/schemas/project-seo-strategy.schema";
 import { publicSeoKeywordReach } from "./project-seo-keyword-reach";
 import { publicSeoMarkets } from "./project-seo-markets";
+import { publicSeoBusiness } from "./project-seo-product-competitors";
 
 import { auditedSeoPageKey } from "./project-seo-site-findings";
 
@@ -90,6 +91,8 @@ const source = z.object({
     // The bot sends one entry per note; a Report from before joins them in `placesNote`.
     placesNotes: z.array(z.unknown()).nullish().catch(undefined),
     placesNote: z.string().nullish().catch(undefined),
+    // Core kept no terms before, so a list it cannot read loses the terms, not the strategy.
+    brandTerms: z.unknown().optional(),
   }),
 });
 /** A Report from before the list joins its place notes with this separator in one line. */
@@ -274,12 +277,23 @@ export function publicSeoStrategy(
       },
     ),
     ...(placesNotes.length ? { placesNotes } : {}),
+    ...(() => {
+      const business = publicSeoBusiness(
+        parsed.data.strategy.business,
+        webAddress,
+      );
+      return business ? { business } : {};
+    })(),
     ...publicSeoMarkets(
       parsed.data.strategy,
       verifiedPages.get(START_PAGE),
       parsed.data.pages ?? [],
     ),
     ...publicSeoKeywordReach(raw as Record<string, unknown>, webAddress),
+    ...(() => {
+      const brandTerms = detectedSeoBrandTerms(parsed.data.strategy.brandTerms);
+      return brandTerms ? { brandTerms } : {};
+    })(),
   });
   return strategy.success
     ? { strategy: strategy.data }

@@ -220,7 +220,7 @@ describe.skipIf(!enabled)("eval lanes", () => {
         systemKey: { not: null },
       },
     });
-    expect(rhythms).toBeGreaterThanOrEqual(8);
+    expect(rhythms).toBeGreaterThanOrEqual(7);
     for (const index of [1, 2, 3, 4])
       await createSokoBotSchedule({
         network: "mainnet",

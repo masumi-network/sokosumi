@@ -625,7 +625,7 @@ const synthesisSchema = z.object({
   ),
 });
 
-/** The model cmo strategy turns use as strongModel (owner, 2026-11-24). */
+/** Strong model for once-a-month CMO industry research feeding strategy pillars. */
 const RESEARCH_MODEL = "openai/gpt-6.2-sol";
 const RESEARCH_PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
 const SEARCHES = 20;

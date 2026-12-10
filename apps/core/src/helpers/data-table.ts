@@ -36,6 +36,7 @@ import {
   tableColumnSchema,
   tableRowSchema,
 } from "@/schemas/data-table.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 
 export interface TableActor {
   workspaceId: string;
@@ -476,11 +477,20 @@ export async function mutateDataTable(
   input: z.infer<typeof tableMutationSchema> & {
     /** Columns to delete, with their values; named, so a column left out of `columns` by mistake is never lost. */
     removeColumnIds?: string[];
+    /** Puts the table on an open Project of its workspace; null takes it off. A person only, never a bot tool. */
+    projectId?: string | null;
   },
   complete?: TableOperationCompletion,
 ) {
-  const body = tableMutationSchema.parse(input);
+  const body = {
+    ...tableMutationSchema.parse(input),
+    ...(input.projectId !== undefined && { projectId: input.projectId }),
+  };
   const removed = new Set(input.removeColumnIds ?? []);
+  // Only a person picks a table's Project; the PATCH route checks the
+  // credential, this keeps any other caller to the same rule.
+  if (body.projectId !== undefined && actor.actorKind !== "user")
+    throw forbidden("Only a person can change a table's Project");
   if (await scopeForTask(actor, id, prisma))
     throw forbidden("Selected-row tasks cannot change table metadata");
   if (
@@ -569,6 +579,24 @@ export async function mutateDataTable(
         }
       }
       if (removed.size) await removeColumns(tx, table, [...removed]);
+      // CMO Projects are read-only (ADR 0066): a table moves neither onto
+      // nor off one. Checked in the write's transaction, on the table as
+      // loaded here, so a Cuso that starts meanwhile cannot be missed.
+      if (body.projectId !== undefined)
+        for (const projectId of [body.projectId, table.projectId])
+          if (projectId)
+            await requireNotCmoProject(projectId, actor.workspaceId, tx);
+      if (
+        body.projectId &&
+        !(await tx.project.findFirst({
+          where: {
+            id: body.projectId,
+            workspaceId: actor.workspaceId,
+            closedAt: null,
+          },
+        }))
+      )
+        throw notFound("Project not found");
       const updated = await tx.dataTable.update({
         where: { id },
         data: {
@@ -579,6 +607,7 @@ export async function mutateDataTable(
           ...(body.archived !== undefined && {
             archivedAt: body.archived ? new Date() : null,
           }),
+          ...(body.projectId !== undefined && { projectId: body.projectId }),
           version: { increment: 1 },
         },
         include: tableInclude,

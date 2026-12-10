@@ -80,6 +80,7 @@ import { ActivityList } from "./activity-list.client";
 import { AutomationChecks } from "./automation-checks";
 import { BotProfileAvatar } from "./bot-profile-avatar.client";
 import { DailyStats } from "./daily-stats";
+import { MeetingsCard } from "./meetings-card.client";
 import { ToolConnectors } from "./tool-connectors.client";
 import { UsageSummary } from "./usage-summary";
 
@@ -720,6 +721,16 @@ export function SokoBotConsole({
                     loadError("Connectors")
                   )}
                 </HolderSection>
+                {ownsBot && !isCuso ? (
+                  <HolderSection
+                    title={t("Meetings.title")}
+                    description={t("Meetings.description")}
+                  >
+                    <HolderPanel>
+                      <MeetingsCard initial={bot.meetingPrep} />
+                    </HolderPanel>
+                  </HolderSection>
+                ) : null}
                 <HolderSection
                   title={t("Schedules.title")}
                   description={t("Schedules.description")}

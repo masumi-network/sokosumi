@@ -225,6 +225,9 @@ async function runTool(
     case "find_agents":
     case "get_agent_input_schema":
     case "hire_agent":
+    case "list_x402_resources":
+    case "quote_x402_resource":
+    case "call_x402_resource":
     case "get_job_status":
     case "provide_job_input":
       return dispatchTasksTools(runtime, input, authorized);

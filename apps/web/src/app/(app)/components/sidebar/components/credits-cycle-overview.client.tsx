@@ -117,7 +117,7 @@ export function CreditsCycleOverview({
           >
             {tCredit("additionalCreditsLabel")}
           </p>
-          <p className="text-muted-foreground text-sm leading-tight tabular-nums">
+          <p className="text-sm leading-tight tabular-nums">
             {tCredit("additionalCreditsHero", {
               credits: formattedExtra,
             })}
