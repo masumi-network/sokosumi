@@ -49,6 +49,7 @@ describe("mergeTasksOnServerRefresh", () => {
       serverTasks,
       pendingMoveTaskIds: new Set(),
       keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([["task-3", "todo"]]),
     });
 
     expect(next.map((task) => task.id)).toEqual(["task-1", "task-2", "task-3"]);
@@ -72,6 +73,7 @@ describe("mergeTasksOnServerRefresh", () => {
       serverTasks,
       pendingMoveTaskIds: new Set(),
       keepLocalOnlyTasks: false,
+      loadedBoardColumnByTaskId: new Map(),
     });
 
     expect(next.map((task) => task.id)).toEqual(["task-1", "task-2"]);
@@ -92,6 +94,7 @@ describe("mergeTasksOnServerRefresh", () => {
       serverTasks,
       pendingMoveTaskIds: new Set(["task-1"]),
       keepLocalOnlyTasks: false,
+      loadedBoardColumnByTaskId: new Map(),
     });
 
     expect(next).toHaveLength(1);
@@ -116,6 +119,10 @@ describe("mergeTasksOnServerRefresh", () => {
       serverTasks,
       pendingMoveTaskIds: new Set(),
       keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([
+        ["done-archived-in-other-tab", "done"],
+        ["todo-loaded", "todo"],
+      ]),
       completeColumnIds: new Set(["done"]),
     });
 
@@ -138,12 +145,118 @@ describe("mergeTasksOnServerRefresh", () => {
       serverTasks,
       pendingMoveTaskIds: new Set(["dragged-from-page-2"]),
       keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map(),
       completeColumnIds: new Set(["todo"]),
     });
 
     expect(next.map((task) => task.id)).toEqual([
       "todo-1",
       "dragged-from-page-2",
+    ]);
+  });
+
+  it("drops a first-page row the refresh lacks from a column with nothing loaded past it", () => {
+    const prev = [
+      buildTask("ready-1"),
+      buildTask("started-by-agent"),
+      buildTask("loaded-page-2", { columnId: "done" }),
+    ];
+    const serverTasks = [buildTask("ready-1")];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([["loaded-page-2", "done"]]),
+      completeColumnIds: new Set(),
+    });
+
+    expect(next.map((task) => task.id)).toEqual(["ready-1", "loaded-page-2"]);
+  });
+
+  it("keeps a first-page row the refresh lacks where Load more already ran, so a shift leaves no gap", () => {
+    const prev = [
+      buildTask("ready-1"),
+      buildTask("shifted"),
+      buildTask("loaded-page-2"),
+    ];
+    const serverTasks = [buildTask("new-on-top"), buildTask("ready-1")];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([["loaded-page-2", "todo"]]),
+      completeColumnIds: new Set(),
+    });
+
+    expect(next.map((task) => task.id)).toEqual([
+      "new-on-top",
+      "ready-1",
+      "shifted",
+      "loaded-page-2",
+    ]);
+  });
+
+  it("keeps a first-page row the refresh lacks while its column loads more", () => {
+    const prev = [buildTask("ready-1"), buildTask("shifted")];
+    const serverTasks = [buildTask("new-on-top"), buildTask("ready-1")];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map(),
+      loadingColumnIds: new Set(["todo"]),
+      completeColumnIds: new Set(),
+    });
+
+    expect(next.map((task) => task.id)).toEqual([
+      "new-on-top",
+      "ready-1",
+      "shifted",
+    ]);
+  });
+
+  it("keeps a first-page row mid-drag when the refresh no longer returns it", () => {
+    const prev = [
+      buildTask("ready-1"),
+      buildTask("dragged", { columnId: "in-progress" }),
+    ];
+    const serverTasks = [buildTask("ready-1")];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(["dragged"]),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map(),
+    });
+
+    expect(next.map((task) => task.id)).toEqual(["ready-1", "dragged"]);
+  });
+
+  it("does not duplicate a load-more row the refreshed first page now returns", () => {
+    const prev = [buildTask("ready-1"), buildTask("loaded-page-2")];
+    const serverTasks = [
+      buildTask("loaded-page-2", { name: "Server" }),
+      buildTask("ready-1"),
+    ];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([["loaded-page-2", "todo"]]),
+    });
+
+    expect(next.map((task) => [task.id, task.name])).toEqual([
+      ["loaded-page-2", "Server"],
+      ["ready-1", "Task ready-1"],
     ]);
   });
 });

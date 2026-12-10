@@ -1,15 +1,23 @@
 import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { convertCentsToCredits } from "@sokosumi/utils";
+import {
+  CMO_PLAN_CREDITS,
+  cmoVolumeLevelForTier,
+  convertCentsToCredits,
+} from "@sokosumi/utils";
 
 import {
+  projectJobChargesSince,
   projectMediaCharges,
+  projectMediaUsageSince,
+  projectTaskChargesSince,
   turnChargesSince,
 } from "@/lib/credits/commercial-funding";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { evalWorkspaceIds } from "@/lib/evals/eval-guard";
 import { labTurnIdsWhere } from "@/lib/soko-bot/lab-turns";
+import { roundCredits } from "@/lib/soko-bot/task-charges";
 import {
   CUSO_BOT_WHERE,
   cmoBusinessNameFromUrl,
@@ -343,4 +351,102 @@ export async function cmoSpend(
       };
     })
     .sort((a, b) => b.totalUsd - a.totalUsd);
+}
+
+const CREDIT_USAGE_FALLBACK_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What one Cuso's Project spent in credits during the current period, by category. */
+export interface CmoCreditUsage {
+  since: Date;
+  period: "billing_period" | "last_30_days";
+  /** Monthly credits included in the active CMO plan, or null without one. */
+  allowanceCredits: number | null;
+  usedCredits: number;
+  writingCredits: number;
+  picturesCredits: number;
+  picturesCount: number;
+  shortVideosCredits: number;
+  shortVideosCount: number;
+  talkingVideosCredits: number;
+  talkingVideosCount: number;
+  seoCredits: number;
+  seoCount: number;
+  otherCredits: number;
+}
+
+/**
+ * Owner-facing credit usage summary for one Cuso's Project: how many credits
+ * were charged in the current billing period (or last 30 days) and where they
+ * went across Cuso's turns, pictures, short videos, talking videos, SEO audits,
+ * and other helper work.
+ */
+export async function readCmoCreditUsage(input: {
+  projectId: string;
+  sokoBotId: string;
+  tier: string | null;
+  periodStart: Date | null;
+  now: Date;
+  scope?: MainnetScope;
+}): Promise<CmoCreditUsage> {
+  const scope = input.scope ?? createNetworkScope("mainnet");
+  const hasBillingPeriod =
+    input.periodStart !== null && input.periodStart <= input.now;
+  const since = hasBillingPeriod
+    ? input.periodStart!
+    : new Date(input.now.getTime() - CREDIT_USAGE_FALLBACK_DAYS * DAY_MS);
+  const period: CmoCreditUsage["period"] = hasBillingPeriod
+    ? "billing_period"
+    : "last_30_days";
+  const allowanceCredits = input.tier
+    ? CMO_PLAN_CREDITS[cmoVolumeLevelForTier(input.tier)]
+    : null;
+
+  const lab = await labTurnIdsWhere(
+    Prisma.sql`t."sokoBotId" = ${input.sokoBotId}::uuid
+      AND t."createdAt" >= ${since}::timestamp - interval '1 day'`,
+  );
+
+  const [turns, media, tasks, jobs] = await Promise.all([
+    turnChargesSince(scope, [input.sokoBotId], lab, since),
+    projectMediaUsageSince(scope, input.projectId, since),
+    projectTaskChargesSince(scope, input.projectId, since),
+    projectJobChargesSince(scope, input.projectId, since),
+  ]);
+
+  const writingCents = BigInt(turns[0]?.cents ?? 0n);
+  const mediaRow = media[0];
+  const picturesCents = BigInt(mediaRow?.picturesCents ?? 0n);
+  const shortVideosCents = BigInt(mediaRow?.shortVideosCents ?? 0n);
+  const talkingVideosCents = BigInt(mediaRow?.talkingVideosCents ?? 0n);
+  const taskRow = tasks[0];
+  const seoCents = BigInt(taskRow?.seoCents ?? 0n);
+  const otherCents =
+    BigInt(taskRow?.otherCents ?? 0n) + BigInt(jobs[0]?.cents ?? 0n);
+  const totalCents =
+    writingCents +
+    picturesCents +
+    shortVideosCents +
+    talkingVideosCents +
+    seoCents +
+    otherCents;
+
+  return {
+    since,
+    period,
+    allowanceCredits,
+    usedCredits: roundCredits(convertCentsToCredits(totalCents)),
+    writingCredits: roundCredits(convertCentsToCredits(writingCents)),
+    picturesCredits: roundCredits(convertCentsToCredits(picturesCents)),
+    picturesCount: number(mediaRow?.picturesCount),
+    shortVideosCredits: roundCredits(convertCentsToCredits(shortVideosCents)),
+    shortVideosCount: number(mediaRow?.shortVideosCount),
+    talkingVideosCredits: roundCredits(
+      convertCentsToCredits(talkingVideosCents),
+    ),
+    talkingVideosCount: number(mediaRow?.talkingVideosCount),
+    seoCredits: roundCredits(convertCentsToCredits(seoCents)),
+    seoCount: number(taskRow?.seoCount),
+    otherCredits: roundCredits(convertCentsToCredits(otherCents)),
+  };
 }

@@ -2543,14 +2543,6 @@ export function paidAdApprovalReason(
   return null;
 }
 
-/** True when a mid-month patch adds or raises paid ad spend, channels, campaigns, or entries. */
-export function hasNewOrIncreasedPaidAds(
-  basePlan: MarketingStrategyPlan,
-  nextPlan: MarketingStrategyPlan,
-): boolean {
-  return paidAdApprovalReason(basePlan, nextPlan) !== null;
-}
-
 const MAX_STRATEGY_CHANGE_FIELD_COUNT = 8;
 const MAX_STRATEGY_CHANGE_VALUE_CHARS = 240;
 
@@ -3981,7 +3973,7 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and, when present, previousOwnerMessage and previousAssistantReply. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (especially in previousOwnerMessage, for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (an owner of the organization) asked:' or '<Name> (a member of the team) asked:') and, when present, previousOwnerMessage and previousAssistantReply. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (especially in previousOwnerMessage, for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
 };
 

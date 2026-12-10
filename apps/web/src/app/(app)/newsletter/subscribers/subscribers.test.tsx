@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEnvPublicConfig } from "@/config/env.public";
 import de from "@/messages/de.json";
@@ -316,6 +317,63 @@ describe("newsletter subscribers", () => {
         getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
       );
     });
+    expect(mocks.url).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending debounced search on project change, external status change, and Activity hide", async () => {
+    vi.useFakeTimers();
+    const tree = (
+      projectId: string,
+      searchParams: string,
+      mode: "visible" | "hidden" = "visible",
+    ) => (
+      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+        <NuqsTestingAdapter
+          searchParams={searchParams}
+          onUrlUpdate={mocks.url}
+          hasMemory
+        >
+          <Activity mode={mode}>
+            <Subscribers
+              projectId={projectId}
+              newsletterName="Weekly"
+              contactListId="list1"
+              data={DATA}
+              pagination={PAGINATION}
+            />
+          </Activity>
+        </NuqsTestingAdapter>
+      </NextIntlClientProvider>
+    );
+    const advanceDebounce = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(
+          getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
+        );
+      });
+
+    const { rerender } = render(tree("p1", "?status=ACTIVE"));
+    const searchbox = screen.getByRole("searchbox");
+    fireEvent.change(searchbox, { target: { value: "old project" } });
+    expect(searchbox).toHaveValue("old project");
+
+    rerender(tree("p2", "?status=ACTIVE"));
+    expect(searchbox).toHaveValue("");
+    await advanceDebounce();
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    fireEvent.change(searchbox, { target: { value: "old status" } });
+    expect(searchbox).toHaveValue("old status");
+    rerender(tree("p2", "?status=PENDING"));
+    expect(searchbox).toHaveValue("");
+    await advanceDebounce();
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    fireEvent.change(searchbox, { target: { value: "while visible" } });
+    rerender(tree("p2", "?status=PENDING", "hidden"));
+    await advanceDebounce();
+    rerender(tree("p2", "?status=PENDING", "visible"));
+    await advanceDebounce();
     expect(mocks.url).not.toHaveBeenCalled();
   });
 

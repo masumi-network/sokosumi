@@ -18,6 +18,10 @@ import {
   extractTrendPattern,
 } from "@/lib/trends/extractor";
 import {
+  GLOBAL_TREND_GTM_MODEL,
+  GLOBAL_TREND_NICHE_KEY,
+} from "@/lib/trends/global-seeds";
+import {
   BASELINE_WINDOW_DAYS,
   computeAccountBaseline,
   scoreTrendPost,
@@ -606,9 +610,23 @@ async function pollSingleAccount(
     const activeWatchers = await prisma.projectTrendSource.count({
       where: { trendAccountId: account.id, removedAt: null },
     });
+    const isGlobalSeed =
+      activeWatchers === 0
+        ? Boolean(
+            await prisma.trendAccountNiche.findFirst({
+              where: {
+                trendAccountId: account.id,
+                gtmModel: GLOBAL_TREND_GTM_MODEL,
+                nicheKey: GLOBAL_TREND_NICHE_KEY,
+                isCuratedSeed: true,
+              },
+              select: { id: true },
+            }),
+          )
+        : false;
     const nextPollAt = new Date(
       nowMs +
-        (activeWatchers > 0
+        (activeWatchers > 0 || isGlobalSeed
           ? WATCHED_POLL_INTERVAL_MS
           : UNREFERENCED_POLL_INTERVAL_MS),
     );

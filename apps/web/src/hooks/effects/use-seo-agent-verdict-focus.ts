@@ -14,5 +14,5 @@ export function useSeoAgentVerdictFocus(
   useEffect(() => {
     if (checkSeen && !checkRunning && document.activeElement === document.body)
       verdict.current?.focus();
-  }, [checkSeen, checkRunning]);
+  }, [checkSeen, checkRunning, verdict]);
 }

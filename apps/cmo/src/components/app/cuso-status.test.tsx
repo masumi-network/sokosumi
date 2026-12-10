@@ -152,6 +152,18 @@ it("points at the owner whenever something needs them, on every page", () => {
   }
 });
 
+it("on Today, turns his pill into a button that shows what needs the owner", () => {
+  const home = renderToStaticMarkup(
+    <CusoStatus
+      overview={cmoOverview()}
+      view="today"
+      now={NOW}
+      onOpen={() => {}}
+    />,
+  );
+  expect(home).toMatch(/<button type="button" class="cuso-says"[^>]*Show it/);
+});
+
 it("speaks about the page while nothing needs the owner", () => {
   expect(cusoBubble(calm, "chat", NOW).line).toBe("I'm listening");
   expect(cusoBubble(calm, "strategy", NOW).line).toBe("This is how we win");

@@ -7,7 +7,7 @@ import type {
 } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
-import { useNewsletterData } from "../../hooks/effects/use-newsletter-data";
+import { useLoaded } from "../../hooks/effects/use-loaded";
 import {
   formatNewsletterRate,
   type NewsletterActions,
@@ -60,9 +60,12 @@ export function NewsletterPage({
   actions,
   onListSizeChange,
 }: NewsletterPageProps) {
-  const { data, setData, failed, reload } = useNewsletterData(
-    actions.loadNewsletter,
-  );
+  const {
+    value: data,
+    setValue: setData,
+    failed,
+    reload,
+  } = useLoaded(actions.loadNewsletter);
 
   if (failed && !data) {
     return (

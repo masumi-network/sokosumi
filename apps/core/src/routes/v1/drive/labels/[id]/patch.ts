@@ -104,11 +104,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       await prisma.$transaction(async (tx) => {
         if (label.kind === "TAG") {
-          // Task edits lock their workspace FOR UPDATE before reading the applied
-          // tag IDs. Wait here before moving assignments or dismissal decisions.
+          // Task edits lock their workspace FOR NO KEY UPDATE before reading the
+          // applied tag IDs. Wait here before moving assignments or dismissal
+          // decisions: FOR SHARE, because KEY SHARE does not wait for that lock.
           await tx.$queryRaw`
             SELECT id FROM ${sharedTable("workspace")}
-            WHERE id = ${context.workspaceId}::uuid FOR KEY SHARE
+            WHERE id = ${context.workspaceId}::uuid FOR SHARE
           `;
         }
         // Task assignments hold shared locks on these rows. Take both locks

@@ -12,6 +12,7 @@ import {
 } from "vitest";
 
 import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createSeoWorkspaceRouter } from "@/routes/v1/projects/[id]/seo";
 import type { SeoActor } from "@/schemas/project-seo.schema";
@@ -77,6 +78,7 @@ vi.mock(
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
+const mainnet = () => createNetworkScope("mainnet").networkDb;
 const firstUserId = randomUUID(),
   secondUserId = randomUUID(),
   foreignUserId = randomUUID();
@@ -305,10 +307,10 @@ describe.skipIf(!enabled)(
         { userId: foreignUserId, organizationId: null },
       ]) {
         const amount = convertCreditsToCents(FIXTURE_CREDITS);
-        const topUp = await prisma.transaction.create({
+        const topUp = await mainnet().transaction.create({
           data: { ...payer, amount },
         });
-        await prisma.creditBucket.create({
+        await mainnet().creditBucket.create({
           data: {
             amount,
             ...(payer.organizationId
@@ -330,7 +332,7 @@ describe.skipIf(!enabled)(
     });
     afterEach(() => vi.unstubAllGlobals());
     afterAll(async () => {
-      await prisma.transaction.deleteMany({
+      await mainnet().transaction.deleteMany({
         where: {
           OR: [
             { organizationId },

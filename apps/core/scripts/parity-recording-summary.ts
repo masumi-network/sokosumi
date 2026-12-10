@@ -61,9 +61,9 @@ function cases(file: string, value: Row) {
       const row = value.results[index];
       add(name, {
         ...row,
-        outside: row.outside.map(expand),
-        transactions: row.transactions.map((tx: [number, ...unknown[]][]) =>
-          tx.map(expand),
+        outside: (row.outside ?? []).map(expand),
+        transactions: (row.transactions ?? []).map(
+          (tx: [number, ...unknown[]][]) => tx.map(expand),
         ),
       });
     }

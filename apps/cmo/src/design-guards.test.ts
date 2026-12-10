@@ -468,12 +468,12 @@ function shadowedPickers(css: string): string[] {
     );
 }
 
-/** An action button sunk into its shadow on the press tint. */
+/** An action button sunk into its shadow on the opaque press tint. */
 function pressedIn(body: string): boolean {
   return (
     /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/.test(body) &&
     /box-shadow:\s*none/.test(body) &&
-    /background:\s*var\(--border\)/.test(body)
+    /background:\s*var\(--press\)/.test(body)
   );
 }
 
@@ -524,9 +524,7 @@ describe("buttons act, pickers pick", () => {
       /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(rule(".button:active:not(:disabled)")).toMatch(/box-shadow:\s*none/);
-    expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
-      /opacity:\s*0\.35/,
-    );
+    expect(rule(".button:disabled")).toMatch(/opacity:\s*0\.35/);
     expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
       /box-shadow:\s*none/,
     );
@@ -551,7 +549,7 @@ describe("buttons act, pickers pick", () => {
       /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(answered).toMatch(/box-shadow:\s*none/);
-    expect(answered).toMatch(/background:\s*var\(--border\)/);
+    expect(answered).toMatch(/background:\s*var\(--press\)/);
   });
 
   it("keeps the step bar calm: no step casts a shadow or draws a line of its own but the current one", () => {
@@ -611,12 +609,12 @@ describe("buttons act, pickers pick", () => {
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset), var(--offset)); box-shadow: none; background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset), var(--offset)); box-shadow: none; background: var(--press); }',
       ),
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--press); }',
       ),
     ).toEqual(['.button[aria-pressed="true"]:not(.button-ghost)']);
     expect(
@@ -817,9 +815,10 @@ describe("Cuso on every page", () => {
     expect(css).not.toMatch(/\.cuso-(poses|rig|figure)[^{]*\{[^}]*animation/);
   });
 
-  it("steps back while a sheet or dialog is open", () => {
-    expect(css).toMatch(
-      /\.app:has\(\.sheet-scrim, \[role="dialog"\]\) \.cuso-figure \{[^}]*opacity: 0/,
+  it("stays on his stage while a sheet or dialog is open", () => {
+    // The sheet opens on the far side; hiding him only read as a glitch.
+    expect(css).not.toMatch(
+      /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
   });
 });
@@ -943,5 +942,29 @@ describe("Banner contrast", () => {
     expect(stripOverrides).toContain(".legal-notice a");
     expect(stripOverrides).toContain(".button-ghost");
     expect(stripOverrides).toContain(".button-ghost:hover");
+  });
+
+  it("keeps --press opaque and gives .needs buttons a dark focus ring in both themes", () => {
+    const pressToken = /^\s*--press:\s*([^;]+);/m.exec(css)?.[1]?.trim() ?? "";
+    expect(pressToken).not.toBe("");
+    // Semi-transparent press fills let yellow (.needs) and strip (.banner) surfaces bleed through.
+    expect(pressToken).not.toMatch(/\/|rgba|hsla/);
+
+    const needsFocus = rulesOf(css)
+      .filter((r) => r.selector === ".needs :is(.button, a):focus-visible")
+      .map((r) => r.body)
+      .join("\n");
+    expect(needsFocus).toMatch(
+      /outline:\s*2px solid var\(--primary-foreground\)/,
+    );
+
+    const buttonHover = rulesOf(css).some(
+      (r) => r.selector === ".button:hover:not(:disabled)",
+    );
+    const ghostHover = rulesOf(css).some(
+      (r) => r.selector === ".button-ghost:hover:not(:disabled)",
+    );
+    expect(buttonHover).toBe(true);
+    expect(ghostHover).toBe(true);
   });
 });

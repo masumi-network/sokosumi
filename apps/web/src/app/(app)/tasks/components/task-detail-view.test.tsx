@@ -541,4 +541,75 @@ describe("TaskDetailView (assignee picker reads)", () => {
       connectionMock.mockResolvedValue(undefined);
     }
   });
+
+  it("shows the pending SEO report notice when a completed SEO task has no output report yet, even with user uploads", async () => {
+    const task = createTask([], {
+      status: "COMPLETED",
+      seoAudit: { projectId: "proj_1", resultAvailable: false },
+      files: [{ id: "file_1", origin: "USER_UPLOAD" }],
+    });
+
+    expect(await renderErrors(<TaskDetailView task={task} />)).toEqual([]);
+
+    const activityProps = taskActivitySectionMock.mock.calls.at(-1)?.[0] as {
+      pendingResultNotice?: string;
+    };
+    expect(activityProps.pendingResultNotice).toBe("attachingSeoReport");
+  });
+
+  it.each([
+    [
+      "an output file is attached",
+      {
+        status: "COMPLETED",
+        seoAudit: { projectId: "proj_1", resultAvailable: false },
+        files: [{ id: "file_out", origin: "TASK_OUTPUT" }],
+      },
+      [],
+    ],
+    [
+      "a report comment is attached",
+      {
+        status: "COMPLETED",
+        seoAudit: { projectId: "proj_1", resultAvailable: false },
+      },
+      [event("ev_report", "# SEO site Report: example.com", 5)],
+    ],
+    [
+      "the structured SEO result is already available",
+      {
+        status: "COMPLETED",
+        seoAudit: { projectId: "proj_1", resultAvailable: true },
+      },
+      [],
+    ],
+    [
+      "the SEO task is still running",
+      {
+        status: "RUNNING",
+        seoAudit: { projectId: "proj_1", resultAvailable: false },
+      },
+      [],
+    ],
+    [
+      "the task is not an SEO audit",
+      {
+        status: "COMPLETED",
+        seoAudit: null,
+      },
+      [],
+    ],
+  ])(
+    "omits the pending SEO report notice when %s",
+    async (_label, overrides, events) => {
+      const task = createTask(events, overrides);
+
+      expect(await renderErrors(<TaskDetailView task={task} />)).toEqual([]);
+
+      const activityProps = taskActivitySectionMock.mock.calls.at(-1)?.[0] as {
+        pendingResultNotice?: string;
+      };
+      expect(activityProps.pendingResultNotice).toBeUndefined();
+    },
+  );
 });

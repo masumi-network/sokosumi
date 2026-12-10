@@ -16,6 +16,7 @@ import { authClient } from "@/lib/auth/auth.client";
 import { useSeatManagementContext } from "./seat-management-context";
 import type { OrganizationMember } from "./types";
 
+// biome-ignore lint/style/noEnum: Existing enum; repo-conventions.test.mjs keeps the count from growing.
 export enum MemberAction {
   CHANGE_TO_OWNER = "CHANGE_TO_OWNER",
   CHANGE_TO_ADMIN = "CHANGE_TO_ADMIN",

@@ -28,8 +28,3 @@ export function createDocumentState(
     ],
   });
 }
-
-/** What the file would contain if saved straight after opening. */
-export function roundTrip(text: string): string {
-  return createDocumentState(text).sliceDoc();
-}

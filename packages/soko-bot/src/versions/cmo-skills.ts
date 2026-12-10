@@ -59,6 +59,7 @@ import {
   CMO_ASKS_BEFORE_CHANGE,
   CMO_COMPACT_PRODUCTION,
 } from "./cmo-v26-skills.js";
+import { CMO_DAILY_WATCH_V32 } from "./cmo-v32-skills.js";
 import { CMO_VIDEO_SHAPES } from "./cmo-video-shapes-skill.js";
 import type { SokoBotSkill } from "./skills.js";
 
@@ -827,4 +828,5 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_ASKS_BEFORE_CHANGE,
   CMO_TREND_WATCHLIST_SKILL_DEFINITION,
   CMO_META_ADS_SKILL_DEFINITION,
+  CMO_DAILY_WATCH_V32,
 ];

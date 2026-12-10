@@ -93,3 +93,17 @@ export function BusinessMark({
     </span>
   );
 }
+
+/** "cal.com" → "cal": the handle a network shows under the name. */
+export function handleOf(overview: CmoOverview, channel: string): string {
+  const account = overview.channels.find(
+    (item) => item.provider.toLowerCase() === channel,
+  );
+  if (account?.handle) return account.handle.replace(/^@/, "");
+  try {
+    const host = new URL(overview.websiteUrl).hostname.replace(/^www\./, "");
+    return host.split(".")[0] ?? host;
+  } catch {
+    return overview.businessName.toLowerCase().replace(/\W+/g, "");
+  }
+}

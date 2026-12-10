@@ -157,6 +157,7 @@ header {
 }
 .nav-login[aria-current="page"] { border-color: var(--line-color); background: var(--tray); }
 .nav-login:hover { border-color: var(--line-color); background: var(--hover); }
+.nav-login:active { background: var(--press); }
 .nav-login:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 @media (max-width: 520px) {
   .nav { gap: 10px; }
@@ -165,7 +166,10 @@ header {
   .nav-login { padding: 0 10px; font-size: 13px; }
 }
 
-/* Action buttons (official Iris hard offset shadow) */
+/* Action buttons (official Iris hard offset shadow).
+ * Variants override --btn-bg / --btn-fg / --btn-border / --btn-shadow (and optional
+ * --btn-hover-bg / --btn-active-bg); omitting hover/active falls back to --btn-bg
+ * so a variant can never inherit the default card hover/press fill over inverted text. */
 .cmo-btn {
   display: inline-flex;
   align-items: center;
@@ -173,21 +177,28 @@ header {
   gap: 8px;
   min-height: 48px;
   padding: 0 22px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--btn-border, var(--border));
   border-radius: 6px;
-  background: var(--card);
-  color: var(--fg);
+  background: var(--btn-bg, var(--card));
+  color: var(--btn-fg, var(--fg));
   font: 700 14px/1 var(--font-ui);
   white-space: nowrap;
-  box-shadow: 3px 3px 0 var(--iris);
+  box-shadow: var(--btn-shadow, 3px 3px 0 var(--iris));
   background-clip: padding-box;
   cursor: pointer;
   transition: transform .08s ease, box-shadow .08s ease, background .08s ease;
 }
-.cmo-btn:hover { background: var(--hover); }
-.cmo-btn:active { transform: translate(3px, 3px); box-shadow: none; background: var(--press); }
+.cmo-btn:hover:not(:disabled) { background: var(--btn-hover-bg, var(--btn-bg, var(--hover))); }
+.cmo-btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: none; background: var(--btn-active-bg, var(--btn-bg, var(--press))); }
 .cmo-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
-.cmo-btn:disabled { opacity: .45; cursor: default; transform: none; box-shadow: none; }
+.cmo-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+.cmo-btn--quiet {
+  --btn-shadow: none;
+}
+.cmo-btn--quiet:active:not(:disabled) {
+  transform: translateY(1px);
+}
 
 .cmo-input {
   height: 48px;
@@ -267,7 +278,7 @@ header {
   transform-origin: 50% 88%;
 }
 .painter:focus-visible {
-  outline: 2px solid var(--iris);
+  outline: 2px solid var(--fg);
   outline-offset: 4px;
   border-radius: 12px;
 }
@@ -601,13 +612,25 @@ header {
   cursor: pointer;
   transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease;
 }
-.logo-pill:hover,
-.logo-pill:focus-visible,
+.logo-pill:hover:not(:disabled),
 .logo-pill.is-active {
   transform: translateY(-2px);
   border-color: var(--border);
   box-shadow: 3px 3px 0 var(--iris);
-  outline: none;
+}
+.logo-pill:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  background: var(--press);
+}
+.logo-pill:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+.logo-pill:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 .logo-pill svg, .matrix-logo-box svg, .cal-post-top svg { flex-shrink: 0; }
 
@@ -826,11 +849,19 @@ header {
   text-align: left;
   transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease;
 }
-.agent-tile:hover { border-color: var(--border); background: var(--hover); }
+.agent-tile:hover:not(:disabled) { border-color: var(--border); background: var(--hover); }
+.agent-tile:active:not(:disabled) { transform: translate(1px, 1px); background: var(--press); }
+.agent-tile:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
 .agent-tile.is-active {
   border-color: var(--border);
   box-shadow: 3px 3px 0 var(--iris);
   transform: translateY(-1px);
+}
+.agent-tile:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 .agent-tile__left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .agent-tile__ping {
@@ -1036,7 +1067,10 @@ header {
   cursor: pointer;
   white-space: nowrap;
 }
-.theme-toggle:hover { border-color: var(--border); background: var(--hover); }
+.theme-toggle:hover:not(:disabled) { border-color: var(--border); background: var(--hover); }
+.theme-toggle:active:not(:disabled) { transform: translate(1px, 1px); background: var(--press); }
+.theme-toggle:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.theme-toggle:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Mobile & Tablet Responsive (verified 320 / 375 / 414 / 768) */
 @media (max-width: 1160px) {

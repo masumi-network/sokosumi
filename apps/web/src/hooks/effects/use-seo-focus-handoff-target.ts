@@ -12,11 +12,12 @@ export function useSeoFocusHandoffTarget(
   key: unknown,
   hidden: boolean,
 ): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: DOM focus cannot run in render, cause changes can arrive asynchronously and remove the focused control at commit, and keying the role="status" node would remount the live region and break screen reader announcements; key intentionally re-runs focus handoff when the cause changes while visible
   useEffect(() => {
     if (!handoff.current || hidden) return;
     handoff.current = false;
     // The page stays where the reader scrolled it.
     if (document.activeElement === document.body)
       target.current?.focus({ preventScroll: true });
-  }, [key, hidden]);
+  }, [key, hidden, handoff, target]);
 }

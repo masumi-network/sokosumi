@@ -263,6 +263,10 @@ app.post("/generations", async (c) => {
       userId: context.userId,
       sessionId: input.sessionId,
       prompt,
+      studioQaBrief:
+        typeof raw.qaBrief === "string" && raw.qaBrief.trim()
+          ? raw.qaBrief.slice(0, 8000)
+          : input.prompt,
       ...(product ? { product } : {}),
       modelId: input.modelId,
       route: input.route,

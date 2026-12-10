@@ -1,32 +1,15 @@
-import { cn } from "@/lib/utils";
+const EDGE_CHARS = 6;
 
-interface MiddleTruncateProps {
-  text: string;
-  className?: string;
-  ellipsis?: string;
-  startChars?: number;
-  endChars?: number;
-}
-
-export function MiddleTruncate({
-  text,
-  className,
-  ellipsis = "...",
-  startChars = 6,
-  endChars = 6,
-}: MiddleTruncateProps) {
-  if (text.length <= startChars + endChars) {
-    return <span className={className}>{text}</span>;
+export function MiddleTruncate({ text }: { text: string }) {
+  if (text.length <= EDGE_CHARS * 2) {
+    return <span>{text}</span>;
   }
 
-  const start = text.slice(0, startChars);
-  const end = text.slice(-endChars);
-
   return (
-    <span className={cn("inline-flex", className)} title={text}>
-      <span>{start}</span>
-      <span>{ellipsis}</span>
-      <span>{end}</span>
+    <span className="inline-flex" title={text}>
+      <span>{text.slice(0, EDGE_CHARS)}</span>
+      <span>...</span>
+      <span>{text.slice(-EDGE_CHARS)}</span>
     </span>
   );
 }

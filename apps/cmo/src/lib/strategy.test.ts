@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 
-import { monthPostCount, postsGoingOut } from "./strategy";
+import {
+  describeStageMeasure,
+  isUnmeasuredText,
+  monthPostCount,
+  postsGoingOut,
+} from "./strategy";
 
 const entry = (id: string, extra: Record<string, unknown> = {}) =>
   ({
@@ -54,4 +59,79 @@ it("counts a shared short video once on each network, and newsletter issues, lik
   const made = new Set(["x1", "t1", "n1"]);
   expect(postsGoingOut(calendar, made)).toBe(5);
   expect(postsGoingOut(calendar, made)).toBe(monthPostCount(calendar));
+});
+
+it("explains what to connect when a stage measure is unknown, and keeps measured values", () => {
+  expect(isUnmeasuredText("No site analytics supplied.")).toBe(true);
+  expect(
+    isUnmeasuredText("X follower estimate does not measure post views."),
+  ).toBe(true);
+  expect(isUnmeasuredText("1,200 visits/mo")).toBe(false);
+
+  expect(
+    describeStageMeasure(
+      {
+        stage: "awareness",
+        metric: "People who saw posts",
+        channels: ["x", "linkedin", "youtube"],
+        measure: {
+          basis: "unknown",
+          source: "X follower estimate does not measure post views.",
+        },
+      },
+      { approved: false },
+    ),
+  ).toEqual({
+    value: "Connect your social accounts on Launch",
+    needsConnection: true,
+  });
+
+  expect(
+    describeStageMeasure(
+      {
+        stage: "interest",
+        metric: "Google search clicks",
+        channels: ["seo"],
+        measure: { basis: "unknown", source: "No site analytics supplied." },
+      },
+      { approved: false },
+    ),
+  ).toEqual({
+    value: "Connect Google Search Console on Launch",
+    needsConnection: true,
+  });
+
+  expect(
+    describeStageMeasure(
+      {
+        stage: "action",
+        metric: "Completed orders",
+        channels: ["instagram"],
+        measure: { basis: "unknown", source: "No connected account data." },
+      },
+      { hasShopify: true, approved: true },
+    ),
+  ).toEqual({
+    value: "Connect Shopify on Results",
+    needsConnection: true,
+  });
+
+  expect(
+    describeStageMeasure(
+      {
+        stage: "action",
+        metric: "New Studio accounts",
+        channels: ["x"],
+        measure: {
+          basis: "measured",
+          value: "42/mo",
+          source: "Google Analytics",
+        },
+      },
+      { approved: true },
+    ),
+  ).toEqual({
+    value: "42/mo, from Google Analytics",
+    needsConnection: false,
+  });
 });

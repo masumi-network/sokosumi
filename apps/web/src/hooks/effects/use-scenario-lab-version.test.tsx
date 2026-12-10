@@ -1,7 +1,6 @@
 import type { SokoBotVersion } from "@sokosumi/core-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
-import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useScenarioLabVersion } from "@/hooks/effects/use-scenario-lab-version";
 
@@ -48,15 +47,12 @@ describe("useScenarioLabVersion", () => {
     setVersionMock.mockResolvedValue({ ok: true, value: {} });
 
     const { result } = renderHook(
-      () => {
-        const activeVersionRef = useRef<string | null>("v11");
-        return useScenarioLabVersion({
+      () =>
+        useScenarioLabVersion({
           versionId: "v11",
           versions: VERSIONS,
-          activeVersionRef,
           onTurnFinished,
-        });
-      },
+        }),
       {
         wrapper: withNuqsTestingAdapter({
           searchParams: "?version=v12-operator",
@@ -79,14 +75,11 @@ describe("useScenarioLabVersion", () => {
     setVersionMock.mockRejectedValue(new Error("RSC failure"));
 
     const { result } = renderHook(
-      () => {
-        const activeVersionRef = useRef<string | null>("v11");
-        return useScenarioLabVersion({
+      () =>
+        useScenarioLabVersion({
           versionId: "v11",
           versions: VERSIONS,
-          activeVersionRef,
-        });
-      },
+        }),
       {
         wrapper: withNuqsTestingAdapter({
           searchParams: "?version=v12-operator",
@@ -109,21 +102,18 @@ describe("useScenarioLabVersion", () => {
     expect(setVersionMock).toHaveBeenCalledTimes(1);
   });
 
-  it("updates activeVersion and URL when chooseVersion succeeds", async () => {
+  it("updates activeVersion and URL when chooseVersion succeeds without re-switching Core", async () => {
     const onUrlUpdate = vi.fn();
     const onTurnFinished = vi.fn();
     setVersionMock.mockResolvedValue({ ok: true, value: {} });
 
     const { result } = renderHook(
-      () => {
-        const activeVersionRef = useRef<string | null>("v11");
-        return useScenarioLabVersion({
+      () =>
+        useScenarioLabVersion({
           versionId: "v11",
           versions: VERSIONS,
-          activeVersionRef,
           onTurnFinished,
-        });
-      },
+        }),
       {
         wrapper: withNuqsTestingAdapter({
           hasMemory: true,
@@ -138,6 +128,7 @@ describe("useScenarioLabVersion", () => {
 
     expect(result.current.activeVersion).toBe("v12-operator");
     expect(result.current.switching).toBe(false);
+    expect(setVersionMock).toHaveBeenCalledTimes(1);
     expect(onTurnFinished).toHaveBeenCalledTimes(1);
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("version")).toBe(
       "v12-operator",
@@ -151,15 +142,12 @@ describe("useScenarioLabVersion", () => {
     setVersionMock.mockReturnValue(pending.promise);
 
     const { result } = renderHook(
-      () => {
-        const activeVersionRef = useRef<string | null>("v11");
-        return useScenarioLabVersion({
+      () =>
+        useScenarioLabVersion({
           versionId: "v11",
           versions: VERSIONS,
-          activeVersionRef,
           onTurnFinished,
-        });
-      },
+        }),
       {
         wrapper: withNuqsTestingAdapter({
           hasMemory: true,

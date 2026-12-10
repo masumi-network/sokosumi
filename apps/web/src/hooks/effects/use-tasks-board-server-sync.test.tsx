@@ -50,6 +50,8 @@ function setup(initial: {
   defaultViewMode?: TasksViewMode;
   archivedTaskIds?: ReadonlySet<string>;
   pendingMoves?: Map<string, PendingMove>;
+  columnNextCursors?: Record<KanbanColumnId, string | null>;
+  columnHiddenCounts?: Record<KanbanColumnId, number>;
 }) {
   const callbacks = {
     resetBoard: vi.fn(),
@@ -63,26 +65,33 @@ function setup(initial: {
     itemsRef: { current: [] as TaskWithCoworker[] },
     listCursorRef: { current: "stale" as string | null },
     isLoadingListMoreRef: { current: true },
+    loadingColumnIdsRef: { current: new Set<KanbanColumnId>() },
   };
-  const build = (props: {
+  const archivedTaskIds = initial.archivedTaskIds ?? new Set<string>();
+  const build = ({
+    initialListNextCursor = "cursor-1",
+    ...props
+  }: {
     tasks: TaskWithCoworker[];
     defaultViewMode: TasksViewMode | undefined;
+    initialListNextCursor?: string | null;
   }) => ({
     ...props,
     columns: COLUMNS,
     initialFilters: NO_FILTERS,
-    initialColumnNextCursorById: NO_MORE_PAGES,
-    initialColumnHiddenCountById: NO_HIDDEN,
-    initialListNextCursor: "cursor-1",
-    archivedTaskIds: initial.archivedTaskIds ?? new Set<string>(),
+    initialColumnNextCursorById: initial.columnNextCursors ?? NO_MORE_PAGES,
+    initialColumnHiddenCountById: initial.columnHiddenCounts ?? NO_HIDDEN,
+    initialListNextCursor,
+    archivedTaskIds,
     ...refs,
     ...callbacks,
   });
+  const initialProps: Parameters<typeof build>[0] = {
+    tasks: initial.tasks,
+    defaultViewMode: initial.defaultViewMode,
+  };
   const hook = renderHook((props) => useTasksBoardServerSync(build(props)), {
-    initialProps: {
-      tasks: initial.tasks,
-      defaultViewMode: initial.defaultViewMode,
-    },
+    initialProps,
   });
   const lastMerge = (prev: TasksBoardDataState) => {
     const updater = callbacks.mergeBoard.mock.calls.at(-1)?.[0] as (
@@ -166,19 +175,120 @@ describe("useTasksBoardServerSync", () => {
     ]);
   });
 
-  it("list view drops load-more rows and clears loading flags", () => {
-    const server = [task("a")];
-    const { lastMerge, callbacks, refs } = setup({
+  it("keeps a pending loaded task and its source-column cursor through a refresh", () => {
+    const first = [task("first-page")];
+    const moved = {
+      ...task("loaded-task"),
+      columnId: "done",
+    } satisfies TaskWithCoworker;
+    const fresh = [task("first-page", "Updated")];
+    const { rerender, callbacks, refs, lastMerge } = setup({
+      tasks: first,
+      defaultViewMode: "board",
+      columnNextCursors: { ...NO_MORE_PAGES, todo: "fresh-first-page" },
+      columnHiddenCounts: { ...NO_HIDDEN, todo: 2 },
+    });
+    const previous: TasksBoardDataState = {
+      ...boardOf(first),
+      items: [...first, moved],
+      columnCursorById: { ...NO_MORE_PAGES, todo: "after-loaded-page" },
+      columnHiddenById: { ...NO_HIDDEN, todo: 1 },
+      loadedBoardColumnByTaskId: new Map([[moved.id, "todo"]]),
+    };
+
+    refs.pendingMoveByTaskIdRef.current.set(moved.id, {
+      version: 1,
+      fromColumn: "todo",
+    });
+    rerender({ tasks: fresh, defaultViewMode: "board" });
+    expect(callbacks.resetBoard).not.toHaveBeenCalled();
+    expect(refs.pendingMoveByTaskIdRef.current.has(moved.id)).toBe(true);
+
+    refs.pendingMoveByTaskIdRef.current.delete(moved.id);
+    const merged = lastMerge(previous);
+    expect(merged.items).toEqual([...fresh, moved]);
+    expect(merged.columnCursorById.todo).toBe("after-loaded-page");
+    expect(merged.columnHiddenById.todo).toBe(1);
+
+    rerender({ tasks: [...fresh], defaultViewMode: "board" });
+    const settled = lastMerge(merged);
+    expect(settled.items).toEqual(fresh);
+    expect(settled.columnCursorById.todo).toBe("fresh-first-page");
+    expect(settled.columnHiddenById.todo).toBe(2);
+  });
+
+  it("keeps an advanced list cursor until a new server snapshot arrives", () => {
+    const server = [task("first-page")];
+    const { rerender, callbacks, refs, lastMerge } = setup({
       tasks: server,
       defaultViewMode: "list",
     });
 
-    const next = lastMerge(boardOf([task("a"), task("loadedMore")]));
+    refs.listCursorRef.current = "after-loaded-page";
+    refs.isLoadingListMoreRef.current = true;
+    rerender({ tasks: server, defaultViewMode: "list" });
 
-    expect(next.items.map((item) => item.id)).toEqual(["a"]);
-    expect(callbacks.clearLoadingColumns).toHaveBeenCalled();
-    expect(callbacks.stopListLoadingMore).toHaveBeenCalled();
+    expect(callbacks.mergeBoard).toHaveBeenCalledTimes(1);
+    expect(callbacks.resetListCursor).toHaveBeenCalledTimes(1);
+    expect(callbacks.clearLoadingColumns).toHaveBeenCalledTimes(1);
+    expect(callbacks.stopListLoadingMore).toHaveBeenCalledTimes(1);
+    expect(refs.listCursorRef.current).toBe("after-loaded-page");
+    expect(refs.isLoadingListMoreRef.current).toBe(true);
+
+    const fresh = [task("updated-first-page")];
+    rerender({
+      tasks: fresh,
+      defaultViewMode: "list",
+      initialListNextCursor: "fresh-first-page",
+    });
+
+    expect(callbacks.resetBoard).not.toHaveBeenCalled();
+    expect(callbacks.mergeBoard).toHaveBeenCalledTimes(2);
+    expect(callbacks.resetListCursor).toHaveBeenLastCalledWith(
+      "fresh-first-page",
+    );
+    expect(callbacks.clearLoadingColumns).toHaveBeenCalledTimes(2);
+    expect(callbacks.stopListLoadingMore).toHaveBeenCalledTimes(2);
+    expect(refs.listCursorRef.current).toBe("fresh-first-page");
     expect(refs.isLoadingListMoreRef.current).toBe(false);
-    expect(refs.listCursorRef.current).toBe("cursor-1");
+    expect(lastMerge(boardOf([...server, task("loaded-task")])).items).toEqual(
+      fresh,
+    );
+  });
+
+  it("drops a first-page task the refresh no longer returns from a column with more pages", () => {
+    const first = [task("ready-1"), task("started-by-agent")];
+    const fresh = [task("ready-1")];
+    const loaded = {
+      ...task("loaded-page-2"),
+      columnId: "done",
+    } as TaskWithCoworker;
+    const { rerender, lastMerge } = setup({
+      tasks: first,
+      defaultViewMode: "board",
+      columnNextCursors: {
+        ...NO_MORE_PAGES,
+        todo: "fresh-first-page",
+        done: "fresh-done-page",
+      },
+      columnHiddenCounts: { ...NO_HIDDEN, todo: 3, done: 3 },
+    });
+    const previous: TasksBoardDataState = {
+      ...boardOf(first),
+      items: [...first, loaded],
+      columnCursorById: { ...NO_MORE_PAGES, done: "after-loaded-page" },
+      loadedBoardColumnByTaskId: new Map([[loaded.id, "done"]]),
+    };
+
+    rerender({ tasks: fresh, defaultViewMode: "board" });
+    const merged = lastMerge(previous);
+
+    expect(merged.items.map((item) => item.id)).toEqual([
+      "ready-1",
+      "loaded-page-2",
+    ]);
+    expect(merged.loadedBoardColumnByTaskId).toEqual(
+      new Map([[loaded.id, "done"]]),
+    );
   });
 });

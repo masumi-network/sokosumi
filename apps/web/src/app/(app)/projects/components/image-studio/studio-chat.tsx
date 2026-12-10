@@ -11,10 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useScrollToEnd } from "@/hooks/effects/use-scroll-to-end";
 import { useStudioChatDraft } from "@/hooks/effects/use-studio-chat-draft";
-import { useStudioChatIntent } from "@/hooks/effects/use-studio-chat-intent";
 
 import { StudioImage } from "./studio-image";
 import type { StudioAsset, StudioJob, StudioLabels } from "./types";
+import { useStudioChatIntent } from "./use-studio-chat-intent";
 
 const generationOutputSchema = z.object({
   jobId: z.string(),
@@ -219,7 +219,7 @@ function StudioConversation({
   const t = useTranslations("App.Studio.Assistant");
   const { draft, handleDraftChange, restoreFailedMessage } =
     useStudioChatDraft(projectId);
-  const { intentRef, claimIntent, releaseIntent } = useStudioChatIntent(
+  const { getIntent, claimIntent, releaseIntent } = useStudioChatIntent(
     projectId,
     resumeSessionId,
   );
@@ -279,8 +279,10 @@ function StudioConversation({
     auth: { bearer: fetchToken },
     // Resolved before every request, so the current attempt's name rides along
     // without the store being rebuilt to carry it.
-    headers: (): Record<string, string> =>
-      intentRef.current ? { [INTENT_HEADER]: intentRef.current.id } : {},
+    headers: (): Record<string, string> => {
+      const intent = getIntent();
+      return intent ? { [INTENT_HEADER]: intent.id } : {};
+    },
     ...(resumeSessionId
       ? {
           initialSession: { sessionId: resumeSessionId, streamIndex: 0 },
@@ -357,7 +359,7 @@ function StudioConversation({
       // id identifies the conversation and every send is addressed to it.
       if (!agent.session) {
         const says = intentSays(message, selectedAssetRef.current);
-        const attempt = intentRef.current;
+        const attempt = getIntent();
         if (attempt && attempt.says !== says) {
           // The person changed their message before the earlier attempt's
           // outcome came back. Reusing its name would ask the agent to create

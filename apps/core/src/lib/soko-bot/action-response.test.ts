@@ -526,7 +526,7 @@ describe("action lines the owner reads", () => {
     // Another presenter is another video: the refused one still counts.
     db.sokoBotToolCall.findMany.mockResolvedValueOnce(video("jonas"));
     const other = await buildActionResponse(prisma, "turn-current", "");
-    expect(other.answerText).toContain("Not confirmed");
+    expect(other.answerText).toContain("Not done, nothing was sent or changed");
   });
 
   it("links a scheduled social post to where the owner finds it", async () => {
@@ -972,6 +972,29 @@ describe("authoritative action responses", () => {
         reason: "NOT_VERIFIED",
       },
     ]);
+  });
+
+  it("says a refused send went nowhere instead of calling it unconfirmed", async () => {
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "send_email_draft",
+        status: "FAILED",
+        disposition: "REJECTED",
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+      }),
+    ]);
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "I couldn't send the reply.",
+    );
+    expect(result.answerText).toContain(
+      "Not done, nothing was sent or changed: sent email.",
+    );
+    expect(result.answerText).not.toContain("Not confirmed");
   });
 
   it("reports external uncertainty without a success claim or permission to repeat", async () => {
@@ -2051,7 +2074,9 @@ describe("authoritative action responses", () => {
     );
     const response = await buildActionResponse(prisma, "turn-current", "Done.");
     expect(response.unfulfilledActions).toHaveLength(1);
-    expect(response.answerText).toContain("Not confirmed: sent a message.");
+    expect(response.answerText).toContain(
+      "Not done, nothing was sent or changed: sent a message.",
+    );
   });
 
   it("never suppresses an UNKNOWN send_message even when a later call to the same recipient succeeded", async () => {
@@ -2100,7 +2125,9 @@ describe("authoritative action responses", () => {
     ]);
     const response = await buildActionResponse(prisma, "turn-current", "Done.");
     expect(response.unfulfilledActions).toHaveLength(1);
-    expect(response.answerText).toContain("Not confirmed: sent a message.");
+    expect(response.answerText).toContain(
+      "Not done, nothing was sent or changed: sent a message.",
+    );
   });
 
   it("still reports a rejected send_message when a later send to the same recipient carries a different message", async () => {
@@ -2117,7 +2144,9 @@ describe("authoritative action responses", () => {
     );
     const response = await buildActionResponse(prisma, "turn-current", "Done.");
     expect(response.unfulfilledActions).toHaveLength(1);
-    expect(response.answerText).toContain("Not confirmed: sent a message.");
+    expect(response.answerText).toContain(
+      "Not done, nothing was sent or changed: sent a message.",
+    );
   });
 
   it("does not conflate a #room address with a person of the same name", async () => {
@@ -2134,7 +2163,9 @@ describe("authoritative action responses", () => {
     );
     const response = await buildActionResponse(prisma, "turn-current", "Done.");
     expect(response.unfulfilledActions).toHaveLength(1);
-    expect(response.answerText).toContain("Not confirmed: sent a message.");
+    expect(response.answerText).toContain(
+      "Not done, nothing was sent or changed: sent a message.",
+    );
   });
 
   it("still reports a rejected structured handoff when a later handoff has the same opener but a different request goal", async () => {
@@ -2165,7 +2196,9 @@ describe("authoritative action responses", () => {
     );
     const response = await buildActionResponse(prisma, "turn-current", "Done.");
     expect(response.unfulfilledActions).toHaveLength(1);
-    expect(response.answerText).toContain("Not confirmed: sent a message.");
+    expect(response.answerText).toContain(
+      "Not done, nothing was sent or changed: sent a message.",
+    );
   });
 
   it("suppresses a rejected structured handoff retried with the same request after dropping a bad projectId", async () => {

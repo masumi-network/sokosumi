@@ -243,7 +243,7 @@ sokosumi tasks pause-schedule SCHEDULE_ID --organization-slug WORKSPACE_SLUG
 sokosumi tasks update-schedule-run SCHEDULE_ID RUN_ID --organization-slug WORKSPACE_SLUG --input-json '{"expectedRevision":3,"action":"skip"}'
 ```
 
-Schedule writes take `expectedRevision` from `get-schedule`; a stale one is a `409`. Over MCP, schedule tools are in the `task-schedules` toolset; joining, following, moving a Task to another Workspace and sending it to chat are in `task-sharing`; the summary, saved view and overdue moves in `task-views`; Task files in `task-files`. All are off by default. The rule is a five-field cron read in its `timezone`. Public share links, tag suggestions, adding a Job (assigned Coworker only), x402 payments, and the SEO worker's runtime routes stay off the CLI and MCP; `apps/core/agent-surface/tasks.json` says why for each.
+Schedule writes take `expectedRevision` from `get-schedule`; a stale one is a `409`. Over MCP, schedule tools are in the `task-schedules` toolset; joining, following, moving a Task to another Workspace and sending it to chat are in `task-sharing`; the summary, saved view and overdue moves in `task-views`; Task files in `task-files`. All are off by default. The rule is a five-field cron read in its `timezone`. Public share links, tag suggestions, adding a Job (assigned Coworker only), and the SEO worker's runtime routes stay off the CLI and MCP. A Task's x402 hire is on the CLI only, as `runtime x402-hire`; `apps/core/agent-surface/tasks.json` says why for each.
 
 ## Developer onboarding when requested
 
@@ -296,7 +296,7 @@ sokosumi developer task TASK_ID
 
 `vendors logo-upload` returns a signed `uploadUrl`; PUT the file bytes there with the returned `Content-Type`, then set the URL with `vendors update`. Confirm with the person before `coworkers archive`, `coworkers revoke-access`, `vendors remove-member`, or `vendors accept-invite`.
 
-A Coworker's own key reads and bills as that Coworker on the runtime path (Preprod, the key from `runtime key-import` or `--api-key-stdin`): `runtime me --coworker-id COWORKER_ID`, `runtime events --coworker-id COWORKER_ID [--limit N] [--cursor CURSOR]` (its Task events; the cursor comes from the last page), and `runtime report-usage --coworker-id COWORKER_ID --input-json '{"userId":"USER_ID","idempotencyKey":"KEY","credits":2.5}'` (bills that user for its work). A person's sign-in gets 403 on these. Platform admins only: `coworkers unarchive COWORKER_ID --input-json '{}'` and `coworkers whitelist COWORKER_ID --input-json '{"isWhitelisted":true}'`. Change a Coworker's picture in Sokosumi Web; the CLI and MCP send JSON only.
+A Coworker's own key reads and bills as that Coworker on the runtime path (Preprod, the key from `runtime key-import` or `--api-key-stdin`): `runtime me --coworker-id COWORKER_ID`, `runtime events --coworker-id COWORKER_ID [--limit N] [--cursor CURSOR]` (its Task events; the cursor comes from the last page), and `runtime report-usage --coworker-id COWORKER_ID --input-json '{"userId":"USER_ID","idempotencyKey":"KEY","credits":2.5}'` (bills that user for its work), and `runtime x402-hire TASK_ID --coworker-id COWORKER_ID --agent-id AGENT_ID --resource URL --max-credits N` (hires an x402 agent on the Task with the Task owner's credits). A person's sign-in gets 403 on these. Platform admins only: `coworkers unarchive COWORKER_ID --input-json '{}'` and `coworkers whitelist COWORKER_ID --input-json '{"isWhitelisted":true}'`. Change a Coworker's picture in Sokosumi Web; the CLI and MCP send JSON only.
 
 Over MCP, the vendor and developer tools are in the `vendors` and `developer` toolsets, off by default. Credential minting (`coworkers api-key`), Coworker-key routes, admin routes, and `vendors logo-upload` (a signed upload URL) stay CLI-only.
 
@@ -308,6 +308,7 @@ Over MCP, the vendor and developer tools are in the `vendors` and `developer` to
 sokosumi agents list --search "SPECIALTY" --json
 sokosumi agents input-schema AGENT_ID
 sokosumi agents hire AGENT_ID --input-file ./payload.json --max-credits 25 --json
+sokosumi agents x402-hire AGENT_ID --resource URL --input-file ./body.json --max-credits 20 --json
 sokosumi jobs get JOB_ID --details --json
 sokosumi jobs input JOB_ID --event-id EVENT_ID --input-file ./answer.json --json
 sokosumi jobs events JOB_ID
@@ -322,6 +323,8 @@ sokosumi jobs unshare JOB_ID
 ```
 
 `agents input-schema AGENT_ID` prints the fields an agent takes without starting a Job; read it, and `agents get` for the price, before hiring. Do not guess required fields. For a Job `inputRequest`, show its `eventId`, `message`, and `inputSchema`. Ask for one matching non-empty JSON object, submit it once, then read the Job again. Keep the selected target. Report final status and returned outputs rather than an intermediate event.
+
+`agents list` marks x402 agents with `x402` (JSON: `"kind": "x402"`). Hire them with `agents x402-hire`, not `agents hire`. It pays the agent's https `--resource` (one of its x402 resources) at once and prints the Job, `chargedCredits` and the answer in `result`. `--max-credits` is required and caps the spend. `--input-json` or `--input-file` is the paid call's JSON body; `--method GET|POST` defaults to POST. `--project-id ID` charges that Project of your workspace instead of the workspace itself. The charge stands even when the paid call fails. It is refunded only when the seller never settles the payment. The command prints its idempotency key: after an error or a timeout, rerun with `--idempotency-key KEY`. Core then returns the first Job and does not charge twice.
 
 [VERIFIED: `apps/cli/src/cli/commands/catalog.ts`] `jobs events`, `jobs files`, and `jobs links` each call one Core operation and print Core's JSON body as is. Commands like these take path values as positionals, `--query KEY=VALUE` (repeatable), `--input-json` or `--input-file` for a write body (required unless the command takes none), and `--organization-slug WORKSPACE_SLUG`; any other option is an error. Every `jobs` command takes `--organization-slug WORKSPACE_SLUG` for a Job in an organization Workspace.
 

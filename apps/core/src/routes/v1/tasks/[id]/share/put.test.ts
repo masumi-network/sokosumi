@@ -8,6 +8,7 @@ const {
   authContextState,
   requireMutableTaskWriteAccessMock,
   publicShareUpsertMock,
+  networkUsesSharedSchemaMock,
 } = vi.hoisted(() => ({
   authContextState: {
     current: {
@@ -32,7 +33,17 @@ const {
   },
   requireMutableTaskWriteAccessMock: vi.fn(),
   publicShareUpsertMock: vi.fn(),
+  networkUsesSharedSchemaMock: vi.fn(() => true),
 }));
+
+vi.mock("@/lib/db/network-scope", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db/network-scope")>();
+  return {
+    ...actual,
+    networkUsesSharedSchema: networkUsesSharedSchemaMock,
+  };
+});
 
 vi.mock("@/helpers/access-control", () => ({
   requireMutableTaskWriteAccess: (...args: unknown[]) =>
@@ -95,6 +106,7 @@ function createApp() {
 describe("PUT /tasks/{id}/share", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    networkUsesSharedSchemaMock.mockReturnValue(true);
     authContextState.current = {
       actor: "user",
       userId: "user_123",
@@ -250,5 +262,33 @@ describe("PUT /tasks/{id}/share", () => {
     expect(response.status).toBe(403);
     expect(requireMutableTaskWriteAccessMock).not.toHaveBeenCalled();
     expect(publicShareUpsertMock).not.toHaveBeenCalled();
+  });
+
+  it("omits cross-schema includes on the split layout", async () => {
+    networkUsesSharedSchemaMock.mockReturnValueOnce(false);
+    const app = createApp();
+
+    const response = await app.request("http://localhost/tsk_123/share", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        allowSearchIndexing: true,
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(publicShareUpsertMock).toHaveBeenCalledWith({
+      where: { taskId: "tsk_123" },
+      create: {
+        task: { connect: { id: "tsk_123" } },
+        allowSearchIndexing: true,
+        token: expect.any(String),
+      },
+      update: {
+        allowSearchIndexing: true,
+      },
+    });
   });
 });

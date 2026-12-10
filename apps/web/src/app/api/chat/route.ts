@@ -125,35 +125,33 @@ export async function POST(req: NextRequest) {
         headers: response.headers,
       });
     }
+    const reader = coreStream.getReader();
     const stream = new ReadableStream({
-      start(controller) {
-        const reader = coreStream.getReader();
-        (async () => {
-          try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) {
-                controller.close();
-                return;
-              }
-              try {
-                controller.enqueue(value);
-              } catch {
-                while (true) {
-                  const { done: drained } = await reader.read();
-                  if (drained) break;
-                }
-                return;
-              }
+      async start(controller) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+              controller.close();
+              return;
             }
-          } catch (err) {
             try {
-              controller.error(err);
+              controller.enqueue(value);
             } catch {
-              // already closed
+              while (true) {
+                const { done: drained } = await reader.read();
+                if (drained) break;
+              }
+              return;
             }
           }
-        })();
+        } catch (err) {
+          try {
+            controller.error(err);
+          } catch {
+            // already closed
+          }
+        }
       },
     });
     return new Response(stream, {

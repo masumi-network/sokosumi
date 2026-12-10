@@ -5,7 +5,7 @@ import {
   PageListSearchContext,
   usePageSearchPagination,
 } from "@/components/page-list-search";
-import { useMediaQuery } from "@/hooks/effects/use-media-query";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import type { StudioStateHook } from "./use-studio-state";
 

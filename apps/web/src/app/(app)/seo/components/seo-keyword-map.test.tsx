@@ -17,8 +17,12 @@ import messages from "../../../../../messages/en.json";
 import spanish from "../../../../../messages/es.json";
 import { SeoKeywordIdeas } from "./seo-keyword-ideas";
 import { SeoKeywordMap } from "./seo-keyword-map";
-import { seoKeywordMap } from "./seo-keyword-map-model";
+import {
+  selectMapComparisonIdeas,
+  seoKeywordMap,
+} from "./seo-keyword-map-model";
 import { keywordGroups } from "./seo-keyword-rows-model";
+import { assessKeywordIdeas } from "./seo-keyword-shortlist";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -227,7 +231,7 @@ describe("SEO keyword map", () => {
     // A tracked keyword has nothing to track.
     expect(within(popover).queryByRole("button", { name: "Track" })).toBeNull();
     await user.click(
-      within(popover).getByRole("button", { name: "Create content task" }),
+      within(popover).getByRole("button", { name: "Create task" }),
     );
     const brief =
       'Write web content for example.com that can rank on Google for the search "battery app". The keyword has 1,000 searches a month (market: United States · English), and its difficulty is easy (12 of 100). Lead with this product feature: Cycle count.';
@@ -583,7 +587,7 @@ describe("SEO keyword map", () => {
     // Between its own buttons the Tab stays in the popover.
     await user.tab();
     expect(
-      within(popover).getByRole("button", { name: /content task/i }),
+      within(popover).getByRole("button", { name: "Create task" }),
     ).toHaveFocus();
     await user.tab();
     expect(
@@ -756,8 +760,11 @@ it("marks recommended ideas in the graph and explains the same marker from the k
     ),
   ).toBeVisible();
   expect(
-    details.getByRole("button", { name: /Draft in Content Studio/ }),
-  ).toBeDisabled();
+    details.queryByRole("button", { name: /Draft in Content Studio/ }),
+  ).toBeNull();
+  expect(
+    details.getByRole("button", { name: "Ask the SEO agent" }),
+  ).toBeVisible();
 });
 
 it("expands the whole idea row, keeps tracking independent, and gives the details a full row", async () => {
@@ -1004,4 +1011,190 @@ it("says in the popover whether an idea is recommended, and how ideas qualify", 
   expect(recommended).toHaveTextContent("Why this idea is recommended");
   expect(other).toHaveTextContent("Why this idea is not recommended");
   expect(other).toHaveTextContent("Needs assessment");
+});
+
+describe("Opportunity map Compare mode and legend", () => {
+  it("samples non-recommended comparison ideas evenly across Easy, Medium, and Hard bands by volume", () => {
+    const rows: Keyword[] = [
+      row({
+        keyword: "top recommended",
+        source: "opportunity",
+        volume: 500,
+        difficulty: 10,
+        conversion: "high",
+        clicks: { now: 0, top10: 10, top3: 30, top1: 80 },
+      }),
+      row({
+        keyword: "seasonal peak",
+        source: "opportunity",
+        volume: 400,
+        difficulty: 55,
+        conversion: "medium",
+      }),
+      ...Array.from({ length: 12 }, (_, i) =>
+        row({
+          keyword: `easy other ${i}`,
+          source: "gap",
+          volume: (i + 1) * 100,
+          difficulty: 5 + i,
+          conversion: "low",
+        }),
+      ),
+      ...Array.from({ length: 12 }, (_, i) =>
+        row({
+          keyword: `medium other ${i}`,
+          source: "gap",
+          volume: (i + 1) * 100,
+          difficulty: 35 + i,
+          conversion: "low",
+        }),
+      ),
+      ...Array.from({ length: 12 }, (_, i) =>
+        row({
+          keyword: `hard other ${i}`,
+          source: "gap",
+          volume: (i + 1) * 100,
+          difficulty: 70 + i,
+          conversion: "low",
+        }),
+      ),
+    ];
+    const ideas = keywordGroups(rows).ideas;
+    const seasonal = new Set(["seasonal peak"]);
+    const assessments = assessKeywordIdeas(ideas, seasonal);
+
+    const recOnly = selectMapComparisonIdeas(
+      ideas,
+      assessments,
+      seasonal,
+      "recommended",
+    );
+    expect(recOnly.map((group) => group.lead.keyword)).toEqual([
+      "top recommended",
+      "seasonal peak",
+    ]);
+
+    const all = selectMapComparisonIdeas(ideas, assessments, seasonal, "all");
+    expect(all).toHaveLength(ideas.length);
+
+    const compared = selectMapComparisonIdeas(
+      ideas,
+      assessments,
+      seasonal,
+      "compare",
+      9,
+    );
+    expect(compared).toHaveLength(2 + 9);
+    const others = compared.slice(2);
+    expect(others.filter((g) => (g.difficulty ?? 0) < 30)).toHaveLength(3);
+    expect(
+      others.filter(
+        (g) => (g.difficulty ?? 0) >= 30 && (g.difficulty ?? 0) < 60,
+      ),
+    ).toHaveLength(3);
+    expect(others.filter((g) => (g.difficulty ?? 0) >= 60)).toHaveLength(3);
+    // Highest volume per band is selected first.
+    expect(others.map((g) => g.lead.keyword)).toEqual(
+      expect.arrayContaining([
+        "easy other 11",
+        "medium other 11",
+        "hard other 11",
+      ]),
+    );
+  });
+
+  it("renders Compare | Recommended | All toggle, seasonal diamond, and 1-line legend", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.seasonalIdeas = [
+      {
+        keyword: "winter battery",
+        audience: "mac users",
+        country: "US",
+        language: "en",
+        url: workspace.pages[0].url,
+        asOf: new Date("2026-11-01T00:00:00Z"),
+        pageQuote: "Winter battery tips.",
+        action: "investigate_angle",
+        event: null,
+        limitations: [],
+        comparison: null,
+        windows: [
+          {
+            targetPeriod: "2027-12",
+            historicalPeriod: "2026-12",
+            historicalVolume: 900,
+            baselineMedian: 200,
+          },
+        ],
+      },
+    ];
+    const rows = [
+      row({
+        keyword: "easy winner",
+        source: "opportunity",
+        volume: 600,
+        difficulty: 12,
+        conversion: "high",
+        clicks: { now: 0, top10: 12, top3: 36, top1: 90 },
+      }),
+      row({
+        keyword: "winter battery",
+        source: "opportunity",
+        volume: 900,
+        difficulty: 42,
+        conversion: "medium",
+      }),
+      ...Array.from({ length: 30 }, (_, i) =>
+        row({
+          keyword: `hard rival ${i}`,
+          source: "gap",
+          volume: 100 + i * 50,
+          difficulty: 65 + (i % 30),
+          conversion: "low",
+        }),
+      ),
+    ];
+    render(
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider
+          locale="en"
+          messages={messages}
+          now={new Date("2026-11-15T12:00:00Z")}
+          timeZone="UTC"
+        >
+          <SeoKeywordMap
+            groups={keywordGroups(rows)}
+            model={{ ...model, data: workspace } as SeoWorkspaceModel}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+
+    const toggle = screen.getByRole("group", { name: "Map comparison mode" });
+    expect(
+      within(toggle).getByRole("button", { name: "Compare" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(toggle).getByRole("button", { name: "All (32)" }),
+    ).toBeVisible();
+    // Compare shows 1 recommended + 1 seasonal + 25 capped non-recommended dots.
+    const dots = screen.getAllByTestId("seo-keyword-dot");
+    expect(dots).toHaveLength(27);
+    expect(dots.filter((dot) => dot.dataset.seasonal)).toHaveLength(1);
+    const legend = screen.getByTestId("seo-keyword-map-legend");
+    expect(legend).toHaveTextContent("Recommended (1)");
+    expect(legend).toHaveTextContent("Seasonal (1)");
+    expect(legend).toHaveTextContent("Other ideas (25 shown)");
+
+    await user.click(
+      within(toggle).getByRole("button", { name: "Recommended" }),
+    );
+    expect(screen.getAllByTestId("seo-keyword-dot")).toHaveLength(2);
+    expect(legend).not.toHaveTextContent("Other ideas");
+
+    await user.click(within(toggle).getByRole("button", { name: "All (32)" }));
+    expect(screen.getAllByTestId("seo-keyword-dot")).toHaveLength(32);
+    expect(legend).toHaveTextContent("Other ideas (30 shown)");
+  });
 });

@@ -15,6 +15,8 @@ import {
 /** These effects cannot be repeated safely after an ambiguous transport failure. */
 export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "hire_agent",
+  // Pays a seller; the idempotency key covers a retry, a blind repeat does not.
+  "call_x402_resource",
   "provide_job_input",
   "run_integration_tool",
   "run_mcp_tool",
@@ -165,6 +167,8 @@ const FREE_READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set(
     "find_coworkers",
     "get_agent_input_schema",
     "list_social_comments",
+    // Sends the seller one unpaid request; nothing is paid or written.
+    "quote_x402_resource",
     "read_seo",
     "read_skill",
     "read_writing_skill",

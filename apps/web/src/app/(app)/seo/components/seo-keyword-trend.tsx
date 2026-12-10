@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, LineChart } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   useSeoResultFormatter,
@@ -9,6 +9,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { SeoKeywordTrend } from "./seo-search-model";
 import { SeoTrendChart } from "./seo-trend-chart";
+import type { SeoChartMarker } from "./seo-trend-model";
 
 /**
  * Under a tracked keyword: the toggle for its daily positions, or why there are none. With a history of paid
@@ -17,6 +18,8 @@ import { SeoTrendChart } from "./seo-trend-chart";
 export function SeoKeywordTrendToggle({
   trend,
   history = false,
+  snapshots = false,
+  details = false,
   open,
   controls,
   onToggle,
@@ -24,24 +27,37 @@ export function SeoKeywordTrendToggle({
   trend: SeoKeywordTrend;
   /** The keyword has two or more days of paid position reads. */
   history?: boolean;
+  /** The keyword has at least one ranked paid position check. */
+  snapshots?: boolean;
+  /** The keyword has extra conversion/feature context shown on expand. */
+  details?: boolean;
   open: boolean;
   controls: string;
   onToggle: () => void;
 }) {
   const t = useTranslations("App.Seo.keywords");
-  if (!history && trend.state === "absent") return null;
-  if (!history && trend.state !== "measured")
-    return <SeoKeywordTrendReason trend={trend} className="mt-1" />;
+  const canOpen = history || snapshots || trend.state === "measured" || details;
+  if (!canOpen && trend.state === "absent") return null;
+  if (!canOpen) return <SeoKeywordTrendReason trend={trend} className="mt-1" />;
+  const showHistory = history || snapshots;
+  const labelKey = showHistory
+    ? "historyShow"
+    : trend.state === "measured"
+      ? "trendShow"
+      : "detailsShow";
   return (
     <button
       type="button"
       aria-expanded={open}
-      // The chart row exists only while open.
+      // The detail row exists only while open.
       aria-controls={open ? controls : undefined}
       onClick={onToggle}
-      className="focus-visible:ring-ring mt-1 inline-flex items-center gap-1 rounded-sm py-1 text-xs underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-1 inline-flex cursor-pointer items-center gap-1 rounded-sm py-0.5 text-xs underline underline-offset-4 transition-colors focus-visible:ring-2 focus-visible:outline-none"
     >
-      {t(history ? "historyShow" : "trendShow")}
+      {showHistory || trend.state === "measured" ? (
+        <LineChart className="size-3 shrink-0" aria-hidden />
+      ) : null}
+      {t(labelKey)}
       <ChevronDown
         className={cn("size-3 transition-transform", open && "rotate-180")}
         aria-hidden
@@ -79,12 +95,14 @@ export function SeoKeywordTrendChart({
   points,
   truncated = false,
   domain,
+  markers,
 }: {
   keyword: string;
   points: Extract<SeoKeywordTrend, { state: "measured" }>["points"];
   /** The Search Console read stopped at its row limit: days can be missing. */
   truncated?: boolean;
   domain?: { from: string; to: string };
+  markers?: SeoChartMarker[];
 }) {
   const t = useSeoResultTranslations("App.Seo.keywords");
   const format = useSeoResultFormatter();
@@ -94,6 +112,7 @@ export function SeoKeywordTrendChart({
         points={points}
         unit="position"
         domain={domain}
+        markers={markers}
         series={{ source: "search_console", key: "position" }}
         label={t("trendLabel", { keyword })}
         formatValue={(value) =>
@@ -104,6 +123,11 @@ export function SeoKeywordTrendChart({
         }
         // A read cut at its row limit cannot tell a day without impressions from a day it did not get.
         unavailable={t(truncated ? "trendNoPosition" : "trendNoImpressions")}
+        compact
+        dense
+        hideUpdatesAsOf
+        groupPendingMarkers
+        interactiveUpdates
       />
       {truncated ? (
         <p className="text-muted-foreground mt-2 text-xs">

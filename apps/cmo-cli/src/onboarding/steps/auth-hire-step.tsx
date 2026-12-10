@@ -1,5 +1,5 @@
 import { Box, Text, useInput } from "ink";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useEffect, useEffectEvent, useState } from "react";
 import type { CmoHarness } from "../../harness/engine.js";
 import type { CusoProjectSummary } from "../../harness/format.js";
 
@@ -106,13 +106,17 @@ export function AuthHireStep({
     }
   };
 
+  const hireInitialUrl = useEffectEvent((url: string) => {
+    void submitHire(url, initialBrandName);
+  });
+
   // If authenticated and caller explicitly passed `cmo init https://acme.com`, hire right away
   useEffect(() => {
     if (authenticated && initialUrl && !autoSubmitted && !busy) {
       setAutoSubmitted(true);
-      void submitHire(initialUrl, initialBrandName);
+      hireInitialUrl(initialUrl);
     }
-  }, [authenticated, initialUrl, initialBrandName, autoSubmitted, busy]);
+  }, [authenticated, initialUrl, autoSubmitted, busy]);
 
   useInput((char, key) => {
     if (busy) return;

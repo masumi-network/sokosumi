@@ -42,7 +42,7 @@ vi.mock("next-intl", () => ({
   useNow: () => new Date(),
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
 vi.mock("@/app/chat/components/browse-channels-dialog", () => ({
   BrowseChannelsDialog: () => null,
@@ -245,7 +245,7 @@ describe("every sidebar row uses the shared leading slot", () => {
         );
         // Both lines sit inside the element that takes the hover, so the
         // highlight covers the whole row and not just its first line.
-        expect(button.className).toContain("hover:bg-sidebar-accent");
+        expect(button.className).toContain("hover:bg-sidebar-hover");
         continue;
       }
       expect(heights, button.textContent ?? "").toEqual([...ROW_HEIGHT].sort());

@@ -11,6 +11,7 @@ import {
   createX402PaymentMethods,
   type PaymentClientRequestOptions,
 } from "./masumi-payment-x402.js";
+import { createX402AttemptMethods } from "./masumi-payment-x402-attempts.js";
 import {
   extractNodeErrorMessage,
   extractNodeErrorMessageForLog,
@@ -531,6 +532,7 @@ export function createPaymentClient(
     },
 
     ...createX402PaymentMethods(client, network),
+    ...createX402AttemptMethods(client),
     // The node's permissions and spend caps can change between cron ticks.
     beginX402Readiness: () => createX402PaymentMethods(client, network),
 

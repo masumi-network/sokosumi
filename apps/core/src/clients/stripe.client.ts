@@ -286,13 +286,6 @@ export const stripeClient = {
     return mapStripeCustomerBillingDetails(customer);
   },
 
-  async retrieveProduct(
-    productId: string,
-    requestOptions?: Stripe.RequestOptions,
-  ): Promise<Stripe.Product> {
-    return await stripe.products.retrieve(productId, {}, requestOptions);
-  },
-
   async retrieveProductWithDefaultPrice(
     productId: string,
     requestOptions?: Stripe.RequestOptions,
@@ -462,83 +455,11 @@ export const stripeClient = {
     );
   },
 
-  async updateSubscriptionCancelAtPeriodEnd(
-    subscriptionId: string,
-    cancelAtPeriodEnd: boolean,
-    requestOptions?: Stripe.RequestOptions,
-  ): Promise<Stripe.Subscription> {
-    return await stripe.subscriptions.update(
-      subscriptionId,
-      {
-        cancel_at_period_end: cancelAtPeriodEnd,
-      },
-      requestOptions,
-    );
-  },
-
-  /**
-   * Verify a Stripe webhook payload against the core endpoint's signing
-   * secret and parse it into a typed event. Throws when the signature is
-   * invalid or the payload is malformed.
-   */
-  async constructWebhookEvent(
-    payload: string,
-    signature: string,
-  ): Promise<Stripe.Event> {
-    return await stripe.webhooks.constructEventAsync(
-      payload,
-      signature,
-      getEnv().STRIPE_WEBHOOK_SECRET,
-    );
-  },
-
   async getCouponById(couponId: string): Promise<Stripe.Coupon | null> {
     try {
       return await stripe.coupons.retrieve(couponId);
     } catch {
       return null;
-    }
-  },
-
-  async getPriceByProductId(productId: string): Promise<CreditPrice> {
-    try {
-      const product = await stripe.products.retrieve(productId, {
-        expand: ["default_price"],
-      });
-
-      if (
-        typeof product.default_price === "object" &&
-        product.default_price !== null &&
-        isValidCreditPrice(product.default_price)
-      ) {
-        return validatePrice(product.default_price);
-      }
-
-      const productPrices = await stripe.prices.list({
-        product: productId,
-        active: true,
-        limit: 100,
-      });
-      const fallbackPrice = selectPreferredCreditPrice(productPrices.data);
-      if (!fallbackPrice) {
-        throw new Error(
-          `No valid credit price found for product ${productId}. Expected currencies: ${SUPPORTED_CREDIT_PRICE_CURRENCIES.join(", ")}`,
-        );
-      }
-
-      return validatePrice(fallbackPrice);
-    } catch (error) {
-      // Stripe's answer is untrusted text: content-free fields only.
-      recordCoreError(
-        { operation: "stripe_get_credit_price" },
-        {
-          message: "Stripe did not return a credit price",
-          why: "Reading the credit product's price from Stripe failed",
-          fix: "Check the credit product and its active prices in Stripe; the caller reports the error.",
-        },
-        { provider: "stripe", failure: messageSafeErrorFields(error) },
-      );
-      throw error;
     }
   },
 

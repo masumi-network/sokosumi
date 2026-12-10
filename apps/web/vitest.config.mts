@@ -153,10 +153,12 @@ export default defineConfig({
           environment: "happy-dom",
           // 21.x turns iframe page loading off (SSRF). Print and PDF tests
           // write into iframe.contentDocument, so the harness opts back in.
+          // Navigation stays off: an iframe `src` would be a real network request.
           environmentOptions: {
             happyDOM: {
               settings: {
                 enableIframePageLoading: true,
+                navigation: { disableChildFrameNavigation: true },
               },
             },
           },

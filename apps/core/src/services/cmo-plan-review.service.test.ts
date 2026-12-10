@@ -1811,6 +1811,43 @@ describe("repeated phrases in drafts", () => {
     ]);
     expect(costUsd).toBeGreaterThan(0);
   });
+
+  it("exempts cross-posted videoOf copies from comparing against their parent or sibling copies", async () => {
+    const { problems } = await cmoDraftProblems(
+      [
+        piece(
+          "vid-1",
+          "The Studio account has no monthly fee. Minting costs 3% per token.",
+        ),
+        {
+          ...piece(
+            "vid-1@tiktok",
+            "The Studio account has no monthly fee. Minting costs 3% per token.",
+          ),
+          channel: "tiktok",
+          format: "short",
+          videoOf: "vid-1",
+        },
+        {
+          ...piece(
+            "vid-1@youtube",
+            "The Studio account has no monthly fee. Minting costs 3% per token.",
+          ),
+          channel: "youtube",
+          format: "short",
+          videoOf: "vid-1",
+        },
+        piece(
+          "other-post",
+          "The Studio account has no monthly fee. Minting costs 3% per token.",
+        ),
+      ],
+      topicEmbed([/monthly fee/i]),
+    );
+    // Parent + its two videoOf copies never collide with each other, while unrelated other-post IS caught.
+    expect(problems.some((p) => p.startsWith("vid-1@"))).toBe(false);
+    expect(problems.some((p) => p.startsWith("other-post"))).toBe(true);
+  });
 });
 
 describe("cmoCalendarRepeats", () => {

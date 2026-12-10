@@ -28,7 +28,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
   useIsMobile: () => false,
 }));
