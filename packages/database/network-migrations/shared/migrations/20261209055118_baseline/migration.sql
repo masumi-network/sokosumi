@@ -2801,7 +2801,10 @@ CREATE TABLE "soko_bot" (
   "sandboxSetupCommands" text[] DEFAULT ARRAY[]::text[],
   "joinsTeamStandup" boolean DEFAULT false NOT NULL,
   "leftTeamStandupAt" timestamp(3) without time zone,
-  "shareWorkContextInStandup" boolean DEFAULT true NOT NULL
+  "shareWorkContextInStandup" boolean DEFAULT true NOT NULL,
+  "meetingPrepInBrief" boolean DEFAULT true NOT NULL,
+  "meetingGuestResearch" boolean DEFAULT true NOT NULL,
+  "meetingResearchCredits" integer DEFAULT 50 NOT NULL
 );
 
 CREATE TABLE "soko_bot_account_question" (
