@@ -74,6 +74,8 @@ const {
   subscriptionFindFirst: vi.fn(),
 }));
 
+type ScopeMarker = { key: string; cursorId: string; lastSyncedAt: Date };
+const markers = vi.hoisted(() => new Map<string, ScopeMarker>());
 // PostgreSQL's clock: the test clock, or the time a test sets.
 const pgClock = vi.hoisted(() => ({ now: null as Date | null }));
 vi.mock("@/lib/db/database-now", () => ({
@@ -81,6 +83,24 @@ vi.mock("@/lib/db/database-now", () => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    syncMetadata: {
+      createMany: async ({ data }: { data: ScopeMarker[] }) => {
+        for (const row of data) markers.set(row.key, row);
+      },
+      findMany: async ({
+        where,
+      }: {
+        where: { key: { startsWith: string }; lastSyncedAt: { lte: Date } };
+      }) =>
+        [...markers.values()].filter(
+          (row) =>
+            row.key.startsWith(where.key.startsWith) &&
+            row.lastSyncedAt <= where.lastSyncedAt.lte,
+        ),
+      deleteMany: async ({ where }: { where: { key: { in: string[] } } }) => {
+        for (const key of where.key.in) markers.delete(key);
+      },
+    },
     sokoBotSchedule: { updateMany: scheduleUpdateMany },
     sokoBotTurn: {
       findMany: turnFindMany,
@@ -855,6 +875,7 @@ describe("cmoProductionMessage", () => {
 });
 
 beforeEach(() => {
+  markers.clear();
   pgClock.now = null;
   productionLock.free = true;
 });
@@ -1429,7 +1450,7 @@ describe("advanceCmoProduction", () => {
     const app = new Hono();
     app.use(coreEvlogMiddleware());
     app.post("/kick", async (c) => {
-      kickCmoProduction("bot-1");
+      await kickCmoProduction("bot-1");
       // waitUntil work can log while the request's event is still live.
       await vi.mocked(waitUntil).mock.calls[0]?.[0];
       return c.json({ ok: true });
@@ -1460,17 +1481,17 @@ describe("advanceCmoProduction", () => {
 
     onTestFinished(() => finish());
 
-    kickCmoProduction("bot-1");
+    await kickCmoProduction("bot-1");
     await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(1));
-    kickCmoProduction("bot-1");
+    await kickCmoProduction("bot-1");
     // Joins: a pass with these options has not started yet. Its invocation
     // waits for that pass too.
-    kickCmoProduction("bot-1");
+    await kickCmoProduction("bot-1");
     const calls = vi.mocked(waitUntil).mock.calls;
     expect(calls[2]?.[0]).toBe(calls[1]?.[0]);
-    kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+    await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
     // Another Cuso does not wait for this one.
-    kickCmoProduction("bot-2");
+    await kickCmoProduction("bot-2");
     expect(waitUntil).toHaveBeenCalledTimes(5);
     await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(2));
     expect(vi.mocked(findCusoForBot).mock.calls.map(([id]) => id)).toEqual([
@@ -1487,7 +1508,7 @@ describe("advanceCmoProduction", () => {
     expect(most).toBe(2);
 
     // Nothing waits any more: the next kick runs.
-    kickCmoProduction("bot-1");
+    await kickCmoProduction("bot-1");
     await calls[5]?.[0];
     expect(
       vi.mocked(findCusoForBot).mock.calls.filter(([id]) => id === "bot-1"),
@@ -1512,10 +1533,10 @@ describe("advanceCmoProduction", () => {
       cuso(scopes.map((id) => post({ id }))) as never,
     );
 
-    kickCmoProduction("bot-1");
+    await kickCmoProduction("bot-1");
     await vi.waitFor(() => expect(findCusoForBot).toHaveBeenCalledTimes(1));
     for (const id of scopes)
-      kickCmoProduction("bot-1", { onlyForEntryIds: [id] });
+      await kickCmoProduction("bot-1", { onlyForEntryIds: [id] });
     const calls = vi.mocked(waitUntil).mock.calls;
     // Nine invocations wait for one pass.
     expect(new Set(calls.slice(1).map(([work]) => work)).size).toBe(1);
@@ -1547,15 +1568,15 @@ describe("advanceCmoProduction", () => {
     );
     const passes = () => vi.mocked(findCusoForBot).mock.calls.length;
 
-    kickCmoProduction("bot-1");
+    await kickCmoProduction("bot-1");
     await vi.advanceTimersByTimeAsync(0);
     expect(advanceMedia).toHaveBeenCalledTimes(1);
     try {
       // One of each kind waits behind the pass that runs.
-      kickCmoProduction("bot-1");
-      kickCmoProduction("bot-1", { onlyIfPending: true });
-      kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
-      kickCmoProduction("bot-1", {
+      await kickCmoProduction("bot-1");
+      await kickCmoProduction("bot-1", { onlyIfPending: true });
+      await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+      await kickCmoProduction("bot-1", {
         onlyIfPending: true,
         onlyForEntryIds: ["entry-2"],
       });
@@ -1585,8 +1606,11 @@ describe("advanceCmoProduction", () => {
       vi.useRealTimers();
     });
     vi.mocked(findCusoForBot).mockRejectedValueOnce(new Error("down"));
-    kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
-    kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-2"] });
+    await Promise.all(
+      ["entry-1", "entry-2"].map((id) =>
+        kickCmoProduction("bot-1", { onlyForEntryIds: [id] }),
+      ),
+    );
     await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
     expect(startTurn).not.toHaveBeenCalled();
 
@@ -1604,6 +1628,61 @@ describe("advanceCmoProduction", () => {
     expect(startTurn).toHaveBeenCalledTimes(1);
   });
 
+  it("preserves a newer kick of the same entry when the older pass acknowledges", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    expectCoreLog("warn", "CMO production did not start");
+    const gate = Promise.withResolvers<null>();
+    vi.mocked(findCusoForBot)
+      .mockReturnValueOnce(gate.promise)
+      .mockRejectedValueOnce(new Error("second pass failed"));
+    const options = { onlyForEntryIds: ["entry-1"] };
+    await kickCmoProduction("bot-1", options);
+    await vi.waitFor(() => expect(findCusoForBot).toHaveBeenCalledTimes(1));
+    try {
+      await kickCmoProduction("bot-1", options);
+    } finally {
+      gate.resolve(null);
+    }
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+    await retryOwedCmoScopes(
+      cuso([post({ id: "entry-1" })]),
+      Date.now() + 300_000,
+    );
+    expect(startTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a live pass before retrying an older scope", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    expectCoreLog("warn", "CMO production did not start");
+    vi.mocked(findCusoForBot).mockRejectedValueOnce(
+      new Error("first pass failed"),
+    );
+    await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+    await vi.mocked(waitUntil).mock.calls[0]?.[0];
+    const gate = Promise.withResolvers<null>();
+    vi.mocked(findCusoForBot).mockReturnValueOnce(gate.promise);
+    await kickCmoProduction("bot-1");
+    await vi.waitFor(() => expect(findCusoForBot).toHaveBeenCalledTimes(2));
+    const retry = retryOwedCmoScopes(
+      cuso([post({ id: "entry-1" })]),
+      Date.now() + 300_000,
+    );
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve(null);
+      await retry;
+    }
+    expect(startTurn).toHaveBeenCalledTimes(1);
+  });
+
   it("owes nothing after a scoped kick's pass finished", async () => {
     // The kick reads the clock; the fixtures are dated against NOW.
     vi.useFakeTimers({ toFake: ["Date"], now: NOW });
@@ -1612,7 +1691,7 @@ describe("advanceCmoProduction", () => {
     });
     const subject = cuso([post({ id: "entry-1" })]);
     vi.mocked(findCusoForBot).mockResolvedValue(subject);
-    kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+    await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
     await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
     expect(startTurn).toHaveBeenCalledTimes(1);
     await retryOwedCmoScopes(subject, NOW.getTime() + 300_000);
@@ -1667,7 +1746,7 @@ describe("advanceCmoProduction", () => {
     const app = new Hono();
     app.use(coreEvlogMiddleware());
     app.post("/approve", async (c) => {
-      kickCmoProduction("bot-1");
+      await kickCmoProduction("bot-1");
       // The work logs while the request's event is still live.
       await vi.mocked(waitUntil).mock.calls[0]?.[0];
       return c.json({ ok: true });
@@ -2328,14 +2407,14 @@ describe("syncCmoProduction", () => {
     cuso([]);
   });
 
-  it("retries the scoped entries a kicked pass on this instance did not finish", async () => {
+  it("retries a scoped kick recorded by another function using the supplied sync time", async () => {
     expectCoreLog("warn", "CMO production did not start");
     vi.useFakeTimers({ toFake: ["Date"], now: NOW });
     onTestFinished(() => {
       vi.useRealTimers();
     });
     vi.mocked(findCusoForBot).mockRejectedValueOnce(new Error("down"));
-    kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+    await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
     await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
     listCusos.mockResolvedValue([cuso([post({ id: "entry-1" })])]);
     const scopedRuns = () =>
@@ -2343,13 +2422,15 @@ describe("syncCmoProduction", () => {
         ([turn]) => turn.initialRuntimeEvents?.[0]?.data?.entryIds,
       );
 
-    await syncCmoProduction();
+    // A cold sync function shares only the database with the API invocation.
+    vi.resetModules();
+    const sync = (await import("./cmo-production.service")).syncCmoProduction;
+    await sync(() => true, NOW);
     expect(scopedRuns()).toHaveLength(0);
-    // Every invocation that kicked the scope is over.
-    vi.setSystemTime(NOW.getTime() + 300_000);
-    await syncCmoProduction();
+    const later = new Date(NOW.getTime() + 300_000);
+    await sync(() => true, later);
     expect(scopedRuns()).toHaveLength(1);
-    await syncCmoProduction();
+    await sync(() => true, later);
     expect(scopedRuns()).toHaveLength(1);
   });
 

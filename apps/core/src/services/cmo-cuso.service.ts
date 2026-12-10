@@ -583,9 +583,9 @@ export async function startCmoProduction(
     "@/services/cmo-production.service"
   );
   if (options) {
-    kickCmoProduction(sokoBotId, options);
+    await kickCmoProduction(sokoBotId, options);
   } else {
-    kickCmoProduction(sokoBotId);
+    await kickCmoProduction(sokoBotId);
   }
 }
 

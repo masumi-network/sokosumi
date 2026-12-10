@@ -1943,24 +1943,54 @@ interface KickedPass {
   stale: Promise<void>;
 }
 
-/** Kicked passes of one Cuso on this instance. */
-interface KickedPasses {
-  /** The pass every later one waits for. */
-  last: KickedPass | null;
-  /** Passes that have not started, by kind: a later kick of that kind joins. */
-  waiting: Map<string, { entryIds: Set<string> | null; pass: KickedPass }>;
-  /** Scoped entries no pass has finished yet, by kind, for the sync to retry. */
-  owed: Map<
-    string,
-    { onlyIfPending: boolean; entryIds: Set<string>; kickedAt: number }
-  >;
+const lastCmoPass = new Map<string, KickedPass>();
+
+/** Returns the pass's own result, even if its predecessor failed. */
+function serializeCmoPass(
+  sokoBotId: string,
+  work: () => Promise<void>,
+): Promise<void> {
+  const previous = lastCmoPass.get(sokoBotId);
+  let staleTimer: ReturnType<typeof setTimeout> | undefined;
+  let becameStale!: () => void;
+  const stale = new Promise<void>((resolve) => {
+    becameStale = resolve;
+  });
+  const done = (
+    previous
+      ? Promise.race([previous.done, previous.stale]).catch(() => undefined)
+      : Promise.resolve()
+  )
+    .then(() => {
+      staleTimer = setTimeout(becameStale, INVOCATION_LIMIT_MS);
+      staleTimer.unref();
+      return work();
+    })
+    .finally(() => {
+      clearTimeout(staleTimer);
+      if (lastCmoPass.get(sokoBotId) === pass) lastCmoPass.delete(sokoBotId);
+    });
+  const pass = { done, stale };
+  lastCmoPass.set(sokoBotId, pass);
+  return done;
 }
 
-const kickedPasses = new Map<string, KickedPasses>();
+type OwedEntry = { key: string; cursorId: string };
 
-function forgetKickedPasses(sokoBotId: string, queue: KickedPasses): void {
-  if (!queue.last && queue.waiting.size === 0 && queue.owed.size === 0)
-    kickedPasses.delete(sokoBotId);
+function owedPrefix(sokoBotId: string): string {
+  return `cmo-production-scope:${sokoBotId}:`;
+}
+
+const waitingKicks = new Map<
+  string,
+  { entries: OwedEntry[]; done: Promise<void> }
+>();
+
+async function acknowledgeCmoEntries(entries: OwedEntry[]): Promise<void> {
+  if (entries.length)
+    await prisma.syncMetadata.deleteMany({
+      where: { key: { in: entries.map(({ key }) => key) } },
+    });
 }
 
 /**
@@ -1979,88 +2009,65 @@ function forgetKickedPasses(sokoBotId: string, queue: KickedPasses): void {
  * entries stay owed until a pass with them finishes; `retryOwedCmoScopes`
  * runs the ones whose invocations are gone.
  */
-export function kickCmoProduction(
+export async function kickCmoProduction(
   sokoBotId: string,
   options?: AdvanceCmoProductionOptions,
-): void {
-  const queue: KickedPasses = kickedPasses.get(sokoBotId) ?? {
-    last: null,
-    waiting: new Map(),
-    owed: new Map(),
-  };
-  kickedPasses.set(sokoBotId, queue);
+): Promise<void> {
   const onlyIfPending = options?.onlyIfPending ?? false;
   const scoped = options?.onlyForEntryIds;
-  const key = `${onlyIfPending}:${scoped ? "scoped" : "all"}`;
-  if (scoped) {
-    const owed = queue.owed.get(key) ?? {
-      onlyIfPending,
-      entryIds: new Set<string>(),
-      kickedAt: 0,
-    };
-    for (const id of scoped) owed.entryIds.add(id);
-    owed.kickedAt = Date.now();
-    queue.owed.set(key, owed);
+  const kind = `${owedPrefix(sokoBotId)}${onlyIfPending}:`;
+  const key = `${kind}${scoped ? "scoped" : "all"}`;
+  const entries = [...new Set(scoped)].map((cursorId) => ({
+    key: kind + crypto.randomUUID(),
+    cursorId,
+  }));
+  if (entries.length) {
+    const lastSyncedAt = new Date();
+    await prisma.syncMetadata.createMany({
+      data: entries.map((entry) => ({ ...entry, lastSyncedAt })),
+    });
   }
-  const equal = queue.waiting.get(key);
+  const equal = waitingKicks.get(key);
   if (equal) {
-    for (const id of scoped ?? []) equal.entryIds?.add(id);
-    waitUntil(equal.pass.done);
+    equal.entries.push(...entries);
+    waitUntil(equal.done);
     return;
   }
-  const entryIds = scoped ? new Set(scoped) : null;
-  const previous = queue.last;
-  let staleTimer: ReturnType<typeof setTimeout> | undefined;
-  let becameStale!: () => void;
-  const stale = new Promise<void>((resolve) => {
-    becameStale = resolve;
-  });
   const done = runAsBackgroundWork(() =>
-    (previous
-      ? Promise.race([previous.done, previous.stale])
-      : Promise.resolve()
-    )
-      .then(() => {
-        queue.waiting.delete(key);
-        staleTimer = setTimeout(becameStale, INVOCATION_LIMIT_MS);
-        staleTimer.unref();
-        return findCusoForBot(sokoBotId);
-      })
-      .then(async (cuso) => {
-        if (cuso)
-          await advanceCmoProduction(
-            cuso,
-            undefined,
-            entryIds ? { ...options, onlyForEntryIds: [...entryIds] } : options,
-          );
-        const owed = queue.owed.get(key);
-        for (const id of entryIds ?? []) owed?.entryIds.delete(id);
-        if (owed?.entryIds.size === 0) queue.owed.delete(key);
-      })
-      .catch((error: unknown) => {
-        // Production errors can quote the plan or a prompt: name and code.
-        emitCoreWarning(
-          {
-            operation: "cmo_production",
-            sokoBot: { id: sokoBotId },
-            failure: messageSafeErrorFields(error),
-          },
-          {
-            message: "CMO production did not start",
-            why: "Advancing production threw",
-            fix: "The next CMO production sync, every 10 minutes, tries again. If it repeats, look up the error name and code under failure.",
-          },
+    serializeCmoPass(sokoBotId, async () => {
+      waitingKicks.delete(key);
+      const cuso = await findCusoForBot(sokoBotId);
+      if (cuso)
+        await advanceCmoProduction(
+          cuso,
+          undefined,
+          scoped
+            ? {
+                onlyIfPending,
+                onlyForEntryIds: [
+                  ...new Set(entries.map(({ cursorId }) => cursorId)),
+                ],
+              }
+            : options,
         );
-      })
-      .finally(() => {
-        clearTimeout(staleTimer);
-        if (queue.last === pass) queue.last = null;
-        forgetKickedPasses(sokoBotId, queue);
-      }),
+      await acknowledgeCmoEntries(entries);
+    }).catch((error: unknown) => {
+      // Production errors can quote the plan or a prompt: name and code.
+      emitCoreWarning(
+        {
+          operation: "cmo_production",
+          sokoBot: { id: sokoBotId },
+          failure: messageSafeErrorFields(error),
+        },
+        {
+          message: "CMO production did not start",
+          why: "Advancing production threw",
+          fix: "The next CMO production sync, every 10 minutes, tries again. If it repeats, look up the error name and code under failure.",
+        },
+      );
+    }),
   );
-  const pass: KickedPass = { done, stale };
-  queue.waiting.set(key, { entryIds, pass });
-  queue.last = pass;
+  waitingKicks.set(key, { entries, done });
   waitUntil(done);
 }
 
@@ -2069,24 +2076,34 @@ export function kickCmoProduction(
  * threw, or its invocation ended first), once every invocation that kicked
  * them is over. The sync's own pass has no scope and leaves them parked.
  */
-// shortcut: owed entries live in this instance's memory, so the sync retries only on the instance that took the kick; a table when a scope lost with its instance shows up.
-export async function retryOwedCmoScopes(
+export function retryOwedCmoScopes(
   cuso: Cuso,
-  now: number = Date.now(),
+  now = Date.now(),
 ): Promise<void> {
-  const queue = kickedPasses.get(cuso.sokoBotId);
-  if (!queue) return;
-  for (const [key, owed] of queue.owed) {
-    if (now - owed.kickedAt < INVOCATION_LIMIT_MS) continue;
-    const onlyForEntryIds = [...owed.entryIds];
-    await advanceCmoProduction(cuso, undefined, {
-      onlyIfPending: owed.onlyIfPending,
-      onlyForEntryIds,
+  return serializeCmoPass(cuso.sokoBotId, async () => {
+    const prefix = owedPrefix(cuso.sokoBotId);
+    const owed = await prisma.syncMetadata.findMany({
+      where: {
+        key: { startsWith: prefix },
+        lastSyncedAt: { lte: new Date(now - INVOCATION_LIMIT_MS) },
+      },
+      select: { key: true, cursorId: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    for (const id of onlyForEntryIds) owed.entryIds.delete(id);
-    if (owed.entryIds.size === 0) queue.owed.delete(key);
-  }
-  forgetKickedPasses(cuso.sokoBotId, queue);
+    for (const onlyIfPending of [false, true]) {
+      const entries = owed.filter(
+        (row): row is OwedEntry =>
+          row.cursorId !== null &&
+          row.key.startsWith(`${prefix}${onlyIfPending}:`),
+      );
+      if (!entries.length) continue;
+      await advanceCmoProduction(cuso, undefined, {
+        onlyIfPending,
+        onlyForEntryIds: [...new Set(entries.map(({ cursorId }) => cursorId))],
+      });
+      await acknowledgeCmoEntries(entries);
+    }
+  });
 }
 
 // Schedules are Mainnet's: CMO updates its rhythms in Mainnet's schedule tables.
@@ -2246,8 +2263,10 @@ export async function syncCmoProduction(
     if (!shouldContinue()) break;
     try {
       await keepCmoRhythmsWithRunner(cuso);
-      await advanceCmoProduction(cuso);
-      await retryOwedCmoScopes(cuso);
+      await serializeCmoPass(cuso.sokoBotId, async () => {
+        await advanceCmoProduction(cuso);
+      });
+      await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
       checked += 1;

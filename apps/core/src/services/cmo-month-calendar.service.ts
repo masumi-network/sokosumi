@@ -1525,7 +1525,7 @@ export async function runCmoMonthCalendar(
       const { kickCmoProduction } = await import(
         "@/services/cmo-production.service"
       );
-      kickCmoProduction(cuso.sokoBotId);
+      await kickCmoProduction(cuso.sokoBotId);
     }
     return whole;
   } catch (error) {
