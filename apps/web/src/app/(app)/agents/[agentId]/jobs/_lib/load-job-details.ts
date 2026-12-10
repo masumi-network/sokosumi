@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
-import { getRequestNetwork } from "@/lib/network/request-network.server";
+import {
+  getNotFoundOfferNetwork,
+  getRequestNetwork,
+} from "@/lib/network/request-network.server";
 import { projectService } from "@/lib/services/project.service";
 import { userService } from "@/lib/services/user.service";
 import { getQueryClient } from "@/queries/get-query-client";
@@ -45,7 +48,9 @@ const getCachedJob = cache(async (jobId: string) => {
 export async function loadJobDetails({
   agentId,
   jobId,
-}: LoadJobDetailsParams): Promise<LoadJobDetailsResult> {
+}: LoadJobDetailsParams): Promise<
+  LoadJobDetailsResult | { notFoundOnNetwork: true; network: SokosumiNetwork }
+> {
   const session = await getSession();
   if (!session) {
     notFound();
@@ -54,7 +59,9 @@ export async function loadJobDetails({
   const { network } = await getRequestNetwork();
   const job = await getCachedJob(jobId);
   if (!job || job.agent.id !== agentId) {
-    notFound();
+    const offer = await getNotFoundOfferNetwork(session);
+    if (!offer) notFound();
+    return { notFoundOnNetwork: true, network: offer };
   }
 
   const queryClient = getQueryClient();

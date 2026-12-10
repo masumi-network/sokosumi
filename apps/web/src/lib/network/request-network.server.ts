@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import {
+  findPreprodWorkspace,
   MAINNET,
   networkFromWorkspaces,
   PREPROD,
@@ -130,3 +131,20 @@ export const getRequestNetwork = cache(async (): Promise<RequestNetwork> => {
     ? { network: PREPROD, workspaceId: choice.workspaceId, status: "preprod" }
     : { network: MAINNET, workspaceId: null, status: "stale" };
 });
+
+/** Current Network when the active Workspace permits Preprod (reuses cached render Workspaces), else null. */
+export async function getNotFoundOfferNetwork(
+  session: { session: { activeOrganizationId?: string | null } } | null,
+): Promise<SokosumiNetwork | null> {
+  if (!session) return null;
+  try {
+    const { userService } = await import("@/lib/services/user.service");
+    const { workspaces } = await userService.getRenderWorkspaces();
+    const orgId = session.session.activeOrganizationId ?? null;
+    if (!findPreprodWorkspace(orgId, workspaces)) return null;
+    return (await getRequestNetwork()).network;
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
+}

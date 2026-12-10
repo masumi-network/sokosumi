@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSessionMock = vi.fn();
 const getRequestNetworkMock = vi.fn();
+const getNotFoundOfferNetworkMock = vi.fn();
 vi.mock("@/lib/network/request-network.server", () => ({
   getRequestNetwork: () => getRequestNetworkMock(),
+  getNotFoundOfferNetwork: (...args: unknown[]) =>
+    getNotFoundOfferNetworkMock(...args),
 }));
 const getAgentByIdMock = vi.fn();
 const getJobByIdMock = vi.fn();
@@ -76,6 +79,7 @@ describe("loadJobDetails", () => {
       network: "mainnet",
       workspaceId: null,
     });
+    getNotFoundOfferNetworkMock.mockResolvedValue(null);
     getWorkspaceAccessMock.mockResolvedValue({
       hasPersonalWorkspace: true,
     });
@@ -176,10 +180,10 @@ describe("loadJobDetails", () => {
     const { loadJobDetails } = await import("./load-job-details");
     const result = await loadJobDetails({ agentId: "agent-1", jobId: "job-1" });
 
-    expect(result.readOnly).toBe(false);
+    expect(result).toMatchObject({ readOnly: false });
   });
 
-  it("calls notFound when core reports a missing job", async () => {
+  it("calls notFound when core reports a missing job and Preprod is not permitted", async () => {
     getSessionMock.mockResolvedValue({
       user: { id: "user-1" },
       session: { activeOrganizationId: "org-1" },
@@ -195,5 +199,31 @@ describe("loadJobDetails", () => {
       loadJobDetails({ agentId: "agent-1", jobId: "job-1" }),
     ).rejects.toThrow("notFound");
     expect(notFoundMock).toHaveBeenCalled();
+    expect(setQueryDataMock).not.toHaveBeenCalled();
   });
+
+  it.each(["mainnet", "preprod"] as const)(
+    "returns a cross-Network offer marker on %s when a job is missing and Preprod is permitted",
+    async (network) => {
+      getRequestNetworkMock.mockResolvedValue({
+        network,
+        workspaceId: network === "preprod" ? "workspace" : null,
+      });
+      getNotFoundOfferNetworkMock.mockResolvedValue(network);
+      getSessionMock.mockResolvedValue({
+        user: { id: "user-1" },
+        session: { activeOrganizationId: "org-1" },
+      });
+      getJobByIdMock.mockRejectedValue(
+        new MockCoreApiRequestError("Job not found", { status: 404 }),
+      );
+
+      const { loadJobDetails } = await import("./load-job-details");
+      await expect(
+        loadJobDetails({ agentId: "agent-1", jobId: "job-1" }),
+      ).resolves.toEqual({ notFoundOnNetwork: true, network });
+      expect(notFoundMock).not.toHaveBeenCalled();
+      expect(setQueryDataMock).not.toHaveBeenCalled();
+    },
+  );
 });
