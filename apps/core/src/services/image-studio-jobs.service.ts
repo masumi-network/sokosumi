@@ -3692,9 +3692,12 @@ function editRetriesSpent(
   talking: TalkingVideoSettings,
   now = new Date(),
 ): boolean {
-  const first = [talking.editStartedAt, talking.editFailedAt].flatMap((at) =>
-    at === undefined ? [] : [Date.parse(at)],
-  );
+  // Only a vertical source ever writes `editFailedAt`; a shape carrying one
+  // copied it from its source before shapes stopped copying the clock.
+  const failedAt = onlyEdited(talking) ? undefined : talking.editFailedAt;
+  const first = [talking.editStartedAt, failedAt]
+    .map((at) => (at === undefined ? Number.NaN : Date.parse(at)))
+    .filter(Number.isFinite);
   return (
     first.length > 0 &&
     now.getTime() - Math.min(...first) >= TALKING_VIDEO_EDIT_RETRY_MS
@@ -4295,26 +4298,28 @@ async function storeLiveMedia(
     await markImageJobFailed(job.id, "unknown");
     return;
   } else if (talking && edits && "bytes" in downloaded) {
+    // An edit that runs the instance out of memory never reaches the catch
+    // below (SOKOSUMI-CORE-5Z). So every attempt first records when the edit
+    // first started, under the lease, and decides the give-up before the
+    // edit runs again. Outside the try: a failed write is not a failed edit.
+    const clock = {
+      ...talking,
+      editStartedAt: talking.editStartedAt ?? new Date().toISOString(),
+    };
+    const checkpoint = await prisma.projectImageJob.updateMany({
+      where: { id: job.id, settleLeaseOwner: lease },
+      data: {
+        settings: jsonInput({
+          ...readSettingsRecord(job.settings),
+          editStartedAt: clock.editStartedAt,
+        }),
+      },
+    });
+    // The lease expired and another settler took it: that one settles.
+    if (checkpoint.count === 0) return;
     try {
-      // An edit that runs the instance out of memory never reaches the catch
-      // below, so the give-up is decided here, before the edit runs again,
-      // and the clock starts before the first edit (SOKOSUMI-CORE-5Z).
-      if (editRetriesSpent(talking)) {
+      if (editRetriesSpent(clock)) {
         throw new Error("The edit kept failing past its retry window.");
-      }
-      if (
-        talking.editStartedAt === undefined &&
-        talking.editFailedAt === undefined
-      ) {
-        await prisma.projectImageJob.updateMany({
-          where: { id: job.id, settleLeaseOwner: lease },
-          data: {
-            settings: jsonInput({
-              ...readSettingsRecord(job.settings),
-              editStartedAt: new Date().toISOString(),
-            }),
-          },
-        });
       }
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
@@ -4405,7 +4410,7 @@ async function storeLiveMedia(
       // An edit that threw is often transient (memory pressure): leave the
       // job live for the cron to settle again, and ship the clip only once
       // the edit has kept failing past its deadline.
-      if (!editRetriesSpent(talking)) {
+      if (!editRetriesSpent(clock)) {
         recordCoreWarning(
           {
             operation: "image_job_settle",
@@ -4424,6 +4429,7 @@ async function storeLiveMedia(
             ...(talking.editFailedAt === undefined && {
               settings: jsonInput({
                 ...readSettingsRecord(job.settings),
+                editStartedAt: clock.editStartedAt,
                 editFailedAt: new Date().toISOString(),
               }),
             }),
@@ -4781,6 +4787,9 @@ function videoShapeJobRows(
     prompt: job.prompt,
     settings: jsonInput({
       ...talking,
+      // A shape's edit keeps its own clock, never its source's.
+      editStartedAt: undefined,
+      editFailedAt: undefined,
       aspectRatio: shape,
       shape,
       shapes: [],
