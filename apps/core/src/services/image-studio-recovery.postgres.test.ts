@@ -656,7 +656,9 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
       await settle(second, job);
 
       await expectShippedOnce(job.id, before);
-      expect(editTalkingVideoMock).toHaveBeenCalledTimes(3);
+      // Past the deadline the edit never runs again: one that runs the
+      // instance out of memory would never reach the give-up (SOKOSUMI-CORE-5Z).
+      expect(editTalkingVideoMock).toHaveBeenCalledTimes(2);
     },
   );
 
