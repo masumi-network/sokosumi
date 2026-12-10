@@ -210,6 +210,26 @@ export function FundraisingBoard({
               </TableRow>
             </TableHeader>
             <TableBody>
+              {rows.length === 0 && stageFilter !== ALL ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
+                    colSpan={7}
+                    className="text-muted-foreground px-3 py-10 text-center text-sm"
+                  >
+                    <p>
+                      {t("stageEmpty", { stage: t(`stages.${stageFilter}`) })}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-3"
+                      onClick={() => setStageFilter(ALL)}
+                    >
+                      {t("showAll")}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ) : null}
               {rows.map((prospect) => {
                 const { contact } = prospect;
                 const email = primaryEmail(contact.channels);

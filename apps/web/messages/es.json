@@ -14095,6 +14095,8 @@
       "noList": "Crea en Contactos una lista de contactos llamada “Investors” y añade los inversores con los que hablas. La ronda se basa en esa lista.",
       "emptyTitle": "Aún no hay nadie en la lista",
       "empty": "Añade inversores a la lista “Investors” en Contactos. Cada uno aparece aquí con su fase, su responsable y su actividad en el data room.",
+      "stageEmpty": "Aún no hay nadie en {stage}.",
+      "showAll": "Ver todos los inversores",
       "unassigned": "Sin asignar",
       "noNextStep": "Añadir el siguiente paso",
       "noTouch": "Sin contacto todavía",

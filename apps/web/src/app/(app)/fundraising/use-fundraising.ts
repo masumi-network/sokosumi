@@ -45,6 +45,9 @@ export function useFundraisingPipeline(initialData?: FundraisingPipeline) {
     queryFn: () => fundraisingService.pipeline(),
     enabled: organizationId !== null,
     initialData,
+    // Investors join the list in Contacts; a board cached a minute ago would
+    // still show the old list, so every visit reads the raise again.
+    refetchOnMount: "always",
   });
 }
 

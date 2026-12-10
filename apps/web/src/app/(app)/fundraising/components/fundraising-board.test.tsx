@@ -61,6 +61,22 @@ const investorButton = () =>
   screen.getByRole("button", { name: /Ivy Investor/ });
 
 describe("FundraisingBoard", () => {
+  it("says nobody is at a stage and offers every investor back", async () => {
+    const user = renderBoard();
+
+    await user.click(screen.getByRole("radio", { name: /Passed/ }));
+    expect(screen.getByText("Nobody at Passed yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ivy Investor/ })).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Show all investors" }),
+    );
+    expect(investorButton()).toBeTruthy();
+    expect(
+      screen.getByRole("radio", { name: /All/ }).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
   it("opens an investor from the keyboard and returns focus on close", async () => {
     const user = renderBoard();
 
