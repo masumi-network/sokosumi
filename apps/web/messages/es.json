@@ -13196,18 +13196,6 @@
         "apply": "{count, plural, one {Reemplazar # celda} other {Reemplazar # celdas}}",
         "done": "{count, plural, one {Se reemplazó # celda.} other {Se reemplazaron # celdas.}} Puedes deshacerlo desde Historial y fuentes."
       },
-      "rowFromText": {
-        "title": "Nueva fila desde texto",
-        "description": "Pega un correo, un mensaje o notas. Sokosumi rellena las columnas que menciona el texto y tú revisas la fila antes de añadirla.",
-        "text": "Texto",
-        "placeholder": "Pega el texto aquí",
-        "read": "Leer texto",
-        "preview": "Se añadirá esta fila:",
-        "empty": "Sin rellenar: {columns}",
-        "nothing": "Nada del texto coincide con una columna. Añade más detalle o rellena la fila a mano.",
-        "add": "Añadir fila",
-        "done": "Fila añadida. Puedes deshacerla desde Historial y fuentes."
-      },
       "before": "Antes",
       "after": "Después",
       "openTask": "Abrir tarea",

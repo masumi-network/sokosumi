@@ -9,7 +9,6 @@ import mountHistory from "./history.js";
 import mountPatch from "./patch.js";
 import mountPost from "./post.js";
 import mountQuery from "./query.js";
-import mountRowFromText from "./row-from-text.js";
 import mountUndo from "./undo.js";
 import mountViews from "./views.js";
 
@@ -38,5 +37,4 @@ mountViews(app);
 mountUndo(app);
 mountHistory(app);
 mountEnrich(app);
-mountRowFromText(app);
 export default app;

@@ -13196,18 +13196,6 @@
         "apply": "{count, plural, one {Replace # cell} other {Replace # cells}}",
         "done": "{count, plural, one {Replaced # cell.} other {Replaced # cells.}} You can undo it from History and sources."
       },
-      "rowFromText": {
-        "title": "New row from text",
-        "description": "Paste an email, message or notes. Sokosumi fills the columns the text mentions, and you check the row before it is added.",
-        "text": "Text",
-        "placeholder": "Paste the text here",
-        "read": "Read text",
-        "preview": "This row will be added:",
-        "empty": "Left empty: {columns}",
-        "nothing": "Nothing in the text matches a column. Add more detail, or fill the row by hand.",
-        "add": "Add row",
-        "done": "Row added. You can undo it from History and sources."
-      },
       "before": "Before",
       "after": "After",
       "openTask": "Open task",

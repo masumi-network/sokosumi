@@ -207,11 +207,6 @@
       "cli": "drive enrich-table",
       "mcp": "drive_enrich_table"
     },
-    "POST /drive/tables/{id}/row-from-text": {
-      "cli": false,
-      "mcp": false,
-      "reason": "A person's paste helper on the shared model budget; an agent reads the text itself and adds the row with drive edit-rows."
-    },
     "GET /drive/data-rooms": {
       "cli": "drive data-rooms",
       "mcp": "drive_data_rooms"

@@ -13196,18 +13196,6 @@
         "apply": "{count, plural, one {# Zelle ersetzen} other {# Zellen ersetzen}}",
         "done": "{count, plural, one {# Zelle ersetzt.} other {# Zellen ersetzt.}} Du kannst es in Verlauf und Quellen rückgängig machen."
       },
-      "rowFromText": {
-        "title": "Neue Zeile aus Text",
-        "description": "Füge eine E-Mail, Nachricht oder Notizen ein. Sokosumi füllt die Spalten, die der Text nennt, und du prüfst die Zeile, bevor sie hinzugefügt wird.",
-        "text": "Text",
-        "placeholder": "Text hier einfügen",
-        "read": "Text lesen",
-        "preview": "Diese Zeile wird hinzugefügt:",
-        "empty": "Leer gelassen: {columns}",
-        "nothing": "Nichts im Text passt zu einer Spalte. Ergänze mehr Details oder fülle die Zeile von Hand.",
-        "add": "Zeile hinzufügen",
-        "done": "Zeile hinzugefügt. Du kannst das unter Verlauf und Quellen rückgängig machen."
-      },
       "before": "Vorher",
       "after": "Nachher",
       "openTask": "Aufgabe öffnen",
