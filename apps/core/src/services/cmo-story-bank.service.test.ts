@@ -34,8 +34,10 @@ import {
   buildCmoStoryBankPacket,
   buildCompactStrategyBrainJson,
   CMO_STORY_BANK_MAX_INPUT_CHARS,
+  CMO_STORY_BANK_MAX_OUTPUT_TOKENS,
   CMO_STORY_BANK_MAX_SLOTS_PER_SUB_ANGLE,
   CMO_STORY_BANK_MIN_REMAINING_MS,
+  CMO_STORY_BANK_SYSTEM,
   type CmoStoryIdea,
   cmoStoryBankOutputSchema,
   cmoStoryIdeaSchema,
@@ -962,5 +964,15 @@ describe("resolveCmoStoryBank", () => {
     expect(trimmed).toMatch(/\.$/);
     expect(trimmed).toContain("from the terminal.");
     expect(trimmed).not.toContain("Third sentence");
+  });
+
+  it("allocates >= 16k output tokens for DeepSeek reasoning headroom and filters off-scope ecosystems", () => {
+    expect(CMO_STORY_BANK_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(16_000);
+    expect(CMO_STORY_BANK_SYSTEM).toContain(
+      "unsupported ecosystem, platform, blockchain, token standard",
+    );
+    expect(CMO_STORY_BANK_SYSTEM).toContain(
+      "narrow foreign/regional regulatory fees or registries",
+    );
   });
 });
