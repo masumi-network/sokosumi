@@ -109,6 +109,15 @@ describe("a Cuso case asked in his shared room", () => {
     );
   });
 
+  it("tags an emailed case's message as an email, as the inbound pipeline does", async () => {
+    await startCusoRoomMention(lane, { ...ask, viaEmail: true });
+    expect(prisma.chatRoomMessage.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ metadata: { source: "email" } }),
+      }),
+    );
+  });
+
   it("picks up the turn a rerun of the case already started", async () => {
     prisma.chatRoomMessage.findUnique.mockResolvedValue({
       mentionsAsSource: [{ id: "mention-a" }],

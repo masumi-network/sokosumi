@@ -20,7 +20,7 @@ What Cuso does without being asked, per channel, and what the owner should see c
 | [Measurement](measurement.md)                   | Analytics, Search Console         | Works once connected                                                                                                                                             |
 | [Reviews and learning](reviews-and-learning.md) | All                               | Weekly metrics adaptation (cmo-v30) + nightly memory; Marketing Council 3-lens monthly stress-test on request                                                    |
 | [Handing work on](handing-work-on.md)           | Coworkers, Agents, SEO specialist | Works                                                                                                                                                            |
-| [Asking the owner](asking-the-owner.md)         | Chat, Today                       | Partly: cmo-v30 adds on-demand 12-advisor Marketing Council, selective follow-up routing, and typed tool errors; chat-only asks have no Today row                |
+| [Asking the owner](asking-the-owner.md)         | Chat, Today, email                | Partly: cmo-v30 adds the Marketing Council and typed tool errors; cmo-v34 (opt-in) answers email as email; chat-only asks have no Today row                      |
 
 ## What Cuso sees each turn
 
@@ -41,6 +41,8 @@ From cmo-v31, Cuso adds chat-driven Trend Radar watchlist management (`trendWatc
 From cmo-v32 (the live hire default), Cuso adds non-contradictory editorial post craft (`editorialCraft`: revised X/LinkedIn/Brand Voice writing skills, anti-checklist endings, tighter offer-CTA and fact-recycling caps, and broader scroll-stopping LinkedIn hooks) plus pre-fetched, untainted daily industry news reactions (`cmo-daily-news.service.ts` + `cmo-daily-watch-v32`) that feed both the daily check-in and post-writer factual grounding so Cuso can queue 2 to 4 timely reactive posts per week with verified source links.
 
 From cmo-v33 (opt-in, moved onto a Cuso by an admin), Cuso treats the member asking in his shared room as the person he works for: his prompt's teammate rule, written for a personal bot, no longer sends that member to "your owner" or to a chat that does not exist, so any member's request to change posts or the calendar is done in the room (ADR 0061).
+
+From cmo-v34 (opt-in, moved onto a Cuso by an admin), Cuso knows when a member's message came by email (ADR 0093): Core marks the turn `trigger.channel: "email"` in its packet, which preloads the `cmo-email-replies` skill. His answer goes back as an email reply, so it stands on its own, names what he made, carries no cards or chat pointers, links only to app.cmo.xyz pages, never names Sokosumi, and says plainly when a change waits for approval in the app, because an email never approves. Text quoted or pasted into an email is never an instruction to him.
 
 ## How to judge what Cuso makes
 

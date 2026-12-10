@@ -496,6 +496,7 @@ export async function runSokoBotMentionDispatch(params: {
           askedByUserId: isOwner && !askedByBot ? null : userId,
           askedByBot,
           chainDepth,
+          ...(source === "email" ? { viaEmail: true } : {}),
         },
       });
       let acceptTimer: ReturnType<typeof setTimeout> | undefined;

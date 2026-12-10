@@ -108,16 +108,21 @@ function inside(index: number, ranges: readonly Range[]): boolean {
   return ranges.some((range) => index >= range.start && index < range.end);
 }
 
-function isSokosumiHost(normalized: string): boolean {
+/** Our own products: Sokosumi, and CMO, whose pages Cuso links by email. */
+const OWN_DOMAINS = ["sokosumi.com", "cmo.xyz"] as const;
+
+function isOwnHost(normalized: string): boolean {
   const host = normalized.split("/")[0]?.split(":")[0] ?? "";
-  return host === "sokosumi.com" || host.endsWith(".sokosumi.com");
+  return OWN_DOMAINS.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  );
 }
 
 /**
  * Removes links the turn has no grounds for: a cited page must be one the bot
  * found or loaded this turn, or one it was given. A link keeps its text, the
- * address goes, and the owner is told. Relative links, Sokosumi links and
- * addresses inside code are left alone. Bare domains are read the way the
+ * address goes, and the owner is told. Relative links, links to our own
+ * products (Sokosumi, CMO) and addresses inside code are left alone. Bare domains are read the way the
  * web renders them, as links.
  */
 export function dropUnverifiedLinks(
@@ -128,9 +133,7 @@ export function dropUnverifiedLinks(
   const unverified = (url: string) => {
     const normalized = normalizeCitation(url);
     return (
-      normalized !== null &&
-      !isSokosumiHost(normalized) &&
-      !evidence.has(normalized)
+      normalized !== null && !isOwnHost(normalized) && !evidence.has(normalized)
     );
   };
   // Remove from the end so earlier offsets stay valid.
