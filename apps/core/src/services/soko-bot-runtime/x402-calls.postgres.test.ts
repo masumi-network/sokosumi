@@ -428,6 +428,10 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             bot.call({ prompt: "Grace Hopper, Acme, COO" }),
           ).rejects.toThrow("already paid its one guest research call");
           expect(await world.debits()).toHaveLength(1);
+          // A quote sends the request too: it stops with the paid call.
+          await expect(
+            bot.quote({ prompt: "Grace Hopper, Acme, COO" }),
+          ).rejects.toThrow("already paid its one guest research call");
         } finally {
           await bot.cleanup();
         }
@@ -453,6 +457,9 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
           await expect(
             bot.call({ prompt: "x".repeat(600) }, { maxCredits: 1 }),
           ).rejects.toThrow("Shorten the request");
+          await expect(bot.quote({ prompt: "x".repeat(600) })).rejects.toThrow(
+            "Shorten the request",
+          );
           expect(await world.debits()).toHaveLength(0);
         } finally {
           await bot.cleanup();

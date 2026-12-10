@@ -295,6 +295,34 @@ async function resolveCall(
 }
 
 /**
+ * A brief turn's research gate, shared by quote and call: a quote sends the
+ * same request to the seller, so it gets the same size cap and stops once
+ * the brief has paid. Null for every other turn.
+ */
+async function researchPrecheck(
+  authorized: AuthorizedSokoBotRuntime,
+  call: { query?: unknown; body?: unknown },
+  refuse: (message: string) => Error,
+) {
+  const { scope, turn } = authorized;
+  const research = await turnX402Research(turn.id);
+  if (!research) return null;
+  const request = JSON.stringify([call.query ?? null, call.body ?? null]);
+  if (request.length > X402_RESEARCH_MAX_REQUEST_CHARS) {
+    throw refuse(
+      "Guest research sends only a guest's name, company and role. Shorten the request. Nothing was charged.",
+    );
+  }
+  const refusal = researchRefusal(
+    await botX402ChargedSince(prisma, scope, turn.sokoBotId, research.since),
+    0n,
+    research.credits,
+  );
+  if (refusal) throw refuse(refusal);
+  return research;
+}
+
+/**
  * `quote_x402_resource`: the price a call would charge now, in credits, with
  * what today's budget and the balance leave. Pays and stores nothing.
  */
@@ -317,6 +345,7 @@ export async function quoteX402ResourceForBot(
     workspaceId: workspace.id,
   };
   const catalogScope = createNetworkScope("mainnet");
+  await researchPrecheck(authorized, call, refuse);
 
   const { quoteX402Job } = await import("@/services/x402-job.service");
   let quote: Awaited<ReturnType<typeof quoteX402Job>>;
@@ -495,25 +524,11 @@ export async function callX402ResourceForBot(
   // 4b. A brief's guest research: one paid call per occurrence, within what
   //     its budget left, with a request no longer than a name, company and
   //     role. The binding check runs in the debit transaction.
-  const research = await turnX402Research(turn.id);
-  if (research) {
-    const request = JSON.stringify([call.query ?? null, call.body ?? null]);
-    if (request.length > X402_RESEARCH_MAX_REQUEST_CHARS) {
-      throw refuse(
-        "Guest research sends only a guest's name, company and role. Shorten the request. Nothing was charged.",
-      );
-    }
-    if (call.maxCredits > research.credits) {
-      throw refuse(
-        `This brief's guest research has ${research.credits} credits left: set maxCredits to at most ${research.credits}. Nothing was charged.`,
-      );
-    }
-    const refusal = researchRefusal(
-      await botX402ChargedSince(prisma, scope, turn.sokoBotId, research.since),
-      0n,
-      research.credits,
+  const research = await researchPrecheck(authorized, call, refuse);
+  if (research && call.maxCredits > research.credits) {
+    throw refuse(
+      `This brief's guest research has ${research.credits} credits left: set maxCredits to at most ${research.credits}. Nothing was charged.`,
     );
-    if (refusal) throw refuse(refusal);
   }
 
   // 5. The daily cap: a fast refusal when the day is used up; the binding
