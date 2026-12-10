@@ -306,6 +306,7 @@ export function useTasksBoardModel({
     itemsRef,
     listCursorRef,
     isLoadingListMoreRef,
+    loadingColumnIdsRef,
     resetBoard: (board) => setBoardData(board),
     mergeBoard: (merge) => setBoardData(merge),
     resetListCursor: (cursor) => setListCursor(cursor),
