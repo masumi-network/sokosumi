@@ -357,6 +357,7 @@ export {
   IMAGE_PRICE_UNITS,
   type ImagePriceFigures,
   type ImagePriceUnit,
+  imageListPriceUsd,
   imageOutputDimensions,
   isAreaPricedUnit,
 } from "./image-credits.js";
