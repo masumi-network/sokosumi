@@ -1,5 +1,6 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoMonthFloor } from "@sokosumi/utils";
+import { parkedPostsNote } from "./parked";
 import { calendarIsExamples, strategyApproved } from "./strategy";
 
 type Production = CmoOverview["production"];
@@ -182,6 +183,11 @@ export interface LiveMonthGeneration {
   /** Determinate percent (0..100), or null while planning (indeterminate bar). */
   percent: number | null;
   countLabel: string | null;
+  /**
+   * Optional plain note when some planned posts are parked on unconnected
+   * channels, e.g. "+ 326 more when you connect LinkedIn, TikTok, and YouTube".
+   */
+  parkedNote?: string | null;
   /** Whether the month includes visual/video work (controls the Visuals stage indicator). */
   hasVisuals: boolean;
 }
@@ -243,6 +249,7 @@ export function liveMonthGeneration(
   const readyCount = Math.min(total, production.ready);
   const writtenCount = Math.min(total, production.written);
   const countLabel = `${readyCount} of ${total} ready`;
+  const parkedNote = parkedPostsNote(overview);
   // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
   // and out of remaining visual work so strip, stages, and detail always agree.
   const abandonedPictures = production.withoutPicture.length;
@@ -276,6 +283,7 @@ export function liveMonthGeneration(
           : `${liveSteps}. Posts appear on Calendar as they are ready.`,
       percent: share,
       countLabel,
+      ...(parkedNote ? { parkedNote } : {}),
       hasVisuals,
     };
   }
@@ -287,6 +295,7 @@ export function liveMonthGeneration(
       detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
       percent: share,
       countLabel,
+      ...(parkedNote ? { parkedNote } : {}),
       hasVisuals: true,
     };
   }
@@ -297,6 +306,7 @@ export function liveMonthGeneration(
     detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
     percent: share,
     countLabel,
+    ...(parkedNote ? { parkedNote } : {}),
     hasVisuals,
   };
 }

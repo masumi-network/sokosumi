@@ -19,6 +19,12 @@ import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { cmoIndustryLine } from "@/services/cmo-industry.service";
 import {
+  buildMemeScenePrompt,
+  chooseMemeLayout,
+  composeMemeImage,
+  deriveMemeCaptions,
+} from "@/services/cmo-meme-composer";
+import {
   cmoIndustrySeedPool,
   cmoMonthCalendarSystem,
   cmoMonthChunkPrompt,
@@ -286,6 +292,12 @@ function selectBalancedSampleSlots(
     const order = ["educational", "product-led", "promotional", "social-proof"];
     const picked: CmoMonthSlot[] = [];
     const seen = new Set<string>();
+    // Guarantee at least one industry_humor slot in every sample when present in the month
+    const firstHumor = pool.find((s) => s.angle === "industry_humor");
+    if (firstHumor && count >= 3) {
+      seen.add(firstHumor.id);
+      picked.push(firstHumor);
+    }
     let round = 0;
     while (picked.length < count && round < 50) {
       let added = false;
@@ -2056,10 +2068,22 @@ async function runPipeline(): Promise<void> {
 
     for (const piece of targetVisualPieces) {
       const w = writtenById.get(piece.id);
-      const prompt =
+      const isMeme = piece.angle === "industry_humor";
+      const memeLayout = isMeme
+        ? chooseMemeLayout({
+            visual: w?.visual ?? piece.visual,
+            headline: piece.headline,
+            title: piece.title,
+            draft: w?.draft ?? null,
+          })
+        : null;
+      const baseVisual =
         w?.visual?.trim() ||
         piece.visual?.trim() ||
         `Clean modern editorial brand illustration for ${checkpoint.businessName} illustrating "${piece.title}". Crisp sans-serif typography, clean canvas, zero grey browser window frames, zero blackletter fonts.`;
+      const prompt = isMeme
+        ? buildMemeScenePrompt({ scene: baseVisual, layout: memeLayout! })
+        : baseVisual;
       if (!falKey) {
         visualsByPiece[piece.id] = {
           prompt,
@@ -2071,27 +2095,56 @@ async function runPipeline(): Promise<void> {
           type: "progress",
           runId: run.id,
           stepId: "step10",
-          message: `Rendering meta/muse-image for ${piece.id}...`,
+          message: isMeme
+            ? `Rendering Meme Composer (${memeLayout}) via meta/muse-image for ${piece.id}...`
+            : `Rendering meta/muse-image for ${piece.id}...`,
         });
         try {
-          const resp = await fetch("https://fal.run/fal-ai/meta/muse-image", {
-            method: "POST",
-            headers: {
-              Authorization: `Key ${falKey}`,
-              "Content-Type": "application/json",
+          const resp = await fetch(
+            "https://fal.run/meta/muse-image/text-to-image",
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Key ${falKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                prompt,
+                aspect_ratio: piece.channel === "x" ? "16:9" : "4:5",
+              }),
+              signal: AbortSignal.timeout(45_000),
             },
-            body: JSON.stringify({
-              prompt,
-              aspect_ratio: piece.channel === "x" ? "16:9" : "4:5",
-            }),
-            signal: AbortSignal.timeout(45_000),
-          });
+          );
           const data = (await resp.json()) as {
             images?: Array<{ url?: string }>;
             image?: { url?: string };
             detail?: string;
           };
-          const imageUrl = data.images?.[0]?.url ?? data.image?.url ?? null;
+          let imageUrl = data.images?.[0]?.url ?? data.image?.url ?? null;
+          if (imageUrl && isMeme && memeLayout) {
+            const rawImg = await fetch(imageUrl, {
+              signal: AbortSignal.timeout(20_000),
+            });
+            if (rawImg.ok) {
+              const sceneBuffer = Buffer.from(await rawImg.arrayBuffer());
+              const captions = deriveMemeCaptions({
+                layout: memeLayout,
+                headline: piece.headline,
+                draft: w?.draft ?? null,
+                title: piece.title,
+              });
+              if (captions.topText) {
+                const composed = await composeMemeImage({
+                  sceneBuffer,
+                  layout: memeLayout,
+                  topText: captions.topText,
+                  bottomText: captions.bottomText,
+                  format: "jpeg",
+                });
+                imageUrl = `data:${composed.mimeType};base64,${composed.buffer.toString("base64")}`;
+              }
+            }
+          }
           visualsByPiece[piece.id] = {
             prompt,
             imageUrl,
@@ -2110,7 +2163,9 @@ async function runPipeline(): Promise<void> {
       if (pt) {
         pt.visual = {
           enabled: true,
-          model: "fal:meta/muse-image",
+          model: isMeme
+            ? `fal:meta/muse-image + cmo-meme-composer (${memeLayout})`
+            : "fal:meta/muse-image",
           ...visualsByPiece[piece.id]!,
         };
       }

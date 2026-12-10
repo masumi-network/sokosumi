@@ -39,7 +39,8 @@ export interface CmoPostFormatBlueprint {
     | "operator_pov"
     | "qa"
     | "list"
-    | "conversational";
+    | "conversational"
+    | "humor";
   channels: readonly CmoPostFormatChannel[];
   approaches: readonly CmoPostFormatApproach[];
   length: CmoPostFormatLength;
@@ -1417,6 +1418,140 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
       "Write 2-3 calm, reflective paragraphs unpacking the core tension in the brief with plain everyday language and zero rhetorical flourishes.",
     ending: "End on a plain, grounded thought.",
   },
+
+  // =========================================================================
+  // 11. INDUSTRY HUMOR, SATIRE & MEME FORMATS (101-110)
+  // =========================================================================
+  {
+    id: "fmt-101",
+    name: "Expectation vs reality meme",
+    category: "humor",
+    channels: ALL_FEED,
+    approaches: ["educational"],
+    length: "micro",
+    shape: "labeled-pair",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Two short deadpan labeled lines contrasting the polished industry promise against the absurd everyday reality (e.g. 'What the brochure says:' / 'What actually happens on Friday afternoon:'). Preserve both labels; zero product pitch.",
+    ending: "Hard stop on the punchline -- never explain the joke.",
+  },
+  {
+    id: "fmt-102",
+    name: "Deadpan industry dialogue",
+    category: "humor",
+    channels: ALL_FEED,
+    approaches: ["educational"],
+    length: "short",
+    shape: "labeled-pair",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Write a crisp 2-to-4-line overheard-style dialogue between two recognizable industry roles highlighting a painfully familiar absurdity (e.g. 'Client:' / 'Team:'). Keep it dry, specific, and zero-pitch.",
+    ending: "End abruptly on the funniest deadpan line.",
+  },
+  {
+    id: "fmt-103",
+    name: "Satirical industry patch notes",
+    category: "humor",
+    channels: ["x", "linkedin", "facebook"],
+    approaches: ["educational"],
+    length: "short",
+    shape: "bullets",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Write a short fake release-note or changelog entry mocking a universal industry habit with 3 dry '-' bullets ('Fixed:', 'Known issue:', 'Won't fix:'). Preserve bullets; zero corporate moralizing.",
+    ending: "Stop right after bullet 3 on the driest known issue.",
+  },
+  {
+    id: "fmt-104",
+    name: "Industry starter pack",
+    category: "humor",
+    channels: ALL_FEED,
+    approaches: ["educational"],
+    length: "short",
+    shape: "bullets",
+    voices: ["bold", "balanced"],
+    recipe:
+      "One short title line naming the recognizable industry archetype, followed by 4 hyperspecific '-' bullets that insiders immediately recognize and laugh at. Preserve bullets; zero sales pitch.",
+    ending: "Stop on bullet 4 without a lecture or CTA.",
+  },
+  {
+    id: "fmt-105",
+    name: "Dry one-liner industry roast",
+    category: "humor",
+    channels: ["x", "instagram"],
+    approaches: ["educational"],
+    length: "micro",
+    shape: "one-liner",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Write ONE sharp, deadpan insider joke (65-140 chars total) poking fun at an absurd common habit in the buyer's industry. Never punch down on customers; punch at broken defaults and bureaucracy.",
+    ending: "Hard stop after sentence 1. Never explain why it is funny.",
+  },
+  {
+    id: "fmt-106",
+    name: "Honest industry translator",
+    category: "humor",
+    channels: ALL_FEED,
+    approaches: ["educational"],
+    length: "short",
+    shape: "labeled-pair",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Translate 2-3 polite corporate or industry phrases into what people actually mean ('What they say:' / 'What they mean:'). Keep each pair tight, dry, and painfully accurate.",
+    ending: "Stop on the sharpest translation.",
+  },
+  {
+    id: "fmt-107",
+    name: "Suspiciously specific status update",
+    category: "humor",
+    channels: ["x", "linkedin", "facebook"],
+    approaches: ["educational"],
+    length: "short",
+    shape: "prose",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Write a dry 2-3 sentence mock out-of-office note, meeting invite, or status update that satirizes a universal operational bottleneck everyone in the space silently endures.",
+    ending: "Close deadpan in character with zero explanation.",
+  },
+  {
+    id: "fmt-108",
+    name: "Visual meme caption + punchline",
+    category: "humor",
+    channels: ALL_FEED,
+    approaches: ["educational"],
+    length: "micro",
+    shape: "two-line",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Line 1: crisp setup naming the relatable industry situation (under 90 chars). Blank line. Line 2: short deadpan punchline designed to pair with a clean editorial visual meme or satirical diagram.",
+    ending: "Stop cleanly on line 2 -- let the visual and punchline breathe.",
+  },
+  {
+    id: "fmt-109",
+    name: "Stages of an industry mess",
+    category: "humor",
+    channels: ["x", "linkedin", "instagram"],
+    approaches: ["educational"],
+    length: "short",
+    shape: "numbered",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Write a dry 4-step escalating timeline (1., 2., 3., 4. or Week 1 / Week 2 / Week 4 / Week 6) showing how a tiny optimistic decision turns into an absurd industry comedy of errors. Preserve numbering.",
+    ending: "End on the punchline step with no wrap-up moral.",
+  },
+  {
+    id: "fmt-110",
+    name: "Deadpan industry bingo",
+    category: "humor",
+    channels: ALL_FEED,
+    approaches: ["educational"],
+    length: "short",
+    shape: "bullets",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Open with a 1-line insider prompt ('You know you are in [industry/situation] when:') followed by 3-4 sharp, hyper-relatable '-' bullets people immediately want to send to a coworker. Preserve bullets.",
+    ending: "Stop after the final bullet.",
+  },
 ];
 
 function fnv1a32(input: string): number {
@@ -1503,6 +1638,7 @@ export function assignCmoPostFormats<
     id: string;
     channel: string;
     approach?: string | null;
+    angle?: string | null;
     date: string;
     time?: string | null;
     format?: string | null;
@@ -1562,12 +1698,30 @@ export function assignCmoPostFormats<
     if (!channel || channel === "tiktok" || channel === "youtube") continue;
     const approach = normalizeApproach(item.approach);
 
-    const exactPool = CMO_POST_FORMATS.filter(
-      (bp) =>
-        bp.channels.includes(channel) &&
-        bp.approaches.includes(approach) &&
-        voiceAllowed(bp, voiceProfile),
-    );
+    const wantsHumor =
+      voiceProfile !== "formal" &&
+      (item.angle?.trim().toLowerCase() === "industry_humor" ||
+        item.approach?.trim().toLowerCase() === "entertainment");
+
+    const humorPool = wantsHumor
+      ? CMO_POST_FORMATS.filter(
+          (bp) =>
+            bp.category === "humor" &&
+            bp.channels.includes(channel) &&
+            voiceAllowed(bp, voiceProfile),
+        )
+      : [];
+
+    const exactPool =
+      humorPool.length > 0
+        ? humorPool
+        : CMO_POST_FORMATS.filter(
+            (bp) =>
+              bp.category !== "humor" &&
+              bp.channels.includes(channel) &&
+              bp.approaches.includes(approach) &&
+              voiceAllowed(bp, voiceProfile),
+          );
     if (exactPool.length === 0) continue;
 
     const chUsed = usedByChannel.get(channel) ?? new Set<string>();

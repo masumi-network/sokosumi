@@ -409,6 +409,7 @@ export const CMO_POST_ANGLES = [
   "founder_pov",
   "relatable_hook",
   "walkthrough",
+  "industry_humor",
   "trend_adapted",
 ] as const;
 export type CmoPostAngle = (typeof CMO_POST_ANGLES)[number];

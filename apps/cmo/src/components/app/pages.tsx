@@ -18,7 +18,11 @@ import {
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
-import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
+import {
+  dismissedChannelSet,
+  manualChannelSet,
+  parkedPostsNote,
+} from "../../lib/parked";
 import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
@@ -135,6 +139,7 @@ export function ResultsPage({
                 entries={month}
                 media={mediaEntryIds(overview)}
                 month={monthStatus(overview)}
+                parkedNote={parkedPostsNote(overview)}
               />
               <h3>By network</h3>
               <NetworkBars entries={month} />

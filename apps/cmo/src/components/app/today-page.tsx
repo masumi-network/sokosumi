@@ -9,7 +9,11 @@ import { useId, useRef, useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
-import { type ParkedChannelSummary, parkedByChannel } from "../../lib/parked";
+import {
+  type ParkedChannelSummary,
+  parkedByChannel,
+  parkedPostsNote,
+} from "../../lib/parked";
 import {
   type LiveMonthStage,
   type MonthStatus,
@@ -81,6 +85,7 @@ export function TodayPage({
   const needs = needsYou(overview);
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
+  const parkedNote = parkedPostsNote(overview);
   const month = monthStatus(overview);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
@@ -119,7 +124,12 @@ export function TodayPage({
           </div>
           {planning ? <p className="month-lead muted">{planning}</p> : null}
           {showBar ? (
-            <MonthBar entries={entries} media={media} month={month} />
+            <MonthBar
+              entries={entries}
+              media={media}
+              month={month}
+              parkedNote={parkedNote}
+            />
           ) : null}
           {month ? <MonthStatusLine status={month} /> : null}
         </section>
@@ -653,10 +663,12 @@ export function MonthBar({
   entries,
   media,
   month,
+  parkedNote,
 }: {
   entries: Entry[];
   media: ReadonlySet<string>;
   month: MonthStatus | null;
+  parkedNote?: string | null;
 }) {
   const progress = monthProgress(entries, media);
   const ready = progress.total - progress.planned;
@@ -678,6 +690,7 @@ export function MonthBar({
         <span className="muted">
           of {progress.total} {progress.total === 1 ? "post" : "posts"}{" "}
           {month ? "ready" : "out"}
+          {parkedNote ? ` (${parkedNote})` : ""}
         </span>
       </p>
       <span
