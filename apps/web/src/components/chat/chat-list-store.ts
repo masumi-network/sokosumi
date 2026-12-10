@@ -51,7 +51,8 @@ export interface ActiveChatRoomsStore {
   upsertRoomToTop: (room: ChatRoom) => number;
   removeRoom: (removedRoomId: string) => number;
   replaceRoom: (updated: ChatRoom) => void;
-  applyPinnedOrder: (order: StarredChatRoomOrder[]) => void;
+  applyPinnedOrder: (order: StarredChatRoomOrder[], pending?: boolean) => void;
+  settlePinnedOrder: (listLanded: boolean) => void;
   replaceAllRooms: (rooms: ChatRoom[], requestRevision: number) => boolean;
   replaceListedRooms: (fresh: ChatRoom[], requestRevision: number) => boolean;
   resetStaleForScope: () => void;
@@ -91,6 +92,8 @@ export function createActiveChatRoomsStore({
   let staleActive = { rooms: new Set<string>(), wholeList: false };
   let wholeListReadAt = 0;
   let currentHealthy = initialHealthy;
+  // A read retry waits while Core has not answered a Pinned reorder.
+  let pinWrite: "idle" | "pending" | "owed" = "idle";
 
   function setRows(next: ChatRoom[]): void {
     if (next === rows) {
@@ -154,10 +157,24 @@ export function createActiveChatRoomsStore({
   }
 
   /** Write a pinned order's `starredAt` sort keys onto the live list. */
-  function applyPinnedOrder(order: StarredChatRoomOrder[]): void {
+  function applyPinnedOrder(order: StarredChatRoomOrder[], pending = false) {
     // A list fetch already in flight predates this order; drop it on arrival.
     latestAppliedRefresh = beginRoomAttentionRefresh();
     setRows(withPinnedOrder(rows, order));
+    if (pending) pinWrite = pinWrite === "idle" ? "pending" : pinWrite;
+    else settlePinWrite(false);
+  }
+
+  function settlePinWrite(listLanded: boolean): void {
+    if (pinWrite === "owed" && !listLanded) scheduler.request();
+    pinWrite = "idle";
+  }
+
+  function holdRetry(): boolean {
+    if (pinWrite === "idle") return false;
+    pinWrite = "owed";
+    staleActive.wholeList = true;
+    return true;
   }
 
   /**
@@ -261,6 +278,7 @@ export function createActiveChatRoomsStore({
           if (!listed) staleActive.wholeList = true;
           return;
         }
+        if (holdRetry()) return;
         retried = true;
       }
       // A room the reader can no longer open has left the list. The list
@@ -278,6 +296,7 @@ export function createActiveChatRoomsStore({
       }
       wholeListReadAt = nextWholeListReadAt;
       if (replaceAllRooms(page.rooms, requestRevision) || retried) return;
+      if (holdRetry()) return;
       retried = true;
       staleActive.wholeList = false;
       requestRevision = beginRoomAttentionRefresh();
@@ -324,6 +343,7 @@ export function createActiveChatRoomsStore({
     removeRoom,
     replaceRoom,
     applyPinnedOrder,
+    settlePinnedOrder: settlePinWrite,
     replaceAllRooms,
     replaceListedRooms,
     resetStaleForScope,
@@ -380,7 +400,8 @@ export interface ChatListStore {
   upsertRoomToTop: (room: ChatRoom) => void;
   replaceRoom: (updated: ChatRoom) => void;
   replaceAllRooms: (rooms: ChatRoom[], requestRevision: number) => boolean;
-  applyPinnedOrder: (order: StarredChatRoomOrder[]) => void;
+  applyPinnedOrder: ActiveChatRoomsStore["applyPinnedOrder"];
+  settlePinnedOrder: ActiveChatRoomsStore["settlePinnedOrder"];
 }
 
 function resolveInitialActiveRooms({
@@ -493,6 +514,7 @@ export function createChatListStore({
   }
 
   function setPendingRows(next: SetStateAction<ChatRoomInvitation[]>): void {
+    latestInvitationsRefresh = beginRoomAttentionRefresh();
     const resolved = typeof next === "function" ? next(pendingRows) : next;
     if (resolved === pendingRows) {
       return;
@@ -541,17 +563,16 @@ export function createChatListStore({
   }
 
   async function refreshInvitations(isCurrent: () => boolean): Promise<void> {
-    const requestRevision = beginRoomAttentionRefresh();
-    const invitations = await fetchSidebarRoomCollection("invitations");
-    if (
-      !isCurrent() ||
-      !invitations ||
-      requestRevision < latestInvitationsRefresh
-    ) {
-      return;
+    // A read an accept or decline overtook is dropped and reads again once.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const requestRevision = beginRoomAttentionRefresh();
+      const invitations = await fetchSidebarRoomCollection("invitations");
+      if (!isCurrent() || !invitations) return;
+      if (requestRevision >= latestInvitationsRefresh) {
+        setPendingRows(invitations);
+        return;
+      }
     }
-    latestInvitationsRefresh = requestRevision;
-    setPendingRows(invitations);
   }
 
   // Archived rooms carry no unread state and arrive with the page, so they
@@ -724,5 +745,6 @@ export function createChatListStore({
     replaceRoom: active.replaceRoom,
     replaceAllRooms: active.replaceAllRooms,
     applyPinnedOrder: active.applyPinnedOrder,
+    settlePinnedOrder: active.settlePinnedOrder,
   };
 }
