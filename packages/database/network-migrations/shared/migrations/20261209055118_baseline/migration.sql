@@ -485,8 +485,8 @@ CREATE TABLE "chat_room_message" (
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
   "clientMessageId" text,
   "responsesApiResponseId" text,
-  "deletedAt" timestamp(3) without time zone,
   "editedAt" timestamp(3) without time zone,
+  "deletedAt" timestamp(3) without time zone,
   "senderSokoBotId" uuid
 );
 
@@ -1701,10 +1701,10 @@ CREATE TABLE "notification" (
   "readAt" timestamp(3) without time zone,
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
   "inApp" boolean DEFAULT true NOT NULL,
-  "workspaceId" uuid,
-  "organizationId" text,
   "emailId" text,
   "emailScheduledAt" timestamp(3) without time zone,
+  "workspaceId" uuid,
+  "organizationId" text,
   "publishId" text,
   "publishPush" boolean,
   "publishCreated" boolean,
