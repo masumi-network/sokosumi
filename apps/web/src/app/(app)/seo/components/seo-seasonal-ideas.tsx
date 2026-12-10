@@ -7,6 +7,7 @@ import { SEO_RESULT_LOCALE, seoResultFormat } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionTaskButton } from "./seo-action-finding";
+import { SeoSeasonalEvidence, seoSeasonalMonth } from "./seo-seasonal-evidence";
 import {
   seasonalIdeaTiming,
   seasonalPlanningOrder,
@@ -130,12 +131,7 @@ export function SeoSeasonalIdeas({
     (a, b) => seasonalPlanningOrder(a, now) - seasonalPlanningOrder(b, now),
   );
   if (!ideas.length) return null;
-  const month = (period: string) =>
-    seoResultFormat.dateTime(new Date(period + "-01T12:00:00Z"), {
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    });
+  const month = seoSeasonalMonth;
   const day = (value: Date | string) =>
     seoResultFormat.dateTime(new Date(value), {
       dateStyle: "medium",
@@ -173,8 +169,6 @@ export function SeoSeasonalIdeas({
         const queryIdeas =
           plan?.experiment?.targetQueries ?? idea.keywordIdeas ?? [];
         const signal = seasonalPlanningSignal(idea, timing.upcoming);
-        const noWindowRise =
-          !idea.event && !idea.windows.length && timing.observed.length > 0;
         const firstWindow = idea.windows[0];
         const bars = seasonalDemandBars(timing.observed, idea.windows);
         // What to confirm before acting, as one list: separate grey lines
@@ -320,35 +314,7 @@ export function SeoSeasonalIdeas({
                   {tActions("unavailable")}
                 </p>
               )}
-              {signal && (
-                <p className="text-muted-foreground text-xs">
-                  {t(signal.key, {
-                    month: seoResultFormat.list(signal.months.map(month)),
-                    count: signal.count,
-                    rise: signal.rise ?? 0,
-                  })}
-                </p>
-              )}
-              {signal?.trends.map((row) => (
-                <p
-                  key={row.historicalPeriod}
-                  className="text-muted-foreground text-xs"
-                >
-                  {t(row.peak ? "trendsAgree" : "trendsDiffer", {
-                    month: month(row.historicalPeriod),
-                  })}
-                </p>
-              ))}
-              {(hasComparison || noWindowRise) && (
-                <p className="text-muted-foreground text-xs">
-                  {t(hasComparison ? status : "noWindowRise")}
-                </p>
-              )}
-              {!timing.passed && !hasComparison && !idea.windows.length && (
-                <p className="text-muted-foreground text-xs">
-                  {t("verifyDemand")}
-                </p>
-              )}
+              <SeoSeasonalEvidence idea={idea} timing={timing} />
             </div>
 
             <details className="border-t pt-2 text-sm">

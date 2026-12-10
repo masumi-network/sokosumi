@@ -14794,10 +14794,7 @@
       },
       "manageStatistics": "Google connections",
       "syncStatistics": "Sync statistics",
-      "noPages": "Add a page to start",
-      "noPagesBody": "Pages define what each check and statistic covers.",
       "all": "All",
-      "related": "Related page",
       "url": "Page URL",
       "label": "Page name",
       "relatedTo": "Related to",
@@ -15362,7 +15359,8 @@
           },
           "why": {
             "recommended": "Why this idea is recommended",
-            "notRecommended": "Why this idea is not recommended"
+            "notRecommended": "Why this idea is not recommended",
+            "seasonal": "Why this idea is seasonal"
           }
         },
         "detailsShow": "Details",
@@ -15664,18 +15662,11 @@
         "groups": "Saved page selections",
         "relationship": "Relationship",
         "selected": "Selected",
-        "chooseSelection": "View selection",
-        "version": "Version {version}",
         "count": "{count, plural, one {# page} other {# pages}}",
         "topPages": "Top pages",
         "topPagesHelp": "Clicks and impressions per page from the listed Search Console queries. Queries Google hides are not counted.",
         "queryCount": "Queries",
         "topQuery": "Top query",
-        "lastCheck": "Last check",
-        "issues": "{count, plural, =0 {no issues} one {# issue} other {# issues}}",
-        "notChecked": "Not checked yet",
-        "notCheckedInDates": "No check in these dates",
-        "checkIncomplete": "check incomplete",
         "home": "Home page"
       },
       "consoleExports": {
@@ -17952,7 +17943,6 @@
         "indexReview": "Google did not index this page as expected — review canonicals, noindex, or content.",
         "indexExpectedExclusion": "Excluded from Google's index as expected (for example, redirect or noindex).",
         "indexUnknown": "Google indexing status has not been confirmed yet.",
-        "pageRelated": "Related page monitored alongside your primary audited page.",
         "lcp": "Largest contentful paint (LCP): time until the main visible element finishes rendering. Good is 2.5s or less.",
         "speedSourceField": "Measured from real Chrome visitors over the last 28 days (CrUX field data).",
         "speedSourceLab": "Measured by a synthetic Lighthouse lab test on a simulated device.",

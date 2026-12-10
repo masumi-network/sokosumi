@@ -1,9 +1,10 @@
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { seasonalUpdateHasPassed, seoSeasonalTiming } from "@sokosumi/utils";
 import { useNow } from "next-intl";
+import { normalizeQuery } from "./seo-search-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-type SeasonalIdea = NonNullable<
+export type SeasonalIdea = NonNullable<
   SeoWorkspaceModel["data"]["seasonalIdeas"]
 >[number];
 
@@ -32,6 +33,29 @@ export function seasonalIdeaTiming(idea: SeasonalIdea, now: Date) {
         : timing.currentMonth,
     observed: (idea.observedMonths ?? []).slice(-SEASONAL_SHOWN_MONTHS),
   };
+}
+
+/** The seasonal idea behind a keyword's Ideas pill: not passed, and one whose preparation starts this month wins. */
+export function activeSeasonalIdea(
+  ideas: readonly SeasonalIdea[] | null | undefined,
+  keyword: string,
+  now: Date,
+) {
+  const key = normalizeQuery(keyword);
+  let upcoming: {
+    idea: SeasonalIdea;
+    timing: ReturnType<typeof seasonalIdeaTiming>;
+    isNow: boolean;
+  } | null = null;
+  for (const idea of ideas ?? []) {
+    if (normalizeQuery(idea.keyword) !== key) continue;
+    const timing = seasonalIdeaTiming(idea, now);
+    if (timing.passed) continue;
+    if (timing.upcoming.includes(timing.currentMonth))
+      return { idea, timing, isNow: true };
+    upcoming ??= { idea, timing, isNow: false };
+  }
+  return upcoming;
 }
 
 /** Summarize identical comparisons once. A zero baseline supports an absolute count only. */
