@@ -341,7 +341,7 @@
       "link": "Abrir {product}"
     },
     "noCuso": {
-      "body": "Todavía no me has contratado para ningún negocio. Contrata a Cuso en {product} y también responderé tus correos.",
+      "body": "Todavía no me has contratado para ningún negocio. Contrátame en {product} y también responderé tus correos.",
       "link": "Contratar a Cuso en {product}"
     },
     "inviteOnly": {

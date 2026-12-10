@@ -46,9 +46,7 @@ export type CusoInboundDropReason =
   | "empty"
   | "retry_exhausted"
   /** The member's answer to "which business?": it routed the thread. */
-  | "business_chosen"
-  /** An answer to "which business?" that named none; Core asks again. */
-  | "choice_unclear";
+  | "business_chosen";
 
 export type CusoInboundOutcome =
   | { outcome: "skipped" }
@@ -56,7 +54,7 @@ export type CusoInboundOutcome =
   | {
       outcome: "dropped";
       reason: CusoInboundDropReason;
-      /** The fixed reply this email earned, claimed and was sent. */
+      /** The fixed reply this email earned and claimed; Core tried to send it. */
       fixedReply: CusoFixedReplyKind | null;
     }
   | {
@@ -482,10 +480,10 @@ async function decide(
 }
 
 /**
- * The member's answer in a thread that asks which business (ADR 0093
- * decision 4). A clear answer routes the thread to that Cuso and posts the
- * emails it held, the first one first; anything else asks again. The answer
- * itself is never posted: it only chose.
+ * An email in a thread that asks which business (ADR 0093 decision 4). One
+ * that names a business routes the thread to that Cuso and posts the emails
+ * it held, oldest first; it is never posted itself: it only chose. Any other
+ * is held too, as it may be a real message, and the question goes again.
  */
 async function chooseBusiness(input: {
   messageId: string;
@@ -503,20 +501,20 @@ async function chooseBusiness(input: {
     businessChoices(input.cusos),
   );
   if (!picked) {
-    const recorded = await recordDrop(
-      messageId,
-      { reason: "choice_unclear" },
-      { ...input.fields, threadId },
-      null,
-    );
-    if (recorded.outcome === "dropped")
-      await sendFixedReply(
-        { kind: "choose_business", threadId },
-        input.inbound,
-      );
+    const { count } = await prisma.cusoEmailMessage.updateMany({
+      where: { id: messageId, ...UNDECIDED },
+      data: {
+        ...input.fields,
+        threadId,
+        status: "AWAITING_CHOICE",
+        reason: "choice_unclear",
+      },
+    });
+    if (count === 0) return { outcome: { outcome: "skipped" }, log: {} };
+    await sendFixedReply({ kind: "choose_business", threadId }, input.inbound);
     return {
-      outcome: recorded,
-      log: { ...log, outcome: recorded.outcome, reason: "choice_unclear" },
+      outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
+      log: { ...log, outcome: "awaiting_choice", reason: "choice_unclear" },
     };
   }
 
@@ -539,7 +537,7 @@ async function chooseBusiness(input: {
       });
       await tx.cusoEmailMessage.updateMany({
         where: { threadId, direction: "IN", status: "AWAITING_CHOICE" },
-        data: { status: "RECEIVED" },
+        data: { status: "RECEIVED", reason: null },
       });
     });
   } catch (error) {

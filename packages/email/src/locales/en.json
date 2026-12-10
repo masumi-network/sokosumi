@@ -341,7 +341,7 @@
       "link": "Open {product}"
     },
     "noCuso": {
-      "body": "You haven't hired me for a business yet. Hire Cuso in {product}, and I'll answer your emails too.",
+      "body": "You haven't hired me for a business yet. Hire me in {product}, and I'll answer your emails too.",
       "link": "Hire Cuso in {product}"
     },
     "inviteOnly": {

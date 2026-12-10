@@ -771,7 +771,7 @@ describe("asking which business", () => {
     expect(m.sendCusoFixedReply).toHaveBeenCalledOnce();
   });
 
-  it("asks again when the answer names no business, and never guesses", async () => {
+  it("holds an email that names no business, asks again, and posts it with the first once chosen", async () => {
     m.threads.push({
       id: "thread-1",
       userId: USER_ID,
@@ -786,13 +786,13 @@ describe("asking which business", () => {
     m.getReceivedEmail.mockResolvedValue(mapped(answerEmail("the bike one")));
 
     await expect(processCusoInboundEmail("answer")).resolves.toEqual({
-      outcome: "dropped",
-      reason: "choice_unclear",
+      outcome: "awaiting_choice",
+      threadId: "thread-1",
       fixedReply: null,
     });
     expect(m.threads[0]).toMatchObject({ state: "NEEDS_CHOICE" });
     expect(answer).toMatchObject({
-      status: "DROPPED",
+      status: "AWAITING_CHOICE",
       reason: "choice_unclear",
       threadId: "thread-1",
     });
@@ -802,6 +802,25 @@ describe("asking which business", () => {
       answering(answer, answerEmail("the bike one")),
     );
     expect(m.postCusoInboundEmail).not.toHaveBeenCalled();
+
+    storedMessage({ providerEmailId: "choice" });
+    m.getReceivedEmail.mockImplementation(async (id: string) =>
+      mapped(
+        id === "choice"
+          ? { ...answerEmail("1"), id: "choice" }
+          : id === "answer"
+            ? answerEmail("the bike one")
+            : receivedEmail(),
+      ),
+    );
+    await processCusoInboundEmail("choice");
+
+    expect(m.threads[0]).toMatchObject({ state: "ROUTED", sokoBotId: BOT_A });
+    expect(m.postCusoInboundEmail.mock.calls.map(([id]) => id)).toEqual([
+      original.id,
+      answer.id,
+    ]);
+    expect(answer).toMatchObject({ status: "POSTED", reason: null });
   });
 
   it("routes nothing on an answer that fails aligned DKIM", async () => {

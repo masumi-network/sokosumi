@@ -341,7 +341,7 @@
       "link": "{product} öffnen"
     },
     "noCuso": {
-      "body": "Du hast mich noch für kein Unternehmen eingestellt. Stell Cuso in {product} ein, dann beantworte ich auch deine E-Mails.",
+      "body": "Du hast mich noch für kein Unternehmen eingestellt. Stell mich in {product} ein, dann beantworte ich auch deine E-Mails.",
       "link": "Cuso in {product} einstellen"
     },
     "inviteOnly": {

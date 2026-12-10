@@ -35,8 +35,11 @@ export interface CusoFixedReplyInbound {
 export const CUSO_EMAIL_CHOICE_QUESTIONS = 3;
 const REFERENCES_KEPT = 20;
 
-/** What the email says, and the thread its answer should come back to. */
-async function replyProps(
+/**
+ * What the email says and the thread its answer should come back to, or null
+ * when the thread has asked enough or the member has no Cuso left to list.
+ */
+async function prepareReply(
   reply: CusoFixedReply,
   inbound: CusoFixedReplyInbound,
   base: { appUrl: string; threadSubject: string },
@@ -104,13 +107,13 @@ export async function sendCusoFixedReply(
   });
   if (earlier) return "sent";
 
-  const kind = await replyProps(reply, inbound, {
+  const prepared = await prepareReply(reply, inbound, {
     appUrl: new URL("/", env.CMO_APP_BASE_URL).toString(),
     threadSubject: inbound.subject,
   });
-  if (!kind) return "suppressed";
+  if (!prepared) return "suppressed";
   const { renderCusoFixedReplyEmail } = await import("@sokosumi/email");
-  const rendered = await renderCusoFixedReplyEmail(kind.props);
+  const rendered = await renderCusoFixedReplyEmail(prepared.props);
 
   const inReplyTo = inbound.messageIdHeader;
   const references = [
@@ -120,9 +123,9 @@ export async function sendCusoFixedReply(
     // The one place sokosumi.com shows until the move to cmo.xyz (SOKD-719).
     from: `Cuso <${config.fromAddress}>`,
     to: inbound.fromAddress,
-    ...(kind.threadId
+    ...(prepared.threadId
       ? {
-          replyTo: replyAddress(kind.threadId, {
+          replyTo: replyAddress(prepared.threadId, {
             domain: config.replyDomain,
             secret: config.replySecret,
           }),
@@ -145,7 +148,7 @@ export async function sendCusoFixedReply(
   await prisma.cusoEmailMessage.upsert({
     where: { providerEmailId: id },
     create: {
-      threadId: kind.threadId,
+      threadId: prepared.threadId,
       direction: "OUT",
       providerEmailId: id,
       messageIdHeader,
