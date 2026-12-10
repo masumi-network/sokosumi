@@ -36,12 +36,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
-    const { limit, before } = c.req.valid("query");
+    const { limit, before, beforeId } = c.req.valid("query");
     return ok(
       c,
       await requireUpdates(
         { userId, projectId },
-        { limit, before: before ? new Date(before) : undefined },
+        { limit, before: before ? new Date(before) : undefined, beforeId },
       ),
     );
   });

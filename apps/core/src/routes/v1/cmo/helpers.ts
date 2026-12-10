@@ -159,13 +159,14 @@ export async function requireCalendar(
 /** Paginated report updates for chat and results views. */
 export async function requireUpdates(
   target: CusoTarget,
-  options?: { limit?: number; before?: Date },
+  options?: { limit?: number; before?: Date; beforeId?: string },
 ) {
   const page = await getCmoUpdates(target, options);
   if (!page) throw notFound("Cuso is not hired yet");
   return cmoUpdatesSchema.parse({
     updates: page.updates.map(mapUpdate),
     nextCursor: page.nextCursor,
+    nextCursorId: page.nextCursorId,
     updatesRevision: page.updatesRevision,
   });
 }

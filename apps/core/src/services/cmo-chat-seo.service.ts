@@ -204,6 +204,7 @@ async function savedWork(cuso: Target, since: Date): Promise<CmoChatSeoWork[]> {
       currentText: true,
       element: true,
       draft: true,
+      createdAt: true,
     },
   });
   const byId = new Map<string, CmoChatSeoSuggestion>(
@@ -225,6 +226,8 @@ async function savedWork(cuso: Target, since: Date): Promise<CmoChatSeoWork[]> {
           (["title", "description", "heading", "text"] as const).find(
             (element) => element === row.element,
           ) ?? null,
+        evidence: [],
+        createdAt: row.createdAt ? row.createdAt.toISOString() : undefined,
         hasDraft: Boolean(row.draft),
       },
     ]),

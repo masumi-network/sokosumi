@@ -7,6 +7,7 @@ const { db } = vi.hoisted(() => ({
     dataTable: { findMany: vi.fn() },
     contactList: { findMany: vi.fn() },
     chatRoomMessage: { findMany: vi.fn() },
+    $queryRaw: vi.fn(),
   },
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
@@ -76,6 +77,7 @@ beforeEach(() => {
   db.dataTable.findMany.mockResolvedValue([]);
   db.contactList.findMany.mockResolvedValue([]);
   db.chatRoomMessage.findMany.mockResolvedValue([]);
+  db.$queryRaw.mockResolvedValue([]);
 });
 
 describe("tables", () => {
@@ -392,16 +394,25 @@ describe("background runs", () => {
 });
 
 describe("questions to a Coworker", () => {
+  const ROOM_A = "019a0000-0000-7000-8000-000000000001";
+  const ROOM_B = "019a0000-0000-7000-8000-000000000002";
   const asked = call("ask", "ask_coworker", 10, {
     input: { coworkerIds: ["hannah"], question: "How long would it take?" },
-    result: { roomId: "room-ask", coworkers: [{ name: "Hannah" }] },
+    result: { roomId: ROOM_A, coworkers: [{ name: "Hannah" }] },
   });
-  const reply = (minute: number, content: string, metadata: unknown = {}) => ({
-    roomId: "room-ask",
+  const answerRow = (
+    callId: string,
+    roomId: string,
+    minute: number,
+    content: string,
+    coworkerName = "Hannah",
+  ) => ({
+    callId,
+    roomId,
     content,
     createdAt: at(minute),
-    metadata,
-    senderCoworker: { name: "Hannah" },
+    metadata: {},
+    coworkerName,
   });
 
   it("waits for the answer, then signs it with the Coworker's name", async () => {
@@ -418,48 +429,51 @@ describe("questions to a Coworker", () => {
       },
     ]);
 
-    db.chatRoomMessage.findMany.mockResolvedValue([
-      reply(9, "An older answer, before this question."),
-      reply(11, "About two", { streaming: true }),
-      reply(12, "About two hours."),
+    db.$queryRaw.mockResolvedValue([
+      answerRow("ask", ROOM_A, 12, "About two hours."),
     ]);
     await expect(listCmoChatRecords(cuso)).resolves.toMatchObject([
       { state: "ready", by: "Hannah", text: "About two hours." },
     ]);
-    expect(db.chatRoomMessage.findMany.mock.calls[0]?.[0].where).toMatchObject({
-      roomId: { in: ["room-ask"] },
-      senderCoworkerId: { not: null },
-      content: { not: "" },
-    });
-    expect(db.chatRoomMessage.findMany.mock.calls[0]?.[0].take).toBe(10);
+    expect(db.chatRoomMessage.findMany).not.toHaveBeenCalled();
   });
 
-  it("deduplicates roomIds and bounds take when multiple questions share a room", async () => {
-    calls(
-      asked,
-      call("ask-2", "ask_coworker", 15, {
-        input: { coworkerIds: ["hannah"], question: "Any update?" },
-        result: { roomId: "room-ask", coworkers: [{ name: "Hannah" }] },
-      }),
-    );
-    db.chatRoomMessage.findMany.mockResolvedValue([]);
+  it("selects the first finished answer per question in SQL with stable (createdAt, id) tie-breaker to prevent answer starvation", async () => {
+    const askB = call("ask-b", "ask_coworker", 25, {
+      input: { coworkerIds: ["alex"], question: "Ready to ship?" },
+      result: { roomId: ROOM_B, coworkers: [{ name: "Alex" }] },
+    });
+    calls(asked, askB);
+    db.$queryRaw.mockResolvedValue([
+      answerRow("ask", ROOM_A, 12, "About two hours.", "Hannah"),
+      answerRow("ask-b", ROOM_B, 26, "Shipped!", "Alex"),
+    ]);
 
-    await listCmoChatRecords(cuso);
-    expect(db.chatRoomMessage.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          roomId: { in: ["room-ask"] },
-          createdAt: { gt: at(10) },
-        }),
-        take: 10,
-      }),
-    );
+    const records = await listCmoChatRecords(cuso);
+    expect(records).toMatchObject([
+      { id: "ask-b", state: "ready", by: "Alex", text: "Shipped!" },
+      { id: "ask", state: "ready", by: "Hannah", text: "About two hours." },
+    ]);
+
+    const rawCall = db.$queryRaw.mock.calls[0];
+    const sqlStrings = Array.isArray(rawCall?.[0])
+      ? rawCall[0].join(" ")
+      : String(rawCall?.[0] ?? "");
+    expect(sqlStrings).toContain("JOIN LATERAL");
+    expect(sqlStrings).toContain("IS DISTINCT FROM 'true'::jsonb");
+    expect(sqlStrings).toContain('ORDER BY m."createdAt" ASC, m.id ASC');
+    expect(sqlStrings).toContain("LIMIT 1");
   });
 
   it("reads the Coworker's whole answer", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValue([asked]);
-    db.chatRoomMessage.findMany.mockResolvedValue([
-      reply(12, "About two hours, and I need your competitors."),
+    db.$queryRaw.mockResolvedValue([
+      answerRow(
+        "ask",
+        ROOM_A,
+        12,
+        "About two hours, and I need your competitors.",
+      ),
     ]);
 
     await expect(readCmoChatRecordText(cuso, "ask")).resolves.toBe(

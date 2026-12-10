@@ -95,7 +95,7 @@ import {
 import { madeTestCopy } from "@/services/project-test-copy";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
-const CMO_REPORTS_SHOWN = 15;
+const CMO_REPORTS_SHOWN = 60;
 
 export interface CmoUpNextItem {
   id: string;
@@ -283,6 +283,7 @@ export interface CmoCalendarResult {
 export interface CmoUpdatesResult {
   updates: (CmoUpdateRecord & CmoReportAttachments)[];
   nextCursor: string | null;
+  nextCursorId: string | null;
   updatesRevision: string;
 }
 
@@ -434,7 +435,53 @@ export async function getCmoOverview(
   // and its other written pieces the Project's Files. Read calendar children
   // strictly after the approved strategy so a fresh same-ID strategy never
   // pairs with stale post revisions, and keep project-wide timezone resolution.
-  const approvedCalendar = strategiesRead.then(({ approved }) => {
+  const subscribedRead = billingRead.then(async (billingState) => {
+    if (billingState.paid.subscribed || billingState.paid.testerCreditsLeft) {
+      return true;
+    }
+    if (await limit(() => isEvalCusoProject(cuso.projectId))) return true;
+    if (
+      billingState.hasLiveSubscriptionRow ||
+      billingState.billing.hasTesterCredits
+    ) {
+      return false;
+    }
+    const strategies = await strategiesRead;
+    if (strategies.approved !== null) return false;
+    return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
+  });
+  // Read revision tokens strictly before payload queries so a concurrent write
+  // can never pair stale payload data with a newer revision token.
+  const calendarRevisionRead = Promise.all([
+    strategiesRead,
+    channelsRead,
+    subscribedRead,
+    billingRead,
+  ]).then(([strategies, loadedChannels, loadedSubscribed, loadedBilling]) =>
+    limit(
+      () =>
+        readCmoCalendarRevision({
+          projectId: cuso.projectId,
+          sokoBotId: cuso.sokoBotId,
+          botStatus: bot.status,
+          strategies,
+          channels: loadedChannels,
+          subscribed: loadedSubscribed,
+          level: loadedBilling.level,
+          videoSettings,
+          now,
+        }),
+      "high",
+    ),
+  );
+  const updatesRevisionRead = limit(
+    () => readCmoUpdatesRevision(cuso.sokoBotId),
+    "high",
+  );
+  const approvedCalendar = Promise.all([
+    strategiesRead,
+    calendarRevisionRead,
+  ]).then(([{ approved }]) => {
     if (!approved) return null;
     const timeZone =
       typeof prisma.sokoBotSchedule?.findMany === "function"
@@ -457,21 +504,6 @@ export async function getCmoOverview(
       version: approved,
       contents,
     };
-  });
-  const subscribedRead = billingRead.then(async (billingState) => {
-    if (billingState.paid.subscribed || billingState.paid.testerCreditsLeft) {
-      return true;
-    }
-    if (await limit(() => isEvalCusoProject(cuso.projectId))) return true;
-    if (
-      billingState.hasLiveSubscriptionRow ||
-      billingState.billing.hasTesterCredits
-    ) {
-      return false;
-    }
-    const strategies = await strategiesRead;
-    if (strategies.approved !== null) return false;
-    return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
   const brandBrain = parseBrandBrain(cuso.brandBrain);
   const fileViewer = (
@@ -548,10 +580,8 @@ export async function getCmoOverview(
       }),
     ),
     readOverviewCalendar(strategiesRead, fileViewer, approvedCalendar, limit),
-    strategiesRead.then((strategies) =>
-      limit(() => readCmoCalendarRevision(cuso.projectId, strategies)),
-    ),
-    limit(() => readCmoUpdatesRevision(cuso.sokoBotId)),
+    calendarRevisionRead,
+    updatesRevisionRead,
     limit(() =>
       buildCreditsPayload({
         userId,
@@ -588,7 +618,9 @@ export async function getCmoOverview(
     ),
     subscribedRead,
     Promise.all([
-      limit(() => listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN)),
+      updatesRevisionRead.then(() =>
+        limit(() => listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN)),
+      ),
       fileViewer,
     ]).then(async ([updates, viewer]) => {
       const attachments = await limit(() =>
@@ -978,47 +1010,82 @@ export async function recentHandledSocialComments(
   }));
 }
 
-/**
- * Cheap revision token for the month's strategy, calendar posts, files and
- * media jobs. Uses indexed aggregates so routine shell polls transfer no
- * calendar JSONB or post bodies.
- */
-export async function readCmoCalendarRevision(
-  projectId: string,
+const CMO_CALENDAR_REVISION_TIME_BUCKET_MS = 5 * 60 * 1_000;
+const CMO_PRODUCTION_GRACE_MS = 30 * 60 * 1_000;
+
+export interface CmoCalendarRevisionInput {
+  projectId: string;
+  sokoBotId: string;
+  botStatus: string;
   strategies: {
     newest: { id: string; updatedAt: Date; approvedAt: Date | null } | null;
     approved: { id: string; updatedAt: Date; approvedAt: Date | null } | null;
-  },
+  };
+  channels: ReadonlyArray<{ provider: string; status: string }>;
+  subscribed: boolean;
+  level: string;
+  videoSettings?: CmoVideoSettings;
+  now: Date;
+}
+
+/**
+ * Cheap revision token for the month's strategy, calendar posts, files,
+ * media jobs, production state, and Up Next. Uses indexed aggregates and
+ * captures channel, billing, turn-state, and time inputs so shell polls
+ * invalidate whenever `/calendar` would return a different result.
+ */
+export async function readCmoCalendarRevision(
+  input: CmoCalendarRevisionInput,
 ): Promise<string> {
+  const { projectId, sokoBotId, strategies, channels, subscribed, level, now } =
+    input;
   const approvedId = strategies.approved?.id ?? null;
-  const [postsAgg, filesAgg, jobsAgg] = approvedId
-    ? await Promise.all([
-        typeof prisma.socialPost?.aggregate === "function"
-          ? prisma.socialPost.aggregate({
-              where: { projectId, marketingStrategyId: approvedId },
-              _count: { _all: true },
-              _max: { updatedAt: true, revision: true },
-            })
-          : null,
-        typeof prisma.marketingStrategyFile?.aggregate === "function"
-          ? prisma.marketingStrategyFile.aggregate({
-              where: { marketingStrategyId: approvedId },
-              _count: { _all: true },
-              _max: { updatedAt: true },
-            })
-          : null,
-        typeof prisma.projectImageJob?.aggregate === "function"
-          ? prisma.projectImageJob.aggregate({
-              where: {
-                projectId,
-                idempotencyKey: { startsWith: `cmo-media:${approvedId}:` },
-              },
-              _count: { _all: true },
-              _max: { updatedAt: true },
-            })
-          : null,
-      ])
-    : [null, null, null];
+  const [postsAgg, filesAgg, jobsAgg, turnsAgg] = await Promise.all([
+    approvedId && typeof prisma.socialPost?.aggregate === "function"
+      ? prisma.socialPost.aggregate({
+          where: { projectId, marketingStrategyId: approvedId },
+          _count: { _all: true },
+          _max: { updatedAt: true, revision: true },
+        })
+      : null,
+    approvedId && typeof prisma.marketingStrategyFile?.aggregate === "function"
+      ? prisma.marketingStrategyFile.aggregate({
+          where: { marketingStrategyId: approvedId },
+          _count: { _all: true },
+          _max: { updatedAt: true },
+        })
+      : null,
+    approvedId && typeof prisma.projectImageJob?.aggregate === "function"
+      ? prisma.projectImageJob.aggregate({
+          where: {
+            projectId,
+            idempotencyKey: { startsWith: `cmo-media:${approvedId}:` },
+          },
+          _count: { _all: true },
+          _max: { updatedAt: true },
+        })
+      : null,
+    typeof prisma.sokoBotTurn?.aggregate === "function"
+      ? prisma.sokoBotTurn.aggregate({
+          where: { sokoBotId },
+          _count: { _all: true },
+          _max: { updatedAt: true },
+        })
+      : null,
+  ]);
+  const activeChannels = channels
+    .filter((channel) => channel.status === "ACTIVE")
+    .map((channel) => channel.provider.toLowerCase())
+    .sort()
+    .join(",");
+  const today = now.toISOString().slice(0, 10);
+  const graceElapsed = strategies.approved?.approvedAt
+    ? now.getTime() - strategies.approved.approvedAt.getTime() >=
+      CMO_PRODUCTION_GRACE_MS
+    : false;
+  const timeBucket = Math.floor(
+    now.getTime() / CMO_CALENDAR_REVISION_TIME_BUCKET_MS,
+  );
   return [
     strategies.newest?.id ?? "",
     strategies.newest?.updatedAt.toISOString() ?? "",
@@ -1032,6 +1099,16 @@ export async function readCmoCalendarRevision(
     filesAgg?._max.updatedAt?.toISOString() ?? "",
     jobsAgg?._count._all ?? 0,
     jobsAgg?._max.updatedAt?.toISOString() ?? "",
+    input.botStatus,
+    turnsAgg?._count._all ?? 0,
+    turnsAgg?._max.updatedAt?.toISOString() ?? "",
+    activeChannels,
+    subscribed ? "1" : "0",
+    level,
+    JSON.stringify(input.videoSettings ?? null),
+    today,
+    graceElapsed ? "1" : "0",
+    timeBucket,
   ].join("|");
 }
 
@@ -1166,8 +1243,21 @@ export async function getCmoOverviewShell(
         _count: { _all: true },
       }),
     ),
-    headsRead.then((loaded) =>
-      limit(() => readCmoCalendarRevision(cuso.projectId, loaded)),
+    Promise.all([headsRead, channelsRead, subscribedRead, billingRead]).then(
+      ([loaded, loadedChannels, loadedSubscribed, loadedBilling]) =>
+        limit(() =>
+          readCmoCalendarRevision({
+            projectId: cuso.projectId,
+            sokoBotId: cuso.sokoBotId,
+            botStatus: bot.status,
+            strategies: loaded,
+            channels: loadedChannels,
+            subscribed: loadedSubscribed,
+            level: loadedBilling.level,
+            videoSettings,
+            now,
+          }),
+        ),
     ),
     limit(() => readCmoUpdatesRevision(cuso.sokoBotId)),
     limit(() =>
@@ -1350,7 +1440,49 @@ export async function getCmoCalendar(
     "high",
   );
   const channelsRead = limit(() => listCmoChannels(cuso.projectId), "high");
-  const approvedCalendar = strategiesRead.then(({ approved }) => {
+  const subscribedRead = billingRead.then(async (billingState) => {
+    if (billingState.paid.subscribed || billingState.paid.testerCreditsLeft) {
+      return true;
+    }
+    if (await limit(() => isEvalCusoProject(cuso.projectId))) return true;
+    if (
+      billingState.hasLiveSubscriptionRow ||
+      billingState.billing.hasTesterCredits
+    ) {
+      return false;
+    }
+    const strategies = await strategiesRead;
+    if (strategies.approved !== null) return false;
+    return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
+  });
+  // Read calendarRevision before posts/files/jobs/turns so a concurrent write
+  // never pairs stale calendar data with a newer token.
+  const calendarRevisionRead = Promise.all([
+    strategiesRead,
+    channelsRead,
+    subscribedRead,
+    billingRead,
+  ]).then(([strategies, loadedChannels, loadedSubscribed, loadedBilling]) =>
+    limit(
+      () =>
+        readCmoCalendarRevision({
+          projectId: cuso.projectId,
+          sokoBotId: cuso.sokoBotId,
+          botStatus: bot.status,
+          strategies,
+          channels: loadedChannels,
+          subscribed: loadedSubscribed,
+          level: loadedBilling.level,
+          videoSettings,
+          now,
+        }),
+      "high",
+    ),
+  );
+  const approvedCalendar = Promise.all([
+    strategiesRead,
+    calendarRevisionRead,
+  ]).then(([{ approved }]) => {
     if (!approved) return null;
     const timeZone =
       typeof prisma.sokoBotSchedule?.findMany === "function"
@@ -1370,21 +1502,6 @@ export async function getCmoCalendar(
       }),
     );
     return { version: approved, contents };
-  });
-  const subscribedRead = billingRead.then(async (billingState) => {
-    if (billingState.paid.subscribed || billingState.paid.testerCreditsLeft) {
-      return true;
-    }
-    if (await limit(() => isEvalCusoProject(cuso.projectId))) return true;
-    if (
-      billingState.hasLiveSubscriptionRow ||
-      billingState.billing.hasTesterCredits
-    ) {
-      return false;
-    }
-    const strategies = await strategiesRead;
-    if (strategies.approved !== null) return false;
-    return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
   const fileViewer = (
     bot.workspaceId === cuso.workspaceId
@@ -1406,9 +1523,7 @@ export async function getCmoCalendar(
   const [channels, calendar, calendarRevision, production] = await Promise.all([
     channelsRead,
     readOverviewCalendar(strategiesRead, fileViewer, approvedCalendar, limit),
-    strategiesRead.then((strategies) =>
-      limit(() => readCmoCalendarRevision(cuso.projectId, strategies)),
-    ),
+    calendarRevisionRead,
     Promise.all([
       productionService,
       approvedCalendar,
@@ -1511,7 +1626,7 @@ export async function getCmoCalendar(
 /** Paginated report updates for chat and results views. */
 export async function getCmoUpdates(
   target: CusoTarget,
-  options: { limit?: number; before?: Date } = {},
+  options: { limit?: number; before?: Date; beforeId?: string } = {},
 ): Promise<CmoUpdatesResult | null> {
   const { userId } = target;
   const found = await findCusoOverviewForMember(target);
@@ -1523,6 +1638,9 @@ export async function getCmoUpdates(
     Math.max(options.limit ?? CMO_REPORTS_SHOWN, 1),
     60,
   );
+  // Read updatesRevision strictly before listing reports so a concurrent write
+  // never pairs stale updates with a newer token.
+  const updatesRevision = await readCmoUpdatesRevision(cuso.sokoBotId);
   const fileViewer =
     bot.workspaceId === cuso.workspaceId
       ? Promise.resolve(project.workspace)
@@ -1530,11 +1648,11 @@ export async function getCmoUpdates(
           where: { id: bot.workspaceId },
           select: { organizationId: true },
         });
-  const [rows, updatesRevision, workspace] = await Promise.all([
+  const [rows, workspace] = await Promise.all([
     listCmoReports(cuso.sokoBotId, limitCount + 1, prisma, {
       before: options.before,
+      beforeId: options.beforeId,
     }),
-    readCmoUpdatesRevision(cuso.sokoBotId),
     fileViewer,
   ]);
   const hasMore = rows.length > limitCount;
@@ -1551,10 +1669,11 @@ export async function getCmoUpdates(
     posts: attachments.get(update.id)?.posts ?? [],
     media: attachments.get(update.id)?.media ?? [],
   }));
-  const lastAt = page.at(-1)?.at ?? null;
+  const last = page.at(-1);
   return {
     updates,
-    nextCursor: hasMore ? lastAt : null,
+    nextCursor: hasMore && last ? last.at : null,
+    nextCursorId: hasMore && last ? last.id : null,
     updatesRevision,
   };
 }

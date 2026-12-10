@@ -18314,6 +18314,7 @@ export type CmoCalendar = {
 export type CmoUpdates = {
     updates: Array<CmoUpdate>;
     nextCursor: Date | null;
+    nextCursorId?: string | null;
     updatesRevision: string;
 };
 
@@ -18420,10 +18421,13 @@ export type CmoChatSeoSuggestion = {
     newText: string | null;
     currentText: string | null;
     element: 'title' | 'description' | 'heading' | 'text' | null;
+    evidence?: Array<unknown>;
+    createdAt?: Date;
+    draft?: string | null;
     /**
      * Whether Cuso has already written a full article draft for this suggestion.
      */
-    hasDraft: boolean;
+    hasDraft?: boolean;
 };
 
 export type CmoPictures = {
@@ -103100,6 +103104,7 @@ export type GetCmoUpdatesForProjectData = {
     query?: {
         limit?: number;
         before?: Date;
+        beforeId?: string;
     };
     url: '/cmo/projects/{projectId}/updates';
 };

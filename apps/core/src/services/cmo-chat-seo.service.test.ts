@@ -224,7 +224,7 @@ describe("saved suggestions", () => {
     expect(await listCmoChatSeoWork(cuso, now)).toEqual([]);
   });
 
-  it("returns slim hasDraft boolean and omits full draft/body/sources/evidence", async () => {
+  it("returns slim hasDraft boolean with empty evidence array for old-CMO rollout compatibility and omits full draft/body/sources", async () => {
     const SAVED = "01a1f0eb-1488-76ff-835f-5d99fc1b0003";
     db.sokoBotToolCall.findMany.mockImplementation(
       async (query: { where: { capability: string } }) =>
@@ -251,6 +251,7 @@ describe("saved suggestions", () => {
         currentText: null,
         element: null,
         draft: "# Full 5,000 word article draft...",
+        createdAt: now,
       },
     ]);
 
@@ -266,12 +267,13 @@ describe("saved suggestions", () => {
       newText: null,
       currentText: null,
       element: null,
+      evidence: [],
+      createdAt: now.toISOString(),
       hasDraft: true,
     });
     expect(suggestion).not.toHaveProperty("draft");
     expect(suggestion).not.toHaveProperty("body");
     expect(suggestion).not.toHaveProperty("sources");
-    expect(suggestion).not.toHaveProperty("evidence");
   });
 });
 

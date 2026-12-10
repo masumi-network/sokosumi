@@ -75,14 +75,24 @@ export async function listCmoReports(
   sokoBotId: string,
   take: number,
   db: Prisma.TransactionClient = prisma,
-  options?: { before?: Date },
+  options?: { before?: Date; beforeId?: string },
 ): Promise<CmoUpdateRecord[]> {
+  const beforeWhere = options?.before
+    ? options.beforeId
+      ? {
+          OR: [
+            { createdAt: { lt: options.before } },
+            { createdAt: options.before, id: { lt: options.beforeId } },
+          ],
+        }
+      : { createdAt: { lt: options.before } }
+    : {};
   const messages = await db.chatRoomMessage.findMany({
     where: {
       ...cmoReportMessageWhere(sokoBotId),
-      ...(options?.before ? { createdAt: { lt: options.before } } : {}),
+      ...beforeWhere,
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take,
     select: { id: true, createdAt: true, metadata: true },
   });
@@ -95,15 +105,20 @@ export async function readCmoUpdatesRevision(
   db: Prisma.TransactionClient = prisma,
 ): Promise<string> {
   const where = cmoReportMessageWhere(sokoBotId);
-  const [count, latest] = await Promise.all([
+  const [count, latest, latestEdited] = await Promise.all([
     db.chatRoomMessage.count({ where }),
     db.chatRoomMessage.findFirst({
       where,
-      orderBy: { createdAt: "desc" },
-      select: { id: true, createdAt: true, editedAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, createdAt: true },
+    }),
+    db.chatRoomMessage.findFirst({
+      where: { ...where, editedAt: { not: null } },
+      orderBy: [{ editedAt: "desc" }, { id: "desc" }],
+      select: { id: true, editedAt: true },
     }),
   ]);
-  return `${count}:${latest?.id ?? ""}:${latest?.createdAt.toISOString() ?? ""}:${latest?.editedAt?.toISOString() ?? ""}`;
+  return `${count}:${latest?.id ?? ""}:${latest?.createdAt.toISOString() ?? ""}:${latestEdited?.id ?? ""}:${latestEdited?.editedAt?.toISOString() ?? ""}`;
 }
 
 /**
@@ -348,12 +363,14 @@ export async function revertCmoUpdate(
       strategyId: target.versionId,
     });
   }
+  const revertedAt = new Date();
   await prisma.chatRoomMessage.update({
     where: { id: message.id },
     data: {
+      editedAt: revertedAt,
       metadata: jsonInput({
         ...(message.metadata as Record<string, unknown>),
-        [CMO_REPORT_KEY]: { ...target, revertedAt: new Date().toISOString() },
+        [CMO_REPORT_KEY]: { ...target, revertedAt: revertedAt.toISOString() },
       }),
     },
   });

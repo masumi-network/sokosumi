@@ -150,7 +150,7 @@ import {
 import { coreForCurrentUser } from "../lib/core";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
-import type { PolledOverview } from "../lib/month";
+import { type PolledOverview, withoutHeldMonth } from "../lib/month";
 import {
   readSkippedSteps,
   SKIPPED_STEPS_MAX_AGE,
@@ -783,7 +783,7 @@ export async function loadCalendar(
 /** Paginated report cards for chat and results views. */
 export async function loadUpdates(
   projectId: string,
-  options?: { limit?: number; before?: Date | string },
+  options?: { limit?: number; before?: Date | string; beforeId?: string },
 ): Promise<CmoUpdates | null> {
   const core = await requireCore();
   const { data, response } = await getCmoUpdatesForProject({
@@ -799,6 +799,9 @@ export async function loadUpdates(
                     ? options.before
                     : new Date(options.before),
               }
+            : {}),
+          ...(options.beforeId !== undefined
+            ? { beforeId: options.beforeId }
             : {}),
         }
       : undefined,
@@ -859,7 +862,22 @@ export async function loadApp(
       : Promise.resolve(undefined),
   ]);
   if (shellRes.response?.status === 404) {
-    return { overview: null, messages: [], work: [] };
+    // Mixed-version deploy compatibility: old Core does not serve `/shell` yet,
+    // so fall back to the legacy monolithic overview endpoint instead of
+    // dropping the poll.
+    const legacy = await overviewOf(core, projectId);
+    if (!legacy) return { overview: null, messages: [], work: [] };
+    const [polled, messages] = await Promise.all([
+      withoutHeldMonth(legacy, opts.calendarRevision),
+      wantMessages || legacy.botStatus === "RUNNING"
+        ? messagesFor(core, legacy)
+        : Promise.resolve(undefined),
+    ]);
+    return {
+      overview: polled,
+      ...(messages !== undefined ? { messages } : {}),
+      ...(work !== undefined ? { work } : {}),
+    };
   }
   if (!shellRes.data) throw new Error("Could not load CMO");
   const shell = await withSkipped(shellRes.data.data);
@@ -879,25 +897,47 @@ export async function loadApp(
 
   const [calendarRes, updatesRes, messages, fullForBrain] = await Promise.all([
     calendarChanged
-      ? getCmoCalendarForProject({ ...core, path: { projectId } })
+      ? getCmoCalendarForProject({ ...core, path: { projectId } }).catch(
+          () => null,
+        )
       : null,
     updatesChanged
       ? getCmoUpdatesForProject({
           ...core,
           path: { projectId },
-          query: { limit: 15 },
-        })
+          query: { limit: 60 },
+        }).catch(() => null)
       : null,
     fetchMessages ? messagesFor(core, shell) : Promise.resolve(undefined),
-    brainChanged ? overviewOf(core, projectId) : null,
+    brainChanged ? overviewOf(core, projectId).catch(() => null) : null,
   ]);
 
   const calendar = calendarRes?.data?.data;
   const updates = updatesRes?.data?.data;
+  // Advance each revision ONLY when its slice was actually fetched and
+  // delivered; never mark skipped off-tab slices or failed reads as current.
+  const deliveredCalendarRevision = calendar
+    ? calendar.calendarRevision
+    : opts.calendarRevision;
+  const deliveredUpdatesRevision = updates
+    ? updates.updatesRevision
+    : opts.updatesRevision;
+  const {
+    calendarRevision: _shellCalendarRevision,
+    updatesRevision: _shellUpdatesRevision,
+    ...shellRest
+  } = shell;
   const polled: PolledOverview = {
-    ...shell,
-    monthRevision: calendar?.calendarRevision ?? shell.calendarRevision,
-    updatesRevision: updates?.updatesRevision ?? shell.updatesRevision,
+    ...shellRest,
+    ...(deliveredCalendarRevision !== undefined
+      ? {
+          calendarRevision: deliveredCalendarRevision,
+          monthRevision: deliveredCalendarRevision,
+        }
+      : {}),
+    ...(deliveredUpdatesRevision !== undefined
+      ? { updatesRevision: deliveredUpdatesRevision }
+      : {}),
     ...(calendar
       ? {
           strategy: calendar.strategy,
@@ -917,7 +957,15 @@ export async function loadApp(
         }
       : {}),
     ...(updates ? { updates: updates.updates } : {}),
-    ...(fullForBrain ? { brandBrain: fullForBrain.brandBrain } : {}),
+    ...(fullForBrain
+      ? { brandBrain: fullForBrain.brandBrain }
+      : brainChanged
+        ? {
+            brandBrainUpdatedAt: opts.brandBrainUpdatedAt
+              ? new Date(opts.brandBrainUpdatedAt)
+              : null,
+          }
+        : {}),
   };
   return {
     overview: polled,

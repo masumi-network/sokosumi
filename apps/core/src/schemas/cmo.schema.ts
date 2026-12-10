@@ -439,8 +439,13 @@ export const cmoChatSeoSuggestionSchema = z
       z.enum(["title", "description", "heading", "text"]),
       z.null(),
     ]),
+    // Kept as [] on new Core so old CMO's generated evidence.map decoder never crashes during rollout.
+    evidence: z.array(z.unknown()).optional(),
+    createdAt: dateTimeSchema.optional(),
+    draft: z.union([z.string(), z.null()]).optional(),
     hasDraft: z
       .boolean()
+      .optional()
       .describe(
         "Whether Cuso has already written a full article draft for this suggestion.",
       ),
@@ -1204,12 +1209,14 @@ export const cmoCalendarSchema = z
 export const cmoUpdatesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(60).optional(),
   before: dateTimeSchema.optional(),
+  beforeId: z.string().uuid().optional(),
 });
 
 export const cmoUpdatesSchema = z
   .object({
     updates: z.array(cmoUpdateSchema),
     nextCursor: z.union([dateTimeSchema, z.null()]),
+    nextCursorId: z.union([z.string().uuid(), z.null()]).optional(),
     updatesRevision: z.string(),
   })
   .openapi("CmoUpdates");

@@ -69,7 +69,9 @@ function MadeSeo({ work, openSeo }: { work: ChatWork; openSeo?: () => void }) {
               ) : (
                 <span className="note">
                   {item.keyword ? `For the search "${item.keyword}". ` : ""}
-                  {item.hasDraft ? "Written, ready to copy." : item.why}
+                  {(item.hasDraft ?? Boolean(item.draft))
+                    ? "Written, ready to copy."
+                    : item.why}
                 </span>
               )}
             </div>

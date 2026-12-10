@@ -1,4 +1,5 @@
 import type { SokoBotTurnStatus } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   isSokoBotSilentAnswer,
   SOKO_BOT_PLAN_STEP_STATUSES,
@@ -60,9 +61,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SHOWN_DAYS = 30;
 const SHOWN_CALLS = 40;
 const SHOWN_RUNS = 6;
-/** Bounded coworker answer scan across asked rooms. */
-const MAX_ANSWERS_PER_ROOM = 10;
-const MAX_ANSWERS_TOTAL = 100;
 /** Rows and people a card shows before "Show all". */
 const CARD_ROWS = 5;
 /** Rows "Show all" opens inside the chat. */
@@ -299,52 +297,71 @@ interface Answer {
   senderCoworker: { name: string } | null;
 }
 
-function isBeingWritten(message: { metadata: unknown }): boolean {
-  const { metadata } = message;
-  return (
-    typeof metadata === "object" &&
-    metadata !== null &&
-    "streaming" in metadata &&
-    metadata.streaming === true
-  );
+interface AskedQuestion {
+  callId: string;
+  roomId: string;
+  askedAt: Date;
 }
 
-/** The Coworker's finished answers in the rooms Cuso asked in, oldest first. */
-async function loadAnswers(roomIds: string[], after?: Date): Promise<Answer[]> {
-  const uniqueRoomIds = [...new Set(roomIds)];
-  if (uniqueRoomIds.length === 0) return [];
-  const answers = await prisma.chatRoomMessage.findMany({
-    where: {
-      roomId: { in: uniqueRoomIds },
-      deletedAt: null,
-      senderCoworkerId: { not: null },
-      content: { not: "" },
-      createdAt: after ? { gt: after } : { gte: since() },
-    },
-    orderBy: { createdAt: "asc" },
-    take: Math.min(
-      uniqueRoomIds.length * MAX_ANSWERS_PER_ROOM,
-      MAX_ANSWERS_TOTAL,
-    ),
-    select: {
-      roomId: true,
-      content: true,
-      createdAt: true,
-      metadata: true,
-      senderCoworker: { select: { name: true } },
-    },
-  });
-  return answers.filter((answer) => !isBeingWritten(answer));
+interface AnswerRow {
+  callId: string;
+  roomId: string;
+  content: string;
+  createdAt: Date;
+  metadata: unknown;
+  coworkerName: string | null;
 }
 
-/** The first finished answer after the question was asked. */
-function answerTo(call: RecordCall, answers: Answer[]): Answer | null {
-  const asked = askedSchema.safeParse(call.result).data;
-  return (
-    answers.find(
-      (answer) =>
-        answer.roomId === asked?.roomId && answer.createdAt > call.createdAt,
-    ) ?? null
+/**
+ * Selects the first finished coworker answer per question in the database with
+ * a stable `(createdAt, id)` tie-breaker, filtering streaming rows before
+ * `LIMIT 1` so busy rooms or streaming placeholders never starve answers.
+ */
+async function loadAnswers(
+  questions: AskedQuestion[],
+): Promise<Map<string, Answer>> {
+  if (questions.length === 0) return new Map();
+  const callIds = questions.map((q) => q.callId);
+  const roomIds = questions.map((q) => q.roomId);
+  const askedAts = questions.map((q) => q.askedAt);
+  const rows = await prisma.$queryRaw<AnswerRow[]>`
+    SELECT
+      q.call_id AS "callId",
+      m."roomId",
+      m.content,
+      m."createdAt",
+      m.metadata,
+      c.name AS "coworkerName"
+    FROM unnest(
+      ${callIds}::text[],
+      ${roomIds}::uuid[],
+      ${askedAts}::timestamptz[]
+    ) AS q(call_id, room_id, asked_at)
+    JOIN LATERAL (
+      SELECT m."roomId", m.content, m."createdAt", m.metadata, m."senderCoworkerId"
+      FROM ${sharedTable("chat_room_message")} m
+      WHERE m."roomId" = q.room_id
+        AND m."deletedAt" IS NULL
+        AND m."senderCoworkerId" IS NOT NULL
+        AND m.content <> ''
+        AND m."createdAt" > q.asked_at
+        AND (m.metadata IS NULL OR m.metadata->'streaming' IS DISTINCT FROM 'true'::jsonb)
+      ORDER BY m."createdAt" ASC, m.id ASC
+      LIMIT 1
+    ) m ON true
+    LEFT JOIN ${sharedTable("coworker")} c ON c.id = m."senderCoworkerId"
+  `;
+  return new Map(
+    rows.map((row) => [
+      row.callId,
+      {
+        roomId: row.roomId,
+        content: row.content,
+        createdAt: row.createdAt,
+        metadata: row.metadata,
+        senderCoworker: row.coworkerName ? { name: row.coworkerName } : null,
+      },
+    ]),
   );
 }
 
@@ -417,14 +434,12 @@ export async function listCmoChatRecords(
         })
       : [],
     loadAnswers(
-      asks.flatMap(
-        (call) => askedSchema.safeParse(call.result).data?.roomId ?? [],
-      ),
-      asks.reduce<Date | undefined>(
-        (earliest, call) =>
-          !earliest || call.createdAt < earliest ? call.createdAt : earliest,
-        undefined,
-      ),
+      asks.flatMap((call) => {
+        const roomId = askedSchema.safeParse(call.result).data?.roomId;
+        return roomId
+          ? [{ callId: call.id, roomId, askedAt: call.createdAt }]
+          : [];
+      }),
     ),
   ]);
 
@@ -495,7 +510,7 @@ export async function listCmoChatRecords(
   for (const call of asks) {
     const asked = askedSchema.safeParse(call.result).data;
     if (!asked) continue;
-    const answer = answerTo(call, answers);
+    const answer = answers.get(call.id) ?? null;
     const question = questionSchema.safeParse(call.input).data?.question;
     records.push({
       ...EMPTY,
@@ -533,9 +548,11 @@ export async function readCmoChatRecordText(
   if (!call) return null;
   const asked = askedSchema.safeParse(call.result).data;
   const answers = asked
-    ? await loadAnswers([asked.roomId], call.createdAt)
-    : [];
-  return answerTo(call, answers)?.content.trim() || null;
+    ? await loadAnswers([
+        { callId: call.id, roomId: asked.roomId, askedAt: call.createdAt },
+      ])
+    : new Map<string, Answer>();
+  return answers.get(call.id)?.content.trim() || null;
 }
 
 /** A table Cuso made or wrote into, in full, for "Show all" in the chat. */

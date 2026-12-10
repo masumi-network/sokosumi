@@ -412,9 +412,17 @@ export function CmoApp({
   // answering: his working row shows from the send, not from the next read.
   const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
   // Server actions run one at a time: a read must never queue behind another
-  // read, or a send behind both.
+  // read, or a send behind both. An explicit view refresh requested while a
+  // poll or send is in flight is coalesced in `queuedView` and runs as soon as
+  // the active request settles so tab switches are never silently dropped.
   const reading = useRef(false);
   const sendingNow = useRef(false);
+  const queuedView = useRef<View | null>(null);
+  const pollEpoch = useRef(0);
+  const overviewRef = useRef(overview);
+  overviewRef.current = overview;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   // The overview whose revisions the last poll named. Revisions apply only
   // while that overview is still on screen, so an overview an action handed
   // back since is never swapped for an older one.
@@ -430,17 +438,25 @@ export function CmoApp({
         }
       : null,
   );
+  const refreshRef = useRef<(targetView?: View) => Promise<void>>(
+    async () => {},
+  );
 
   const refresh = useCallback(
     async (targetView?: View) => {
-      if (reading.current || sendingNow.current) return;
+      if (reading.current || sendingNow.current) {
+        if (targetView !== undefined) queuedView.current = targetView;
+        return;
+      }
       reading.current = true;
+      const startedOverview = overviewRef.current;
+      const startedEpoch = pollEpoch.current;
       try {
-        const activeView = targetView ?? view;
+        const activeView = targetView ?? viewRef.current;
         const held =
-          named.current?.overview === overview ? named.current : null;
-        const brandBrainUpdatedAt = overview.brandBrainUpdatedAt
-          ? new Date(overview.brandBrainUpdatedAt).toISOString()
+          named.current?.overview === startedOverview ? named.current : null;
+        const brandBrainUpdatedAt = startedOverview.brandBrainUpdatedAt
+          ? new Date(startedOverview.brandBrainUpdatedAt).toISOString()
           : null;
         const state = await actions
           .loadApp({
@@ -450,16 +466,26 @@ export function CmoApp({
             brandBrainUpdatedAt,
           })
           .catch(() => null);
-        if (!state?.overview) return;
-        const next = withHeldMonth(state.overview, overview);
+        // Fence in-flight poll results: if a mutation or send landed while
+        // this poll was awaiting, discard the stale snapshot rather than
+        // overwriting newer state.
+        if (
+          !state?.overview ||
+          overviewRef.current !== startedOverview ||
+          pollEpoch.current !== startedEpoch ||
+          sendingNow.current
+        ) {
+          return;
+        }
+        const next = withHeldMonth(state.overview, startedOverview);
         const calendarRevision =
           state.overview.monthRevision ?? state.overview.calendarRevision;
-        const updatesRevision =
-          state.overview.updatesRevision ?? held?.updatesRevision;
+        const updatesRevision = state.overview.updatesRevision;
         named.current =
           calendarRevision || updatesRevision
             ? { overview: next, calendarRevision, updatesRevision }
             : null;
+        overviewRef.current = next;
         setOverview(next);
         if (state.messages !== undefined) setMessages(state.messages);
         if (state.work !== undefined) setWork(state.work);
@@ -475,10 +501,16 @@ export function CmoApp({
         );
       } finally {
         reading.current = false;
+        const pendingView = queuedView.current;
+        if (pendingView !== null && !sendingNow.current) {
+          queuedView.current = null;
+          void refreshRef.current(pendingView);
+        }
       }
     },
-    [actions, overview, view],
+    [actions],
   );
+  refreshRef.current = refresh;
 
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
@@ -627,6 +659,7 @@ export function CmoApp({
       sending: true,
     });
     sendingNow.current = true;
+    pollEpoch.current += 1;
     startSending(async () => {
       // A message that did not send comes back to the box, not lost.
       try {
@@ -645,6 +678,11 @@ export function CmoApp({
       } finally {
         sendingNow.current = false;
         setPending(null);
+        const pendingView = queuedView.current;
+        if (pendingView !== null && !reading.current) {
+          queuedView.current = null;
+          void refreshRef.current(pendingView);
+        }
       }
     });
   }

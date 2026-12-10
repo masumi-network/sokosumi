@@ -76802,6 +76802,17 @@ export const CmoUpdatesSchema = {
                 }
             ]
         },
+        nextCursorId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         updatesRevision: {
             type: 'string'
         }
@@ -77167,6 +77178,25 @@ export const CmoChatSeoSuggestionSchema = {
                 }
             ]
         },
+        evidence: {
+            type: 'array',
+            items: {}
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        draft: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         hasDraft: {
             type: 'boolean',
             description: 'Whether Cuso has already written a full article draft for this suggestion.'
@@ -77181,8 +77211,7 @@ export const CmoChatSeoSuggestionSchema = {
         'why',
         'newText',
         'currentText',
-        'element',
-        'hasDraft'
+        'element'
     ]
 } as const;
 

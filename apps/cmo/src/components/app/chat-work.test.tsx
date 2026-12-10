@@ -444,4 +444,30 @@ describe("thread", () => {
     );
     expect(thread.map((item) => item.kind)).not.toContain("work");
   });
+
+  it("falls back to Boolean(item.draft) when hasDraft is absent on old Core", () => {
+    const html = card(
+      work({
+        kind: "seo_saved",
+        state: "ready",
+        title: "Saved to your SEO page",
+        suggestions: [
+          {
+            id: "01a1f0eb-1488-76ff-835f-5d99fc1b0099",
+            kind: "article",
+            title: "Legacy article",
+            keyword: "legacy keyword",
+            pageUrl: null,
+            why: "Fallback reason",
+            newText: null,
+            currentText: null,
+            element: null,
+            draft: "# Full draft from old Core",
+          },
+        ],
+      }),
+    );
+    expect(html).toContain("Written, ready to copy.");
+    expect(html).not.toContain("Fallback reason");
+  });
 });

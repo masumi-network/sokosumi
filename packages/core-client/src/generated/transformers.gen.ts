@@ -6415,8 +6415,18 @@ export const getCmoBrandMediaForProjectResponseTransformer = async (data: any): 
     return data;
 };
 
+const cmoChatSeoSuggestionSchemaResponseTransformer = (data: any) => {
+    if (data.createdAt) {
+        data.createdAt = new Date(data.createdAt);
+    }
+    return data;
+};
+
 const cmoChatWorkItemSchemaResponseTransformer = (data: any) => {
     data.at = new Date(data.at);
+    if (data.suggestions) {
+        data.suggestions = data.suggestions.map((item: any) => cmoChatSeoSuggestionSchemaResponseTransformer(item));
+    }
     return data;
 };
 

@@ -757,6 +757,95 @@ describe("the app's poll", () => {
     expect(polled.messages).toBeUndefined();
     expect(polled.work).toBeUndefined();
   });
+
+  it("falls back to legacy overview when /shell returns 404 on old Core", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValueOnce({
+      data: undefined,
+      response: { status: 404 },
+    });
+    getCmoOverviewForProject.mockResolvedValueOnce({
+      data: { data: month },
+      response: { status: 200 },
+    });
+
+    const polled = await loadApp("project-1", { view: "chat" });
+    expect(getCmoOverviewForProject).toHaveBeenCalledTimes(1);
+    expect(polled.overview?.businessName).toBe("Acme");
+    expect(polled.overview?.approvedStrategy).toEqual(cmoStrategy);
+  });
+
+  it("does not advance updatesRevision on off-tab polls so switching to chat/results fetches new reports (limit 60)", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r1", "upd-r2") },
+      response: { status: 200 },
+    });
+
+    const offTab = await loadApp("project-1", {
+      view: "today",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+    expect(forProject.getCmoUpdatesForProject).not.toHaveBeenCalled();
+    // Must keep upd-r1, NOT advance to shell's upd-r2.
+    expect(offTab.overview?.updatesRevision).toBe("upd-r1");
+
+    forProject.getCmoUpdatesForProject.mockResolvedValueOnce({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r2" },
+      },
+      response: { status: 200 },
+    });
+    const onChat = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: offTab.overview?.monthRevision,
+      updatesRevision: offTab.overview?.updatesRevision,
+    });
+    expect(forProject.getCmoUpdatesForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { limit: 60 } }),
+    );
+    expect(onChat.overview?.updatesRevision).toBe("upd-r2");
+  });
+
+  it("does not advance revisions when /calendar or /updates fails so the next poll retries", async () => {
+    forProject.getCmoOverviewShellForProject.mockResolvedValue({
+      data: { data: shellOf("cal-r2", "upd-r2") },
+      response: { status: 200 },
+    });
+    forProject.getCmoCalendarForProject.mockRejectedValueOnce(
+      new Error("network"),
+    );
+    forProject.getCmoUpdatesForProject.mockRejectedValueOnce(
+      new Error("network"),
+    );
+
+    const failed = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: "cal-r1",
+      updatesRevision: "upd-r1",
+    });
+    expect(failed.overview?.monthRevision).toBe("cal-r1");
+    expect(failed.overview?.calendarRevision).toBe("cal-r1");
+    expect(failed.overview?.updatesRevision).toBe("upd-r1");
+
+    forProject.getCmoCalendarForProject.mockResolvedValueOnce({
+      data: { data: calendarOf("cal-r2") },
+      response: { status: 200 },
+    });
+    forProject.getCmoUpdatesForProject.mockResolvedValueOnce({
+      data: {
+        data: { updates: [], nextCursor: null, updatesRevision: "upd-r2" },
+      },
+      response: { status: 200 },
+    });
+
+    const retried = await loadApp("project-1", {
+      view: "chat",
+      calendarRevision: failed.overview?.monthRevision,
+      updatesRevision: failed.overview?.updatesRevision,
+    });
+    expect(retried.overview?.monthRevision).toBe("cal-r2");
+    expect(retried.overview?.updatesRevision).toBe("upd-r2");
+  });
 });
 
 describe("the Cuso on screen", () => {

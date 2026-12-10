@@ -65,6 +65,7 @@ import prisma from "@/lib/db/prisma";
 import {
   cmoOnboardingStep,
   cmoUpNext,
+  readCmoCalendarRevision,
   recentHandledSocialComments,
   withoutSkippedPieces,
 } from "./cmo-overview.service";
@@ -212,5 +213,74 @@ describe("recentHandledSocialComments", () => {
       postUrl: "https://x.com/nmkr_io/status/1",
       handledAt: "2026-11-22T08:05:00.000Z",
     });
+  });
+});
+
+describe("readCmoCalendarRevision", () => {
+  const baseInput = () => ({
+    projectId: "p-1",
+    sokoBotId: "bot-1",
+    botStatus: "IDLE",
+    strategies: {
+      newest: {
+        id: "s-1",
+        updatedAt: new Date("2026-11-01T09:00:00.000Z"),
+        approvedAt: new Date("2026-11-01T09:00:00.000Z"),
+      },
+      approved: {
+        id: "s-1",
+        updatedAt: new Date("2026-11-01T09:00:00.000Z"),
+        approvedAt: new Date("2026-11-01T09:00:00.000Z"),
+      },
+    },
+    channels: [{ provider: "LINKEDIN", status: "ACTIVE" }],
+    subscribed: true,
+    level: "growth",
+    now: new Date("2026-11-01T09:10:00.000Z"),
+  });
+
+  it("invalidates when channels, billing, turn state, or time change", async () => {
+    const baseline = await readCmoCalendarRevision(baseInput());
+
+    // Channel connected/disconnected
+    const channelChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      channels: [
+        { provider: "LINKEDIN", status: "ACTIVE" },
+        { provider: "X", status: "ACTIVE" },
+      ],
+    });
+    expect(channelChanged).not.toBe(baseline);
+
+    // Billing / subscription change
+    const billingChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      level: "all_in",
+    });
+    expect(billingChanged).not.toBe(baseline);
+    const pausedChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      subscribed: false,
+    });
+    expect(pausedChanged).not.toBe(baseline);
+
+    // Turn state change
+    const turnChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      botStatus: "RUNNING",
+    });
+    expect(turnChanged).not.toBe(baseline);
+
+    // Time crosses grace period / day rollover
+    const graceChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      now: new Date("2026-11-01T09:35:00.000Z"),
+    });
+    expect(graceChanged).not.toBe(baseline);
+    const nextDay = await readCmoCalendarRevision({
+      ...baseInput(),
+      now: new Date("2026-11-02T09:10:00.000Z"),
+    });
+    expect(nextDay).not.toBe(baseline);
   });
 });

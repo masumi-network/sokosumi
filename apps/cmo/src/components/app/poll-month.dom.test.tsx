@@ -167,3 +167,61 @@ it("polls on the 4s cadence and on tab return, and stops when the app is hidden"
   await advance(1);
   expect(loadApp).toHaveBeenCalledTimes(3);
 });
+
+it("queues a view refresh requested during an in-flight poll instead of discarding it", async () => {
+  let resolveFirst!: (value: {
+    overview: PolledOverview;
+    messages?: [];
+    work?: [];
+  }) => void;
+  const loadApp = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({
+      overview: {
+        ...withoutMonth("r1"),
+        updatesRevision: "u2",
+      },
+      messages: [],
+      work: [],
+    });
+
+  render(overview, loadApp, "r1");
+
+  // Start an in-flight poll on calendar.
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(loadApp).toHaveBeenCalledTimes(1);
+  expect(loadApp).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ view: "calendar" }),
+  );
+
+  // Switch to Chat while the calendar poll is still in flight.
+  const chatLink = Array.from(host.querySelectorAll("a, button")).find((el) =>
+    el.textContent?.trim().startsWith("Chat"),
+  );
+  expect(chatLink).toBeTruthy();
+  await act(async () => {
+    chatLink?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  // Resolve the first poll; the queued "chat" refresh must immediately run.
+  await act(async () => {
+    resolveFirst({ overview: withoutMonth("r1") });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(loadApp).toHaveBeenCalledTimes(2);
+  expect(loadApp).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ view: "chat" }),
+  );
+});
