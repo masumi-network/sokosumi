@@ -1905,7 +1905,7 @@
         }
       },
       "SaveFromBrowser": {
-        "menuItem": "Save pages from your browser…",
+        "menuItem": "Save from browser…",
         "title": "Start a task from any web page",
         "description": "Add a Save to Sokosumi bookmark to a desktop browser where you're signed in. Click it on any page and New task opens here with the page's title and link, plus any text you selected.",
         "bookmarkName": "Save to Sokosumi",

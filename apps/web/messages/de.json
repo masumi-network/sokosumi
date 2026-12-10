@@ -1905,7 +1905,7 @@
         }
       },
       "SaveFromBrowser": {
-        "menuItem": "Seiten aus dem Browser speichern…",
+        "menuItem": "Aus dem Browser speichern…",
         "title": "Eine Aufgabe von jeder Webseite starten",
         "description": "Füge einem Desktop-Browser, in dem du angemeldet bist, ein Lesezeichen „In Sokosumi speichern“ hinzu. Klicke es auf einer beliebigen Seite an, und „Neue Aufgabe“ öffnet sich hier mit Titel und Link der Seite sowie dem Text, den du markiert hast.",
         "bookmarkName": "In Sokosumi speichern",

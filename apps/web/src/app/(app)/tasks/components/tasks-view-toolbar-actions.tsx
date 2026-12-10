@@ -62,7 +62,8 @@ export function TasksViewToolbarActions({
               <PopoverClose asChild>
                 <Button
                   variant="ghost"
-                  className="w-full justify-start gap-2 px-2"
+                  // Longer in German and Spanish: wrap inside the menu.
+                  className="h-auto min-h-10 w-full justify-start gap-2 px-2 text-start whitespace-normal"
                   onClick={() => setSaveOpen(true)}
                 >
                   <Bookmark className="size-4" aria-hidden />

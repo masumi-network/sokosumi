@@ -1905,7 +1905,7 @@
         }
       },
       "SaveFromBrowser": {
-        "menuItem": "Guardar páginas desde el navegador…",
+        "menuItem": "Guardar desde el navegador…",
         "title": "Empieza una tarea desde cualquier página web",
         "description": "Añade un marcador «Guardar en Sokosumi» a un navegador de escritorio donde hayas iniciado sesión. Haz clic en él en cualquier página y se abrirá aquí Nueva tarea con el título y el enlace de la página, y el texto que hayas seleccionado.",
         "bookmarkName": "Guardar en Sokosumi",

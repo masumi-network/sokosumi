@@ -77,13 +77,11 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await page.waitForURL(`${BASE_URL}/chat`);
 
       await page.goto(`${BASE_URL}/tasks`);
-      await page.getByRole("button", { name: "Display" }).click();
-      await page
-        .getByRole("button", { name: "Save pages from your browser…" })
-        .click();
+      await page.getByRole("button", { name: "View options" }).click();
+      await page.getByRole("button", { name: "Save from browser…" }).click();
       const dialog = page.getByRole("dialog", {
         name: "Start a task from any web page",
       });
