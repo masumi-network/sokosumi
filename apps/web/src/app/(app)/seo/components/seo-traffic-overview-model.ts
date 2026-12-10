@@ -1,8 +1,10 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoMarketEvidence, seoMarketsShown } from "./seo-markets-model";
-import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
 import { sortQueryRows, topPages } from "./seo-search-model";
 import { seoAiAssistants } from "./seo-traffic-model";
+
+/** Saved selections and page rankings only help when there are pages to compare. */
+export const MIN_PAGES_FOR_SELECTIONS = 2;
 
 /** The Traffic sub tabs, in the order of the tab bar. Overview is the default and stays out of the URL. */
 export const SEO_TRAFFIC_VIEWS = [
