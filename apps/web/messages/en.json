@@ -6334,7 +6334,6 @@
       "MainnetOnly": {
         "title": "Only on Mainnet",
         "description": "This feature is not available on Preprod. Switch to Mainnet to use it.",
-        "switchButton": "Switch to Mainnet",
         "billingNotice": "Billing is only on Mainnet.",
         "openMainnetBilling": "Open Mainnet billing"
       }

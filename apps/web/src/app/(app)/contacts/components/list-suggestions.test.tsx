@@ -1,6 +1,6 @@
 import type { ContactList, ContactSuggestion } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -212,7 +212,9 @@ describe("ListSuggestions", () => {
       await screen.findByRole("button", { name: "Find people" }),
     );
 
-    expect(screen.getByTestId("mainnet-only-notice")).toBeInTheDocument();
+    const notice = screen.getByRole("status");
+    expect(notice).toBe(screen.getByTestId("mainnet-only-notice"));
+    expect(within(notice).getByRole("button")).toHaveFocus();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(service.findPeople).not.toHaveBeenCalled();
   });

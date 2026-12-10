@@ -17,15 +17,15 @@ import { ContactPanel } from "./contact-panel";
 
 // The service is a plain delegate, not the spy itself: Vitest fails a test
 // whose spy returned a rejected promise, even when the component catches it.
-const { createList, changeMembers, member, toastError, unarchive } = vi.hoisted(
-  () => ({
+const { createList, changeMembers, enrich, member, toastError, unarchive } =
+  vi.hoisted(() => ({
     createList: vi.fn(),
     unarchive: vi.fn(),
     changeMembers: vi.fn(),
+    enrich: vi.fn(),
     member: { current: (): Promise<unknown> => Promise.resolve() },
     toastError: vi.fn(),
-  }),
-);
+  }));
 
 const sessionScope = vi.hoisted(() => ({
   organizationId: null as string | null,
@@ -67,6 +67,10 @@ vi.mock("@/lib/services/contacts.client", () => ({
     unarchive: (id: string) => {
       unarchive(id);
       return Promise.resolve();
+    },
+    enrich: (id: string) => {
+      enrich(id);
+      return Promise.resolve({ filled: [], sourceUrl: null });
     },
     interactions: () => Promise.resolve({ items: [], nextCursor: null }),
     activity: () => Promise.resolve({ items: [], nextCursor: null }),
@@ -521,6 +525,9 @@ describe("ContactPanel people", () => {
       await screen.findByRole("button", { name: "panel.enrichHint" }),
     );
 
-    expect(screen.getByTestId("mainnet-only-notice")).toBeInTheDocument();
+    const notice = screen.getByRole("status");
+    expect(notice).toBe(screen.getByTestId("mainnet-only-notice"));
+    expect(within(notice).getByRole("button")).toHaveFocus();
+    expect(enrich).not.toHaveBeenCalled();
   });
 });

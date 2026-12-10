@@ -572,7 +572,9 @@ function PanelBody({
         </DropdownMenu>
       </header>
 
-      {showEnrichNotice ? <MainnetOnlyNotice className="mx-6 mt-4" /> : null}
+      {showEnrichNotice ? (
+        <MainnetOnlyNotice announce className="mx-6 mt-4" />
+      ) : null}
 
       {contact.mergeSuggestions.length && !archived ? (
         <MergeBanner

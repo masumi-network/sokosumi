@@ -21,8 +21,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useCoreNetwork } from "@/contexts/core-network-context";
-import { PREPROD } from "@/lib/network/network-choice";
 
 type Blocker = OrganizationDeletionEvaluation["blockers"][number];
 
@@ -99,7 +97,6 @@ export function OrganizationRemoveBlocked({
   isActiveOrganization,
 }: OrganizationRemoveBlockedProps) {
   const t = useTranslations("Components.Organizations.RemoveModal.Blocked");
-  const isPreprod = useCoreNetwork() === PREPROD;
 
   return (
     <>
@@ -139,7 +136,6 @@ export function OrganizationRemoveBlocked({
                       ? `${href}?organizationId=${organization.id}`
                       : href
                   }
-                  prefetch={isPreprod && link === "billing" ? false : undefined}
                   className="inline-flex min-h-6 items-center font-medium underline underline-offset-4"
                 >
                   {t(`Links.${link}`)}

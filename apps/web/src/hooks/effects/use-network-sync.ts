@@ -44,7 +44,9 @@ export function useNetworkSync(receivedWorkspaceId: string | null): void {
   });
 }
 
-// Synchronizes a stale browser Preprod cookie with the server action reset on mount.
+const AUTO_RESET_ATTR = "data-preprod-reset-attempted";
+
+// Synchronizes a stale or billing Preprod cookie with the server action reset on mount.
 export function useStalePreprodReset(noticeMessage: string | null) {
   const startedRef = useRef(false);
   const [failed, setFailed] = useState(false);
@@ -71,7 +73,13 @@ export function useStalePreprodReset(noticeMessage: string | null) {
 
   useEffect(() => {
     if (!noticeMessage || startedRef.current) return;
+    if (readNetworkChoice(document.cookie) === null) return;
     startedRef.current = true;
+    if (document.documentElement.hasAttribute(AUTO_RESET_ATTR)) {
+      setFailed(true);
+      return;
+    }
+    document.documentElement.setAttribute(AUTO_RESET_ATTR, "1");
     void retry();
   }, [noticeMessage, retry]);
 

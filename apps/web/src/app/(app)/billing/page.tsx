@@ -26,11 +26,13 @@ import CouponForm from "@/components/credits/coupon-form";
 import CreditsForm from "@/components/credits/credits-form";
 import DefaultLoading from "@/components/default-loading";
 import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
+import { PreprodStatusGate } from "@/components/network/preprod-outage-banner.client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
 import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { getEnterpriseContractBillingSummary } from "@/lib/services/enterprise-contract-summary.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
@@ -75,21 +77,27 @@ function parseBillingTab(tab: string | undefined): BillingTab {
 }
 
 export default async function BillingPage({ searchParams }: BillingPageProps) {
-  const [
-    t,
-    tSubscriptions,
-    tPurchaseSuccess,
-    query,
-    session,
-    activeOrganization,
-  ] = await Promise.all([
-    getTranslations("App.Billing"),
-    getTranslations("App.Subscriptions"),
-    getTranslations("App.Billing.PurchaseSuccess"),
+  const [query, requestNetwork] = await Promise.all([
     searchParams,
-    getSession(),
-    userService.getActiveOrganization(),
+    getRequestNetwork(),
   ]);
+
+  if (requestNetwork.status === PREPROD) {
+    return query.network === PREPROD ? (
+      <MainnetOnlyNotice variant="billing" className="m-4 md:m-6" />
+    ) : (
+      <PreprodStatusGate status="billing" />
+    );
+  }
+
+  const [t, tSubscriptions, tPurchaseSuccess, session, activeOrganization] =
+    await Promise.all([
+      getTranslations("App.Billing"),
+      getTranslations("App.Subscriptions"),
+      getTranslations("App.Billing.PurchaseSuccess"),
+      getSession(),
+      userService.getActiveOrganization(),
+    ]);
   const activeTab = parseBillingTab(query.tab);
   const billingPortalReturnPath = `/billing?tab=${activeTab}`;
   const coworkersPromise = getFeaturedCoworkers();
@@ -100,16 +108,6 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
   if (!session) {
     return null;
-  }
-
-  if (query.network === PREPROD) {
-    return (
-      <MainnetOnlyNotice
-        variant="billing"
-        returnTo="/billing"
-        className="m-4 md:m-6"
-      />
-    );
   }
 
   const target = query.organizationId;

@@ -2,31 +2,35 @@
 
 import { Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
 import { runNetworkSwitch } from "@/components/network/preprod-strip.client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { MAINNET } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 
 /** In-page notice for features available only on Mainnet, with one-click switch. */
 export function MainnetOnlyNotice({
   variant = "default",
-  returnTo,
+  announce = false,
   className,
 }: {
   variant?: "default" | "billing";
-  returnTo?: string;
+  announce?: boolean;
   className?: string;
 }) {
   const t = useTranslations("App.Network.MainnetOnly");
   const tStrip = useTranslations("App.Network.Strip");
   const [isPending, startTransition] = useTransition();
+  const actionRef = useRef<HTMLButtonElement>(null);
   const isBilling = variant === "billing";
+
+  useFocusWhen(actionRef, announce);
 
   return (
     <Alert
-      role="note"
+      role={announce ? "status" : "note"}
       data-testid="mainnet-only-notice"
       className={cn(
         "flex flex-wrap items-center justify-between gap-3",
@@ -43,6 +47,7 @@ export function MainnetOnlyNotice({
         </div>
       </div>
       <Button
+        ref={actionRef}
         type="button"
         size="sm"
         variant="outline"
@@ -50,11 +55,11 @@ export function MainnetOnlyNotice({
         loading={isPending}
         onClick={() =>
           startTransition(() =>
-            runNetworkSwitch(MAINNET, tStrip("switchError"), returnTo),
+            runNetworkSwitch(MAINNET, tStrip("switchError")),
           )
         }
       >
-        {t(isBilling ? "openMainnetBilling" : "switchButton")}
+        {isBilling ? t("openMainnetBilling") : tStrip("switchToMainnet")}
       </Button>
     </Alert>
   );

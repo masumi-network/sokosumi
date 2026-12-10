@@ -10084,7 +10084,6 @@
       "MainnetOnly": {
         "title": "Solo en Mainnet",
         "description": "Esta función no está disponible en Preprod. Cambia a Mainnet para usarla.",
-        "switchButton": "Cambiar a Mainnet",
         "billingNotice": "La facturación solo está disponible en Mainnet.",
         "openMainnetBilling": "Abrir facturación en Mainnet"
       }

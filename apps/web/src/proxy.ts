@@ -16,11 +16,6 @@ import {
   COMPOSIO_OWNER_VERIFICATION_PARAM,
 } from "@/lib/composio/oauth-popup-protocol";
 import {
-  NETWORK_COOKIE_NAME,
-  PREPROD,
-  readNetworkChoice,
-} from "@/lib/network/network-choice";
-import {
   applyPendingOrganizationJoinCookie,
   joinTokenFromJoinPath,
 } from "@/lib/pending-organization-join-cookie";
@@ -82,16 +77,6 @@ const OAUTH_CONNECTION_DOCUMENT_PATHS = new Set([
   "/composio/handoff",
 ]);
 
-function isPrefetchRequest(request: NextRequest): boolean {
-  const h = request.headers;
-  return (
-    h.has("next-router-prefetch") ||
-    h.has("next-router-segment-prefetch") ||
-    h.get("purpose") === "prefetch" ||
-    h.get("sec-purpose")?.includes("prefetch") === true
-  );
-}
-
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const searchParams = request.nextUrl.search;
@@ -127,30 +112,7 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  const resetBillingNetwork =
-    request.method === "GET" &&
-    (pathname === "/billing" || pathname.startsWith("/billing/")) &&
-    !isPrefetchRequest(request) &&
-    request.nextUrl.searchParams.get("network") !== PREPROD &&
-    hasSessionCookie(request) &&
-    readNetworkChoice(request.headers.get("cookie")) !== null;
-
-  let response: NextResponse;
-  if (resetBillingNetwork) {
-    const requestHeaders = new Headers(request.headers);
-    const strippedCookie = request.headers
-      .get("cookie")
-      ?.split(";")
-      .map((part) => part.trim())
-      .filter((part) => part && !part.startsWith(`${NETWORK_COOKIE_NAME}=`))
-      .join("; ");
-    if (strippedCookie) requestHeaders.set("cookie", strippedCookie);
-    else requestHeaders.delete("cookie");
-    response = NextResponse.next({ request: { headers: requestHeaders } });
-    response.cookies.delete({ name: NETWORK_COOKIE_NAME, path: "/" });
-  } else {
-    response = NextResponse.next();
-  }
+  const response = NextResponse.next();
   response.headers.set("x-pathname", pathname);
   if (pathname !== "/zernio/callback") {
     response.headers.set("x-search-params", searchParams);

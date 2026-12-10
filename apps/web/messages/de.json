@@ -10082,10 +10082,9 @@
         "switchError": "Netzwerk konnte nicht gewechselt werden. Versuche es erneut."
       },
       "MainnetOnly": {
-        "title": "Nur im Mainnet",
-        "description": "Diese Funktion ist in Preprod nicht verfügbar. Wechsle zum Mainnet, um sie zu nutzen.",
-        "switchButton": "Zu Mainnet wechseln",
-        "billingNotice": "Die Abrechnung ist nur im Mainnet verfügbar.",
+        "title": "Nur auf Mainnet",
+        "description": "Diese Funktion ist auf Preprod nicht verfügbar. Wechsle zu Mainnet, um sie zu nutzen.",
+        "billingNotice": "Die Abrechnung ist nur auf Mainnet verfügbar.",
         "openMainnetBilling": "Mainnet-Abrechnung öffnen"
       }
     },

@@ -19,15 +19,13 @@ const PREPROD_STRIP_ACTION_CLASS =
 export async function runNetworkSwitch(
   network: SokosumiNetwork,
   errorMessage: string,
-  returnTo?: string,
 ): Promise<void> {
-  const target =
-    returnTo ??
-    (typeof window !== "undefined"
+  const returnTo =
+    typeof window !== "undefined"
       ? `${window.location.pathname}${window.location.search}`
-      : "/");
+      : "/";
   try {
-    const result = await setNetworkAction({ network, returnTo: target });
+    const result = await setNetworkAction({ network, returnTo });
     if (result && !result.ok) toast.error(errorMessage);
   } catch (error) {
     unstable_rethrow(error);

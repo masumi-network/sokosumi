@@ -124,7 +124,7 @@ export function ListSuggestions({ list }: { list: ContactList }) {
           </Button>
         </div>
       </div>
-      {finding && isPreprod ? <MainnetOnlyNotice /> : null}
+      {finding && isPreprod ? <MainnetOnlyNotice announce /> : null}
       {rows.length ? (
         <ul className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y")}>
           {shown.map((row) => (

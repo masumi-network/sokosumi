@@ -8,8 +8,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PREPROD } from "@/lib/network/network-choice";
-import { getRequestNetwork } from "@/lib/network/request-network.server";
 import type { OrganizationSeatSummary } from "@/lib/services/organization-seat.service";
 
 interface OrganizationSeatSummaryCardProps {
@@ -20,7 +18,6 @@ export async function OrganizationSeatSummaryCard({
   seatSummary,
 }: OrganizationSeatSummaryCardProps) {
   const t = await getTranslations("App.Organizations.OrganizationDetail.Seats");
-  const isPreprod = (await getRequestNetwork()).network === PREPROD;
 
   const summaryItems = [
     { label: t("purchased"), value: seatSummary.purchasedSeats },
@@ -48,9 +45,7 @@ export async function OrganizationSeatSummaryCard({
           ))}
         </dl>
         <Button asChild variant="outline" size="sm">
-          <Link href="/billing" prefetch={isPreprod ? false : undefined}>
-            {t("manageBilling")}
-          </Link>
+          <Link href="/billing">{t("manageBilling")}</Link>
         </Button>
       </CardContent>
     </Card>

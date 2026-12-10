@@ -28,11 +28,12 @@ describe("MainnetOnlyNotice", () => {
     expect(notice).toHaveTextContent("App.Network.MainnetOnly.title");
     expect(notice).toHaveTextContent("App.Network.MainnetOnly.description");
 
-    await user.click(
-      screen.getByRole("button", {
-        name: "App.Network.MainnetOnly.switchButton",
-      }),
-    );
+    const button = screen.getByRole("button", {
+      name: "App.Network.Strip.switchToMainnet",
+    });
+    expect(button).not.toHaveFocus();
+
+    await user.click(button);
 
     expect(setNetworkActionMock).toHaveBeenCalledWith({
       network: "mainnet",
@@ -40,9 +41,9 @@ describe("MainnetOnlyNotice", () => {
     });
   });
 
-  it("renders the billing variant and passes returnTo when clicked", async () => {
+  it("renders the billing variant with Open Mainnet billing", async () => {
     const user = userEvent.setup();
-    render(<MainnetOnlyNotice variant="billing" returnTo="/billing" />);
+    render(<MainnetOnlyNotice variant="billing" />);
 
     expect(screen.getByTestId("mainnet-only-notice")).toHaveTextContent(
       "App.Network.MainnetOnly.billingNotice",
@@ -56,7 +57,19 @@ describe("MainnetOnlyNotice", () => {
 
     expect(setNetworkActionMock).toHaveBeenCalledWith({
       network: "mainnet",
-      returnTo: "/billing",
+      returnTo: "/",
     });
+  });
+
+  it("announces as a status region and focuses the recovery button when announce is true", () => {
+    render(<MainnetOnlyNotice announce />);
+
+    const notice = screen.getByRole("status");
+    expect(notice).toBe(screen.getByTestId("mainnet-only-notice"));
+    expect(
+      screen.getByRole("button", {
+        name: "App.Network.Strip.switchToMainnet",
+      }),
+    ).toHaveFocus();
   });
 });

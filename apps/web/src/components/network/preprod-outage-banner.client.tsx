@@ -13,23 +13,28 @@ import {
 import { useStalePreprodReset } from "@/hooks/effects/use-network-sync";
 import { MAINNET } from "@/lib/network/network-choice";
 
-/** Handles stale-cookie reset or Preprod outage before Network-scoped content renders. */
+/** Handles stale-cookie reset, billing Mainnet reset, or Preprod outage before Network-scoped content renders. */
 export function PreprodStatusGate({
   status,
 }: {
-  status: "stale" | "unavailable";
+  status: "stale" | "unavailable" | "billing";
 }) {
   const t = useTranslations("App.Network.Notice");
   const tStrip = useTranslations("App.Network.Strip");
+  const tMainnetOnly = useTranslations("App.Network.MainnetOnly");
   const [isPending, startTransition] = useTransition();
-  const isStale = status === "stale";
-  const { failed, retry } = useStalePreprodReset(
-    isStale ? t("unavailable") : null,
-  );
+  const isBilling = status === "billing";
+  const isAutoReset = status === "stale" || isBilling;
+  const noticeMessage = isBilling
+    ? tMainnetOnly("billingNotice")
+    : status === "stale"
+      ? t("unavailable")
+      : null;
+  const { failed, retry } = useStalePreprodReset(noticeMessage);
 
   const switchMainnet = () =>
     startTransition(() =>
-      isStale ? retry() : runNetworkSwitch(MAINNET, tStrip("switchError")),
+      isAutoReset ? retry() : runNetworkSwitch(MAINNET, tStrip("switchError")),
     );
 
   return (
@@ -37,16 +42,24 @@ export function PreprodStatusGate({
       <Card
         className="w-full max-w-md"
         data-testid={
-          isStale ? "preprod-stale-fallback" : "preprod-outage-banner"
+          isBilling
+            ? "preprod-billing-fallback"
+            : isAutoReset
+              ? "preprod-stale-fallback"
+              : "preprod-outage-banner"
         }
-        role={isStale && !failed ? "status" : "alert"}
+        role={isAutoReset && !failed ? "status" : "alert"}
       >
         <CardHeader>
-          <h1 className="leading-none font-semibold">{t("outageTitle")}</h1>
+          <h1 className="leading-none font-semibold">
+            {isBilling ? tMainnetOnly("title") : t("outageTitle")}
+          </h1>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground">
-            {t(isStale ? "staleBody" : "outageBody")}
+            {isBilling
+              ? tMainnetOnly("billingNotice")
+              : t(isAutoReset ? "staleBody" : "outageBody")}
           </p>
         </CardContent>
         <CardFooter className="gap-2">
@@ -57,9 +70,11 @@ export function PreprodStatusGate({
             type="button"
             variant="primary"
           >
-            {tStrip("switchToMainnet")}
+            {isBilling
+              ? tMainnetOnly("openMainnetBilling")
+              : tStrip("switchToMainnet")}
           </Button>
-          {!isStale && (
+          {!isAutoReset && (
             <Button
               className="flex-1"
               disabled={isPending}

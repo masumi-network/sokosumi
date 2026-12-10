@@ -212,41 +212,4 @@ describe("Mainnet-only pages and navigation", () => {
       competitorsView.getByTestId("project-scope-required"),
     ).toBeInTheDocument();
   });
-
-  it("disables /billing prefetch on Preprod and preserves default on Mainnet in OrganizationSeatSummaryCard", async () => {
-    const { OrganizationSeatSummaryCard } = await import(
-      "@/app/organizations/[organizationSlug]/components/organization-seat-summary"
-    );
-    const seatSummary = {
-      purchasedSeats: 5,
-      assignedCount: 3,
-      unusedSeats: 2,
-      memberCount: 4,
-      isEnterpriseContract: false,
-      paidPlan: "pro" as const,
-    };
-
-    getRequestNetworkMock.mockResolvedValue({
-      network: "preprod",
-      workspaceId: "ws-1",
-    });
-    const preprodView = render(
-      await OrganizationSeatSummaryCard({ seatSummary }),
-    );
-    expect(
-      preprodView.getByRole("link", { name: /manageBilling/ }),
-    ).toHaveAttribute("data-prefetch", "false");
-    preprodView.unmount();
-
-    getRequestNetworkMock.mockResolvedValue({
-      network: "mainnet",
-      workspaceId: null,
-    });
-    const mainnetView = render(
-      await OrganizationSeatSummaryCard({ seatSummary }),
-    );
-    expect(
-      mainnetView.getByRole("link", { name: /manageBilling/ }),
-    ).toHaveAttribute("data-prefetch", "undefined");
-  });
 });
