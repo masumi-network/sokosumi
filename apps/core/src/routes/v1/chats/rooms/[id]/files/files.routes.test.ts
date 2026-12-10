@@ -389,6 +389,47 @@ describe("POST /chats/rooms/{id}/files", () => {
     expect(createChatRoomFileUploadSessionMock).not.toHaveBeenCalled();
   });
 
+  // The grant's type is what the public Blob URL serves the file as.
+  it.each([
+    ["page.html", "text/html"],
+    ["page.htm", "application/octet-stream"],
+    ["page.xhtml", "application/xhtml+xml"],
+    ["feed.xml", "text/xml"],
+    ["app.js", "text/javascript"],
+    ["page.html", "image/png"],
+    ["diagram.svg", "image/svg+xml"],
+  ])(
+    "grants %s declared as %s as plain text only",
+    async (filename, contentType) => {
+      roomFindFirstMock.mockResolvedValueOnce({
+        id: ROOM_ID,
+        organizationId: null,
+        kind: "channel",
+        directKey: null,
+        userMembers: [{ userId: USER_ID, access: "member" }],
+        coworkerMembers: [],
+        sokoBotMembers: [],
+      });
+
+      const response = await createUserApp().request(
+        `http://localhost/${ROOM_ID}/files`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename, contentType, size: 11 }),
+        },
+      );
+
+      expect(response.status).toBe(201);
+      expect(createChatRoomFileUploadSessionMock).toHaveBeenCalledWith(
+        { kind: "user", userId: USER_ID },
+        ROOM_ID,
+        expect.objectContaining({ filename, contentType: "text/plain" }),
+        "blob-token",
+      );
+    },
+  );
+
   it("rejects unsupported content types", async () => {
     roomFindFirstMock.mockResolvedValueOnce({
       id: ROOM_ID,

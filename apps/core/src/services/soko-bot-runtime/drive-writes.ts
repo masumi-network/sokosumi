@@ -2,6 +2,7 @@ import { FileSourceKind } from "@sokosumi/database";
 import {
   buildOrganizationDriveFolderPrefix,
   CHAT_ROOM_FILE_MAX_SIZE_BYTES,
+  isActiveContentType,
   isVercelBlobPublicHost,
   parseChatRoomFileUrl,
   resolveUserUploadContentType,
@@ -525,9 +526,11 @@ export async function saveFileBytes(
     read: () => Promise<Buffer>;
   },
 ) {
+  // Files sit on a public Blob URL: markup off the upload list (an emailed
+  // HTML attachment) is kept as its source text.
   const contentType =
     resolveUserUploadContentType(input.filename, input.contentType) ??
-    input.contentType;
+    (isActiveContentType(input.contentType) ? "text/plain" : input.contentType);
   const drive = await runtime.ownerDrive(authorized);
   const pathname = input.folder
     ? drive.pathnameIn(input.folder, input.filename)

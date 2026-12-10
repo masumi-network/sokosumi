@@ -16177,6 +16177,31 @@ describe("Drive file tools", () => {
       expect(JSON.stringify(result)).not.toContain("blob.vercel-storage");
     });
 
+    it.each([
+      ["page.html", "text/html"],
+      ["invoice", "text/html"],
+      ["feed", "application/rss+xml"],
+      ["widget", "text/javascript"],
+    ])(
+      "saves %s stored as %s into Files as plain text",
+      async (filename, stored) => {
+        files.head.mockImplementation(async (pathname: string) => {
+          if (pathname.startsWith("drive/"))
+            throw new files.BlobNotFoundError("missing");
+          return { url, size: bytes.byteLength, contentType: stored };
+        });
+        await service["uploadFile"](chatAuthorized as never, {
+          filename,
+          attachmentUrl: url,
+        });
+        expect(files.put).toHaveBeenCalledWith(
+          expect.stringContaining(filename),
+          Buffer.from(bytes),
+          expect.objectContaining({ contentType: "text/plain" }),
+        );
+      },
+    );
+
     it("refuses a link that is not a chat attachment", async () => {
       await expect(
         service["uploadFile"](chatAuthorized as never, {

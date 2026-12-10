@@ -72,6 +72,69 @@ const EXTENSION_TO_CONTENT_TYPE: Record<string, string> = {
   zip: "application/zip",
 };
 
+/**
+ * Text formats kept as `text/plain`, whatever type the client declares.
+ * Uploads sit on a public Blob URL, where a file stored as HTML, XML,
+ * JavaScript or CSS would run or render for anyone who opens the link; as
+ * `text/plain` the browser shows its source. Browsers also name these types
+ * unreliably (`.ts` is `video/mp2t`, `.py` is `text/x-python` or empty).
+ * Shell, batch and PowerShell scripts stay off the list: they are executables.
+ */
+const PLAIN_SOURCE_EXTENSIONS = new Set([
+  "c",
+  "cjs",
+  "conf",
+  "cpp",
+  "cs",
+  "css",
+  "cts",
+  "dart",
+  "diff",
+  "go",
+  "gql",
+  "graphql",
+  "h",
+  "hpp",
+  "htm",
+  "html",
+  "ini",
+  "java",
+  "js",
+  "jsonl",
+  "jsx",
+  "kt",
+  "less",
+  "log",
+  "lua",
+  "mjs",
+  "mts",
+  "patch",
+  "php",
+  "proto",
+  "py",
+  "r",
+  "rb",
+  "rs",
+  "rst",
+  "scala",
+  "scss",
+  "sql",
+  "svelte",
+  "swift",
+  "tex",
+  "toml",
+  "ts",
+  "tsv",
+  "tsx",
+  "vue",
+  "xhtml",
+  "xml",
+  "xsd",
+  "xsl",
+  "yaml",
+  "yml",
+]);
+
 /** Non-standard names browsers report for allowed types (Chrome on macOS: `.m4a` is `audio/x-m4a`). */
 const CONTENT_TYPE_ALIASES: Record<string, string> = {
   "image/jpg": "image/jpeg",
@@ -91,35 +154,54 @@ export function normalizeUserUploadContentType(contentType: string): string {
   return CONTENT_TYPE_ALIASES[base] ?? base;
 }
 
-function inferContentTypeFromFilename(filename: string): string | undefined {
+function extensionOf(filename: string): string {
   const base = filename.trim().split(/[/\\]/).pop() ?? "";
   const dot = base.lastIndexOf(".");
-  if (dot < 0 || dot === base.length - 1) {
-    return undefined;
-  }
-  const ext = base.slice(dot + 1).toLowerCase();
-  const mime = EXTENSION_TO_CONTENT_TYPE[ext];
-  if (!mime || !USER_UPLOAD_ALLOWED_CONTENT_TYPE_SET.has(mime)) {
-    return undefined;
-  }
-  return mime;
+  return dot < 0 ? "" : base.slice(dot + 1).toLowerCase();
 }
 
 /**
- * Resolves the effective upload content type: trusts an allowed browser-reported
- * type, or when it is empty / generic (`application/octet-stream`), infers from
- * the file name extension so direct uploads match server + Vercel Blob constraints.
+ * True for a type a browser runs or lays out as a document when the file is
+ * opened: HTML, any XML (SVG and XHTML included), JavaScript and CSS.
+ */
+export function isActiveContentType(contentType: string): boolean {
+  const type = normalizeUserUploadContentType(contentType);
+  return (
+    type === "text/html" ||
+    type === "text/css" ||
+    type === "text/xml" ||
+    type === "application/xml" ||
+    type.endsWith("+xml") ||
+    /^(text|application)\/(x-)?(java|ecma|j)script$/.test(type)
+  );
+}
+
+/**
+ * True when `filename` has an extension in `PLAIN_SOURCE_EXTENSIONS`
+ * (HTML, XML, JS, CSS, and other source/config formats stored as `text/plain`).
+ */
+export function isPlainSourceFilename(filename: string): boolean {
+  return PLAIN_SOURCE_EXTENSIONS.has(extensionOf(filename));
+}
+
+/**
+ * Resolves the effective upload content type. A `PLAIN_SOURCE_EXTENSIONS`
+ * file name is always `text/plain`. Otherwise an allowed declared type is
+ * trusted, and any other declared type (empty, `application/octet-stream`, or a
+ * name the list does not know such as `text/x-markdown`) falls back to the file
+ * name extension so direct uploads match server + Vercel Blob constraints.
  */
 export function resolveUserUploadContentType(
   filename: string,
   declaredContentType: string,
 ): string | null {
+  const extension = extensionOf(filename);
+  if (PLAIN_SOURCE_EXTENSIONS.has(extension)) {
+    return "text/plain";
+  }
   const normalized = normalizeUserUploadContentType(declaredContentType);
   if (USER_UPLOAD_ALLOWED_CONTENT_TYPE_SET.has(normalized)) {
     return normalized;
   }
-  if (normalized === "" || normalized === "application/octet-stream") {
-    return inferContentTypeFromFilename(filename) ?? null;
-  }
-  return null;
+  return EXTENSION_TO_CONTENT_TYPE[extension] ?? null;
 }
