@@ -12193,7 +12193,7 @@
         "briefDesc": "El stand-up de las 08:00 en días laborables incluye una sección de preparación para cada reunión con invitados externos.",
         "research": "Investigar a invitados externos",
         "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos que no has visto últimamente y crea Contactos para los nuevos. Omite a las personas con las que te reúnes a menudo. Puede usar búsqueda web y servicios x402 de pago, que gastan créditos.",
-        "budget": "Créditos por resumen",
+        "budget": "Límite de créditos por resumen",
         "error": "No se pudo actualizar la configuración de reuniones"
       },
       "Schedules": {
