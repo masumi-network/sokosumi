@@ -28,6 +28,7 @@ export function EmailAsksSetting({
   const [saving, startSaving] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const save = (next: boolean) => {
+    if (next === on) return;
     setOn(next);
     startSaving(async () => {
       const refused = await setEmailAsks(next);
@@ -37,24 +38,36 @@ export function EmailAsksSetting({
   };
 
   return (
-    <div className="li">
-      <label className="grow" htmlFor={id}>
-        <b>Email me when {AGENT_NAME} needs me</b>
+    <div className="li setting-row">
+      <span className="grow">
+        <b id={id}>Email me when {AGENT_NAME} needs me</b>
         <br />
         <span className="note">
           When something waits for you, like a strategy or posts to approve,{" "}
           {AGENT_NAME} also emails {email}. Reply to answer him. At most 3
           emails a day.
         </span>
-      </label>
-      <input
-        id={id}
-        type="checkbox"
-        role="switch"
-        checked={on}
-        disabled={saving}
-        onChange={(event) => save(event.target.checked)}
-      />
+      </span>
+      <span className="setting-toggle" role="group" aria-labelledby={id}>
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={on}
+          disabled={saving}
+          onClick={() => save(true)}
+        >
+          On
+        </button>
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={!on}
+          disabled={saving}
+          onClick={() => save(false)}
+        >
+          Off
+        </button>
+      </span>
       {error ? (
         <p className="note" role="alert">
           {error}

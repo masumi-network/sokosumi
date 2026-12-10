@@ -125,10 +125,10 @@ describe("Settings: asks by email", () => {
     );
   }
 
-  it("offers the switch, off by default, while Cuso can send email", () => {
+  it("offers On and Off, off by default, while Cuso can send email", () => {
     const html = emailCard({ available: true, enabled: false });
     expect(html).toContain(`Email me when ${AGENT_NAME} needs me`);
-    expect(html).toMatch(/role="switch"(?![^>]*checked)/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Off</);
   });
 
   it("leaves the card out while the email channel is off", () => {
