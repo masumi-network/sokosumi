@@ -113,6 +113,7 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.HistorySearchDialog",
   "App.LowCreditsNotice",
   "App.Metadata",
+  "App.Network.LinkPrompt",
   "App.Network.MainnetOnly",
   "App.Network.Notice",
   "App.Network.Strip",

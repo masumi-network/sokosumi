@@ -10091,6 +10091,12 @@
         "description": "Diese Funktion ist auf Preprod nicht verfügbar. Wechsle zu Mainnet, um sie zu nutzen.",
         "billingNotice": "Die Abrechnung ist nur auf Mainnet verfügbar.",
         "openMainnetBilling": "Mainnet-Abrechnung öffnen"
+      },
+      "LinkPrompt": {
+        "title": "Zu {network} wechseln?",
+        "description": "Dieser Link wird auf {network} geöffnet. Netzwerk wechseln, um fortzufahren?",
+        "confirm": "Zu {network} wechseln",
+        "cancel": "Hier bleiben"
       }
     },
     "DesignMd": {

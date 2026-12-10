@@ -6341,6 +6341,12 @@
         "description": "This feature is not available on Preprod. Switch to Mainnet to use it.",
         "billingNotice": "Billing is only on Mainnet.",
         "openMainnetBilling": "Open Mainnet billing"
+      },
+      "LinkPrompt": {
+        "title": "Switch to {network}?",
+        "description": "This link opens on {network}. Switch network to continue?",
+        "confirm": "Switch to {network}",
+        "cancel": "Stay here"
       }
     },
     "Subscriptions": {
