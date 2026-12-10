@@ -6981,6 +6981,12 @@ export const SokoBotSchema = {
         proactiveDailyLimit: {
             type: 'integer'
         },
+        dailyCreditCap: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
         meetingPrep: {
             type: 'object',
             properties: {
@@ -80021,6 +80027,12 @@ export const SokoBotStateSchema = {
                 proactiveDailyLimit: {
                     type: 'integer'
                 },
+                dailyCreditCap: {
+                    type: [
+                        'integer',
+                        'null'
+                    ]
+                },
                 meetingPrep: {
                     type: 'object',
                     properties: {
@@ -80938,6 +80950,14 @@ export const UpdateSokoBotProactiveRequestSchema = {
             type: 'integer',
             minimum: 1,
             maximum: 200
+        },
+        dailyCreditCap: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 10,
+            maximum: 100000
         },
         timezone: {
             type: 'string',

@@ -11,6 +11,7 @@ import { spend } from "@/lib/credits/spend";
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
 
 const SOKO_BOT_TURN_COST_HISTORY_SIZE = 3;
 const SOKO_BOT_BILLING_SHORTFALL_ERROR_KIND = "insufficient_credits";
@@ -20,7 +21,12 @@ export class SokoBotBillingAccessError extends Error {
   constructor(
     message: string,
     /** `cmo_paused`: a Cuso without a paid CMO plan (ADR 0068). */
-    readonly reason: "seat" | "credits" | "cmo_paused" = "credits",
+    /** `daily_cap`: the bot spent its owner's daily credit limit. */
+    readonly reason:
+      | "seat"
+      | "credits"
+      | "cmo_paused"
+      | "daily_cap" = "credits",
   ) {
     super(message);
   }
@@ -270,6 +276,10 @@ export async function requireSokoBotTurnFunding(
   sokoBotId: string,
 ): Promise<void> {
   const scope = createNetworkScope("mainnet");
+  // The owner's daily limit, before the balance: a turn that starts past it
+  // would spend more. The turn that crosses it still finishes.
+  const capped = await dailyCreditCapRefusalNow(sokoBotId, 0n);
+  if (capped) throw new SokoBotBillingAccessError(capped, "daily_cap");
   const payer = await sokoBotPayer(scope, sokoBotId, scope.sharedDb);
   if (payer?.freeHiring) {
     // Nothing is charged, so only a member's Seat still gates the turn.

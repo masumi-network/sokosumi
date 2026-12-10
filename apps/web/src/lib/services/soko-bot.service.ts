@@ -140,6 +140,7 @@ export const sokoBotService = {
     input: {
       paused?: boolean;
       dailyLimit?: number;
+      dailyCreditCap?: number | null;
       timezone?: string;
       mailAutoRead?: boolean;
       meetingPrepInBrief?: boolean;

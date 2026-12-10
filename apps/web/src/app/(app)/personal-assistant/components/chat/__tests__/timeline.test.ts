@@ -73,6 +73,7 @@ function state(overrides: Partial<SokoBotChatState> = {}): SokoBotChatState {
       ingestTimezone: "Europe/Berlin",
       proactivePaused: false,
       proactiveDailyLimit: 20,
+      dailyCreditCap: null,
       meetingPrep: { inBrief: true, guestResearch: true, researchCredits: 50 },
       status: "IDLE",
       memoryVersion: 0,

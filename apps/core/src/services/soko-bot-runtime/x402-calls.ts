@@ -26,9 +26,11 @@ import {
   findListedX402Resource,
   type X402Resource,
 } from "@/lib/agent-catalog/x402-resources";
+import { getBalance } from "@/lib/credits/balance";
 import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { queryWords } from "@/lib/soko-bot/agent-search";
+import { dailyCreditCapRefusal } from "@/lib/soko-bot/daily-credit-cap";
 import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
   botX402ChargedSince,
@@ -41,13 +43,14 @@ import {
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
 import { unattendedHireRefusal } from "@/lib/soko-bot/unattended-hire";
-
+import { sokoBotUsageCents } from "@/services/soko-bot-billing.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { actingMemberOf } from "./acting-scope";
+import { questionTurnRefusal } from "./x402-question-limit";
 
 const MAX_LISTED = 10;
 const MAX_DESCRIPTION = 300;
@@ -531,6 +534,17 @@ export async function callX402ResourceForBot(
     );
   }
 
+  // 4c. A question, not a hire: one call per turn, under the unattended
+  //     ceiling. A hire the owner asked for plainly has no such limit.
+  if (!research) {
+    const question = await questionTurnRefusal(
+      turn.id,
+      toolCallId,
+      call.maxCredits,
+    );
+    if (question) throw refuse(question);
+  }
+
   // 5. The daily cap: a fast refusal when the day is used up; the binding
   //    check on the 402's price runs in the debit transaction.
   const cap = getEnv().SOKO_BOT_X402_DAILY_CREDITS;
@@ -540,6 +554,16 @@ export async function callX402ResourceForBot(
     cap,
   );
   if (early) throw refuse(early);
+
+  // What this turn's model use will bill: the price must leave it in the
+  // balance, or the x402 call is paid and the model cost goes unpaid.
+  // `SokoBotTurn.costUsdMicros` is the billable meter settlement charges,
+  // added to after each agent step.
+  const modelSoFar = await prisma.sokoBotTurn.findUnique({
+    where: { id: turn.id },
+    select: { costUsdMicros: true },
+  });
+  const turnReserve = sokoBotUsageCents(modelSoFar?.costUsdMicros ?? 0n, true);
 
   // Before paying, so a failed write cannot follow a charge: the answer is
   // seller text, and no outward action may follow it in this turn.
@@ -614,6 +638,25 @@ export async function callX402ResourceForBot(
           cap,
         );
         if (late) throw refuse(late);
+        // The owner's daily limit for this bot, with this price.
+        const overLimit = await dailyCreditCapRefusal(
+          tx,
+          turn.sokoBotId,
+          cents,
+        );
+        if (overLimit) throw refuse(overLimit);
+        const balance = await getBalance(
+          catalogScope,
+          owner.ownerId,
+          owner.organizationId,
+          tx,
+          { projectId: bot.projectId },
+        );
+        if (balance < cents + turnReserve) {
+          throw refuse(
+            `This call costs ${convertCentsToCredits(cents)} credits and this turn's model use about ${convertCentsToCredits(turnReserve)} more, above the ${convertCentsToCredits(balance)} credits left. Nothing was charged.`,
+          );
+        }
         if (research) {
           const over = researchRefusal(
             await botX402ChargedSince(
