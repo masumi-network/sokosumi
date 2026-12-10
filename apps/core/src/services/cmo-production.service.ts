@@ -26,6 +26,7 @@ import {
   isCmoOwnerConfirmedChannel,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
+import pLimit from "p-limit";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
@@ -1880,10 +1881,25 @@ async function alertCmoMonthBelowFloor(
 }
 
 /**
+ * How many runs start at once on an instance. Each start holds its lock's
+ * connection while `start` takes more from the same pool of ten: ten starts
+ * side by side would each wait for an eleventh connection.
+ */
+const productionStarts = pLimit(3);
+
+/**
  * Starts the run unless this attempt already has one, holding a lock per
  * Cuso so two callers cannot both start it.
  */
 async function onlyOnce(
+  sokoBotId: string,
+  attemptPrefix: string,
+  start: () => Promise<string>,
+): Promise<boolean> {
+  return productionStarts(() => startOnlyOnce(sokoBotId, attemptPrefix, start));
+}
+
+function startOnlyOnce(
   sokoBotId: string,
   attemptPrefix: string,
   start: () => Promise<string>,
@@ -1915,19 +1931,37 @@ async function onlyOnce(
 }
 
 /**
- * How long a kicked pass waits for the one before it. A pass that never
- * settles must not stop the passes after it.
+ * Core's `maxDuration` (`apps/core/vercel.json`): Vercel kills an invocation
+ * there, so a pass that started this long ago has exited with it.
  */
-const KICKED_PASS_WAIT_MS = 120_000;
+const INVOCATION_LIMIT_MS = 300_000;
 
-/**
- * Kicked passes per Cuso on this instance: the last one started, and the
- * options of the ones still waiting for it.
- */
-const kickedPasses = new Map<
-  string,
-  { last: Promise<void> | null; waiting: Set<string> }
->();
+interface KickedPass {
+  /** Settles when the pass has exited. */
+  done: Promise<void>;
+  /** Settles `INVOCATION_LIMIT_MS` after the pass started. */
+  stale: Promise<void>;
+}
+
+/** Kicked passes of one Cuso on this instance. */
+interface KickedPasses {
+  /** The pass every later one waits for. */
+  last: KickedPass | null;
+  /** Passes that have not started, by kind: a later kick of that kind joins. */
+  waiting: Map<string, { entryIds: Set<string> | null; pass: KickedPass }>;
+  /** Scoped entries no pass has finished yet, by kind, for the sync to retry. */
+  owed: Map<
+    string,
+    { onlyIfPending: boolean; entryIds: Set<string>; kickedAt: number }
+  >;
+}
+
+const kickedPasses = new Map<string, KickedPasses>();
+
+function forgetKickedPasses(sokoBotId: string, queue: KickedPasses): void {
+  if (!queue.last && queue.waiting.size === 0 && queue.owed.size === 0)
+    kickedPasses.delete(sokoBotId);
+}
 
 /**
  * Starts production in the background; the caller's request does not wait.
@@ -1935,41 +1969,73 @@ const kickedPasses = new Map<
  * One pass per Cuso at a time on this instance. Every settled image and month
  * tool call kicks a pass, and each pass edits the same Social posts under the
  * Calendar lock: side by side, the passes of one burst hold the whole pool
- * while they wait for that lock. A kick whose options already wait is
- * dropped, because the waiting pass reads what it would have read.
+ * while they wait for that lock. A pass starts when the one before it has
+ * exited, or when that one is older than any invocation.
+ *
+ * A kick joins the waiting pass of its kind (all entries or scoped, pending
+ * only or not) instead of adding one: a scoped kick adds its entries to it,
+ * and every kick's invocation waits for the pass that covers it. Only a
+ * scoped pass makes entries of a channel that is not connected, so scoped
+ * entries stay owed until a pass with them finishes; `retryOwedCmoScopes`
+ * runs the ones whose invocations are gone.
  */
 export function kickCmoProduction(
   sokoBotId: string,
   options?: AdvanceCmoProductionOptions,
 ): void {
-  const queue = kickedPasses.get(sokoBotId) ?? {
+  const queue: KickedPasses = kickedPasses.get(sokoBotId) ?? {
     last: null,
-    waiting: new Set<string>(),
+    waiting: new Map(),
+    owed: new Map(),
   };
-  const key = JSON.stringify([
-    options?.onlyIfPending ?? false,
-    options?.onlyForEntryIds ?? null,
-  ]);
-  if (queue.waiting.has(key)) return;
-  queue.waiting.add(key);
   kickedPasses.set(sokoBotId, queue);
+  const onlyIfPending = options?.onlyIfPending ?? false;
+  const scoped = options?.onlyForEntryIds;
+  const key = `${onlyIfPending}:${scoped ? "scoped" : "all"}`;
+  if (scoped) {
+    const owed = queue.owed.get(key) ?? {
+      onlyIfPending,
+      entryIds: new Set<string>(),
+      kickedAt: 0,
+    };
+    for (const id of scoped) owed.entryIds.add(id);
+    owed.kickedAt = Date.now();
+    queue.owed.set(key, owed);
+  }
+  const equal = queue.waiting.get(key);
+  if (equal) {
+    for (const id of scoped ?? []) equal.entryIds?.add(id);
+    waitUntil(equal.pass.done);
+    return;
+  }
+  const entryIds = scoped ? new Set(scoped) : null;
   const previous = queue.last;
-  const pass = runAsBackgroundWork(() =>
-    new Promise<void>((resolve) => {
-      if (!previous) return resolve();
-      const timer = setTimeout(resolve, KICKED_PASS_WAIT_MS);
-      timer.unref();
-      void previous.then(() => {
-        clearTimeout(timer);
-        resolve();
-      });
-    })
+  let staleTimer: ReturnType<typeof setTimeout> | undefined;
+  let becameStale!: () => void;
+  const stale = new Promise<void>((resolve) => {
+    becameStale = resolve;
+  });
+  const done = runAsBackgroundWork(() =>
+    (previous
+      ? Promise.race([previous.done, previous.stale])
+      : Promise.resolve()
+    )
       .then(() => {
         queue.waiting.delete(key);
+        staleTimer = setTimeout(becameStale, INVOCATION_LIMIT_MS);
+        staleTimer.unref();
         return findCusoForBot(sokoBotId);
       })
       .then(async (cuso) => {
-        if (cuso) await advanceCmoProduction(cuso, undefined, options);
+        if (cuso)
+          await advanceCmoProduction(
+            cuso,
+            undefined,
+            entryIds ? { ...options, onlyForEntryIds: [...entryIds] } : options,
+          );
+        const owed = queue.owed.get(key);
+        for (const id of entryIds ?? []) owed?.entryIds.delete(id);
+        if (owed?.entryIds.size === 0) queue.owed.delete(key);
       })
       .catch((error: unknown) => {
         // Production errors can quote the plan or a prompt: name and code.
@@ -1987,11 +2053,40 @@ export function kickCmoProduction(
         );
       })
       .finally(() => {
-        if (queue.last === pass) kickedPasses.delete(sokoBotId);
+        clearTimeout(staleTimer);
+        if (queue.last === pass) queue.last = null;
+        forgetKickedPasses(sokoBotId, queue);
       }),
   );
+  const pass: KickedPass = { done, stale };
+  queue.waiting.set(key, { entryIds, pass });
   queue.last = pass;
-  waitUntil(pass);
+  waitUntil(done);
+}
+
+/**
+ * The sync's retry of scoped kicks: entries a kicked pass did not finish (it
+ * threw, or its invocation ended first), once every invocation that kicked
+ * them is over. The sync's own pass has no scope and leaves them parked.
+ */
+// shortcut: owed entries live in this instance's memory, so the sync retries only on the instance that took the kick; a table when a scope lost with its instance shows up.
+export async function retryOwedCmoScopes(
+  cuso: Cuso,
+  now: number = Date.now(),
+): Promise<void> {
+  const queue = kickedPasses.get(cuso.sokoBotId);
+  if (!queue) return;
+  for (const [key, owed] of queue.owed) {
+    if (now - owed.kickedAt < INVOCATION_LIMIT_MS) continue;
+    const onlyForEntryIds = [...owed.entryIds];
+    await advanceCmoProduction(cuso, undefined, {
+      onlyIfPending: owed.onlyIfPending,
+      onlyForEntryIds,
+    });
+    for (const id of onlyForEntryIds) owed.entryIds.delete(id);
+    if (owed.entryIds.size === 0) queue.owed.delete(key);
+  }
+  forgetKickedPasses(cuso.sokoBotId, queue);
 }
 
 // Schedules are Mainnet's: CMO updates its rhythms in Mainnet's schedule tables.
@@ -2152,6 +2247,7 @@ export async function syncCmoProduction(
     try {
       await keepCmoRhythmsWithRunner(cuso);
       await advanceCmoProduction(cuso);
+      await retryOwedCmoScopes(cuso);
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
       checked += 1;
