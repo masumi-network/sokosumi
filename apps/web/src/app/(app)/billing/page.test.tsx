@@ -1,4 +1,7 @@
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createFormats } from "@/i18n/time-format";
+import en from "@/messages/en.json";
 
 vi.mock("server-only", () => ({}));
 
@@ -1083,5 +1086,30 @@ describe("BillingPage", () => {
     expect(view.queryByTestId("balance-section")).toBeNull();
     expect(balanceBillingPortalLinkMock).not.toHaveBeenCalled();
     expect(view.queryByTestId("balance-billing-portal-link")).toBeNull();
+  });
+
+  it("renders MainnetOnlyNotice on /billing?network=preprod without reading billing data", async () => {
+    getSessionMock.mockResolvedValue({ user: { id: "user-1" } });
+    getActiveOrganizationMock.mockResolvedValue(null);
+
+    const { default: BillingPage } = await import("./page");
+    const view = render(
+      <NextIntlClientProvider
+        locale="en"
+        messages={en}
+        formats={createFormats("h23")}
+      >
+        {
+          await BillingPage({
+            searchParams: Promise.resolve({ network: "preprod" }),
+          })
+        }
+      </NextIntlClientProvider>,
+    );
+
+    expect(view.getByTestId("mainnet-only-notice")).toBeInTheDocument();
+    expect(view.getByRole("button")).toBeInTheDocument();
+    expect(getCreditTopUpPriceCatalogMock).not.toHaveBeenCalled();
+    expect(getSubscriptionCatalogMock).not.toHaveBeenCalled();
   });
 });

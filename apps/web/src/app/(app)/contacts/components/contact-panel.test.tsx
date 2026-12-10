@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ContactsPage from "@/app/contacts/page";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { ContactPanel } from "./contact-panel";
 
 // The service is a plain delegate, not the spy itself: Vitest fails a test
@@ -492,5 +493,34 @@ describe("ContactPanel people", () => {
     expect(
       screen.getByText("panel.interactionCount · panel.x.mutual"),
     ).toBeInTheDocument();
+  });
+
+  it("shows MainnetOnlyNotice on Preprod when clicking Enrich without calling Core", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <NuqsTestingAdapter>
+        <CoreNetworkProvider network="preprod">
+          <QueryClientProvider client={client}>
+            <ContactPanel
+              contactId="c-1"
+              lists={[]}
+              teammates={[]}
+              onClose={vi.fn()}
+              onOpenContact={vi.fn()}
+              onMerge={vi.fn()}
+            />
+          </QueryClientProvider>
+        </CoreNetworkProvider>
+      </NuqsTestingAdapter>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "panel.enrichHint" }),
+    );
+
+    expect(screen.getByTestId("mainnet-only-notice")).toBeInTheDocument();
   });
 });

@@ -36,6 +36,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { queueFlashSuccessToast } from "@/hooks/effects/use-flash-toast";
 import { useReauthGate } from "@/hooks/use-reauth-gate";
 import { dropBrowserPushSubscriptionOnAccountDeletion } from "@/lib/ably/release-push-device.client";
@@ -54,6 +55,7 @@ import {
   USER_OWNS_ORGANIZATION_ERROR_CODE,
 } from "@/lib/actions/errors/better-auth";
 import { deleteUser } from "@/lib/auth/auth.client";
+import { PREPROD } from "@/lib/network/network-choice";
 import {
   type DeleteAccountFormType,
   deleteAccountSchema,
@@ -160,6 +162,7 @@ export function DeleteAccountForm({
 }: DeleteAccountFormProps) {
   const t = useTranslations("App.Account.Delete");
   const router = useRouter();
+  const isPreprod = useCoreNetwork() === PREPROD;
   const [isOpen, setIsOpen] = useState(false);
   const reauthGate = useReauthGate({ accounts });
   const confirmDisabled = blockers.length > 0 || preflightFailed;
@@ -250,7 +253,15 @@ export function DeleteAccountForm({
                         {copy.href && copy.linkLabel ? (
                           <>
                             {" "}
-                            <Link href={copy.href} className="underline">
+                            <Link
+                              href={copy.href}
+                              prefetch={
+                                isPreprod && copy.href === "/billing"
+                                  ? false
+                                  : undefined
+                              }
+                              className="underline"
+                            >
                               {copy.linkLabel}
                             </Link>
                           </>

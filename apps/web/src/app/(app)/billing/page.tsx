@@ -25,10 +25,12 @@ import { SubscriptionSuccessModal } from "@/components/billing/subscription-succ
 import CouponForm from "@/components/credits/coupon-form";
 import CreditsForm from "@/components/credits/credits-form";
 import DefaultLoading from "@/components/default-loading";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { PREPROD } from "@/lib/network/network-choice";
 import { getEnterpriseContractBillingSummary } from "@/lib/services/enterprise-contract-summary.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
@@ -46,6 +48,7 @@ interface BillingPageProps {
   searchParams: Promise<{
     cancel?: string;
     checkout_session_id?: string;
+    network?: string;
     /** Opens billing on this organization; CMO links here with Cuso's. */
     organizationId?: string;
     session_id?: string;
@@ -97,6 +100,16 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
 
   if (!session) {
     return null;
+  }
+
+  if (query.network === PREPROD) {
+    return (
+      <MainnetOnlyNotice
+        variant="billing"
+        returnTo="/billing"
+        className="m-4 md:m-6"
+      />
+    );
   }
 
   const target = query.organizationId;

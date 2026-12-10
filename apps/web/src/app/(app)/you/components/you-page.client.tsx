@@ -47,7 +47,9 @@ import { PresenceDot } from "@/components/chat/presence-dot";
 import { useGlobalModalsContext } from "@/components/modals/global-modals-context";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useSelfPresence } from "@/hooks/effects/use-self-presence";
+import { PREPROD } from "@/lib/network/network-choice";
 import { getInitials } from "@/lib/utils/text";
 
 const ADMIN_HREF = "/admin";
@@ -87,6 +89,7 @@ export function YouPageClient({
   const { showLogoutModal } = useGlobalModalsContext();
   const router = useRouter();
   const presence = useSelfPresence();
+  const isPreprod = useCoreNetwork() === PREPROD;
   const { hrefFor } = useProjectScope();
 
   const displayName = resolveAccountDisplayName(
@@ -286,6 +289,7 @@ export function YouPageClient({
                 icon={<Icon className="size-4 shrink-0" aria-hidden />}
                 label={getAccountItemLabel(translationKey)}
                 testId={`you-${key}`}
+                prefetch={key === "billing" && isPreprod ? false : undefined}
               />
             ))}
           </MobileStackedMenuGroup>

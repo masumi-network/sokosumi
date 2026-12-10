@@ -1213,6 +1213,7 @@
       "title": "Von CMO verwaltet",
       "description": "CMO führt dieses Projekt, deshalb änderst du es in CMO. Hier kannst du es lesen.",
       "open": "In CMO öffnen",
+      "openOnMainnet": "CMO auf Mainnet öffnen",
       "newTab": "(öffnet in einem neuen Tab)"
     },
     "FilesArchive": {
@@ -10072,6 +10073,13 @@
         "message": "Preprod: Testdaten, nichts wird berechnet, kann zurückgesetzt werden",
         "switchToMainnet": "Zu Mainnet wechseln",
         "switchError": "Netzwerk konnte nicht gewechselt werden. Versuche es erneut."
+      },
+      "MainnetOnly": {
+        "title": "Nur im Mainnet",
+        "description": "Diese Funktion ist in Preprod nicht verfügbar. Wechsle zum Mainnet, um sie zu nutzen.",
+        "switchButton": "Zu Mainnet wechseln",
+        "billingNotice": "Die Abrechnung ist nur im Mainnet verfügbar.",
+        "openMainnetBilling": "Mainnet-Abrechnung öffnen"
       }
     },
     "DesignMd": {

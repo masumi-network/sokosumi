@@ -1213,6 +1213,7 @@
       "title": "Gestionado por CMO",
       "description": "CMO gestiona este proyecto, así que los cambios se hacen en CMO. Aquí puedes consultarlo.",
       "open": "Abrir en CMO",
+      "openOnMainnet": "Abrir CMO en Mainnet",
       "newTab": "(se abre en una pestaña nueva)"
     },
     "FilesArchive": {
@@ -10072,6 +10073,13 @@
         "message": "Preprod: datos de prueba, no se cobra nada, puede restablecerse",
         "switchToMainnet": "Cambiar a Mainnet",
         "switchError": "No se pudo cambiar de red. Inténtalo de nuevo."
+      },
+      "MainnetOnly": {
+        "title": "Solo en Mainnet",
+        "description": "Esta función no está disponible en Preprod. Cambia a Mainnet para usarla.",
+        "switchButton": "Cambiar a Mainnet",
+        "billingNotice": "La facturación solo está disponible en Mainnet.",
+        "openMainnetBilling": "Abrir facturación en Mainnet"
       }
     },
     "DesignMd": {

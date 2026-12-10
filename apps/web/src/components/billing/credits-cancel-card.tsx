@@ -13,6 +13,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DialogClose } from "@/components/ui/dialog";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 
 interface CancelCardProps {
@@ -21,6 +23,7 @@ interface CancelCardProps {
 
 export default function CancelCard({ className }: CancelCardProps) {
   const t = useTranslations("App.Credits.Cancel");
+  const isPreprod = useCoreNetwork() === PREPROD;
 
   return (
     <Card className={cn("text-center", className)}>
@@ -40,7 +43,12 @@ export default function CancelCard({ className }: CancelCardProps) {
       </CardHeader>
       <CardContent>
         <Button asChild>
-          <Link href="/billing?tab=credits">{t("backToCredits")}</Link>
+          <Link
+            href="/billing?tab=credits"
+            prefetch={isPreprod ? false : undefined}
+          >
+            {t("backToCredits")}
+          </Link>
         </Button>
       </CardContent>
     </Card>
