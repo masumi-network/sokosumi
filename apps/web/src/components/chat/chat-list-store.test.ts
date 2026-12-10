@@ -907,10 +907,46 @@ describe("createChatListStore", () => {
           revision,
         ),
       ).toBe(true);
+      store.settlePinnedOrder(true);
       await flushMicrotasks();
 
       expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
       expect(pinBFirst(store)).toBe(false);
+      store.detach();
+    });
+
+    it("reads again once a failed reorder's reload fails too", async () => {
+      const { store, first } = await overtakeListRead();
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+
+      fetchBackgroundJsonMock.mockReset();
+      fetchBackgroundJsonMock.mockResolvedValueOnce(pageEnvelope(oldPins));
+      store.settlePinnedOrder(false);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(false);
+      store.detach();
+    });
+
+    it("keeps holding when another action's list arrives stale", async () => {
+      const staleRevision = beginRoomAttentionRefresh();
+      const { store, first } = await overtakeListRead();
+      first.resolve(pageEnvelope(oldPins));
+      await flushMicrotasks();
+
+      // An accept's list read started before the reorder: dropped.
+      const oldRooms = [
+        makeRoom("pin-a", { starredAt: new Date(early) }),
+        makeRoom("pin-b", { starredAt: new Date(later) }),
+      ];
+      expect(store.replaceAllRooms(oldRooms, staleRevision)).toBe(false);
+      await flushMicrotasks();
+
+      expect(fetchBackgroundJsonMock).toHaveBeenCalledTimes(1);
+      expect(pinBFirst(store)).toBe(true);
       store.detach();
     });
 

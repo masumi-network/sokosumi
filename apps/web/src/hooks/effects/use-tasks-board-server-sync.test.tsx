@@ -341,4 +341,36 @@ describe("useTasksBoardServerSync", () => {
       "loaded-page-2",
     ]);
   });
+
+  it("keeps a card a Load more brought since the last snapshot, then forgets it", () => {
+    const at = (minute: number) =>
+      `2026-03-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    const card = (id: string, minute: number) =>
+      ({ ...task(id), updatedAt: at(minute) }) as TaskWithCoworker;
+    const first = [card("top", 10), card("last", 6)];
+    // Updated after the refresh read page 1; a Load more brought the new copy.
+    const loaded = card("updated-then-loaded", 8);
+    const previous: TasksBoardDataState = {
+      ...boardOf(first),
+      items: [...first, loaded],
+      columnCursorById: { ...NO_MORE_PAGES, todo: "after-loaded-page" },
+      loadedBoardColumnByTaskId: new Map([[loaded.id, "todo"]]),
+      loadedSinceRefreshIds: new Set([loaded.id]),
+    };
+    const { rerender, lastMerge } = setup({
+      tasks: first,
+      defaultViewMode: "board",
+      columnNextCursors: { ...NO_MORE_PAGES, todo: "fresh-first-page" },
+      columnHiddenCounts: { ...NO_HIDDEN, todo: 3 },
+    });
+    rerender({ tasks: [...first], defaultViewMode: "board" });
+
+    const merged = lastMerge(previous);
+    expect(merged.items.map((item) => item.id)).toEqual([
+      "top",
+      "last",
+      "updated-then-loaded",
+    ]);
+    expect(merged.loadedSinceRefreshIds).toBeUndefined();
+  });
 });

@@ -85,19 +85,21 @@ export function roomThreadReducer(
         olderNextCursor: action.page.nextCursor,
         olderLoadStatus: "idle",
       };
-    case "replaceWindow":
+    case "replaceWindow": {
       // Keep pending and failed local replies: a send from a historical
       // window, or a jump while a reply is in flight, replaces the list the
       // reply's row lives in. The page confirms an echoed one by turn id.
+      const local = state.replies.filter(isOutboundLocalMessage);
       return {
         ...state,
-        replies: mergeRoomMessages(
-          state.replies.filter(isOutboundLocalMessage),
-          action.page.messages,
-        ),
+        replies:
+          local.length > 0
+            ? mergeRoomMessages(local, action.page.messages)
+            : action.page.messages,
         olderNextCursor: action.page.nextCursor,
         olderLoadStatus: "idle",
       };
+    }
     case "refreshReplies":
       return {
         ...state,

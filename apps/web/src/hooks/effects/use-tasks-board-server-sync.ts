@@ -165,7 +165,13 @@ export function useTasksBoardServerSync({
         // Only a fresh read: a Load more after this snapshot can hold a card
         // whose newer key sorts inside a first page that predates it.
         compareBoardTasks: isNewSnapshot ? compareFirstPages : undefined,
+        loadedSinceRefreshIds: prev.loadedSinceRefreshIds,
       });
+      // A new snapshot starts the next window; a re-merge of the same one
+      // keeps it.
+      const loadedSinceRefreshIds = isNewSnapshot
+        ? undefined
+        : prev.loadedSinceRefreshIds;
 
       if (isListView) {
         return {
@@ -174,6 +180,7 @@ export function useTasksBoardServerSync({
           columnCursorById: nextColumnCursorById,
           columnHiddenById: initialColumnHiddenCountById,
           loadedBoardColumnByTaskId: new Map(),
+          loadedSinceRefreshIds,
           pendingArchiveIdsByColumn: new Map(),
         };
       }
@@ -292,6 +299,7 @@ export function useTasksBoardServerSync({
         columnCursorById: nextColumnCursorById,
         columnHiddenById: nextColumnHiddenById,
         loadedBoardColumnByTaskId: remainingLoadedBoardColumnByTaskId,
+        loadedSinceRefreshIds,
         pendingArchiveIdsByColumn: nextPendingArchiveIdsByColumn,
       };
     });

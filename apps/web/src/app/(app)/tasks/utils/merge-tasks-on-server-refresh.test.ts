@@ -288,6 +288,34 @@ describe("mergeTasksOnServerRefresh", () => {
     ]);
   });
 
+  it("keeps a card Load more brought after the refresh started, even when it sorts inside page 1", () => {
+    const at = (minute: number) =>
+      `2026-03-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    // Updated from minute 1 to 7 after the refresh read its first page; the
+    // Load more that landed first brought the new copy.
+    const prev = [
+      buildTask("page-1-last", { updatedAt: at(5) }),
+      buildTask("updated-then-loaded", { updatedAt: at(7) }),
+    ];
+    const serverTasks = [buildTask("page-1-last", { updatedAt: at(5) })];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([["updated-then-loaded", "todo"]]),
+      completeColumnIds: new Set(),
+      compareBoardTasks: compareTasks("updatedAt"),
+      loadedSinceRefreshIds: new Set(["updated-then-loaded"]),
+    });
+
+    expect(next.map((task) => task.id)).toEqual([
+      "page-1-last",
+      "updated-then-loaded",
+    ]);
+  });
+
   it("does not duplicate a load-more row the refreshed first page now returns", () => {
     const prev = [buildTask("ready-1"), buildTask("loaded-page-2")];
     const serverTasks = [

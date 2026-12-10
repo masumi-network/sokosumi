@@ -52,6 +52,7 @@ export interface ActiveChatRoomsStore {
   removeRoom: (removedRoomId: string) => number;
   replaceRoom: (updated: ChatRoom) => void;
   applyPinnedOrder: (order: StarredChatRoomOrder[], pending?: boolean) => void;
+  settlePinnedOrder: (listLanded: boolean) => void;
   replaceAllRooms: (rooms: ChatRoom[], requestRevision: number) => boolean;
   replaceListedRooms: (fresh: ChatRoom[], requestRevision: number) => boolean;
   resetStaleForScope: () => void;
@@ -91,8 +92,7 @@ export function createActiveChatRoomsStore({
   let staleActive = { rooms: new Set<string>(), wholeList: false };
   let wholeListReadAt = 0;
   let currentHealthy = initialHealthy;
-  // A Pinned reorder Core has not answered holds back a read again, which
-  // would bring the old order back. The answer, or an action's list, ends it.
+  // A read retry waits while Core has not answered a Pinned reorder.
   let pinWrite: "idle" | "pending" | "owed" = "idle";
 
   function setRows(next: ChatRoom[]): void {
@@ -165,10 +165,9 @@ export function createActiveChatRoomsStore({
     else settlePinWrite(false);
   }
 
-  function settlePinWrite(listLanded: boolean): boolean {
+  function settlePinWrite(listLanded: boolean): void {
     if (pinWrite === "owed" && !listLanded) scheduler.request();
     pinWrite = "idle";
-    return listLanded;
   }
 
   function holdRetry(): boolean {
@@ -344,8 +343,8 @@ export function createActiveChatRoomsStore({
     removeRoom,
     replaceRoom,
     applyPinnedOrder,
-    replaceAllRooms: (nextRooms, requestRevision) =>
-      settlePinWrite(replaceAllRooms(nextRooms, requestRevision)),
+    settlePinnedOrder: settlePinWrite,
+    replaceAllRooms,
     replaceListedRooms,
     resetStaleForScope,
     markWholeListStale,
@@ -402,6 +401,7 @@ export interface ChatListStore {
   replaceRoom: (updated: ChatRoom) => void;
   replaceAllRooms: (rooms: ChatRoom[], requestRevision: number) => boolean;
   applyPinnedOrder: ActiveChatRoomsStore["applyPinnedOrder"];
+  settlePinnedOrder: ActiveChatRoomsStore["settlePinnedOrder"];
 }
 
 function resolveInitialActiveRooms({
@@ -745,5 +745,6 @@ export function createChatListStore({
     replaceRoom: active.replaceRoom,
     replaceAllRooms: active.replaceAllRooms,
     applyPinnedOrder: active.applyPinnedOrder,
+    settlePinnedOrder: active.settlePinnedOrder,
   };
 }

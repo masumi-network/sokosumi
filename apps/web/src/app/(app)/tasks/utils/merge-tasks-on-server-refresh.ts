@@ -36,6 +36,11 @@ interface MergeTasksOnServerRefreshParams {
    * so it left the column (deleted or moved) and is dropped.
    */
   compareBoardTasks?: (a: TaskWithCoworker, b: TaskWithCoworker) => number;
+  /**
+   * Rows a Load more brought after the last refresh landed. This refresh may
+   * have read its first page before them, so their keys say nothing about it.
+   */
+  loadedSinceRefreshIds?: ReadonlySet<string>;
 }
 
 /**
@@ -51,6 +56,7 @@ export function mergeTasksOnServerRefresh({
   loadingColumnIds,
   completeColumnIds,
   compareBoardTasks,
+  loadedSinceRefreshIds,
 }: MergeTasksOnServerRefreshParams): TaskWithCoworker[] {
   const prevById = new Map(prev.map((task) => [task.id, task]));
   const next = serverTasks.map((task) => {
@@ -94,6 +100,7 @@ export function mergeTasksOnServerRefresh({
     const lastServerTask = lastServerTaskByColumn.get(task.columnId);
     if (
       !pendingMoveTaskIds.has(task.id) &&
+      !loadedSinceRefreshIds?.has(task.id) &&
       lastServerTask &&
       compareBoardTasks &&
       compareBoardTasks(task, lastServerTask) <= 0

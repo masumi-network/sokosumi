@@ -395,6 +395,10 @@ export function useTasksBoardModel({
               [columnId]: nextCursor,
             },
             loadedBoardColumnByTaskId: nextLoadedBoardColumnByTaskId,
+            loadedSinceRefreshIds: new Set([
+              ...(prev.loadedSinceRefreshIds ?? []),
+              ...appended.map((task) => task.id),
+            ]),
             pendingArchiveIdsByColumn: withoutPendingArchiveColumn(
               prev.pendingArchiveIdsByColumn,
               columnId,
