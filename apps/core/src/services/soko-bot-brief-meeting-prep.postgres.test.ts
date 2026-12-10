@@ -20,6 +20,7 @@ import {
 } from "./contacts.service";
 import { researchMeetingGuests } from "./soko-bot-brief-meeting-prep.service";
 import { guestHistoryLines } from "./soko-bot-guest-familiarity.service";
+import type { GuestWebSearch } from "./soko-bot-guest-web-research.service";
 import type { WindowMeetings } from "./soko-bot-meeting-evidence.service";
 
 const mainnetDb = createNetworkScope("mainnet").networkDb;
@@ -68,6 +69,9 @@ function scripted(): PeopleSearchDeps & { searched: string[] } {
     },
   };
 }
+
+/** No web results: the brief's activity searches find nothing. */
+const noWeb: GuestWebSearch = async () => ({ results: [], costUsd: 0 });
 
 function event(
   id: string,
@@ -223,6 +227,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
       ]),
       since,
       network: "mainnet",
+      webSearch: noWeb,
       deps,
     });
 
@@ -281,6 +286,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
         ]),
         since,
         network: "mainnet",
+        webSearch: noWeb,
         deps,
       });
       expect(deps.searched).toHaveLength(1);
@@ -303,6 +309,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
         ]),
         since,
         network: "mainnet",
+        webSearch: noWeb,
         deps: scripted(),
       });
       expect(research?.x402).toEqual({
@@ -362,6 +369,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
         ]),
         since,
         network: "mainnet",
+        webSearch: noWeb,
         deps,
       });
       expect(deps.searched).toHaveLength(2);
@@ -380,6 +388,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
         ]),
         since,
         network: "mainnet",
+        webSearch: noWeb,
         deps: scripted(),
       });
       expect(withNew?.x402).not.toBeNull();
@@ -408,6 +417,7 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
       },
       since,
       network: "mainnet",
+      webSearch: noWeb,
       deps,
     });
     expect(deps.searched).toHaveLength(1);
@@ -448,6 +458,103 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
     expect(lines).toContain(
       "  - Linked Guest: Founder of Northwind Robotics.; profiles: https://www.linkedin.com/in/linked-guest https://x.com/linkedguest",
     );
+  });
+
+  it("adds a first-time guest's posts and company news, billed within the budget", async () => {
+    const queries: string[] = [];
+    const webSearch: GuestWebSearch = async ({ query, category }) => {
+      queries.push(query);
+      return {
+        costUsd: 0.005,
+        results: [
+          {
+            title:
+              category === "news"
+                ? "Northwind raises Series A"
+                : "Talk on agent payments",
+            url:
+              category === "news"
+                ? "https://news.test/northwind"
+                : "https://blog.test/talk",
+            publishedDate: "2026-11-02",
+            passages: ["A passage about it."],
+          },
+        ],
+      };
+    };
+    const research = await researchMeetingGuests({
+      bot: bot(),
+      meetings: meetings([
+        event("w", [{ email: "web@first.test", name: "Wanda Web" }]),
+      ]),
+      since,
+      network: "mainnet",
+      deps: scripted(),
+      webSearch,
+    });
+    const packet = research?.lines.join("\n") ?? "";
+    // The profile lookup ran first, so the search knows the company.
+    expect(queries).toEqual([
+      "Posts, articles, interviews and talks by Wanda Web of Northwind",
+      "Northwind news",
+    ]);
+    expect(packet).toContain("## Guest research from the web (first meetings)");
+    expect(packet).toContain(
+      "  - 2026-11-02 Talk on agent payments https://blog.test/talk: A passage about it.",
+    );
+    expect(packet).toContain("https://news.test/northwind");
+    expect(packet).toContain(
+      "Searches for first-meeting guests' posts and company news: 2 credits",
+    );
+    const contact = await contactByEmail("web@first.test");
+    const rows = await prisma.contactPeopleSearch.findMany({
+      where: { contactId: contact?.id },
+      select: { query: true, chargedCents: true },
+    });
+    const charged = rows.reduce((sum, row) => sum + row.chargedCents, 0n);
+    // One profile lookup and two searches, 1 credit each.
+    expect(charged).toBe(3n * CREDIT);
+    expect(
+      rows.filter(({ query }) => query.startsWith("activity: ")),
+    ).toHaveLength(2);
+
+    // A retried brief of the same occurrence pays for these searches once.
+    await researchMeetingGuests({
+      bot: bot(),
+      meetings: meetings([
+        event("w", [{ email: "web@first.test", name: "Wanda Web" }]),
+      ]),
+      since,
+      network: "mainnet",
+      deps: scripted(),
+      webSearch,
+    });
+    expect(queries).toHaveLength(2);
+
+    // One search failing keeps and bills the other.
+    const halfDown: GuestWebSearch = async (input) => {
+      if (input.category === "news") throw new Error("Exa timed out");
+      return webSearch(input);
+    };
+    const half = await researchMeetingGuests({
+      bot: bot(),
+      meetings: meetings([
+        event("h", [{ email: "half@first.test", name: "Hanna Half" }]),
+      ]),
+      since,
+      network: "mainnet",
+      deps: scripted(),
+      webSearch: halfDown,
+    });
+    expect(half?.lines.join("\n")).toContain("https://blog.test/talk");
+    const halfRows = await prisma.contactPeopleSearch.findMany({
+      where: {
+        contactId: (await contactByEmail("half@first.test"))?.id,
+        query: { startsWith: "activity: " },
+      },
+      select: { chargedCents: true },
+    });
+    expect(halfRows.map(({ chargedCents }) => chargedCents)).toEqual([CREDIT]);
   });
 
   it("does nothing on Preprod, with the switch off, or in an eval lane", async () => {
