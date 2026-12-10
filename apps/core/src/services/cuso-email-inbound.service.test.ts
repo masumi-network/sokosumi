@@ -530,6 +530,11 @@ describe("processing an inbound email", () => {
 
   it("leaves the email for a retry when Resend or the raw MIME is not there yet", async () => {
     const row = storedMessage();
+    const logs = expectCoreLog(
+      "warn",
+      "Could not process an inbound Cuso email",
+      2,
+    );
     m.getReceivedEmail.mockResolvedValue(mapped(receivedEmail({ raw: null })));
 
     await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
@@ -540,18 +545,17 @@ describe("processing an inbound email", () => {
         name: "internal_server_error",
       }),
     );
-    const logs = expectCoreLog(
-      "warn",
-      "Could not process an inbound Cuso email",
-    );
     await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
       outcome: "retry",
     });
 
     expect(row.status).toBe("RECEIVED");
-    expect(logs[0]?.event.cusoEmail).toMatchObject({
-      providerEmailId: RECEIVED_EMAIL_ID,
-    });
+    expect(logs).toHaveLength(2);
+    for (const log of logs) {
+      expect(log.event.cusoEmail).toMatchObject({
+        providerEmailId: RECEIVED_EMAIL_ID,
+      });
+    }
   });
 
   it("treats mail without raw MIME as unverified on the last attempt", async () => {
