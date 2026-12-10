@@ -223,7 +223,7 @@ export function RoomSeenByLine({ readers, receipts }: RoomSeenByLineProps) {
           title={summary}
           data-testid="room-seen-by-line"
         >
-          <ReadReceiptFaces readers={readers} size="sm" tone="quiet" />
+          <ReadReceiptFaces readers={readers} />
         </button>
       </PopoverTrigger>
       <PopoverContent

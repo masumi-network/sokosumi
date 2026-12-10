@@ -280,7 +280,6 @@ export function StudioVideoComposer({
             )}
           </div>
         }
-        withOuterPadding={false}
         withSafeAreaPadding
       >
         <Textarea

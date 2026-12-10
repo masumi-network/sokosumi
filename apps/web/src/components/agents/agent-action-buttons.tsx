@@ -1,22 +1,17 @@
 "use client";
 
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { ShareButton } from "@/components/share-button";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
-import useIsClient from "@/hooks/use-is-client";
 import type { CoreAgentDto } from "@/lib/types/core-dto";
 import { cn } from "@/lib/utils";
 
 interface AgentActionButtonsProps {
   agent: CoreAgentDto;
   showBackButton?: boolean | undefined;
-  showShareButton?: boolean | undefined;
-  showCloseButton?: boolean | undefined;
-  onClose?: (() => void) | undefined;
   trailingActions?: ReactNode;
   className?: string | undefined;
   /** Agent page would 404 (deleted or no access): Back goes to the catalog. */
@@ -26,9 +21,6 @@ interface AgentActionButtonsProps {
 function AgentActionButtons({
   agent,
   showBackButton = true,
-  showShareButton = true,
-  showCloseButton = false,
-  onClose,
   trailingActions,
   className,
   agentUnavailable = false,
@@ -36,11 +28,6 @@ function AgentActionButtons({
   const t = useTranslations("Components.Agents.ActionButtons");
   const router = useRouter();
   const { isMobile } = useSidebar();
-  const isClient = useIsClient();
-
-  const url = isClient
-    ? new URL(`${window.location.origin}/agents/${agent.id}`)
-    : undefined;
 
   const onBack = () => {
     // Check if we're inside of jobs/<id> and if it's mobile, redirect to the agent
@@ -75,24 +62,8 @@ function AgentActionButtons({
             <ArrowLeft className="size-4" />
           </Button>
         )}
-        {showCloseButton && !!onClose && (
-          <Button
-            size="icon"
-            variant="secondary"
-            className="size-10 md:size-8"
-            onClick={onClose}
-            aria-label={t("close")}
-          >
-            <X className="size-4" />
-          </Button>
-        )}
       </div>
-      <div className="flex items-center gap-1.5">
-        {trailingActions}
-        {showShareButton && url ? (
-          <ShareButton url={url} className="size-10 md:size-8" />
-        ) : null}
-      </div>
+      <div className="flex items-center gap-1.5">{trailingActions}</div>
     </div>
   );
 }

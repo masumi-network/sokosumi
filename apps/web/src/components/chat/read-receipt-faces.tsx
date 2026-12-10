@@ -32,23 +32,14 @@ export function ParticipantAvatar({
   );
 }
 
-/** The header stack, and the smaller faces under a message. */
-const FACE = {
-  md: { size: "size-6", count: "h-6 min-w-6", overlap: "-space-x-2" },
-  // The `+N` grows into a pill past one digit: two at `text-2xs` overflow 16px.
-  sm: { size: "size-4", count: "h-4 min-w-4 px-0.5", overlap: "-space-x-1" },
-} as const;
-
 /**
- * How loud the faces are.
- *
- * `quiet` is for the faces under a message, where the receipt arrives the
- * instant you finish writing and has to not shout about it. Colour is most of
- * what shouts, even pulled back, so the stack sits grey at half opacity until
- * the faces themselves are hovered, focused or open. Opacity and grayscale are
- * on the stack, not each face: per-face opacity composites the overlap, so the
- * seam reads darker than the rest. The ring goes too: without it they sit in
- * the text lane rather than on it.
+ * The faces sit under a message, where the receipt arrives the instant you
+ * finish writing and has to not shout about it. Colour is most of what shouts,
+ * even pulled back, so the stack sits grey at half opacity until the faces
+ * themselves are hovered, focused or open. Opacity and grayscale are on the
+ * stack, not each face: per-face opacity composites the overlap, so the seam
+ * reads darker than the rest. They carry no ring: without it they sit in the
+ * text lane rather than on it.
  *
  * It answers to a `group/seen-by` ancestor, so whatever wraps the faces owns
  * the hover, the focus ring and the open state. Named, because the message
@@ -56,25 +47,13 @@ const FACE = {
  * ancestor, so hovering the message would colour them. Tailwind 4 already
  * wraps `group-hover` in `@media (hover: hover)`, so a tap does not leave the
  * faces coloured.
- *
- * The header stack stays `full`: nothing there competes with a sentence.
  */
-export type ReadReceiptFacesTone = "full" | "quiet";
-
-const TONE: Record<ReadReceiptFacesTone, string | undefined> = {
-  full: "ring-border ring-1",
-  quiet: undefined,
-};
-
 const QUIET_STACK =
   "opacity-50 grayscale group-hover/seen-by:opacity-100 group-hover/seen-by:grayscale-0 group-focus-visible/seen-by:opacity-100 group-focus-visible/seen-by:grayscale-0 group-data-[state=open]/seen-by:opacity-100 group-data-[state=open]/seen-by:grayscale-0 motion-safe:transition-[opacity,filter] motion-safe:duration-150";
 
 interface ReadReceiptFacesProps {
   /** Readers, most-recent-read first, viewer already excluded. */
   readers: readonly RoomReader[];
-  size?: keyof typeof FACE;
-  tone?: ReadReceiptFacesTone;
-  className?: string;
 }
 
 /**
@@ -82,46 +61,30 @@ interface ReadReceiptFacesProps {
  * and inert: whoever mounts it owns the accessible name, because a row of
  * unlabeled images is not a summary anyone can hear.
  */
-export function ReadReceiptFaces({
-  readers,
-  size = "md",
-  tone = "full",
-  className,
-}: ReadReceiptFacesProps) {
+export function ReadReceiptFaces({ readers }: ReadReceiptFacesProps) {
   const faces = readers.slice(0, READ_RECEIPT_FACE_CAP);
   const remainingCount = readers.length - faces.length;
 
   return (
-    <span
-      className={cn(
-        "flex",
-        FACE[size].overlap,
-        tone === "quiet" && QUIET_STACK,
-        className,
-      )}
-    >
+    <span className={cn("flex -space-x-1", QUIET_STACK)}>
       {faces.map(({ participant }, index) => (
         <span
           key={participant.id}
-          className={cn("relative inline-flex shrink-0", FACE[size].size)}
+          className="relative inline-flex size-4 shrink-0"
           style={{ zIndex: faces.length - index }}
           data-testid={`read-receipt-face-${participant.id}`}
         >
           <ParticipantAvatar
             participant={participant}
-            className={cn("size-full shadow-xs", TONE[tone])}
-            monogram={size === "sm"}
+            className="size-full shadow-xs"
+            monogram
           />
         </span>
       ))}
       {remainingCount > 0 ? (
+        // The `+N` grows into a pill past one digit: two at `text-2xs` overflow 16px.
         <span
-          className={cn(
-            "bg-muted text-muted-foreground relative inline-flex shrink-0 items-center justify-center rounded-full font-medium shadow-xs",
-            FACE[size].count,
-            "text-2xs",
-            TONE[tone],
-          )}
+          className="bg-muted text-muted-foreground text-2xs relative inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-0.5 font-medium shadow-xs"
           style={{ zIndex: 0 }}
           aria-hidden
         >

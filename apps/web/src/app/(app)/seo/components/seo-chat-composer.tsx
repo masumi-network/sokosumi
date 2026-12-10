@@ -147,8 +147,6 @@ export function SeoChatComposer({
   return (
     <>
       <RoomMessageComposer
-        withOuterPadding={false}
-        withSafeAreaPadding={false}
         onSubmit={(event) => {
           event.preventDefault();
           onSend();
