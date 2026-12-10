@@ -81,6 +81,8 @@ interface TaskFormInitialValues extends TaskFormTagPrefill {
   visibility?: "PUBLIC" | "PRIVATE";
   /** Create only: this form makes a copy of that Task ("Duplicate"). */
   copyOfTaskId?: string;
+  /** Create only: `YYYY-MM-DD`, e.g. the day a Calendar Team cell stands for. */
+  dueOn?: string | null;
 }
 
 export type TaskFormInitialDesignMdAttachment = EffectiveDesignMdAttachment;

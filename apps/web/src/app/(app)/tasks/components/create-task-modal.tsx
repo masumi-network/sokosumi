@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useRef,
@@ -34,6 +35,19 @@ export interface RunAtPrefill {
   timezone: string;
 }
 
+/** What a Calendar opens New task with: where, when it runs, who and the due day. */
+export interface CreateTaskDefaults {
+  projectId?: string | null;
+  runAt?: RunAtPrefill;
+  assigneeUserId?: string;
+  /** `YYYY-MM-DD`. */
+  dueOn?: string;
+  /** Shown above the form, e.g. the member's leave and work that day. */
+  notice?: ReactNode;
+  /** Takes focus back when the window closes without leaving the page. */
+  returnFocus?: HTMLElement | null;
+}
+
 /** What a copy of an existing Task carries beyond prompt and project. Its
  *  assignee keeps its kind, and none stays none. A copy always starts as a
  *  Draft, so nothing runs before review. */
@@ -54,15 +68,17 @@ interface CreateTaskModalContextType {
   promptOverride: string | null;
   runAtOverride: RunAtPrefill | null;
   copyOverride: NewTaskCopyPrefill | null;
+  /** A member and due day from a Calendar Team cell. */
+  handOutOverride: Pick<
+    CreateTaskDefaults,
+    "assigneeUserId" | "dueOn" | "notice" | "returnFocus"
+  >;
   formInstanceKey: number;
   handleOpen: () => void;
   /** Open the modal with an assignee preselected (and optionally a prefilled
    *  prompt), so the picker step is skipped. */
   handleOpenWith: (assigneeId: string, prompt?: string) => void;
-  handleOpenWithDefaults: (defaults: {
-    projectId?: string | null;
-    runAt?: RunAtPrefill;
-  }) => void;
+  handleOpenWithDefaults: (defaults: CreateTaskDefaults) => void;
   handleClose: () => void;
   clearPromptOverride: () => void;
   /** Told the new task's id; a chat commitment closes its loop with it. */
@@ -76,6 +92,7 @@ const CreateTaskModalContext = createContext<CreateTaskModalContextType>({
   promptOverride: null,
   runAtOverride: null,
   copyOverride: null,
+  handOutOverride: {},
   formInstanceKey: 0,
   handleOpen: () => {},
   handleOpenWith: () => {},
@@ -131,6 +148,9 @@ export function CreateTaskModalProvider({
   const [copyOverride, setCopyOverride] = useState<NewTaskCopyPrefill | null>(
     () => (initialOpen ? initialCopy : null),
   );
+  const [handOutOverride, setHandOutOverride] = useState<
+    CreateTaskModalContextType["handOutOverride"]
+  >({});
   const [formInstanceKey, setFormInstanceKey] = useState(0);
 
   const handleOpen = useCallback(() => {
@@ -139,6 +159,7 @@ export function CreateTaskModalProvider({
     setPromptOverride(null);
     setRunAtOverride(null);
     setCopyOverride(null);
+    setHandOutOverride({});
     setFormInstanceKey((key) => key + 1);
     setOpen(true);
   }, [initialProjectId]);
@@ -150,6 +171,7 @@ export function CreateTaskModalProvider({
       setPromptOverride(prompt ?? null);
       setRunAtOverride(null);
       setCopyOverride(null);
+      setHandOutOverride({});
       setFormInstanceKey((key) => key + 1);
       setOpen(true);
     },
@@ -157,7 +179,7 @@ export function CreateTaskModalProvider({
   );
 
   const handleOpenWithDefaults = useCallback(
-    (defaults: { projectId?: string | null; runAt?: RunAtPrefill }) => {
+    (defaults: CreateTaskDefaults) => {
       setAssigneeOverrideId(null);
       // A caller that omits `projectId` keeps the old default; the Calendar
       // passes it explicitly, including `undefined` for "nothing chosen yet".
@@ -167,6 +189,12 @@ export function CreateTaskModalProvider({
       setPromptOverride(null);
       setRunAtOverride(defaults.runAt ?? null);
       setCopyOverride(null);
+      setHandOutOverride({
+        assigneeUserId: defaults.assigneeUserId,
+        dueOn: defaults.dueOn,
+        notice: defaults.notice,
+        returnFocus: defaults.returnFocus,
+      });
       setFormInstanceKey((key) => key + 1);
       setOpen(true);
     },
@@ -192,6 +220,7 @@ export function CreateTaskModalProvider({
         promptOverride,
         runAtOverride,
         copyOverride,
+        handOutOverride,
         formInstanceKey,
         handleOpen,
         handleOpenWith,
@@ -250,6 +279,7 @@ export function CreateTaskModal({
     promptOverride,
     runAtOverride,
     copyOverride,
+    handOutOverride,
     formInstanceKey,
     clearPromptOverride,
     onTaskCreated,
@@ -282,6 +312,7 @@ export function CreateTaskModal({
     projectOptions ?? loadedCreateData?.projectOptions;
   const selectedProjectId =
     projectOverrideId !== undefined ? projectOverrideId : defaultProjectId;
+  const { notice, returnFocus, ...handOutValues } = handOutOverride;
 
   const stripCreateTaskSearchParams = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -323,7 +354,15 @@ export function CreateTaskModal({
       isDismissDisabled={isDismissDisabled}
       variant="composer"
       hasUnsavedText={() => !isCreated && hasTypedTextRef.current}
+      onCloseAutoFocus={(event) => {
+        // Radix has no trigger to return to when a page opened the window.
+        if (returnFocus?.isConnected) {
+          event.preventDefault();
+          returnFocus.focus();
+        }
+      }}
     >
+      {notice}
       {isLoadingOptions ? (
         <NewTaskWizardLoading />
       ) : (
@@ -394,6 +433,7 @@ export function CreateTaskModal({
           initialDesignMdAttachment={initialDesignMdAttachment}
           initialValues={{
             ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
+            ...handOutValues,
             ...(promptOverride ? { description: promptOverride } : {}),
             ...(copyOverride
               ? {
