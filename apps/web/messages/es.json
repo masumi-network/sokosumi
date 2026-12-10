@@ -6181,11 +6181,16 @@
           "newsletter": "Boletín",
           "contacts": "Contactos",
           "groups": {
-            "work": "Agentes",
-            "records": "Registros",
+            "work": "Trabajo",
+            "records": "Archivos",
             "company": "Empresa",
             "marketing": "Marketing",
             "calendar": "Calendario"
+          },
+          "subGroups": {
+            "create": "Crear",
+            "publish": "Publicar",
+            "research": "Investigación"
           },
           "seo": "SEO",
           "companyOverview": "Resumen",
