@@ -24,10 +24,10 @@ export async function OrganizationSettingsLoading() {
       >
         <span className="sr-only">{t("loading")}</span>
         <div aria-hidden className="flex items-center gap-3 px-1">
-          <Skeleton className="bg-muted size-10 rounded-xl" />
+          <Skeleton className="bg-card size-10 rounded-xl" />
           <div className="space-y-2">
-            <Skeleton className="bg-muted h-5 w-40" />
-            <Skeleton className="bg-muted h-4 w-24" />
+            <Skeleton className="bg-card h-5 w-40" />
+            <Skeleton className="bg-card h-4 w-24" />
           </div>
         </div>
         {CARD_ROWS.map((rows) => (
