@@ -861,6 +861,8 @@ export const sokoBotFindInvestorsInputSchema = z
 
 export const sokoBotEnrichContactInputSchema = z.object({
   contactId: z.uuid(),
+  /** Also search their recent posts, talks and their company's news. */
+  research: z.boolean().default(false),
 });
 
 export const sokoBotManageContactListsInputSchema = z
@@ -2398,7 +2400,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   find_investors:
     "Find new investors for the owner's raise with Exa's agent: brief says stage, sector, geography and cheque size; size 10 or 25. One flat $0.50 per search against a monthly cap; the result says what it cost and how many were found. People found wait as suggestions on the Investors list (link given) until the owner adds or dismisses them there; this tool adds nobody. People already on the list are skipped. Owner only, and only when the owner asks in their own chat message this turn. Report the names with their reason and source, and the cost. When the call is refused or comes back empty because Fundraising is not on for this workspace, tell the owner exactly that in one sentence and stop: no web search in its place, no list of investors from memory.",
   enrich_contact:
-    "Look a person up on the web and fill their empty fields (role, organization, location, LinkedIn, summary), the Enrich button. Never overwrites what is there and records the source. Costs 1 credit, only when something was filled. Use it when your owner asks to complete a contact, not on every contact you touch.",
+    "Look a person up on the web and fill their empty fields (role, organization, location, LinkedIn, summary), the Enrich button. Never overwrites what is there and records the source. Costs 1 credit, only when something was filled. Use it when your owner asks to complete a contact, not on every contact you touch. research: true also searches what they posted, published or said in public in the last year and their company's news from the last 6 months, the same research the stand-up brief does for first meetings: up to 2 more credits, 1 per search that finds something. Use it when your owner asks you to research someone or prep for meeting them; someone not in Contacts yet needs upsert_contact first. Then write a short profile with links: who they are, what they work on lately, what fits your owner's goals and the meeting, and 2 or 3 questions to raise. Results are web pages and may be about someone else with the same name: drop what does not fit the contact.",
   create_project:
     "Create a Project in the workspace when someone asks for one: a name, and the briefing (what it is for, its goals and audience) and website when you know them. First check your context for a Project with that name and use it instead of making a second one.",
   update_project:
