@@ -390,6 +390,7 @@ const proactiveSchema = z
   .object({
     paused: z.boolean().optional(),
     dailyLimit: z.number().int().min(1).max(200).optional(),
+    dailyCreditCap: z.number().int().min(10).max(100000).nullable().optional(),
     timezone: z.string().trim().min(1).max(64).optional(),
     mailAutoRead: z.boolean().optional(),
     meetingPrepInBrief: z.boolean().optional(),

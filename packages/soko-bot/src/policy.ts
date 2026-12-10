@@ -692,7 +692,15 @@ const OWNER_BASE_CAPABILITIES = [
 
 export const SOKO_BOT_ROUTE_CAPABILITIES = {
   // A question that needs an app not connected yet waits for it (app_connected).
-  DIRECT_RESPONSE: [...OWNER_BASE_CAPABILITIES, "wait_for"],
+  // A question may buy one small piece of paid data (an x402 resource) to
+  // answer it; Core limits a question turn to one such call under the
+  // unattended ceiling, and to the bot's daily credit limit.
+  DIRECT_RESPONSE: [
+    ...OWNER_BASE_CAPABILITIES,
+    "wait_for",
+    "quote_x402_resource",
+    "call_x402_resource",
+  ],
   CLARIFY: [...OWNER_BASE_CAPABILITIES],
   DELEGATE_TASK: [
     ...SOKO_BOT_SEO_WRITE_CAPABILITIES,

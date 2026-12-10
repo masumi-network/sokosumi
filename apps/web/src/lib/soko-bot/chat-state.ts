@@ -171,6 +171,7 @@ export interface ChatBot {
   ingestTimezone: string;
   proactivePaused: boolean;
   proactiveDailyLimit: number;
+  dailyCreditCap: number | null;
   meetingPrep: MeetingPrepSettings;
   status: SokoBotStatus;
   memoryVersion: number;
@@ -382,6 +383,7 @@ function toChatBot(bot: SokoBot): ChatBot {
     ingestTimezone: bot.ingestTimezone ?? "Europe/Berlin",
     proactivePaused: bot.proactivePaused ?? false,
     proactiveDailyLimit: bot.proactiveDailyLimit ?? 20,
+    dailyCreditCap: bot.dailyCreditCap ?? null,
     meetingPrep: bot.meetingPrep ?? DEFAULT_MEETING_PREP,
     status: bot.status,
     memoryVersion: bot.memoryVersion,

@@ -50,6 +50,7 @@ import {
   standupResearchRoute,
   systemScheduleRoute,
 } from "@/lib/soko-bot/system-routes";
+import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   type BriefMeetingPrep,
   briefWithResearch,
@@ -204,6 +205,14 @@ function isRetryableScheduleFailure(error: unknown): boolean {
     return true;
   }
   if (isRetryableSokoBotRuntimeError(error)) {
+    return true;
+  }
+  // The owner's daily credit limit frees up within 24 hours: the schedule
+  // did nothing wrong, so it must not count toward disabling it.
+  if (
+    error instanceof SokoBotBillingAccessError &&
+    error.reason === "daily_cap"
+  ) {
     return true;
   }
   // P2028: no pool connection for a transaction in time, as under load.
