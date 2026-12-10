@@ -5904,8 +5904,7 @@
       "loading": "Cargando competidores…",
       "error": {
         "title": "No se pudieron cargar los competidores",
-        "description": "Inténtalo de nuevo en un momento.",
-        "retry": "Reintentar"
+        "description": "Inténtalo de nuevo en un momento."
       },
       "start": {
         "title": "Mira qué han cambiado tus competidores esta semana",

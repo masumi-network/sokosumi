@@ -2,21 +2,31 @@
 
 import { useTranslations } from "next-intl";
 
-import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/common/error-state";
 
+/**
+ * The page failed to load. Try again calls `retry`, which asks the server for
+ * the page again; `reset` only redraws the render that failed.
+ */
 export default function CompetitorsError({
-  reset,
+  error,
+  retry,
 }: {
-  error: Error;
+  error: Error & { digest?: string };
   reset: () => void;
+  retry: () => void;
 }) {
   const t = useTranslations("App.Competitors");
+  const app = useTranslations("App.Error");
 
   return (
-    <div className="flex min-h-80 flex-col items-center justify-center gap-3 px-6 text-center">
-      <h1 className="text-lg font-semibold">{t("error.title")}</h1>
-      <p className="text-muted-foreground text-sm">{t("error.description")}</p>
-      <Button onClick={reset}>{t("error.retry")}</Button>
-    </div>
+    <ErrorState
+      description={t("error.description")}
+      error={error}
+      onRetry={retry}
+      secondaryHref="/"
+      secondaryLabel={app("goApp")}
+      title={t("error.title")}
+    />
   );
 }
