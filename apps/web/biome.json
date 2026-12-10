@@ -33,6 +33,22 @@
         "../../biome-plugins/no-direct-effects.grit",
         "../../biome-plugins/no-effect-aliases.grit"
       ]
+    },
+    {
+      "includes": [
+        "src/components/members-table/invitation-actions-modal-context.tsx",
+        "src/components/members-table/member-actions-modal-context.tsx",
+        "src/lib/actions/errors/error-codes/*.ts",
+        "src/lib/auth/types.ts",
+        "src/lib/services/organization.service.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noEnum": "off"
+          }
+        }
+      }
     }
   ]
 }

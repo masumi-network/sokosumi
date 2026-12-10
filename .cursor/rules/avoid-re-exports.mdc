@@ -5,33 +5,11 @@ alwaysApply: false
 
 ## Avoid re-exports
 
-Re-export layers (`export { foo } from "other-module"` or `export type { Bar } from "…"`) look convenient but hide the real owner of the code. They drift out of sync, confuse readers (“where is this defined?”), and can pull the wrong dependency graph into client bundles.
+Import a symbol from the module that owns it. A re-export layer hides the owner, drifts, and can pull a server-only graph into a client bundle.
 
-**Default: import from the module that owns the symbol.** Do not add a passthrough file or barrel re-export unless it provides real value.
+`scripts/ci/__tests__/repo-conventions.test.mjs` fails on any `export … from "@sokosumi/<other package>"`. Within one app or package, review still catches:
 
-### Do not add
+- A file whose only job is `export … from` a sibling module ("stable local entry"). Delete it and fix the imports.
+- A second definition of a type the owner already exports (`PaidSubscriptionPlanName` lives only in `packages/utils/src/organization-billing-plan-names.ts`).
 
-| Pattern | Why |
-| ------- | --- |
-| App file that only re-exports a shared package | Import `@sokosumi/utils` (and other shared packages) at the call site. Do not add a web module that only forwards those symbols. |
-| Package re-exporting another package’s API | e.g. `@sokosumi/database/helpers` re-exporting `@sokosumi/utils`. Consumers import each package at the call site. |
-| Duplicate type aliases in a second module | `PaidSubscriptionPlanName` is defined once in `@sokosumi/utils` (`packages/utils/src/organization-billing-plan-names.ts`). Do not define it again in an app or service. |
-| “Stable local entry” that is only `export … from` | If the only purpose is indirection, delete the layer and fix imports. |
-
-### Allowed (not “re-export smell”)
-
-- **Package public entry**: `packages/utils/src/index.ts` (and similar) aggregating **this package’s own** modules—that is the documented API surface.
-- **Same-package barrel**: `export * from "./feature.js"` inside a package when the barrel is the intentional entry (e.g. `@sokosumi/database/helpers` exporting its own helpers). Do not use that barrel to forward another package’s symbols.
-- **App modules that add behavior**: Wrapping, env wiring, or app-specific types composed on top of shared imports—not a one-line forward.
-
-### Refactoring away from re-exports
-
-1. Find the **canonical owner** (usually `@sokosumi/utils`, `@sokosumi/database`, or the defining file in the same app).
-2. Update all imports to point there.
-3. Delete the passthrough file or remove the `export … from` lines.
-4. Run `pnpm check` and the relevant workspace build/tests.
-
-### Related rules
-
-- [shared-packages.mdc](./shared-packages.mdc) — where shared code lives
-- [utils-vs-database.mdc](./utils-vs-database.mdc) — no utils symbols on `@sokosumi/database/helpers`
+Allowed: a package's public entry (`packages/utils/src/index.ts`) or a same-package barrel aggregating that package's own modules, and an app module that adds behaviour (wrapping, env wiring, composed types) on top of an import.
