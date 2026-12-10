@@ -62,11 +62,7 @@ vi.mock("../soko-bot-runtime.service", () => ({
 }));
 
 import { SokoBotRuntimeValidationError } from "../soko-bot-runtime.service";
-import {
-  resolveRecipient,
-  sendMessage,
-  unknownPersonRefusal,
-} from "./chat-message";
+import { sendMessage, unknownPersonRefusal } from "./chat-message";
 
 const runtime = {
   findCoworkers: vi.fn(),
@@ -285,37 +281,6 @@ describe("unknownPersonRefusal", () => {
   });
 });
 
-describe("resolveRecipient", () => {
-  it("finds a Coworker, a person, another person's assistant and a room by name", async () => {
-    const resolve = (to: string) =>
-      resolveRecipient(runtime as never, authorized(), to);
-    expect(await resolve("Mira")).toMatchObject({
-      kind: "coworker",
-      id: "mira",
-    });
-    expect(await resolve("@mira-research")).toMatchObject({ kind: "coworker" });
-    expect(await resolve("Hannah")).toMatchObject({
-      kind: "person",
-      userId: "hannah",
-    });
-    expect(await resolve("Hannah's assistant")).toMatchObject({
-      kind: "assistant",
-      id: "juno",
-    });
-    expect(await resolve("Juno")).toMatchObject({ kind: "assistant" });
-    expect(await resolve("#Launch team")).toMatchObject({
-      kind: "room",
-      roomId: "launch",
-    });
-  });
-
-  it("names who there is when nobody matches, and never a Coworker who cannot chat", async () => {
-    await expect(
-      resolveRecipient(runtime as never, authorized(), "Rex"),
-    ).rejects.toThrow(/Nobody here is called "Rex".*Mira \(Coworker\)/);
-  });
-});
-
 describe("sendMessage", () => {
   const send = (input: Record<string, unknown> = {}, who = authorized()) =>
     sendMessage(runtime as never, who, {
@@ -349,6 +314,20 @@ describe("sendMessage", () => {
       reply: "- Mira: €25 per seat.",
       messagesToThem: 1,
     });
+  });
+
+  it.each(["@mira-research", "Mira"])("finds a Coworker by %s", async (to) => {
+    await send({ to });
+    expect(runtime.askCoworker).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ coworkerIds: ["mira"] }),
+    );
+  });
+
+  it("names who there is when nobody matches, and never a Coworker who cannot chat", async () => {
+    await expect(send({ to: "Rex" })).rejects.toThrow(
+      /Nobody here is called "Rex".*Mira \(Coworker\)/,
+    );
   });
 
   it("gives a hand-off's reply its status", async () => {
