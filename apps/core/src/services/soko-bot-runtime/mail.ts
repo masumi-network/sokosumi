@@ -271,10 +271,33 @@ function providerRefusedSend(error: unknown): error is SokoBotIntegrationError {
 /** Unsent drafts looked through when the bot gives a draft's message id. */
 const RECENT_UNSENT_DRAFTS = 10;
 
+/** A subject without the "Re:"/"Fwd:" prefixes a reply in a thread gains. */
+function bareSubject(subject: string): string {
+  return subject
+    .trim()
+    .replace(/^((re|fwd?|aw|wg)\s*:\s*)+/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+/** One of the draft's recipients is on the message, by address. */
+function sameRecipient(
+  draftTo: readonly string[],
+  messageTo: readonly string[],
+) {
+  const addresses = messageTo.map((to) => to.toLowerCase());
+  return draftTo.some((address) =>
+    addresses.some((to) => to.includes(address.trim().toLowerCase())),
+  );
+}
+
 /**
  * The bot's own draft, by its draft id or by the draft's message id: a later
  * turn no longer has the id draft_email returned and finds the draft through
- * search_inbox, which lists it by message id.
+ * search_inbox, which lists it by message id. The message is read with the
+ * same parser read_email uses; it must be a draft, to one of the draft's
+ * recipients, on the same subject (a reply gains "Re:"), and only one of the
+ * bot's unsent drafts may fit.
  */
 async function ownDraft(sokoBotId: string, id: string) {
   const exact = await prisma.sokoBotMailDraft.findUnique({
@@ -286,17 +309,25 @@ async function ownDraft(sokoBotId: string, id: string) {
     orderBy: { createdAt: "desc" },
     take: RECENT_UNSENT_DRAFTS,
   });
-  for (const draft of unsent) {
+  for (const provider of new Set(unsent.map((draft) => draft.provider))) {
     const [integration] = await activeIntegrationsForBot(
       sokoBotId,
       "email",
-      draft.provider,
+      provider,
     );
-    if (
-      integration &&
-      (await inboxDraftMessageId(integration, draft.draftId)) === id
-    )
-      return draft;
+    if (!integration) continue;
+    const drafts = unsent.filter((draft) => draft.provider === provider);
+    for (const draft of drafts)
+      if ((await inboxDraftMessageId(integration, draft.draftId)) === id)
+        return draft;
+    const message = await fetchInboxMessage(integration, id).catch(() => null);
+    if (!message?.labels.includes("DRAFT")) continue;
+    const fits = drafts.filter(
+      (draft) =>
+        bareSubject(draft.subject) === bareSubject(message.subject) &&
+        sameRecipient(draft.to, message.to),
+    );
+    if (fits.length === 1) return fits[0] ?? null;
   }
   return null;
 }
