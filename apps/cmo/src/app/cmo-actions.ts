@@ -49,6 +49,7 @@ import {
   finalizeCmoSocialConnectionForProject,
   fixCmoBrandSectionForProject,
   getChatsRoomsByIdMessages,
+  getChatsRoomsByIdThreadsByParentMessageIdMessages,
   getCmoBrandMediaForProject,
   getCmoCalendarEntryTextForProject,
   getCmoCalendarForProject,
@@ -140,6 +141,7 @@ import type { BrandSectionKey } from "../lib/brand-sections";
 import {
   type CusoMessage,
   type CusoRoom,
+  emailThreadRoots,
   toCusoMessages,
 } from "../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
@@ -640,13 +642,28 @@ async function messagesFor(
   core: Core,
   overview: Pick<CmoOverview, "organizationSlug" | "roomId">,
 ): Promise<CusoMessage[]> {
+  const headers = chatHeaders(core, overview);
   const { data } = await getChatsRoomsByIdMessages({
     client: core.client,
-    headers: chatHeaders(core, overview),
+    headers,
     path: { id: overview.roomId },
     query: { limit: 50 },
   });
-  return toCusoMessages(data?.data ?? []);
+  const messages = data?.data ?? [];
+  // An email thread shows folded under its first email (ADR 0093).
+  const threads = await Promise.all(
+    emailThreadRoots(messages).map(async (parentMessageId) => {
+      const { data: thread } =
+        await getChatsRoomsByIdThreadsByParentMessageIdMessages({
+          client: core.client,
+          headers,
+          path: { id: overview.roomId, parentMessageId },
+          query: { limit: 50 },
+        });
+      return [parentMessageId, thread?.data ?? []] as const;
+    }),
+  );
+  return toCusoMessages(messages, Object.fromEntries(threads));
 }
 
 /** The latest messages with Cuso, oldest first. */

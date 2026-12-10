@@ -37,7 +37,7 @@ const m = vi.hoisted(() => ({
   messages: [] as MessageRow[],
   threads: [] as ThreadRow[],
   user: null as { id: string; emailVerified: boolean } | null,
-  cusos: [] as { sokoBotId: string }[],
+  cusos: [] as ReturnType<typeof cuso>[],
   dkim: { verdict: "PASS", from: "ada@acme.com", signingDomains: ["acme.com"] },
   limited: null as string | null,
   fixedReply: true,
@@ -48,7 +48,23 @@ const m = vi.hoisted(() => ({
   claimFixedReply: vi.fn(),
   listCusosForUser: vi.fn(),
   postCusoInboundEmail: vi.fn(),
+  sendCusoFixedReply: vi.fn(),
 }));
+
+/** One of the member's Cusos, as `listCusosForUser` lists it. */
+function cuso(
+  sokoBotId: string,
+  businessName = "Acme",
+  createdAt = new Date("2026-11-01T00:00:00Z"),
+) {
+  return {
+    sokoBotId,
+    businessName,
+    organizationName: `${businessName} Inc.`,
+    websiteUrl: "",
+    createdAt,
+  };
+}
 
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -71,6 +87,9 @@ vi.mock("@/services/cmo-cuso.service", () => ({
 vi.mock("@/services/cuso-email-chat.service", () => ({
   postCusoInboundEmail: m.postCusoInboundEmail,
 }));
+vi.mock("@/services/cuso-email-fixed-reply.service", () => ({
+  sendCusoFixedReply: m.sendCusoFixedReply,
+}));
 vi.mock("@/lib/db/prisma", () => {
   const matches = (
     row: Record<string, unknown>,
@@ -79,16 +98,17 @@ vi.mock("@/lib/db/prisma", () => {
   const cusoEmailMessage = {
     findMany: vi.fn(
       async ({
-        where,
+        where: { createdAt, ...where },
         take,
       }: {
-        where: { status: string; createdAt: { lt: Date } };
-        take: number;
+        where: Record<string, unknown> & { createdAt?: { lt: Date } };
+        take?: number;
       }) =>
         m.messages
           .filter(
             (row) =>
-              row.status === where.status && row.createdAt < where.createdAt.lt,
+              matches(row, where) &&
+              (!createdAt || row.createdAt < createdAt.lt),
           )
           .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
           .slice(0, take),
@@ -156,6 +176,21 @@ vi.mock("@/lib/db/prisma", () => {
       m.threads.push(thread);
       return thread;
     }),
+    updateMany: vi.fn(
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        const rows = m.threads.filter((row) =>
+          matches(row as unknown as Record<string, unknown>, where),
+        );
+        for (const row of rows) Object.assign(row, data);
+        return { count: rows.length };
+      },
+    ),
   };
   const client = {
     cusoEmailMessage,
@@ -181,6 +216,7 @@ function storedMessage(overrides: Partial<MessageRow> = {}): MessageRow {
     id: `message-${m.messages.length + 1}`,
     providerEmailId: RECEIVED_EMAIL_ID,
     threadId: null,
+    direction: "IN",
     messageIdHeader: "<CAF=m1@mail.gmail.com>",
     status: "RECEIVED",
     createdAt: new Date(),
@@ -200,7 +236,7 @@ beforeEach(() => {
   m.messages = [];
   m.threads = [];
   m.user = { id: USER_ID, emailVerified: true };
-  m.cusos = [{ sokoBotId: BOT_A }];
+  m.cusos = [cuso(BOT_A)];
   m.dkim = {
     verdict: "PASS",
     from: "ada@acme.com",
@@ -214,6 +250,7 @@ beforeEach(() => {
   m.inboundRateLimitScope.mockImplementation(async () => m.limited);
   m.claimFixedReply.mockImplementation(async () => m.fixedReply);
   m.listCusosForUser.mockImplementation(async () => m.cusos);
+  m.sendCusoFixedReply.mockReset().mockResolvedValue("sent");
   m.postCusoInboundEmail.mockReset().mockImplementation(async (id: string) => {
     const row = m.messages.find((message) => message.id === id);
     if (!row?.threadId) return null;
@@ -310,7 +347,7 @@ describe("processing an inbound email", () => {
   });
 
   it("asks which business when the member has several Cusos", async () => {
-    m.cusos = [{ sokoBotId: BOT_A }, { sokoBotId: BOT_B }];
+    m.cusos = [cuso(BOT_A), cuso(BOT_B, "Harbor Bikes")];
     const row = storedMessage();
 
     await processCusoInboundEmail(RECEIVED_EMAIL_ID);
@@ -414,7 +451,7 @@ describe("processing an inbound email", () => {
     storedMessage({ providerEmailId: "second" });
     await expect(processCusoInboundEmail("second")).resolves.toMatchObject({
       reason: "not_member",
-      fixedReply: "unknown_sender",
+      fixedReply: "no_cuso",
     });
   });
 
@@ -557,7 +594,7 @@ describe("processing an inbound email", () => {
     });
 
     m.threads[0]!.userId = USER_ID;
-    m.cusos = [{ sokoBotId: BOT_B }];
+    m.cusos = [cuso(BOT_B)];
     storedMessage({ providerEmailId: "second" });
     m.getReceivedEmail.mockResolvedValue(
       mapped(
@@ -650,6 +687,230 @@ describe("processing an inbound email", () => {
       processCusoInboundEmail(RECEIVED_EMAIL_ID, { lastAttempt: true }),
     ).resolves.toMatchObject({ outcome: "dropped", reason: "retry_exhausted" });
     expect(row.status).toBe("DROPPED");
+  });
+});
+
+/** The member's answer to "which business?", replying in the thread. */
+function answerEmail(text: string) {
+  return receivedEmail({
+    id: "answer",
+    message_id: "<CAF=m2@mail.gmail.com>",
+    subject: "Re: Next week's posts",
+    text: `${text}\n\nOn Wed, Cuso <cuso@sokosumi.com> wrote:\n> Which business is this about?`,
+    html: "",
+    headers: {
+      "in-reply-to": "<cuso-fixed.message-1@reply.sokosumi.com>",
+      references:
+        "<CAF=m1@mail.gmail.com> <cuso-fixed.message-1@reply.sokosumi.com>",
+    },
+  });
+}
+
+/** The inbound email as a fixed reply answers it. */
+function answering(row: MessageRow, email = receivedEmail()) {
+  return {
+    id: row.id,
+    fromAddress: "ada@acme.com",
+    subject: email.subject,
+    messageIdHeader: email.message_id,
+    references: expect.any(Array),
+  };
+}
+
+describe("asking which business", () => {
+  beforeEach(() => {
+    // Listed newest first, as `listCusosForUser` does; asked oldest first.
+    m.cusos = [
+      cuso(BOT_B, "Acme", new Date("2026-12-01T00:00:00Z")),
+      cuso(BOT_A, "Harbor Bikes", new Date("2026-11-01T00:00:00Z")),
+    ];
+    m.getReceivedEmail.mockImplementation(async (id: string) =>
+      mapped(id === "answer" ? answerEmail("2") : receivedEmail()),
+    );
+  });
+
+  it("asks a member with two Cusos once, and their answer routes the original email", async () => {
+    const original = storedMessage();
+
+    await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
+      outcome: "awaiting_choice",
+      threadId: "thread-1",
+      fixedReply: null,
+    });
+    expect(m.sendCusoFixedReply).toHaveBeenCalledExactlyOnceWith(
+      { kind: "choose_business", threadId: "thread-1" },
+      { ...answering(original), references: [] },
+    );
+    expect(m.postCusoInboundEmail).not.toHaveBeenCalled();
+
+    const answer = storedMessage({
+      providerEmailId: "answer",
+      messageIdHeader: "<CAF=m2@mail.gmail.com>",
+    });
+    await expect(processCusoInboundEmail("answer")).resolves.toEqual({
+      outcome: "posted",
+      threadId: "thread-1",
+      chatMessageId: "chat-1",
+      fixedReply: null,
+    });
+
+    expect(m.threads).toEqual([
+      expect.objectContaining({ state: "ROUTED", sokoBotId: BOT_B }),
+    ]);
+    expect(answer).toMatchObject({
+      status: "DROPPED",
+      reason: "business_chosen",
+      threadId: "thread-1",
+      authVerdict: "PASS",
+    });
+    expect(original).toMatchObject({ status: "POSTED", threadId: "thread-1" });
+    expect(m.postCusoInboundEmail).toHaveBeenCalledExactlyOnceWith(
+      original.id,
+      mapped(receivedEmail()),
+    );
+    expect(m.sendCusoFixedReply).toHaveBeenCalledOnce();
+  });
+
+  it("asks again when the answer names no business, and never guesses", async () => {
+    m.threads.push({
+      id: "thread-1",
+      userId: USER_ID,
+      sokoBotId: null,
+      state: "NEEDS_CHOICE",
+    });
+    const original = storedMessage({
+      threadId: "thread-1",
+      status: "AWAITING_CHOICE",
+    });
+    const answer = storedMessage({ providerEmailId: "answer" });
+    m.getReceivedEmail.mockResolvedValue(mapped(answerEmail("the bike one")));
+
+    await expect(processCusoInboundEmail("answer")).resolves.toEqual({
+      outcome: "dropped",
+      reason: "choice_unclear",
+      fixedReply: null,
+    });
+    expect(m.threads[0]).toMatchObject({ state: "NEEDS_CHOICE" });
+    expect(answer).toMatchObject({
+      status: "DROPPED",
+      reason: "choice_unclear",
+      threadId: "thread-1",
+    });
+    expect(original.status).toBe("AWAITING_CHOICE");
+    expect(m.sendCusoFixedReply).toHaveBeenCalledExactlyOnceWith(
+      { kind: "choose_business", threadId: "thread-1" },
+      answering(answer, answerEmail("the bike one")),
+    );
+    expect(m.postCusoInboundEmail).not.toHaveBeenCalled();
+  });
+
+  it("routes nothing on an answer that fails aligned DKIM", async () => {
+    m.threads.push({
+      id: "thread-1",
+      userId: USER_ID,
+      sokoBotId: null,
+      state: "NEEDS_CHOICE",
+    });
+    storedMessage({ threadId: "thread-1", status: "AWAITING_CHOICE" });
+    storedMessage({ providerEmailId: "answer" });
+    m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+
+    await expect(processCusoInboundEmail("answer")).resolves.toMatchObject({
+      reason: "dkim_fail",
+    });
+    expect(m.threads[0]).toMatchObject({ state: "NEEDS_CHOICE" });
+    expect(m.postCusoInboundEmail).not.toHaveBeenCalled();
+  });
+
+  it("keeps the thread waiting when the question could not go out", async () => {
+    storedMessage();
+    m.sendCusoFixedReply.mockRejectedValue(new Error("Resend is down"));
+    expectCoreLog("warn", "Could not send a fixed reply to an email to Cuso");
+
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID),
+    ).resolves.toMatchObject({ outcome: "awaiting_choice" });
+    expect(m.threads[0]).toMatchObject({ state: "NEEDS_CHOICE" });
+  });
+});
+
+describe("sending fixed replies", () => {
+  it("answers an unknown sender at most once a day", async () => {
+    m.user = null;
+    const claimed = new Set<string>();
+    m.claimFixedReply.mockImplementation(
+      async (kind: string, address: string) => {
+        const key = `${kind}:${address}`;
+        if (claimed.has(key)) return false;
+        claimed.add(key);
+        return true;
+      },
+    );
+    const first = storedMessage();
+    const second = storedMessage({ providerEmailId: "second" });
+
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+    await processCusoInboundEmail("second");
+
+    expect(first).toMatchObject({ status: "REFUSED" });
+    expect(second).toMatchObject({ status: "DROPPED" });
+    expect(m.sendCusoFixedReply).toHaveBeenCalledExactlyOnceWith(
+      { kind: "unknown_sender" },
+      answering(first),
+    );
+  });
+
+  it.each([
+    [
+      "could-not-verify to a member whose mail fails DKIM",
+      () => {
+        m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+      },
+      "unverified_mail",
+    ],
+    [
+      "no-Cuso-yet to a verified person with no Cuso",
+      () => {
+        m.cusos = [];
+      },
+      "no_cuso",
+    ],
+  ])("sends the %s", async (_name, arrange, kind) => {
+    arrange();
+    const row = storedMessage();
+
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+
+    expect(m.sendCusoFixedReply).toHaveBeenCalledExactlyOnceWith(
+      { kind },
+      answering(row),
+    );
+  });
+
+  it("sends nothing when DKIM failed for an unknown sender, or the day's reply is taken", async () => {
+    m.user = null;
+    m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+    storedMessage();
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+
+    m.dkim = { verdict: "PASS", from: "ada@acme.com", signingDomains: [] };
+    m.fixedReply = false;
+    storedMessage({ providerEmailId: "second" });
+    await processCusoInboundEmail("second");
+
+    expect(m.sendCusoFixedReply).not.toHaveBeenCalled();
+  });
+
+  it("keeps the refusal recorded when sending it fails", async () => {
+    m.user = null;
+    const row = storedMessage();
+    m.sendCusoFixedReply.mockRejectedValue(new Error("Resend is down"));
+    expectCoreLog("warn", "Could not send a fixed reply to an email to Cuso");
+
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID),
+    ).resolves.toMatchObject({ fixedReply: "unknown_sender" });
+    expect(row.status).toBe("REFUSED");
   });
 });
 

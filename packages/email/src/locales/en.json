@@ -324,5 +324,29 @@
       "usageLimit": "Your assistant has reached its usage limit. It can respond again when the limit is raised or resets.",
       "failed": "Something went wrong on our side. Try again. If it keeps happening, contact support."
     }
+  },
+  "cusoFixedReply": {
+    "footer": "{product} by Sumico, Inc.",
+    "chooseBusiness": {
+      "body": "You work with me for more than one business. Which business is this about?",
+      "after": "Reply with its number or its name, and I'll answer your message.",
+      "link": "Open {product}"
+    },
+    "unknownSender": {
+      "body": "I couldn't find a {product} account with a confirmed email for this address, so I can't help by email yet. Sign in to {product} with this address, then write to me again.",
+      "link": "Open {product}"
+    },
+    "unverifiedMail": {
+      "body": "I couldn't verify that this email came from you, so I didn't act on it. Please write to me in {product} instead.",
+      "link": "Open {product}"
+    },
+    "noCuso": {
+      "body": "You haven't hired me for a business yet. Hire Cuso in {product}, and I'll answer your emails too.",
+      "link": "Hire Cuso in {product}"
+    },
+    "inviteOnly": {
+      "body": "{product} is invite-only for now. Once you're invited, hire me in {product}, and I'll answer your emails too.",
+      "link": "Open {product}"
+    }
   }
 }

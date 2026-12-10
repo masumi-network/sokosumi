@@ -1242,44 +1242,16 @@ function ThreadEntry({
 }) {
   let card: React.ReactNode = null;
   switch (item.kind) {
-    case "message": {
-      if (!item.message.fromCuso) {
-        return (
-          <div className="msg">
-            <span className="mav user" aria-hidden="true">
-              {initial(item.message.author || name)}
-            </span>
-            <div className="mbody">
-              <MessageMeta author={item.message.author || name} at={item.at} />
-              <p className="txt">{item.message.content}</p>
-              {item.message.sending ? (
-                <p className="note msg-sending" role="status">
-                  Sending…
-                </p>
-              ) : null}
-            </div>
-          </div>
-        );
-      }
-      if (item.message.week) {
-        return (
-          <CusoSays at={item.at}>
-            <CompetitorWeekCard week={item.message.week} actions={actions} />
-          </CusoSays>
-        );
-      }
+    case "message":
       return (
-        <CusoSays at={item.at}>
-          <MessageText
-            content={item.message.content}
-            inline={(text) => renderInline(text, webOriginOf(overview))}
-          />
-          {item.message.trace ? (
-            <HowIGotHere trace={item.message.trace} />
-          ) : null}
-        </CusoSays>
+        <ChatMessage
+          message={item.message}
+          at={item.at}
+          name={name}
+          overview={overview}
+          actions={actions}
+        />
       );
-    }
     case "work":
       return (
         <CusoSays at={item.at}>
@@ -1503,6 +1475,95 @@ function ProductionCard({
   );
 }
 
+/**
+ * A message in the chat. One that came in by email says so, and the rest of
+ * its email thread is folded under it (ADR 0093 decision 3).
+ */
+function ChatMessage({
+  message,
+  at,
+  name,
+  overview,
+  actions,
+}: {
+  message: CusoMessage;
+  at: string;
+  name: string;
+  overview: CmoOverview;
+  actions: CardActions;
+}) {
+  const thread = message.replies?.length ? (
+    <EmailThread count={message.replies.length}>
+      {message.replies.map((reply) => (
+        <ChatMessage
+          key={reply.id}
+          message={reply}
+          at={reply.createdAt}
+          name={name}
+          overview={overview}
+          actions={actions}
+        />
+      ))}
+    </EmailThread>
+  ) : null;
+  if (!message.fromCuso) {
+    return (
+      <div className="msg">
+        <span className="mav user" aria-hidden="true">
+          {initial(message.author || name)}
+        </span>
+        <div className="mbody">
+          <MessageMeta
+            author={message.author || name}
+            at={at}
+            byEmail={message.byEmail}
+          />
+          <p className="txt">{message.content}</p>
+          {message.sending ? (
+            <p className="note msg-sending" role="status">
+              Sending…
+            </p>
+          ) : null}
+          {thread}
+        </div>
+      </div>
+    );
+  }
+  if (message.week) {
+    return (
+      <CusoSays at={at}>
+        <CompetitorWeekCard week={message.week} actions={actions} />
+      </CusoSays>
+    );
+  }
+  return (
+    <CusoSays at={at}>
+      <MessageText
+        content={message.content}
+        inline={(text) => renderInline(text, webOriginOf(overview))}
+      />
+      {message.trace ? <HowIGotHere trace={message.trace} /> : null}
+      {thread}
+    </CusoSays>
+  );
+}
+
+/** An email thread's replies, closed until opened, like "How I got here". */
+function EmailThread({
+  count,
+  children,
+}: {
+  count: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="trace email-thread">
+      <summary>{count === 1 ? "1 reply" : `${count} replies`}</summary>
+      <div className="email-thread-body">{children}</div>
+    </details>
+  );
+}
+
 interface CusoSaysProps {
   at?: string;
   children: React.ReactNode;
@@ -1520,11 +1581,20 @@ function CusoSays({ at, children }: CusoSaysProps) {
   );
 }
 
-function MessageMeta({ author, at }: { author: string; at?: string }) {
+function MessageMeta({
+  author,
+  at,
+  byEmail = false,
+}: {
+  author: string;
+  at?: string;
+  byEmail?: boolean | undefined;
+}) {
   return (
     <span className="meta">
       <b>{author}</b>
       {at ? <LocalStamp at={at} /> : null}
+      {byEmail ? <span className="meta-via">by email</span> : null}
     </span>
   );
 }

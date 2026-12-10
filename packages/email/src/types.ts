@@ -240,6 +240,31 @@ export type CusoReplyEmailProps = LocalizedEmailProps & {
     | { answer?: undefined; failure: CusoReplyFailure }
   );
 
+/**
+ * A reply Core sends without Cuso's turn (SOKD-704): which business an email
+ * is about, or why Cuso did not act on it (ADR 0093 decisions 4, 5 and 7).
+ */
+export type CusoFixedReplyKind =
+  | "chooseBusiness"
+  | "inviteOnly"
+  | "noCuso"
+  | "unknownSender"
+  | "unverifiedMail";
+
+export type CusoFixedReplyEmailProps = LocalizedEmailProps & {
+  /** The CMO app, the reply's one link. */
+  appUrl: string;
+  /** The subject of the email it answers. */
+  threadSubject: string;
+} & (
+    | {
+        kind: "chooseBusiness";
+        /** The member's businesses as the answer may name them, in order. */
+        businesses: string[];
+      }
+    | { kind: Exclude<CusoFixedReplyKind, "chooseBusiness"> }
+  );
+
 /** An email has a text part beside its HTML. */
 export interface RenderedEmailWithText extends RenderedEmail {
   text: string;

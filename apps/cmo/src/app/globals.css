@@ -1843,7 +1843,8 @@ button.cuso-says:focus-visible {
   font-weight: 600;
 }
 
-.meta time {
+.meta time,
+.meta-via {
   color: var(--muted);
   font-size: 0.75rem;
 }
@@ -1977,6 +1978,15 @@ button.cuso-says:focus-visible {
 
 .trace[open] > summary::after {
   transform: rotate(45deg);
+}
+
+/* An email thread's replies, folded under its first email (ADR 0093). */
+.email-thread-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0 4px 12px;
+  border-left: 1px solid var(--border);
 }
 
 .trace-body {
