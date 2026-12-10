@@ -1697,10 +1697,15 @@ export const sokoBotPublishAnnouncementInputSchema = z
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
-/** The strategy's parts read_strategy opens: every field but the calendar. */
+/**
+ * The strategy's parts read_strategy opens: every field except the calendar
+ * (which has read_calendar) and Core-only internal ledgers.
+ */
 export const CMO_STRATEGY_READ_PARTS = marketingStrategyPlanSchema
   .keyof()
-  .options.filter((key) => key !== "calendar");
+  .options.filter(
+    (key) => key !== "calendar" && key !== "applyLog" && key !== "monthWriter",
+  );
 
 /** The Brand Brain's parts read_brand_brain opens: its essentials and each profile section. */
 export const CMO_BRAND_BRAIN_READ_PARTS = [
