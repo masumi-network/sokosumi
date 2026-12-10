@@ -574,6 +574,57 @@ describe.skipIf(!enabled)("Files retrieval against PostgreSQL", () => {
     expect(tombstoned.sourceId).not.toBe(pathname);
   });
 
+  describe("reusing an upload reservation that never got its bytes", () => {
+    const taskId = randomUUID();
+
+    async function reserve(name: string, sourceTaskId?: string) {
+      const { reserveDriveUploadResource } = await import(
+        "@/services/file-catalog.service"
+      );
+      const { resourceId } = await reserveDriveUploadResource({
+        key: {
+          workspaceId,
+          scope: "user",
+          ownerId,
+          pathname: `drive/users/${ownerId}/${name}`,
+        },
+        displayName: name,
+        mimeType: "text/markdown",
+        sizeBytes: 10,
+        sourceTaskId,
+      });
+      return prisma.fileResource.findUniqueOrThrow({
+        where: { id: resourceId },
+        select: { sourceTaskId: true },
+      });
+    }
+
+    it("drops an abandoned Task's provenance for an ordinary upload", async () => {
+      await reserve("abandoned-task.md", taskId);
+      const reused = await reserve("abandoned-task.md");
+      expect(reused.sourceTaskId).toBeNull();
+    });
+
+    it("records the Task when it reuses an abandoned ordinary upload", async () => {
+      await reserve("abandoned-plain.md");
+      const reused = await reserve("abandoned-plain.md", taskId);
+      expect(reused.sourceTaskId).toBe(taskId);
+    });
+
+    it("keeps a live document's Task when someone edits it", async () => {
+      await reserve("live-result.md", taskId);
+      await prisma.fileResource.updateMany({
+        where: {
+          workspaceId,
+          sourceId: `drive/users/${ownerId}/live-result.md`,
+        },
+        data: { lifecycle: FileResourceLifecycle.ACTIVE },
+      });
+      const edited = await reserve("live-result.md");
+      expect(edited.sourceTaskId).toBe(taskId);
+    });
+  });
+
   it("rejects an edit made against a stale revision", async () => {
     const [resourceId] = resourceIds;
     const outcome = await updateFileMetadata({
