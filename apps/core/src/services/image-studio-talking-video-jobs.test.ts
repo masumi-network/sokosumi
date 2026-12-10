@@ -1076,18 +1076,64 @@ describe("the presenter model's video arriving with word timings", () => {
     expect(editTalkingVideoMock).not.toHaveBeenCalled();
   });
 
-  it("does not edit when the start checkpoint finds its lease taken", async () => {
-    jobUpdateManyMock.mockImplementation(
-      async (args: { data?: { settings?: { editStartedAt?: unknown } } }) => ({
-        count: args.data?.settings?.editStartedAt === undefined ? 1 : 0,
-      }),
-    );
+  // A retry already carries its start: it must still prove its lease.
+  it.each([
+    ["a first attempt", undefined],
+    [
+      "a retry that recorded its start",
+      new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    ],
+  ])(
+    "does not edit when %s finds its lease taken at the start checkpoint",
+    async (_, editStartedAt) => {
+      jobFindUniqueMock.mockResolvedValue({
+        ...row,
+        settings: { ...row.settings, editStartedAt },
+      });
+      jobUpdateManyMock.mockImplementation(
+        async (args: {
+          data?: { settings?: { editStartedAt?: unknown } };
+        }) => ({
+          count: args.data?.settings?.editStartedAt === undefined ? 1 : 0,
+        }),
+      );
 
-    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+      await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
 
-    expect(editTalkingVideoMock).not.toHaveBeenCalled();
-    expect(putMock).not.toHaveBeenCalled();
-  });
+      expect(editTalkingVideoMock).not.toHaveBeenCalled();
+      expect(putMock).not.toHaveBeenCalled();
+    },
+  );
+
+  // A failed checkpoint write is not a failed edit: no failure stamp, no
+  // give-up, no FAILED shape, and the job stays live for the next claim.
+  it.each(["9:16", "4:5"])(
+    "keeps a %s job live when its start checkpoint write throws",
+    async (shape) => {
+      jobFindUniqueMock.mockResolvedValue({
+        ...row,
+        settings: { ...row.settings, shape },
+      });
+      jobUpdateManyMock.mockImplementation(
+        async (args: { data?: { settings?: { editStartedAt?: unknown } } }) => {
+          if (args.data?.settings?.editStartedAt !== undefined)
+            throw new Error("connection reset");
+          return { count: 1 };
+        },
+      );
+
+      await expect(
+        settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1"),
+      ).rejects.toThrow("connection reset");
+
+      expect(editTalkingVideoMock).not.toHaveBeenCalled();
+      expect(putMock).not.toHaveBeenCalled();
+      for (const [args] of jobUpdateManyMock.mock.calls) {
+        expect(args.data?.status).not.toBe("FAILED");
+        expect(args.data?.settings?.editFailedAt).toBeUndefined();
+      }
+    },
+  );
 
   it("keeps the recorded start when the first edit throws", async () => {
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
