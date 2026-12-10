@@ -3,7 +3,7 @@
 import type { SendSeoAuditChatRequest } from "@sokosumi/core-client";
 import { RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -13,7 +13,11 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useSeoChatThreadScroll } from "@/hooks/effects/use-seo-chat-thread-scroll";
+import { useFillScrollParent } from "@/hooks/effects/use-fill-scroll-parent";
+import {
+  SEO_CHAT_LAST_TURN_SELECTOR,
+  useSeoChatThreadScroll,
+} from "@/hooks/effects/use-seo-chat-thread-scroll";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import { devicePrefersHover } from "@/lib/utils/device-prefers-hover";
@@ -45,6 +49,10 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const SEO_CHAT_SHEET_INPUT_ID = "seo-chat-question";
 export const SEO_INLINE_CHAT_INPUT_ID = "seo-inline-chat-question";
+/** 24rem, the window's `min-h-96`. */
+const SEO_INLINE_CHAT_MIN_HEIGHT_PX = 384;
+/** Of the screen: the page shows above and below, so the wheel can still scroll it. */
+const SEO_INLINE_CHAT_SCREEN_SHARE = 0.8;
 
 type Chat = ReturnType<typeof useSeoChat>;
 
@@ -77,6 +85,41 @@ function SeoChatHeading({
   );
 }
 
+/** An agent message of the thread that is not a chat turn, such as a report's Strategy brief. */
+export type SeoChatThreadMessage = {
+  key: string;
+  /** When it was made. Without a time it stands before every turn. */
+  at?: Date;
+  node: ReactNode;
+  /** The report the page is about: the thread opens at it when it is not the newest. */
+  selected?: boolean;
+};
+
+type SeoChatTimelineItem =
+  | { key: string; at: number; turn: Chat["turns"][number]; node?: never }
+  | { key: string; at: number; turn?: never; node: ReactNode };
+
+/** Turns and agent messages in time order; a message made at the same moment as a question stands before it. */
+function seoChatTimeline(
+  turns: Chat["turns"],
+  messages: SeoChatThreadMessage[],
+): SeoChatTimelineItem[] {
+  const time = (at: Date | undefined) => {
+    const value = at ? new Date(at).getTime() : Number.NaN;
+    return Number.isNaN(value) ? Number.NEGATIVE_INFINITY : value;
+  };
+  const items: SeoChatTimelineItem[] = [
+    ...messages.map((message) => ({
+      key: message.key,
+      at: time(message.at),
+      node: message.node,
+    })),
+    ...turns.map((turn) => ({ key: turn.id, at: time(turn.createdAt), turn })),
+  ];
+  // Stable: turns keep their order, and a message before a turn of the same time.
+  return items.sort((a, b) => a.at - b.at);
+}
+
 /** The conversation and its composer, inside either the chat sheet or the inline Agent card. */
 function SeoChatThread({
   model,
@@ -85,18 +128,21 @@ function SeoChatThread({
   className,
   inline = false,
   hasPlan = false,
-  header,
+  messages = [],
+  footer,
 }: {
   model: SeoWorkspaceModel;
   chat: Chat;
   inputId: string;
   className?: string;
-  /** Natural page flow inside the unified Strategy card rather than a bounded sheet viewport. */
+  /** Inside the unified Strategy card rather than the floating sheet: a bounded window of its own. */
   inline?: boolean;
   /** True when a Strategy brief is already shown, omitting redundant "What should I do first?" starter. */
   hasPlan?: boolean;
-  /** Optional Strategy brief shown above the conversation turns (used in the floating chat sheet). */
-  header?: ReactNode;
+  /** Agent messages, such as a report's Strategy brief, placed among the turns by when they were made. */
+  messages?: SeoChatThreadMessage[];
+  /** What the agent is doing now, such as a running check: after every message. */
+  footer?: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
   // A new question stays in view: the thread follows its end. A reply to a
@@ -107,9 +153,45 @@ function SeoChatThread({
   const sent = chat.turns.find((turn) => turn.id === chat.sentId);
   const landed =
     Boolean(newest) && newest === sent && newest?.status !== "running";
-  const follow = `${newest?.id}:${newest?.status}:${chat.pending !== null}`;
-  const hasConversation = chat.turns.length > 0 || Boolean(chat.pending);
-  useSeoChatThreadScroll(thread, follow, landed, hasConversation);
+  // The thread reads in time order: a report made after a question is a new
+  // message below it, and older reports scroll out above.
+  const timeline = seoChatTimeline(chat.turns, messages);
+  const last = timeline.at(-1);
+  const selectedMessage = messages.find((message) => message.selected);
+  // A question in flight follows the end. A reply that lands opens at its
+  // question, a picked older report at that report, and a report that is the
+  // newest message at its start.
+  const inFlight = chat.pending !== null || newest?.status === "running";
+  const anchor =
+    selectedMessage &&
+    selectedMessage.key !== timeline.findLast((item) => !item.turn)?.key
+      ? selectedMessage.key
+      : last && !last.turn
+        ? last.key
+        : null;
+  // A report picked, or a newer report shown, after a reply landed wins over
+  // that reply: remember which reply was in view when the report changed.
+  // Starts with no reply, so a thread that mounts after a reply landed opens at it.
+  const [shownReport, setShownReport] = useState<{
+    key: string | undefined;
+    sentId: string | null;
+  }>({ key: selectedMessage?.key, sentId: null });
+  if (shownReport.key !== selectedMessage?.key) {
+    setShownReport({ key: selectedMessage?.key, sentId: chat.sentId });
+  }
+  const replyFirst =
+    landed && shownReport.sentId !== chat.sentId && Boolean(last?.turn);
+  const startAt = inFlight
+    ? null
+    : replyFirst
+      ? SEO_CHAT_LAST_TURN_SELECTOR
+      : anchor
+        ? `[data-seo-thread-message="${anchor}"]`
+        : null;
+  const follow = `${last?.key}:${newest?.status}:${chat.pending !== null}:${selectedMessage?.key}`;
+  const hasConversation =
+    timeline.length > 0 || Boolean(chat.pending) || Boolean(footer);
+  useSeoChatThreadScroll(thread, follow, startAt, hasConversation);
   // Spoken, and short: the question this panel sent is out, its reply has
   // landed, or its turn failed after the send. Old turns stay quiet, and a
   // send that fails speaks through the composer's alert.
@@ -140,84 +222,87 @@ function SeoChatThread({
         ],
         textOf: (prompt) => t(`agent.prompts.${prompt}`),
       });
-  const hasThreadItems =
-    Boolean(header) ||
-    chat.history.isPending ||
-    chat.history.isError ||
-    chat.turns.length > 0 ||
-    Boolean(chat.pending);
+  const turn = (item: Chat["turns"][number]) => (
+    <SeoChatTurn
+      key={item.id}
+      turn={item}
+      model={model}
+      mine={
+        item.author?.id === chat.viewerId ||
+        (!item.author && chat.sharing === "personal")
+      }
+      onAskAgain={() => void chat.send(item.question)}
+      askAgainBusy={chat.busy}
+    />
+  );
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {(!inline || hasThreadItems) && (
-        <div
-          ref={thread}
-          id={threadId(inputId)}
-          role="group"
-          aria-label={t("chat.title")}
-          // Focusable, so the keyboard can scroll a thread of plain text.
-          tabIndex={inline ? undefined : 0}
-          className={cn(
-            "relative min-h-0 space-y-6",
-            inline
-              ? "pt-2 pb-3"
-              : "app-scrollbar focus-visible:ring-ring flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset",
-          )}
-        >
-          {header}
-          {chat.history.isPending ? (
-            <div role="status" className="space-y-4">
-              <span className="sr-only">{t("chat.loadingHistory")}</span>
-              {/* A question on the trailing side, a reply past the agent's face. */}
-              <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
-              <Skeleton className="ms-11 h-16 rounded-lg" />
+      <div
+        ref={thread}
+        id={threadId(inputId)}
+        role="group"
+        aria-label={t("chat.title")}
+        // Focusable, so the keyboard can scroll a thread of plain text.
+        tabIndex={0}
+        className={cn(
+          "app-scrollbar focus-visible:ring-ring relative min-h-0 flex-1 space-y-6 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset",
+          inline ? "px-1 py-3 sm:px-3" : "p-4",
+        )}
+      >
+        {timeline.map((item) =>
+          item.turn ? (
+            turn(item.turn)
+          ) : (
+            <div
+              key={item.key}
+              data-seo-thread-message={item.key}
+              className="space-y-5"
+            >
+              {item.node}
             </div>
-          ) : chat.history.isError ? (
-            <div role="alert" className="space-y-2 text-sm">
-              <p>{t("chat.loadFailed")}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                loading={chat.history.isFetching}
-                onClick={() => {
-                  void chat.history.refetch();
-                }}
-              >
-                <RotateCw />
-                {t("retry")}
-              </Button>
+          ),
+        )}
+        {chat.history.isPending ? (
+          <div role="status" className="space-y-4">
+            <span className="sr-only">{t("chat.loadingHistory")}</span>
+            {/* A question on the trailing side, a reply past the agent's face. */}
+            <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
+            <Skeleton className="ms-11 h-16 rounded-lg" />
+          </div>
+        ) : chat.history.isError ? (
+          <div role="alert" className="space-y-2 text-sm">
+            <p>{t("chat.loadFailed")}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={chat.history.isFetching}
+              onClick={() => {
+                void chat.history.refetch();
+              }}
+            >
+              <RotateCw />
+              {t("retry")}
+            </Button>
+          </div>
+        ) : null}
+        {footer}
+        {chat.pending ? (
+          // The question shows at once, before Core has answered.
+          <div className="content-rise space-y-4">
+            <div className="flex flex-col items-end ps-10 sm:ps-24">
+              <SeoChatQuestion text={chat.pending} />
             </div>
-          ) : null}
-          {chat.turns.map((turn) => (
-            <SeoChatTurn
-              key={turn.id}
-              turn={turn}
-              model={model}
-              mine={
-                turn.author?.id === chat.viewerId ||
-                (!turn.author && chat.sharing === "personal")
-              }
-              onAskAgain={() => void chat.send(turn.question)}
-              askAgainBusy={chat.busy}
-            />
-          ))}
-          {chat.pending ? (
-            // The question shows at once, before Core has answered.
-            <div className="content-rise space-y-4">
-              <div className="flex flex-col items-end ps-10 sm:ps-24">
-                <SeoChatQuestion text={chat.pending} />
-              </div>
-              <SeoChatWorking />
-            </div>
-          ) : null}
-        </div>
-      )}
+            <SeoChatWorking />
+          </div>
+        ) : null}
+      </div>
       <div
         className={cn(
-          "shrink-0 space-y-2",
-          inline ? "pt-1" : "border-border border-t px-4 pt-3 pb-3",
+          "border-border shrink-0 space-y-2 border-t pt-3 pb-3",
+          inline ? "px-1 sm:px-3" : "px-4",
         )}
       >
         {chat.error ? (
@@ -265,30 +350,61 @@ export function SeoChatPanel({ model }: { model: SeoWorkspaceModel }) {
 export function SeoInlineChat({
   model,
   plan,
+  messages,
+  footer,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
+  /** The reports' Strategy briefs, messages of the thread. */
+  messages?: SeoChatThreadMessage[];
+  footer?: ReactNode;
 }) {
   const identity = useSeoChatIdentity(model);
-  return <SeoInlineChatBody key={identity} model={model} plan={plan} />;
+  return (
+    <SeoInlineChatBody
+      key={identity}
+      model={model}
+      plan={plan}
+      messages={messages}
+      footer={footer}
+    />
+  );
 }
 
 function SeoInlineChatBody({
   model,
   plan,
+  messages,
+  footer,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
+  messages?: SeoChatThreadMessage[];
+  footer?: ReactNode;
 }) {
   const chat = useSeoChat(model, { enabled: true, defaultPlan: plan });
+  // A chat window most of a screen tall: older messages scroll out above, the
+  // composer stays in view. Narrower than the card, so the wheel over its
+  // sides scrolls the page, not the thread.
+  const box = useRef<HTMLDivElement>(null);
+  useFillScrollParent(
+    box,
+    SEO_INLINE_CHAT_MIN_HEIGHT_PX,
+    SEO_INLINE_CHAT_SCREEN_SHARE,
+  );
   return (
-    <SeoChatThread
-      model={model}
-      chat={chat}
-      inputId={SEO_INLINE_CHAT_INPUT_ID}
-      inline
-      hasPlan
-    />
+    <div ref={box} className="mx-auto flex min-h-96 w-full max-w-3xl flex-col">
+      <SeoChatThread
+        model={model}
+        chat={chat}
+        inputId={SEO_INLINE_CHAT_INPUT_ID}
+        inline
+        hasPlan
+        messages={messages}
+        footer={footer}
+        className="flex-1"
+      />
+    </div>
   );
 }
 
@@ -416,26 +532,34 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
           inputId={SEO_CHAT_SHEET_INPUT_ID}
           className="flex-1"
           hasPlan={Boolean(planMessage)}
-          header={
-            planMessage ? (
-              <SeoPlanBriefBubble
-                key={selected.report?.id ?? "default"}
-                model={model}
-                message={planMessage}
-                previousReport={seoPreviousPlanReport(
-                  selected.reports,
-                  selected.report,
-                )}
-                titleRef={sheetTitleRef}
-                compact
-                onAskQuestion={askQuestionInSheet}
-                onAskLever={askLeverInSheet}
-                onNavigateToActions={() => {
-                  skipCloseFocusRef.current = true;
-                  model.setChatOpen(false);
-                }}
-              />
-            ) : null
+          messages={
+            planMessage
+              ? [
+                  {
+                    key: selected.report?.id ?? "default",
+                    at: selected.report?.observedAt,
+                    node: (
+                      <SeoPlanBriefBubble
+                        key={selected.report?.id ?? "default"}
+                        model={model}
+                        message={planMessage}
+                        previousReport={seoPreviousPlanReport(
+                          selected.reports,
+                          selected.report,
+                        )}
+                        titleRef={sheetTitleRef}
+                        compact
+                        onAskQuestion={askQuestionInSheet}
+                        onAskLever={askLeverInSheet}
+                        onNavigateToActions={() => {
+                          skipCloseFocusRef.current = true;
+                          model.setChatOpen(false);
+                        }}
+                      />
+                    ),
+                  },
+                ]
+              : []
           }
         />
       </SheetContent>

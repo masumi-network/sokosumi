@@ -88,6 +88,21 @@ function buildListQuery(
   };
 }
 
+/**
+ * The row the next older page starts from. Unread keeps a row the reader has
+ * just read on screen, but Core looks the cursor up among unread rows only
+ * and refuses a read one. The read rows below the oldest unread row are
+ * already loaded, so paging from that row leaves no gap.
+ */
+function oldestPageableRow(
+  view: NotificationCenterView,
+  notifications: NotificationItem[],
+): NotificationItem | undefined {
+  return view === "unread"
+    ? notifications.findLast((notification) => !notification.isRead)
+    : notifications.at(-1);
+}
+
 function dismissNotificationToast(notificationId: string) {
   toast.dismiss(notificationId);
 }
@@ -226,6 +241,13 @@ export function useNotificationFeed(organizationId: string | null) {
       console.error("Failed to fetch notifications:", error);
       if (generation === fetchGenerationRef.current) {
         setHasFetchError(true);
+      } else if (
+        latestFetchGeneration.current === generation &&
+        latestReadGeneration.current === fetchGenerationRef.current
+      ) {
+        // A read overtook this fetch and cleared the loading state, so
+        // nothing else would ask again or show the failure.
+        void fetchNotifications();
       }
     } finally {
       if (generation === fetchGenerationRef.current) {
@@ -270,9 +292,19 @@ export function useNotificationFeed(organizationId: string | null) {
     ) {
       return;
     }
-    const oldest = confirmedState.current.notifications.at(-1);
+    const oldest = oldestPageableRow(
+      viewRef.current,
+      confirmedState.current.notifications,
+    );
     const cursor = olderCursorOverride.current ?? oldest?.id;
-    if (!cursor) return;
+    // Unread with every loaded row read: no row Core would accept as a
+    // cursor, so ask for the first unread page and merge it as older rows.
+    if (
+      !cursor &&
+      (viewRef.current !== "unread" ||
+        confirmedState.current.notifications.length === 0)
+    )
+      return;
 
     olderInFlight.current = true;
     setOlderStatus("loading");
@@ -295,7 +327,10 @@ export function useNotificationFeed(organizationId: string | null) {
         dispatch({ type: "load_older_success", fetched: response.data });
         const nextCursor = response.meta.pagination.nextCursor;
         const movedOn =
-          confirmedState.current.notifications.at(-1)?.id !== oldest?.id;
+          oldestPageableRow(
+            viewRef.current,
+            confirmedState.current.notifications,
+          )?.id !== oldest?.id;
         olderCursorOverride.current = movedOn ? null : nextCursor;
         rejectedCursorDropped.current = false;
         setHasMore(nextCursor !== null);
@@ -307,7 +342,11 @@ export function useNotificationFeed(organizationId: string | null) {
         }
         console.error("Failed to load older notifications:", error);
         olderCursorOverride.current = null;
-        if (isRejectedCursor(error) && !rejectedCursorDropped.current) {
+        if (
+          cursor &&
+          isRejectedCursor(error) &&
+          !rejectedCursorDropped.current
+        ) {
           // The row the page started from has left the feed, which is how a
           // request resolved in another tab goes. Drop it here too and page
           // from the row above it. Once per attempt: a second refusal in a

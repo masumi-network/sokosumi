@@ -1089,7 +1089,9 @@ describe("advanceCmoMedia", () => {
         id: "job-1",
         idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(shows)}:1`,
         status: "SUCCEEDED",
-        prompt: "prompt",
+        // Legacy in-flight job that explicitly asked the model to leave a panel.
+        prompt:
+          "Leave one plain, light, empty panel: the brand's real screen is placed there afterwards.",
         error: null,
         asset: { id: "asset-1" },
       },
@@ -1103,10 +1105,40 @@ describe("advanceCmoMedia", () => {
     });
     await advanceCmoMedia(context, [shows]);
     const input = checkStyledPicture.mock.calls[0]?.[0];
-    // Scenes name a phone or laptop: the check is told Core's frame is it.
+    // Legacy in-flight panel jobs still tell QA that Core placed the screen.
     expect(input.scene).toContain("Hands holding a phone");
     expect(input.scene).toContain(PLACED_SCREEN_NOTE);
     expect(input.brandPictures).toHaveLength(1);
+  });
+
+  it("does not stamp a browser-frame screen overlay onto new styled pictures without the legacy panel marker", async () => {
+    const shows = piece({
+      styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+      headline: "Live in minutes",
+      visual: "Clean diagram of a token mint flow",
+      visualFileIds: ["f-home"],
+    });
+    jobFindMany.mockResolvedValue([
+      {
+        id: "job-new",
+        idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(shows)}:1`,
+        status: "SUCCEEDED",
+        prompt: "Make an original ad for NMKR.",
+        error: null,
+        asset: { id: "asset-1" },
+      },
+    ]);
+    jobs.findUnique.mockResolvedValue({ error: null });
+    jobs.updateMany.mockResolvedValue({ count: 1 });
+    checkStyledPicture.mockResolvedValue({
+      passes: false,
+      costUsd: 0.01,
+      verdict: { problems: ["anything"] },
+    });
+    await advanceCmoMedia(context, [shows]);
+    const input = checkStyledPicture.mock.calls[0]?.[0];
+    expect(input.scene).not.toContain(PLACED_SCREEN_NOTE);
+    expect(input.brandPictures).toHaveLength(0);
   });
 
   it("keeps one verdict per picture when two passes check it at once", async () => {
@@ -1290,12 +1322,15 @@ describe("advanceCmoMedia", () => {
       "own picture",
     );
     // Asked to redraw the real homepage, the models cropped or changed it in
-    // 8 of 8 tries: Core places the screenshot on the panel afterwards.
+    // 8 of 8 tries; stamping it in a grey browser-frame overlay later covered
+    // headlines and fee tables on both NMKR and CMO.xyz (2026-12-10). Keep
+    // website screenshots out of references AND omit the empty panel while
+    // still banning fabricated screens/browsers.
     expect(createImageJob.mock.calls[1]?.[0]).toMatchObject({
       referenceFileIds: [],
     });
-    expect(createImageJob.mock.calls[1]?.[0].prompt).toContain(
-      "Leave one plain, light, empty panel from 10% to 90% of the width and 30% to 76% of the height",
+    expect(createImageJob.mock.calls[1]?.[0].prompt).not.toContain(
+      "Leave one plain, light, empty panel",
     );
     expect(createImageJob.mock.calls[1]?.[0].prompt).not.toContain(
       "own picture",
@@ -1303,7 +1338,7 @@ describe("advanceCmoMedia", () => {
     // Told only to leave the panel, the models drew their own pages with
     // invented words around it, and ran the headline behind the phone.
     expect(createImageJob.mock.calls[1]?.[0].prompt).toContain(
-      "Draw no other screen, browser, phone, laptop, monitor or web page",
+      "Draw no screen, browser, phone, laptop, monitor or web page",
     );
     expect(createImageJob.mock.calls[0]?.[0].prompt).not.toContain("panel");
   });

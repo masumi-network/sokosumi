@@ -307,7 +307,7 @@ describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
     });
 
     expect(system).toContain(CMO_HUMAN_POST_CRAFT_GUIDE);
-    expect(system).toContain("Tuesday afternoon problem");
+    expect(system).toContain("Hook Tournament");
     expect(system).toContain("NEVER awkwardly cite generic reference docs");
     expect(system).toContain("(40 of 120 pieces");
     expect(system).toContain("Post number 0");

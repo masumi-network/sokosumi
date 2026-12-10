@@ -1692,6 +1692,9 @@ export async function advanceCmoProduction(
           ? cmoBrandFacts(brain, strategy.offer, {
               sitePages: site?.pages,
               industry: industry?.items,
+              citedIndustryIds: new Set(
+                strategy.calendar.flatMap((entry) => entry.sourceIds ?? []),
+              ),
             })
           : cmoBrandFacts(brain, strategy.offer)
         : null,

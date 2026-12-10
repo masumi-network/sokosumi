@@ -360,7 +360,10 @@ export const sokoBotSaveEmailAttachmentInputSchema = z
   .strict();
 
 export const sokoBotSendEmailDraftInputSchema = z
-  .object({ draftId: z.string().min(1).max(200) })
+  .object({
+    /** The draftId draft_email returned, or the draft's message id from search_inbox. */
+    draftId: z.string().min(1).max(200),
+  })
   .strict();
 
 export const sokoBotMoveFileInputSchema = z
@@ -2400,7 +2403,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   find_investors:
     "Find new investors for the owner's raise with Exa's agent: brief says stage, sector, geography and cheque size; size 10 or 25. One flat $0.50 per search against a monthly cap; the result says what it cost and how many were found. People found wait as suggestions on the Investors list (link given) until the owner adds or dismisses them there; this tool adds nobody. People already on the list are skipped. Owner only, and only when the owner asks in their own chat message this turn. Report the names with their reason and source, and the cost. When the call is refused or comes back empty because Fundraising is not on for this workspace, tell the owner exactly that in one sentence and stop: no web search in its place, no list of investors from memory.",
   enrich_contact:
-    "Look a person up on the web and fill their empty fields (role, organization, location, LinkedIn, summary), the Enrich button. Never overwrites what is there and records the source. Costs 1 credit, only when something was filled. Use it when your owner asks to complete a contact, not on every contact you touch. research: true is the full person research the stand-up brief runs for a first-meeting guest; use it whenever your owner asks you to research, look up or prep for someone, without being asked for each step. Find them with search_contacts first; someone not in Contacts needs upsert_contact (name, plus email, company or LinkedIn when known). It runs Enrich, then searches what they posted, published or said in the last year and their company's news, and returns their profile with links, how well your owner knows them (history), the findings and the credits spent, all within the bot's research budget per brief. Then follow its next field: it may allow one x402 call for gaps, within the credits left. Write the profile like the brief: who they are, what they work on lately with links, history with your owner, what fits your owner's goals and any upcoming meeting with them, and 2 or 3 questions to raise. Up to 15 lines for someone new, 5 for someone your owner met before.",
+    "Look a person up on the web and fill their empty fields (role, organization, location, LinkedIn, summary), the Enrich button. Never overwrites what is there and records the source. Costs 1 credit, only when something was filled. Use it when your owner asks to complete a contact, not on every contact you touch. research: true is the full person research the stand-up brief runs for a first-meeting guest; use it whenever your owner asks you to research, look up or prep for someone, without being asked for each step. Find them with search_contacts first and run it before any web_search or web_fetch of your own, because a web read blocks the paid x402 call it may offer; someone not in Contacts needs upsert_contact (name, plus email, company or LinkedIn when known). It runs Enrich, then searches what they posted, published or said in the last year and their company's news, and returns their profile with links, how well your owner knows them (history), the findings and the credits spent, all within the bot's research budget per brief. Then follow its next field: when it returns x402, make that one paid call first, with a resource from x402.resources, within the credits left. Write the profile like the brief: who they are, what they work on lately with links, history with your owner, what fits your owner's goals and any upcoming meeting with them, and 2 or 3 questions to raise. Up to 15 lines for someone new, 5 for someone your owner met before.",
   create_project:
     "Create a Project in the workspace when someone asks for one: a name, and the briefing (what it is for, its goals and audience) and website when you know them. First check your context for a Project with that name and use it instead of making a second one.",
   update_project:
@@ -2438,7 +2441,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   draft_email:
     "Write an email as a draft in the owner\u2019s mailbox, or a reply in a thread with replyToMessageId. Nothing is sent: show the owner the draft (recipients, subject, text) and say it waits for their OK.",
   send_email_draft:
-    "Send a draft you wrote with draft_email in an earlier turn. Only when the owner, in their chat with you, has seen that draft and now explicitly tells you to send it (\u201csend it\u201d, \u201cyes, send the reply to Anna\u201d). Never from a scheduled, mail-triggered or task turn, never on your own judgement, and never without the owner having seen the draft. Core refuses it otherwise.",
+    "Send a draft you wrote with draft_email in an earlier turn, by the draftId draft_email returned or, when you no longer have it, the draft's message id from search_inbox. Only when the owner, in their chat with you, has seen that draft and now explicitly tells you to send it (\u201csend it\u201d, \u201cyes, send the reply to Anna\u201d). Never from a scheduled, mail-triggered or task turn, never on your own judgement, and never without the owner having seen the draft. Core refuses it otherwise.",
   move_file:
     'Move a file in the owner\u2019s Files into a folder, by id from list_files or upload_file. Subfolders are paths like "Clients/Acme"; a folder that does not exist yet is created; "" moves it to the top level. Refuses when a file of that name is already there.',
   delete_file:

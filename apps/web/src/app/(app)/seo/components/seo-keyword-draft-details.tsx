@@ -15,6 +15,7 @@ import {
   seoDifficultyBand,
 } from "./seo-keyword-rows-model";
 import { type IdeaAssessment, MIN_GAIN_AT_3 } from "./seo-keyword-shortlist";
+import { SeoKeywordSeasonalReason } from "./seo-seasonal-evidence";
 import { SeoPageText, seoMarketName } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -99,6 +100,9 @@ export function SeoKeywordDraftDetails({
           {/* The criteria stand next to the verdict: a reason alone did not say what the bar is. */}
           <SeoKeywordRecommendationHelp />
         </div>
+      )}
+      {idea && (
+        <SeoKeywordSeasonalReason keyword={lead.keyword} model={model} />
       )}
       {gain && (
         <div

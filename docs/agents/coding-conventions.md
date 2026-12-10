@@ -5,15 +5,15 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ### TypeScript Usage
 
-- **Mandatory**: Use TypeScript for all code
+- **TypeScript for product code.** Web and CMO set `allowJs`, so nothing rejects a new `.js` module; write product code in TypeScript. Existing build and tooling scripts (`*.mjs` configs, `scripts/`) stay JavaScript.
+- **Enums**: use an `as const` map. Biome `noEnum` rejects a plain `enum`; it skips `const enum` and `declare enum`, so review catches those.
 - **Interfaces**: Prefer interfaces over types. One exception: a shape written
   verbatim into a Prisma `Json` column must be an object type alias — see
   [Prisma JSON columns](../../.cursor/rules/prisma-json-columns.mdc)
-- **Enums**: Avoid enums; use maps instead
 - **Components**: Use functional components with TypeScript interfaces
 - **Inference**: Leverage Prisma type inference when possible
 - **Nested Prisma keys**: `tsc` does not flag a removed or misspelled key inside `select`, `include`, `omit` or `data` while a valid key sits beside it, because the literal becomes the method's type argument and skips the excess-property check. Add `satisfies Prisma.<Model>FindManyArgs` (or the matching `…Args`) where it matters, and after dropping or renaming a column `git grep` its name across `apps/core`, test mocks included; mocked-Prisma tests never run Prisma's runtime validation either.
-- **Type assertions**: Avoid `as unknown as X` double casts and `as any`; they discard type safety and hide bugs. Prefer typed APIs, type guards, or schema validation. Reach for a single `as` only to narrow a known-safe type (e.g. auth context).
+- **Type assertions**: Reach for a single `as` only to narrow a known-safe type (e.g. auth context); otherwise use a typed API, a type guard, or schema validation. `biome-plugins/no-double-cast.grit` rejects `as unknown as` (and `<unknown>`, parenthesized forms) in workspace `src/**/*.{ts,tsx,mts,cts}`, except `*.test.*`, `*.spec.*`, `__tests__/`, `test/`, `*.d.ts` and the paths `biome.jsonc` excludes (Web `src/components/ui`, generated clients); review covers the rest.
 - **Exhaustive switches.** Validate external values before switching on the supported union so unsupported input still gets the boundary's existing response.
 - **One list per set of names.** When a union, an interface's keys and a runtime `Set` name the same things (CLI option names), keep one `as const` array and derive the rest from it (`(typeof NAMES)[number]`, a mapped type, `new Set(NAMES)`). Hand-written copies drift, and an index signature on the interface hides the drift from `tsc`.
 
@@ -31,8 +31,6 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ### Code Style
 
-- **Indentation**: Two spaces, semicolons enforced by Biome
-- **Formatting**: Run `pnpm format` after substantial edits
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
 - **Keep shared renderers server-safe.** A module Server Components import (`components/markdown.tsx`) may use only server-safe hooks (`useMemo`, `useCallback`, `use`). A piece that needs `useState`, `useEffect`, or a browser API moves into its own `'use client'` file (`markdown-bare-image-link.tsx`); `next build` fails otherwise, while Vitest and typecheck still pass.
@@ -52,38 +50,9 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 #### Biome Configuration
 
-The monorepo uses a shared Biome configuration at the repo root (`biome.jsonc`). Each app and package that Biome should cover also has a `biome.json` with `"extends": "//"` so nested projects inherit that root config (see [Biome: big projects / monorepos](https://biomejs.dev/guides/big-projects/)). `apps/apple` is excluded there (`!apps/apple/**`); do not add a nested Biome config for Swift.
-
-`@biomejs/biome` is a **root-only** `devDependency`. Root-level and workspace scripts all invoke `biome …` the same way; `pnpm run` puts `node_modules/.bin` on `PATH`, so the hoisted `@biomejs/biome` binary is used for full-repo commands (`pnpm check`, `pnpm lint`, `pnpm format`, …) and for per-package scripts without duplicating the dependency in each workspace package.
-
 - **Workspace overrides.** Use paths relative to the owning `biome.json` so overrides match the intended files. Verify that the normal check catches a deliberate violation in scope.
+- **Unused parameters.** `noUnusedVariables` is on, `noUnusedFunctionParameters` is not: prefix an intentionally unused parameter with `_` (`(_req, res) =>`, `catch (_error)`).
 - **Rules on for every workspace.** Turn a rule on in the root `biome.jsonc`, not in workspace or per-file switches. `useExhaustiveDependencies` is an error there; fix each finding as [Web UI conventions](web-ui.md#effects) describes rather than scoping the rule off.
-
-**Import Organization**:
-
-- `pnpm check` runs a repo-wide `biome check`, which enforces linting, formatting, and import organization
-- `pnpm lint` runs a repo-wide `biome lint`, which checks lint rules only
-- Unused imports are reported and can be auto-fixed by Biome
-
-**TypeScript Rules**:
-
-- Unused variables/arguments should be prefixed with `_` when intentionally unused
-- Applies to variables, function arguments, caught errors, and destructured arrays
-
-**Example of valid unused variable patterns**:
-
-```typescript
-function handler(_req, res) {
-  // unused req parameter
-  const [first, _second] = array; // unused destructured value
-  try {
-    doSomething();
-  } catch (_error) {
-    // unused error
-    return fallback;
-  }
-}
-```
 
 ## Data and Concurrency
 
@@ -129,7 +98,7 @@ function handler(_req, res) {
 - **Framework**: Vitest with Testing Library and workspace-specific environments (for example `happy-dom` in `apps/web` and Node in packages and `apps/core`)
 - **Test Files**: Name as `*.test.ts(x)` and place next to the source they cover (`foo.test.ts` beside `foo.ts`). Use `__tests__/` only for tests that do not map 1:1 to a single source file (cross-module contracts, harnesses, fixtures).
 - **Coverage**: Cover both success and failure paths when touching `src/lib`
-- **Mocking**: Colocate `vi.mock` (and Prisma factories in Core / `@sokosumi/database`) next to the test. Web has no `__mocks__/` directory.
+- **Mocking**: Colocate `vi.mock` (and Prisma factories in Core / `@sokosumi/database`) next to the test.
 - **Mocked hook callbacks**: When a test invokes a callback captured from a mocked hook (such as `useCoworkerDirectRoomStream`'s `onStreamSettled`), use a fixture that enables that hook in production and assert `enabled: true`. Invoking a callback from an `enabled: false` call exercises an unreachable state.
 - **Unit test dependencies**: Use fake timers or an injected clock. Mock network calls, worker threads or child processes (such as `verifyArtifact`'s Prisma config workers when testing downstream supervisor behavior), dynamically imported dependencies, and environment configuration to avoid I/O, worker startup, and environment reloads.
 - **Isolation**: Create fresh mutable state for each test. Set mock implementations inside the test or in `beforeEach`. Never set them in `beforeAll` or at module level, and never rely on `vi.clearAllMocks()` to undo an implementation. Restore any globals, environment stubs, mocks, or timers the test changes. Await every asynchronous effect the test starts, including background work and cleanup.
@@ -141,16 +110,10 @@ function handler(_req, res) {
 - **Targeted reruns**: Use `pnpm --filter <workspace> test path/to/file.test.ts`. Do not insert an extra `--` before the file path for Vitest reruns.
 - **Checks on SQL**: Let PostgreSQL or the type checker enforce rules on SQL and PL/pgSQL. Prepare or run the statement against the target schema, compare a digest of a function definition to detect changes, or type-check table and enum names. A pattern over SQL text always has one more corner (comments, string literals, quoted aliases, dollar quotes). When neither PostgreSQL nor the type checker can decide a rule, name it as a review step in the PR instead of building a text detector. This still allows checks on migration filenames, a narrow literal tripwire, or a phrase check on a migration file with a written opt-out.
 
-### Code References
-
-- Use backticks for file, directory, function, and class names
-- Use `@/lib/*` aliases for imports
-
 ## Additional Rules
 
 - [Color tokens](../../.cursor/rules/color-tokens.mdc) – semantic tokens only; no raw palette, hex literals, or opacity modifiers
 - [Whole pixels](../../.cursor/rules/whole-pixels.mdc) – no fractional `px` on a layout or border length
-- [Pinned dependencies](../../.cursor/rules/pinned-dependencies.mdc) – exact versions in `package.json`, no semver ranges on registry packages
 - [Result Type with neverthrow](../../.cursor/rules/neverthrow.mdc)
 - [Shared packages and deduplication](../../.cursor/rules/shared-packages.mdc) – when moving logic to `packages/utils` or refactoring duplicated code
 - [Avoid re-exports](../../.cursor/rules/avoid-re-exports.mdc) – import from the canonical owner; no passthrough barrels between packages or apps

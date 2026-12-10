@@ -281,9 +281,12 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "unless the buyers are institutions",
     );
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
+      "unsupported platform, chain, or ecosystem",
+    );
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).not.toContain("Write in English.");
     expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain("At most four searches");
-    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(4);
+    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(5);
   });
 
   it("numbers a gap round's results on from the first, each canonical address once", () => {

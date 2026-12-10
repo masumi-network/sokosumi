@@ -118,7 +118,7 @@ export async function describeComposition(
 }
 
 const STYLE_ASK =
-  "Below is a brand's DESIGN.md. Write ONE sentence (at most 60 words) telling an image model how this brand's pictures look: the kind of rendering that fits the brand (for example clean flat vector illustration, crisp editorial photography), its canvas and ink colours as hex, its strongest accent as hex and that it leads, depth (flat or not), what to avoid (gradients, grain, ageing), and the headline type (for example a bold, tightly tracked modern grotesque sans-serif). Only facts the file supports; no brand name, no font file names.";
+  "Below is a brand's DESIGN.md. Write ONE sentence (at most 60 words) telling an image model how this brand's pictures look: the kind of rendering that fits the brand (for example clean flat vector illustration, crisp editorial photography), its canvas and ink colours as hex, its strongest accent as hex and that it leads, depth (flat or not), what to avoid (gradients, grain, ageing, blackletter/gothic lettering unless the file specifies it), and the headline type (for example a bold, tightly tracked modern grotesque sans-serif). Only facts the file supports; no brand name, no font file names.";
 
 /** One sentence on how a brand's pictures look, from its DESIGN.md. */
 export async function describeBrandPictureStyle(
@@ -147,7 +147,7 @@ export function fallbackPictureStyle(
     options.medium === "photo"
       ? `Clean, modern photography with crisp framing and ${space}, no paper texture, no grain or ageing`
       : `Clean, modern flat illustration with crisp shapes and ${space}, flat depth, no gradients, no paper texture, no grain or ageing`;
-  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
+  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif (never blackletter, gothic, or fraktur).`;
 }
 
 const pickSchema = z.object({

@@ -2217,6 +2217,7 @@ async function speakScript(
     throw new Error("The voice ran far longer than the script was quoted at.");
   const stored = await studioPut(
     `projects/${job.projectId}/image-studio/${job.id}-voice.mp3`,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     voice.bytes as unknown as Buffer,
     {
       access: "private",
@@ -2292,6 +2293,7 @@ async function storeShortVideoPictures(
       const framed = await keepVideoPicture(await source);
       const stored = await studioPut(
         `projects/${job.projectId}/image-studio/${job.id}-picture-${index}.jpg`,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         framed as unknown as Buffer,
         {
           access: "private",
@@ -2480,6 +2482,7 @@ async function storeTalkingVideoSitePage(
     if (!page) return null;
     const stored = await studioPut(
       `projects/${job.projectId}/image-studio/${job.id}-site${device === "desktop" ? "-desktop" : ""}.jpg`,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       page as unknown as Buffer,
       {
         access: "private",

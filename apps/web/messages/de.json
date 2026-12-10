@@ -12227,7 +12227,7 @@
         "briefDesc": "Das Stand-up um 08:00 an Werktagen enthält einen Vorbereitungsteil für jedes Meeting mit externen Gästen.",
         "research": "Externe Gäste recherchieren",
         "researchDesc": "Vor dem Brief recherchiert Soko Bot externe Gäste, die du länger nicht getroffen hast, und legt Kontakte für neue an. Personen, die du oft triffst, werden übersprungen. Dafür nutzt er Webrecherche und kostenpflichtige x402-Dienste, die Credits verbrauchen.",
-        "budget": "Credits pro Brief",
+        "budget": "Credit-Limit pro Brief",
         "error": "Meeting-Einstellungen konnten nicht gespeichert werden"
       },
       "Schedules": {
@@ -14828,10 +14828,7 @@
       },
       "manageStatistics": "Google-Verbindungen",
       "syncStatistics": "Statistiken synchronisieren",
-      "noPages": "Füge zuerst eine Seite hinzu",
-      "noPagesBody": "Seiten legen fest, worauf sich Prüfungen und Statistiken beziehen.",
       "all": "Alle",
-      "related": "Verwandte Seite",
       "url": "Seiten-URL",
       "label": "Seitenname",
       "relatedTo": "Verwandt mit",
@@ -15396,7 +15393,8 @@
           },
           "why": {
             "recommended": "Warum diese Idee empfohlen wird",
-            "notRecommended": "Warum diese Idee nicht empfohlen wird"
+            "notRecommended": "Warum diese Idee nicht empfohlen wird",
+            "seasonal": "Warum diese Idee saisonal ist"
           }
         },
         "detailsShow": "Details",
@@ -15698,18 +15696,11 @@
         "groups": "Gespeicherte Seitenauswahl",
         "relationship": "Beziehung",
         "selected": "Ausgewählt",
-        "chooseSelection": "Auswahl ansehen",
-        "version": "Version {version}",
         "count": "{count, plural, one {# Seite} other {# Seiten}}",
         "topPages": "Top-Seiten",
         "topPagesHelp": "Klicks und Impressionen pro Seite aus den genannten Search-Console-Suchanfragen. Von Google ausgeblendete Suchanfragen fehlen.",
         "queryCount": "Suchanfragen",
         "topQuery": "Top-Suchanfrage",
-        "lastCheck": "Letzte Prüfung",
-        "issues": "{count, plural, =0 {keine Probleme} one {# Problem} other {# Probleme}}",
-        "notChecked": "Noch nicht geprüft",
-        "notCheckedInDates": "Keine Prüfung in diesem Zeitraum",
-        "checkIncomplete": "Prüfung unvollständig",
         "home": "Startseite"
       },
       "consoleExports": {
@@ -17986,7 +17977,6 @@
         "indexReview": "Google hat diese Seite nicht wie erwartet indexiert — Canonicals, noindex oder Inhalte prüfen.",
         "indexExpectedExclusion": "Wie erwartet aus dem Google-Index ausgeschlossen (z. B. Weiterleitung oder noindex).",
         "indexUnknown": "Google-Indexierungsstatus wurde noch nicht bestätigt.",
-        "pageRelated": "Verwandte Seite, die neben deiner Hauptseite überwacht wird.",
         "lcp": "Largest Contentful Paint (LCP): Zeit bis das Hauptelement sichtbar gerendert ist. Gut sind 2,5 s oder weniger.",
         "speedSourceField": "Gemessen bei echten Chrome-Besuchern der letzten 28 Tage (CrUX-Felddaten).",
         "speedSourceLab": "Gemessen durch einen synthetischen Lighthouse-Labortest auf einem simulierten Gerät.",

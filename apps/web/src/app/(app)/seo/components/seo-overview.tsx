@@ -21,7 +21,6 @@ import {
   seoCheckedAt,
   seoOverviewModel,
 } from "./seo-overview-model";
-import { SeoPages } from "./seo-pages";
 import {
   seoFindingDismissalReason,
   seoReviewDismissals,
@@ -457,7 +456,6 @@ export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
         </p>
       ) : null}
       <SeoSiteSpeed workspace={data} />
-      <SeoPages model={model} />
     </div>
   );
 }

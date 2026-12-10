@@ -78,7 +78,8 @@ interface UpdateTaskParameters extends AuthenticatedRequest, TaskTagWrite {
   assigneeUserId?: string | null;
   projectId?: string | null;
   context?: TaskContextSelectionInput;
-  desiredStatus: TaskStatus;
+  /** Omitted when the form left status alone, so a status set elsewhere stays. */
+  desiredStatus?: TaskStatus;
   /** New ISO Run at, or null to clear it before changing assignee. */
   runAt?: string | null;
 }
@@ -318,7 +319,11 @@ export const updateTask = withSession<UpdateTaskParameters, UpdateTaskResult>(
         patchedTask.status === TaskStatus.INPUT_REQUIRED &&
         (desiredStatus === TaskStatus.READY ||
           desiredStatus === TaskStatus.QUEUED);
-      if (desiredStatus !== patchedTask.status && !parked) {
+      if (
+        desiredStatus !== undefined &&
+        desiredStatus !== patchedTask.status &&
+        !parked
+      ) {
         await taskService.createTaskEvent(taskId, {
           status: desiredStatus,
         });

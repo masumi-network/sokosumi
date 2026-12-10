@@ -1291,6 +1291,8 @@ export function cmoStylePrompt(input: {
   brandPictures?: number;
   /** Core places the brand's real screen on a plain panel afterwards. */
   screen?: boolean;
+  /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+  noScreens?: boolean;
   /** The reference's catalogue entry. */
   traits?: StyleTraits | null;
   /** The brand's logo is the second image, to be drawn into the design. */
@@ -1341,7 +1343,9 @@ export function cmoStylePrompt(input: {
         : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-        : "",
+        : input.noScreens
+          ? "Draw no screen, browser, phone, laptop, monitor or web page anywhere in the picture; illustrate the concept visually instead."
+          : "",
       words,
       "Signs, papers, screens and objects carry no words; no date, issue number, price, printer's credit, caption, signature or seal.",
       accent || ink || paper
@@ -1497,6 +1501,8 @@ export function cmoLayoutPrompt(input: {
   /** The brand's own pictures sent after the block map (and the logo). */
   brandPictures?: number;
   screen?: boolean;
+  /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+  noScreens?: boolean;
   /** Why a previous attempt failed QA, so this remake fixes it. */
   previousFailure?: string | null;
   /**
@@ -1549,8 +1555,11 @@ export function cmoLayoutPrompt(input: {
         : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-        : "",
+        : input.noScreens
+          ? "Draw no screen, browser, phone, laptop, monitor or web page anywhere in the picture; illustrate the concept visually instead."
+          : "",
       slots,
+      "Use clean, legible typography matching the brand look; never use blackletter, gothic, fraktur, or medieval display fonts unless the brand style asks for them. Never draw empty browser windows, grey mockup frames, or fake video player boxes.",
       "Signs, papers, screens and objects in the scene carry no words.",
       `Draw no ${input.logo ? "other " : ""}logo, brand mark, emblem, coin symbol, signature or watermark.${input.logo ? "" : " Keep one corner plain: the brand's logo is placed there afterwards."}`,
       "Never a real, named person.",
@@ -2073,8 +2082,10 @@ export async function advanceCmoMedia(
             slot,
             layout,
             action: { ...action, attempt },
-            // Screenshots are placed on a plain panel by Core afterwards; real
-            // brand/product photos go as image references instead of UI chrome.
+            // Real brand/product photos go as image references. Website
+            // screenshots are no longer stamped on top of styled still artwork
+            // via placeScreen (the grey browser-frame overlay covered headlines
+            // and tables on both NMKR and CMO.xyz, 2026-12-10).
             references:
               action.step === "short"
                 ? cmoShortPictures(piece, brandPictures)
@@ -2083,7 +2094,8 @@ export async function advanceCmoMedia(
                   : styled(piece)
                     ? (styledMedia?.photos ?? [])
                     : references(piece, brandPictures),
-            screen: Boolean(styledMedia && styledMedia.screens.length > 0),
+            screen: false,
+            noScreens: Boolean(styledMedia && styledMedia.screens.length > 0),
             colours: styleMeta?.colours ?? [],
             darkSurface: styleMeta?.darkSurface === true,
             logoFileId: styleMeta?.logoFileId ?? null,
@@ -2161,6 +2173,7 @@ async function pickPicture(
   const visualKey = cmoVisualKey(piece);
   const screens = new Map<boolean, Promise<Uint8Array | null>>();
   const screenFor = (jobPrompt: string | null | undefined) => {
+    if (!jobWantsPlacedScreen(jobPrompt)) return Promise.resolve(null);
     const legacy = jobUsesLegacyScreenPanel(jobPrompt);
     let cached = screens.get(legacy);
     if (!cached) {
@@ -2449,6 +2462,8 @@ async function start(
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
     screen?: boolean;
+    /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+    noScreens?: boolean;
     /** Why a prior attempt failed QA, fed into retries and remakes. */
     previousFailure?: string | null;
   },
@@ -2548,6 +2563,7 @@ async function start(
             businessName: context.cuso.businessName,
             brandPictures: input.references.length,
             screen: input.screen ?? false,
+            noScreens: input.noScreens ?? false,
             composition: input.layout?.composition ?? null,
             pictureStyle: input.layout?.pictureStyle ?? "",
             logo: Boolean(logoFileId),
@@ -2562,6 +2578,7 @@ async function start(
               darkSurface: input.darkSurface === true,
               brandPictures: input.references.length,
               screen: input.screen ?? false,
+              noScreens: input.noScreens ?? false,
               traits: await readStyleTraits(style),
               logo: Boolean(logoFileId),
               previousFailure: input.previousFailure,
@@ -2735,7 +2752,7 @@ async function attachFile(
         },
         job,
         style,
-        job.step === "image"
+        job.step === "image" && jobWantsPlacedScreen(job.prompt)
           ? await pieceScreen(context, drive, piece, {
               includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
             })
@@ -2863,14 +2880,22 @@ const LOGO_OMITTED_PROMPT_RE =
   /\bKeep one corner plain(?: and every word clear of it)?: the brand's logo is placed there afterwards\./i;
 
 /**
+ * Whether a stored styled job explicitly asked the model to leave an empty
+ * panel for Core's `placeScreen` overlay (preserved only for in-flight jobs
+ * created before browser-frame compositing was retired on 2026-12-10).
+ */
+function jobWantsPlacedScreen(prompt: string | null | undefined): boolean {
+  return Boolean(prompt?.includes(SCREEN_PANEL_PROMPT_MARKER));
+}
+
+/**
  * Whether a stored styled job asked the model to leave a blank panel for Core
  * to composite without sending brand photos as references (pre-deploy photo
  * recipe, preserved so in-flight jobs never save a blank white panel).
  */
 function jobUsesLegacyScreenPanel(prompt: string | null | undefined): boolean {
   return Boolean(
-    prompt?.includes(SCREEN_PANEL_PROMPT_MARKER) &&
-      !OWN_PICTURE_PROMPT_RE.test(prompt),
+    jobWantsPlacedScreen(prompt) && !OWN_PICTURE_PROMPT_RE.test(prompt ?? ""),
   );
 }
 

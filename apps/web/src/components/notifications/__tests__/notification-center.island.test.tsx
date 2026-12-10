@@ -1004,9 +1004,10 @@ describe("Notification Center view filter", () => {
         await Promise.resolve();
       });
 
+      // Core refuses a read row as an Unread cursor, and every loaded row is
+      // read, so the next page is the first unread one.
       expect(getNotificationsMock).toHaveBeenLastCalledWith({
         limit: 20,
-        cursor: "first",
         isRead: "false",
       });
       expect(screen.getByText("older")).toBeTruthy();

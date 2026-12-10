@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type BrandBrain,
-  CMO_EDITORIAL_PIECE_WRITING_GUIDE,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_PRODUCTION_TURN_PREFIX,
@@ -27,6 +26,7 @@ import {
   type SokoBotVersion,
   WRITING_SKILLS,
   writingSkillsBrief,
+  writingSkillsForChannels,
 } from "@sokosumi/soko-bot";
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
@@ -96,7 +96,13 @@ import {
   cmoWritesShorts,
   LAYOUT_KINDS,
 } from "@/services/cmo-media-maker.service";
+import { classifyCmoVoiceProfile } from "@/services/cmo-month-slots";
 import { cmoDraftProblems } from "@/services/cmo-plan-review.service";
+import {
+  assignCmoPostFormats,
+  type CmoPostFormatBlueprint,
+  formatBlueprintDirective,
+} from "@/services/cmo-post-formats";
 import { hasConsentedCmoPresenter } from "@/services/cmo-presenter.service";
 import {
   buildHumanizerProductContext,
@@ -120,6 +126,10 @@ import {
   cmoWriterSitePages,
   readCmoSitePages,
 } from "@/services/cmo-site-pages.service";
+import {
+  filterRejectedCmoIndustryItems,
+  readCmoStoryBankRejectedSourceIds,
+} from "@/services/cmo-story-bank.service";
 import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
 import { buildChannelTrendFormatMap } from "@/services/cmo-trend-packet.service";
 import {
@@ -192,7 +202,7 @@ const SAVE_RESERVE_MS = 15_000;
 /** The month's checks read every draft; they start only with this much left. */
 const CHECKS_RESERVE_MS = 15_000;
 /** A repair round starts only while a chunk call and its saves still fit. */
-const REPAIR_START_MS = 60_000;
+const REPAIR_START_MS = 45_000;
 
 const VOLUME_CHANNEL_ROLES = new Set(["supporting", "syndicated", "side"]);
 
@@ -259,6 +269,16 @@ const writtenPieceSchema = z.object({
    * one thing only this business has" 8 times in 20, with it twice.
    */
   onlyUs: z.string().nullable(),
+  /**
+   * social-media-editor Section 1: reader, strongest verified detail, and
+   * tension named before generating candidate hooks (null for videoOf/already drafted).
+   */
+  ideaTension: z.string().nullable(),
+  /**
+   * social-media-editor Section 2: compact Hook Tournament of 4-6 distinct
+   * candidate hooks scored /12 across angles (strongest honest line opens `draft`).
+   */
+  hookCandidates: z.array(z.string()).nullable(),
   draft: z.string().nullable(),
   firstComment: z.string().nullable(),
   visual: z.string().nullable(),
@@ -499,14 +519,21 @@ export function cmoWriterSystem(input: {
     }
     return lines.join("\n");
   })();
+  const isEditorial = cmoUsesEditorialCraft(input.versionSkills);
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
-    `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model", "for illustrative purposes only", or "this general prelaunch test comes from…") unless the Brand Brain explicitly requires one. Write like a sharp founder or product marketer talking to peers, not a QA checklist or UI manual: never repeat the upcoming month name across unrelated evergreen posts, never narrate literal homepage button clicks ("Signup starts from Get Started on our homepage"), never use em dashes, and never invent obscure QA test drills.`,
+    isEditorial
+      ? `Voice & grounding: Write in ${input.businessName}'s first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage). Never self-cite in third person ("${input.businessName}'s page states...", "${input.businessName} offers..."), leak prompt labels ("Hook:", "CTA:", "Slide 1:"), add unprompted compliance disclaimers, repeat the upcoming month name on evergreen posts, narrate homepage button clicks, use em dashes, or connect features to platforms/ecosystems the Brand Brain does not confirm. On named customer stories, state only steps, metrics, and quotes explicitly in the source.`
+      : `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model", "for illustrative purposes only", or "this general prelaunch test comes from…") unless the Brand Brain explicitly requires one. Write like a sharp founder or product marketer talking to peers, not a QA checklist or UI manual: never repeat the upcoming month name across unrelated evergreen posts, never narrate literal homepage button clicks ("Signup starts from Get Started on our homepage"), never use em dashes, and never invent obscure QA test drills.`,
     CMO_HUMAN_POST_CRAFT_GUIDE,
-    "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
-    "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
-    input.picked && cmoUsesEditorialCraft(input.versionSkills)
-      ? CMO_EDITORIAL_PIECE_WRITING_GUIDE
+    isEditorial
+      ? ""
+      : "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
+    isEditorial
+      ? ""
+      : "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
+    input.picked && isEditorial
+      ? CMO_COMPACT_OUTPUT_GUIDE
       : input.picked
         ? CMO_PICKED_PIECE_WRITING_GUIDE
         : input.scenes
@@ -666,6 +693,8 @@ export interface ChunkExtras {
   trendGuidance?: string;
   /** Bounded crawled site-page excerpts for the 1-2 pages this chunk covers. */
   productContext?: string;
+  /** Assigned brand-agnostic format blueprint directives per piece in this chunk. */
+  formatDirectives?: readonly string[];
   /** Each offer piece's line: its action and where its link goes. */
   offers?: ReadonlyMap<string, string>;
 }
@@ -683,6 +712,12 @@ export function cmoChunkPrompt(
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
     extras.productContext ?? "",
+    extras.formatDirectives && extras.formatDirectives.length > 0
+      ? [
+          "Assigned format blueprints for this chunk (honor each piece's exact length tier, visual shape, ending rule, and approach purity so consecutive posts feel genuinely varied):",
+          ...extras.formatDirectives,
+        ].join("\n")
+      : "",
     lead.length > 0
       ? [
           "Lead with this proof in these pieces, so the month spreads its customers and results (any other proof in your brief may follow):",
@@ -715,19 +750,59 @@ export function cmoChunkPrompt(
 }
 
 /**
- * Human-first post craft framework grounded in audience consumption rather than
- * company broadcast announcements.
+ * Compact per-channel rules for `cmo-v32+` chunks: keeps only the target
+ * network's specific checklist rules and skips the ~11k chars of redundant
+ * global skill prose (`brand-voice`, `plain-text`, `hooks`) already stated once
+ * in `CMO_HUMAN_POST_CRAFT_GUIDE`.
+ */
+const GLOBAL_REDUNDANT_SKILL_IDS = new Set([
+  "brand-voice",
+  "plain-text",
+  "hooks",
+]);
+
+export function cmoCompactChannelSkill(
+  channel: string,
+  revised: readonly (typeof WRITING_SKILLS)[number][] = [],
+): string {
+  const skills = writingSkillsForChannels([channel])
+    .filter((skill) => !GLOBAL_REDUNDANT_SKILL_IDS.has(skill.id))
+    .map((skill) => revised.find((other) => other.id === skill.id) ?? skill);
+  if (skills.length === 0) return "";
+  return skills
+    .map((skill) => {
+      const rules = skill.checklist.map((item) => `- ${item.rule}`).join("\n");
+      return `Channel rules (${skill.id}):\n${rules}`;
+    })
+    .join("\n\n");
+}
+
+/**
+ * Compact schema & media-field instructions for `cmo-v32+` (replaces the 5k
+ * `CMO_EDITORIAL_PIECE_WRITING_GUIDE` so voice/hook/craft rules are not
+ * repeated across multiple overlapping blocks).
+ */
+const CMO_COMPACT_OUTPUT_GUIDE = [
+  "Output fields & media:",
+  "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
+  "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
+  "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When reacting to a verified news study, name it plainly and put its URL in firstComment on X/LinkedIn/Facebook.",
+  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) only when showing a real brand page/screen/product; empty list otherwise.",
+  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (photo, illustration, editorial, diagram, graphic, typography), purpose (scene, product, data, comparison, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
+  "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
+].join("\n");
+
+/**
+ * Human-first social-media-editor post craft framework: idea tension before
+ * writing, structured Hook Tournament, readable platform-native copy, zero
+ * educational pitching, and strict anti-slop discipline.
  */
 export const CMO_HUMAN_POST_CRAFT_GUIDE = [
-  "Human-first post craft (the golden rule): Write from the perspective of what the audience wants to consume, NOT what the company wants to communicate. Sell the problem (the real Tuesday-afternoon frustration, hidden fee floor, or buyer trap) before ever introducing the product.",
-  "Bad (company broadcast): 'We're excited to announce our innovative AI-powered marketing platform that helps businesses streamline their marketing efforts.'",
-  "Good (audience problem first): 'Most small businesses don't have a marketing problem. / They have a Tuesday afternoon problem. / Nobody has time to write the newsletter, update the website or figure out what to post tomorrow. / That's why we're building CMO.xyz.'",
-  "Anatomy of a standout post (apply naturally, never print labels): (1) Hook: immediate reason to stop scrolling in line 1 (real tension, sharp contrarian take, surprising truth, relatable moment, or concrete number with stakes). (2) Relevance: the target buyer immediately thinks 'this is for me.' (3) Substance: real insight, emotion, story, teardown, or honesty. (4) Originality: fresh angle they have not scrolled past 100 times. (5) Clarity: one central idea, short lines, natural spoken rhythm. (6) Credibility: strictly grounded verified facts only, never invented numbers or URLs. (7) Visual: reinforces the exact tension rather than decorating. (8) Ending: sharp closing punchline, consequence, or genuine peer question (NEVER a compliance reminder or QA checklist ending like 'Always verify current rates', 'Before you launch, double-check...', or 'Budget network fees separately.').",
-  "Commit to the angle and vary rhythm: Never smooth a contrarian take, myth-buster, teardown, or breaking news reaction back into polite generic B2B tips. Mix crisp 1-3 line X takes, punchy 350-650 character LinkedIn points of view, and deeper stories or teardowns. Only add an offer CTA or reply link when the piece is explicitly marked 'offer piece:' or cites a verified breaking news source URL.",
-  "Obvious point, zero hedging: State the exact point and why it matters in plain everyday words so a reader gets it in two seconds. Speak directly (avoid polite hedging like 'We'd...', 'could', or 'might'). On news or competitor launches, take a clear POV on the buyer tension or category shift; never write free PR praising a competitor's features.",
-  "Value mix: Blend 2-3 value types naturally per post (Educational, Entertaining, Inspirational, Relatable, Contrarian, Informational, Commercial). Never write stiff textbook definitions or corporate filler.",
-  "Editorial angles: When a piece lists `angle:` (contrarian, teardown, myth_buster, receipt, founder_pov, relatable_hook, walkthrough, trend_adapted), commit 100% to that angle's opening tension and stop once the point lands (never pad a sharp opener with three paragraphs of polite 'before you launch, remember to check X' instructions, and never hedge a contrarian take with 'isn't necessarily'). For `relatable_hook`, open on the exact uncomfortable moment or inbox message; for `founder_pov`, write in candid first-person operator voice; for `receipt`, lead cold with the exact math or comparison; for `trend_adapted`, adopt the listed `trend format:` hook and beat pacing for this brand's real facts without copying another brand's phrasing. When `research:` lists ids (e.g. i112), use those matching background items silently without ever printing the id in the post.",
-  "Video scripts: Write natural spoken-word sentences a real founder would actually say to a camera in 25-40 seconds. Never write robotic bullet-fragment scripts (e.g. 'A retry keeps its original wallet. Repeat the original mint request. Keep the same retry key.').",
+  "Craft (social-media-editor): Earn attention from the right reader and reward it. Write what buyers actually want to read, never a press release.",
+  "1. Idea tension (`ideaTension`): Name in one line the reader, strongest verified detail, and tension before drafting. Never invent facts, derived math, anecdotes, metrics, or quotes.",
+  "2. Hook Tournament (`hookCandidates`): Generate 4-6 distinct candidate hooks across varied angles (direct benefit, specific result, counterintuitive observation, concrete problem, before/after, candid admission, sharp opinion, timely implication), scored /12 on clarity, specificity, relevance, curiosity, originality, credibility (format: '[11/12 angle] ...'). Drop any 0 on clarity/credibility; open `draft` with the strongest honest line. Set `ideaTension` and `hookCandidates` to null on videoOf/already-drafted pieces.",
+  "3. Format & body: Deliver the hook's promise fast. Every sentence adds signal; cut throat-clearing, repetition, and generic wrap-ups. Follow each piece's assigned format blueprint (exact length tier, visual shape, ending rule). No forced closing questions, no robotic QA/compliance closers, no 'X is not Y. Z is.' aphorism crutch.",
+  "4. Platform & approach rules: X stays tight (micro 55-140 chars, standard <270 chars; NEVER write 'first comment' on X; say 'link in the reply' ONLY when an offer link is attached). LinkedIn puts substance before the fold in natural 2-3 sentence paragraphs (NO 1-sentence-per-line theatrics or 3-word broetry). Pure `educational` pieces (not `offer piece:`) have ZERO brand, product, pricing, or waitlist pitch. Product-led/promo/social-proof use first-person ('we'/'our'), avoid 'We'd...' openers, and cap any single survey stat at 2-3 posts per month. Commit 100% to each slot's `angle:` (or `trend format:`) and never print internal research IDs (e.g. i112).",
 ].join("\n");
 
 /** Max planned entries listed in the system prompt overview to avoid context overflow on large months. */
@@ -1372,15 +1447,6 @@ export async function writeCmoMonthPieces(
     const sitePagesList = sitePagesResult?.pages ?? [];
     const versionSkills = botVersion.skills;
     const editorialCraft = cmoUsesEditorialCraft(versionSkills);
-    const selectedIndustryItems = industry?.items
-      ? editorialCraft
-        ? selectWriterIndustryItems(industry.items, batch)
-        : industry.items
-      : [];
-    const combinedIndustryLines = [
-      ...selectedIndustryItems.map(cmoIndustryLine),
-      ...dailyNewsLines,
-    ];
     const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
     const channelRoleOf = new Map(
       (strategy.channels ?? []).map((channel) => [
@@ -1398,40 +1464,120 @@ export async function writeCmoMonthPieces(
         request: modelRequestFor(cfg.modelId),
       };
     };
-    const [channelTrendFormats, productContext] = await Promise.all([
-      cmoUsesTrendRadar(botVersion)
-        ? buildChannelTrendFormatMap({
-            projectId: cuso.projectId,
-            channels: [...new Set(batch.map((piece) => piece.channel))],
-          }).catch((error) => {
-            emitCoreWarning(
-              {
-                operation: "cmo_writer_trend_formats",
-                project: { id: cuso.projectId },
-              },
-              {
-                message: "Could not build channel trend format guidance",
-                why: "Trend Radar channel format query threw",
-                fix: "Month writer continues without Trend Radar format guidance.",
-              },
-              { failure: messageSafeErrorFields(error) },
-            );
-            return new Map<string, string>();
-          })
-        : Promise.resolve(new Map<string, string>()),
-      editorialCraft &&
-      readsSitePages &&
-      sitePagesList.length > 0 &&
-      version?.id
-        ? loadCmoProductContextForBatch({
-            projectId: cuso.projectId,
-            strategyVersionId: version.id,
-            pieces: batch,
-            sitePages: sitePagesList,
-            entryIdOf: (id) => readResult.pieceEntryIds?.get(id),
-          }).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+    const [channelTrendFormats, productContext, fallbackRejectedIds] =
+      await Promise.all([
+        cmoUsesTrendRadar(botVersion)
+          ? buildChannelTrendFormatMap({
+              projectId: cuso.projectId,
+              channels: [...new Set(batch.map((piece) => piece.channel))],
+            }).catch((error) => {
+              emitCoreWarning(
+                {
+                  operation: "cmo_writer_trend_formats",
+                  project: { id: cuso.projectId },
+                },
+                {
+                  message: "Could not build channel trend format guidance",
+                  why: "Trend Radar channel format query threw",
+                  fix: "Month writer continues without Trend Radar format guidance.",
+                },
+                { failure: messageSafeErrorFields(error) },
+              );
+              return new Map<string, string>();
+            })
+          : Promise.resolve(new Map<string, string>()),
+        editorialCraft &&
+        readsSitePages &&
+        sitePagesList.length > 0 &&
+        version?.id
+          ? loadCmoProductContextForBatch({
+              projectId: cuso.projectId,
+              strategyVersionId: version.id,
+              pieces: batch,
+              sitePages: sitePagesList,
+              entryIdOf: (id) => readResult.pieceEntryIds?.get(id),
+            }).catch(() => null)
+          : Promise.resolve(null),
+        editorialCraft &&
+        version?.id &&
+        (industry?.items.length ?? 0) > 0 &&
+        (!readsSitePages || sitePagesList.length === 0)
+          ? readCmoStoryBankRejectedSourceIds(cuso.projectId, version.id).catch(
+              () => new Set<string>(),
+            )
+          : Promise.resolve(new Set<string>()),
+      ]);
+    const rejectedIndustryIds =
+      productContext?.rejectedSourceIds ?? fallbackRejectedIds;
+    const nonRejectedIndustryItems = industry?.items
+      ? filterRejectedCmoIndustryItems(industry.items, rejectedIndustryIds)
+      : [];
+    const selectedIndustryItems =
+      nonRejectedIndustryItems.length > 0
+        ? editorialCraft
+          ? selectWriterIndustryItems(nonRejectedIndustryItems, batch)
+          : nonRejectedIndustryItems
+        : [];
+    const combinedIndustryLines = [
+      ...selectedIndustryItems.map(cmoIndustryLine),
+      ...dailyNewsLines,
+    ];
+    const formatByEntryId: Map<string, CmoPostFormatBlueprint> = editorialCraft
+      ? assignCmoPostFormats(
+          strategy.calendar.filter((entry) => entry.status !== "skipped"),
+          {
+            voiceProfile: classifyCmoVoiceProfile(brain?.voice),
+            seedKey: version?.id ?? cuso.projectId,
+          },
+        )
+      : new Map();
+    const formatForPiece = (
+      piece: CmoPiece,
+    ): CmoPostFormatBlueprint | undefined =>
+      formatByEntryId.get(
+        readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
+      ) ?? formatByEntryId.get(piece.id);
+    const formatDirectivesOf = (
+      chunk: readonly CmoPiece[],
+    ): string[] | undefined => {
+      if (!editorialCraft) return undefined;
+      const lines = chunk.flatMap((piece) => {
+        if (piece.videoOf) return [];
+        const bp = formatForPiece(piece);
+        if (!bp) return [];
+        return [
+          `- ${piece.id} (${piece.channel}/${piece.approach ?? "educational"}): ${formatBlueprintDirective(
+            bp,
+            {
+              channel: piece.channel,
+              approach: piece.approach,
+              hasOfferLink: offers.has(piece.id),
+            },
+          )}`,
+        ];
+      });
+      return lines.length > 0 ? lines : undefined;
+    };
+    const hasSocialProofInMonth = strategy.calendar.some(
+      (entry) =>
+        entry.status !== "skipped" && entry.approach === "social-proof",
+    );
+    const proofLeadForChunk = (
+      chunk: readonly CmoPiece[],
+      chunkIndex: number,
+      chunkTotal: number,
+    ): string[] => {
+      if (proof.length === 0) return [];
+      if (editorialCraft) {
+        const wantsProof = chunk.some(
+          (piece) =>
+            piece.approach === "social-proof" ||
+            (!hasSocialProofInMonth && piece.stage === "desire"),
+        );
+        if (!wantsProof) return [];
+      }
+      return cmoChunkProof(proof, chunkIndex, chunkTotal);
+    };
     const batchIds = new Set(batch.map((piece) => piece.id));
     const system = cmoWriterSystem({
       businessName: cuso.businessName,
@@ -1453,12 +1599,15 @@ export async function writeCmoMonthPieces(
       ...(ownerPresenter ? { ownerPresenter: true } : {}),
       batchIds,
     });
+    const revisedWriterSkills = cmoRevisedWritingSkills(
+      versionSkills,
+      WRITING_SKILLS,
+    );
     const skillOf = (channel: string) =>
       points
-        ? writingSkillsBrief(
-            [channel],
-            cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
-          )
+        ? editorialCraft
+          ? cmoCompactChannelSkill(channel, revisedWriterSkills)
+          : writingSkillsBrief([channel], revisedWriterSkills)
         : undefined;
     const gtmGuidanceOf = (channel: string) =>
       gtmChannelWeighting
@@ -2194,12 +2343,39 @@ export async function writeCmoMonthPieces(
         pieces: results,
         contexts: chunk.map((piece) => {
           const written = writtenById.get(piece.id);
+          const bestTournamentHook = (() => {
+            const candidates = written?.hookCandidates ?? [];
+            let bestText = "";
+            let bestScore = -1;
+            for (const rawCandidate of candidates) {
+              const scoreMatch = rawCandidate.match(
+                /\[(\d{1,2})\s*\/\s*12[^\]]*\]\s*(.+)/,
+              );
+              const score = scoreMatch ? Number(scoreMatch[1]) : 0;
+              const text =
+                (scoreMatch ? scoreMatch[2] : rawCandidate)?.trim() ?? "";
+              if (text && score > bestScore) {
+                bestScore = score;
+                bestText = text;
+              }
+            }
+            return bestText || undefined;
+          })();
+          const winningHook =
+            bestTournamentHook ??
+            (written?.draft
+              ?.split(/\r?\n/)
+              .map((line) => line.trim())
+              .find((line) => line.length > 0)
+              ?.slice(0, 140) ||
+              undefined);
           return {
             id: piece.id,
             channel: piece.channel,
             format: piece.format,
             title: piece.title,
             brief: piece.brief ?? "",
+            approach: piece.approach,
             productContext: buildHumanizerProductContext(
               {
                 ...piece,
@@ -2208,6 +2384,8 @@ export async function writeCmoMonthPieces(
               },
               productContext,
             ),
+            formatBlueprint: formatForPiece(piece),
+            winningHook,
             angle: piece.angle,
             isOffer: offers.has(piece.id),
             isTalkingVideo: cmoPieceIsTalking(piece),
@@ -2227,7 +2405,7 @@ export async function writeCmoMonthPieces(
     await Promise.all(
       primaryChunks.map((chunk, index) => {
         const chunkIds = new Set(chunk.map((piece) => piece.id));
-        const chunkLead = cmoChunkProof(proof, index, totalChunks);
+        const chunkLead = proofLeadForChunk(chunk, index, totalChunks);
         const channel = chunk[0]!.channel;
         const chunkModel = chunkModelFor(channel);
         chunkProofByKey.set(index, chunkLead);
@@ -2248,6 +2426,7 @@ export async function writeCmoMonthPieces(
               gtmGuidance: gtmGuidanceOf(channel),
               trendGuidance: trendGuidanceOf(channel),
               productContext: productContextOf(chunk),
+              formatDirectives: formatDirectivesOf(chunk),
               offers,
             },
           ),
@@ -2278,9 +2457,9 @@ export async function writeCmoMonthPieces(
         savedDraftById.size > 0
           ? [
               ...strategy.calendar,
-              ...[...savedDraftById.values()].map((draft) => ({
+              ...[...savedDraftById.entries()].map(([id, draft]) => ({
                 draft,
-                channel: "",
+                channel: byId.get(id)?.channel ?? "",
               })),
             ]
           : strategy.calendar;
@@ -2288,7 +2467,7 @@ export async function writeCmoMonthPieces(
         childChunks.map((chunk, index) => {
           const chunkIds = new Set(chunk.map((piece) => piece.id));
           const chunkKey = primaryChunks.length + index;
-          const chunkLead = cmoChunkProof(proof, chunkKey, totalChunks);
+          const chunkLead = proofLeadForChunk(chunk, chunkKey, totalChunks);
           const channel = chunk[0]!.channel;
           const chunkModel = chunkModelFor(channel);
           chunkProofByKey.set(chunkKey, chunkLead);
@@ -2309,6 +2488,7 @@ export async function writeCmoMonthPieces(
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
                 productContext: productContextOf(chunk),
+                formatDirectives: formatDirectivesOf(chunk),
                 offers,
               },
             ),
@@ -2391,7 +2571,7 @@ export async function writeCmoMonthPieces(
           })),
         ...cmoWriterChunks(ungrouped).map((chunk, index, list) => ({
           chunk,
-          lead: cmoChunkProof(proof, index, list.length),
+          lead: proofLeadForChunk(chunk, index, list.length),
         })),
       ];
       chunksLaunched += repairSpecs.length;
@@ -2415,6 +2595,7 @@ export async function writeCmoMonthPieces(
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
                 productContext: productContextOf(chunk),
+                formatDirectives: formatDirectivesOf(chunk),
                 offers,
               },
             ),
