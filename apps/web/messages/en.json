@@ -12171,10 +12171,8 @@
         "brief": "Prep in daily brief",
         "briefDesc": "The 08:00 weekday stand-up adds a prep section for each meeting with outside guests.",
         "research": "Research outside guests",
-        "researchDesc": "Before the brief, Soko Bot looks up outside guests and creates Contacts for new ones. It can use web research and paid x402 services, which spend credits.",
+        "researchDesc": "Before the brief, Soko Bot looks up outside guests you have not met lately and creates Contacts for new ones. People you meet often are skipped. It can use web research and paid x402 services, which spend credits.",
         "budget": "Credits per brief",
-        "budgetOption": "Up to {credits} credits per brief",
-        "budgetHint": "At most this much per brief. 100 credits = $1.",
         "error": "Could not update meeting settings"
       },
       "Schedules": {
