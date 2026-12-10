@@ -415,11 +415,21 @@ export function ChatRoomSidebarRow({
       return true;
     }
 
+    function rollBack() {
+      if (!applyResult(null)) return;
+      toast.error(tActions("actionFailed"));
+      // The click-time copy misses anything that landed while the action
+      // was out, such as a new message. Core has both, so read it again.
+      if (optimisticRoom) {
+        notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+      }
+    }
+
     startTransition(async () => {
       try {
         const result = await action(room.id);
         if (!result.ok) {
-          if (applyResult(null)) toast.error(tActions("actionFailed"));
+          rollBack();
           return;
         }
         applyResult(result.value);
@@ -432,7 +442,7 @@ export function ChatRoomSidebarRow({
           notifyOrganizationChatRoomsChanged({ collections: ["active"] });
         }
       } catch {
-        if (applyResult(null)) toast.error(tActions("actionFailed"));
+        rollBack();
       }
     });
   }

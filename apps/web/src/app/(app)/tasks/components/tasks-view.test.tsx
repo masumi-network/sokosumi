@@ -769,14 +769,17 @@ it("turns on Show sub-tasks without reloading the page", async () => {
   }
 });
 
-it("keeps a task that left the server page when this tab did not archive it", () => {
+it("leaves a task that left the server page to Load more when nothing was loaded past it", () => {
   const shifted: TaskWithCoworker = { ...CANCELED_TASK, id: "task-shifted" };
   const { rerender } = render(boardView([CANCELED_TASK, shifted]));
   expect(boardCard(shifted.id)).toBeInTheDocument();
 
   rerender(boardView([CANCELED_TASK], undefined, "cursor-1", 1));
 
-  expect(boardCard(shifted.id)).toBeInTheDocument();
+  expect(
+    screen.queryByTestId(`board-card-${shifted.id}`),
+  ).not.toBeInTheDocument();
+  expect(boardCard(CANCELED_TASK.id)).toBeInTheDocument();
 });
 
 it("drops a task this tab archived, including when the refresh still returns it", () => {

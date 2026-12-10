@@ -65,6 +65,7 @@ function setup(initial: {
     itemsRef: { current: [] as TaskWithCoworker[] },
     listCursorRef: { current: "stale" as string | null },
     isLoadingListMoreRef: { current: true },
+    loadingColumnIdsRef: { current: new Set<KanbanColumnId>() },
   };
   const archivedTaskIds = initial.archivedTaskIds ?? new Set<string>();
   const build = ({
@@ -252,6 +253,42 @@ describe("useTasksBoardServerSync", () => {
     expect(refs.isLoadingListMoreRef.current).toBe(false);
     expect(lastMerge(boardOf([...server, task("loaded-task")])).items).toEqual(
       fresh,
+    );
+  });
+
+  it("drops a first-page task the refresh no longer returns from a column with more pages", () => {
+    const first = [task("ready-1"), task("started-by-agent")];
+    const fresh = [task("ready-1")];
+    const loaded = {
+      ...task("loaded-page-2"),
+      columnId: "done",
+    } as TaskWithCoworker;
+    const { rerender, lastMerge } = setup({
+      tasks: first,
+      defaultViewMode: "board",
+      columnNextCursors: {
+        ...NO_MORE_PAGES,
+        todo: "fresh-first-page",
+        done: "fresh-done-page",
+      },
+      columnHiddenCounts: { ...NO_HIDDEN, todo: 3, done: 3 },
+    });
+    const previous: TasksBoardDataState = {
+      ...boardOf(first),
+      items: [...first, loaded],
+      columnCursorById: { ...NO_MORE_PAGES, done: "after-loaded-page" },
+      loadedBoardColumnByTaskId: new Map([[loaded.id, "done"]]),
+    };
+
+    rerender({ tasks: fresh, defaultViewMode: "board" });
+    const merged = lastMerge(previous);
+
+    expect(merged.items.map((item) => item.id)).toEqual([
+      "ready-1",
+      "loaded-page-2",
+    ]);
+    expect(merged.loadedBoardColumnByTaskId).toEqual(
+      new Map([[loaded.id, "done"]]),
     );
   });
 });
