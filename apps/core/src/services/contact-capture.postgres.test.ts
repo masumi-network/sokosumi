@@ -2533,8 +2533,17 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
 
   it("keeps the owner's new Slack messages, big channels included, on a version that reads Slack", async () => {
     const slackWorkspaceId = randomUUID();
+    const slackOrganizationId = randomUUID();
+    await prisma.organization.create({
+      data: {
+        id: slackOrganizationId,
+        name: "Capture Slack inbox",
+        slug: `capture-slack-inbox-${slackOrganizationId}`,
+        members: { create: { userId: alice, role: "member" } },
+      },
+    });
     await prisma.workspace.create({
-      data: { id: slackWorkspaceId, userId: alice },
+      data: { id: slackWorkspaceId, organizationId: slackOrganizationId },
     });
     try {
       const bot = await addBot(slackWorkspaceId, ["slack"], "v43");
@@ -2600,10 +2609,14 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
           text: "<@U0OWNER> review?",
         },
       ]);
-      // The owner did not write in #general, so its size is never asked.
-      expect(calls).not.toContain(
-        "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST:C0GENERAL",
-      );
+      // The owner did not write in #general, so the forward walk never asks
+      // its size; only the backfill, which keeps no messages, does.
+      expect(
+        calls.filter(
+          (call) =>
+            call === "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST:C0GENERAL",
+        ),
+      ).toHaveLength(1);
     } finally {
       await prisma.sokoBot.deleteMany({
         where: { workspaceId: slackWorkspaceId },
@@ -2612,6 +2625,9 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
         where: { workspaceId: slackWorkspaceId },
       });
       await prisma.workspace.deleteMany({ where: { id: slackWorkspaceId } });
+      await prisma.organization.deleteMany({
+        where: { id: slackOrganizationId },
+      });
     }
   });
 
