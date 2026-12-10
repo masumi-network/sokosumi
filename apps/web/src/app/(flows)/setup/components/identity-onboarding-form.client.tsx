@@ -113,7 +113,6 @@ export function IdentityOnboardingForm({
   async function leaveGateAfterWorkspace(organizationId: string | null) {
     leavingGateRef.current = true;
     setSubmitting(true);
-    setFailedOrganizationId(null);
     try {
       await activateOrganizationWorkspace(organizationId);
     } catch (error) {
@@ -222,8 +221,24 @@ export function IdentityOnboardingForm({
   // The organization exists once its activation fails: offer the retry.
   const showIdentityFields = !workspaceReady && failedOrganizationId === null;
 
+  // One live region for the whole recovery, so a retry's progress and its
+  // failure are both announced; it is empty until an activation fails.
+  const recoveryStatus =
+    failedOrganizationId === null
+      ? ""
+      : submitting
+        ? t("organizationActivating")
+        : t("organizationActivateError");
+
   return (
     <>
+      <p
+        role="status"
+        className="text-muted-foreground text-center text-sm empty:hidden"
+        data-testid="workspace-gate-recovery-status"
+      >
+        {recoveryStatus}
+      </p>
       {showIdentityFields ? (
         <Form {...form}>
           <form
@@ -331,17 +346,18 @@ export function IdentityOnboardingForm({
         </Form>
       ) : (
         <GateLeaving
-          error={
+          retry={
             failedOrganizationId === null
               ? null
-              : t("organizationActivateError")
+              : {
+                  label: tGate("retry"),
+                  loading: submitting,
+                  // Stays mounted through the retry, so focus stays on it.
+                  onClick: () => {
+                    void leaveGateAfterWorkspace(failedOrganizationId);
+                  },
+                }
           }
-          retryLabel={tGate("retry")}
-          onRetry={() => {
-            if (failedOrganizationId !== null) {
-              void leaveGateAfterWorkspace(failedOrganizationId);
-            }
-          }}
         />
       )}
       <CreateOrganizationWizard
@@ -357,30 +373,26 @@ export function IdentityOnboardingForm({
 
 /** Setup on its way out, or the retry after an activation that failed. */
 function GateLeaving({
-  error,
-  retryLabel,
-  onRetry,
+  retry,
 }: {
-  error: string | null;
-  retryLabel: string;
-  onRetry: () => void;
+  retry: { label: string; loading: boolean; onClick: () => void } | null;
 }) {
   return (
     <div
-      className="flex flex-col items-center gap-4 py-6 text-center"
+      className="flex justify-center py-6"
       data-testid="workspace-gate-leaving"
     >
-      {error === null ? (
+      {retry === null ? (
         <Loader2 className="size-4 animate-spin motion-reduce:animate-pulse" />
       ) : (
-        <>
-          <p role="alert" className="text-muted-foreground text-sm">
-            {error}
-          </p>
-          <Button type="button" variant="primary" onClick={onRetry}>
-            {retryLabel}
-          </Button>
-        </>
+        <Button
+          type="button"
+          variant="primary"
+          loading={retry.loading}
+          onClick={retry.onClick}
+        >
+          {retry.label}
+        </Button>
       )}
     </div>
   );

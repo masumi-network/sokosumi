@@ -112,6 +112,7 @@ const messages = {
       nameUpdateError: "Name update failed",
       personalCreateError: "Create failed",
       organizationActivateError: "Could not switch into that organization",
+      organizationActivating: "Opening your organization",
     },
     retry: "Try again",
   },
@@ -685,7 +686,7 @@ describe("IdentityOnboardingForm", () => {
     await user.click(screen.getByTestId("workspace-gate-identity-submit"));
     await user.click(await screen.findByTestId("wizard-complete"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("status")).toHaveTextContent(
       "Could not switch into that organization",
     );
     expect(activateOrganizationWorkspaceMock).toHaveBeenCalledTimes(2);

@@ -18363,6 +18363,7 @@
       "organizationDescription": "Trabaja con tu equipo.",
       "continue": "Continuar",
       "nameUpdateError": "No pudimos actualizar tu nombre.",
+      "organizationActivating": "Abriendo tu organización…",
       "organizationActivateError": "No pudimos abrir tu organización. Inténtalo de nuevo.",
       "personalCreateError": "No pudimos crear tu espacio de trabajo personal.",
       "personalActivateError": "Espacio personal creado, pero no pudimos cambiarte a él. Usa el selector de espacios."

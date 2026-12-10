@@ -18363,6 +18363,7 @@
       "organizationDescription": "Arbeite mit deinem Team.",
       "continue": "Weiter",
       "nameUpdateError": "Wir konnten deinen Namen nicht aktualisieren.",
+      "organizationActivating": "Deine Organisation wird geöffnet …",
       "organizationActivateError": "Wir konnten deine Organisation nicht öffnen. Versuche es erneut.",
       "personalCreateError": "Dein persönlicher Workspace konnte nicht erstellt werden.",
       "personalActivateError": "Persönlicher Arbeitsbereich erstellt, aber der Wechsel ist fehlgeschlagen. Nutze den Arbeitsbereich-Wechsler."

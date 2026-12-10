@@ -281,9 +281,11 @@ describe("IdentityOnboardingForm navigation", () => {
     });
     const user = await reachReady();
     await user.click(screen.getByRole("button", { name: /Nav.finish$/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "organizationActivateError",
+    const status = screen.getByTestId("workspace-gate-recovery-status");
+    await waitFor(() =>
+      expect(status).toHaveTextContent("organizationActivateError"),
     );
+    expect(status).toHaveAttribute("role", "status");
     expect(mocks.setActive).toHaveBeenCalledTimes(2);
     expect(mocks.preferred).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
@@ -417,5 +419,46 @@ describe("IdentityOnboardingForm navigation", () => {
     expect(mocks.setActive).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("keeps keyboard focus on Try again through a retry that fails", async () => {
+    expectConsole(
+      "error",
+      "Identity onboarding organization activation retry failed",
+      2,
+    );
+    expectConsole(
+      "error",
+      "Identity onboarding organization activation failed",
+      2,
+    );
+    mocks.setActive.mockResolvedValue({
+      data: null,
+      error: { message: "offline" },
+    });
+    const user = await reachReady();
+    await user.click(screen.getByRole("button", { name: /Nav.finish$/i }));
+    const retry = await screen.findByRole("button", { name: "retry" });
+    retry.focus();
+
+    const pending = deferred<{ data: null; error: { message: string } }>();
+    mocks.setActive.mockReturnValueOnce(pending.promise);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(retry).toHaveAttribute("aria-busy", "true"));
+    expect(retry).toHaveFocus();
+    const status = screen.getByTestId("workspace-gate-recovery-status");
+    expect(status).toHaveTextContent("organizationActivating");
+
+    await act(async () =>
+      pending.resolve({ data: null, error: { message: "offline" } }),
+    );
+    await waitFor(() =>
+      expect(status).toHaveTextContent("organizationActivateError"),
+    );
+    expect(screen.getByRole("button", { name: "retry" })).toBe(retry);
+    expect(retry).toHaveFocus();
+    expect(retry).not.toHaveAttribute("aria-busy");
+    expect(screen.getByTestId("workspace-gate-recovery-status")).toBe(status);
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 });
