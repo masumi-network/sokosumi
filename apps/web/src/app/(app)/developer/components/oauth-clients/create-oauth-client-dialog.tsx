@@ -46,7 +46,6 @@ import {
 export function CreateOAuthClientDialog({
   open,
   onOpenChange,
-  onSuccess,
   createClient,
 }: CreateOAuthClientDialogProps) {
   const t = useTranslations("App.Account.OAuthClients");
@@ -82,7 +81,6 @@ export function CreateOAuthClientDialog({
 
     if (result.ok) {
       setCreatedCredentials(result.value);
-      onSuccess?.(result);
       form.reset();
     }
   };

@@ -167,6 +167,8 @@ const FREE_READ_ONLY_CAPABILITIES: ReadonlySet<string> = new Set(
     "find_coworkers",
     "get_agent_input_schema",
     "list_social_comments",
+    // Sends the seller one unpaid request; nothing is paid or written.
+    "quote_x402_resource",
     "read_seo",
     "read_skill",
     "read_writing_skill",

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { OtherWorkspaceRoomsLive } from "@/components/chat/use-other-workspace-rooms";
+import { PreprodStatusGate } from "@/components/network/preprod-outage-banner.client";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import QueryProvider from "@/contexts/query-provider";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
@@ -32,7 +33,14 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function AppLayout({ children }: AppLayoutProps) {
-  const { network } = await getRequestNetwork();
+  const { network, status } = await getRequestNetwork();
+  if (status === "stale" || status === "unavailable") {
+    return (
+      <ClientMessageBoundary paths={APP_SHELL_MESSAGE_PATHS}>
+        <PreprodStatusGate status={status} />
+      </ClientMessageBoundary>
+    );
+  }
   const isPreprod = network === PREPROD;
 
   return (

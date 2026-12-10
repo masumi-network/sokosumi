@@ -234,16 +234,6 @@ function searchWords(to: string): string {
     .trim();
 }
 
-/** "Juno", "@mira", "Hannah's assistant", "hannah@…", "#Launch team". */
-export async function resolveRecipient(
-  runtime: RuntimeOperations,
-  authorized: AuthorizedSokoBotRuntime,
-  to: string,
-): Promise<SokoBotRecipient> {
-  const matches = await matchDirectoryRecipients(runtime, authorized, to);
-  return unwrapMatchedRecipient(runtime, authorized, to, matches);
-}
-
 async function matchDirectoryRecipients(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,

@@ -6981,6 +6981,26 @@ export const SokoBotSchema = {
         proactiveDailyLimit: {
             type: 'integer'
         },
+        meetingPrep: {
+            type: 'object',
+            properties: {
+                inBrief: {
+                    type: 'boolean'
+                },
+                guestResearch: {
+                    type: 'boolean'
+                },
+                researchCredits: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'inBrief',
+                'guestResearch',
+                'researchCredits'
+            ],
+            description: 'Meeting prep in the morning brief, and the guest research budget per brief in credits.'
+        },
         createdAt: {
             type: 'string',
             format: 'date-time',
@@ -79095,6 +79115,26 @@ export const SokoBotStateSchema = {
                 proactiveDailyLimit: {
                     type: 'integer'
                 },
+                meetingPrep: {
+                    type: 'object',
+                    properties: {
+                        inBrief: {
+                            type: 'boolean'
+                        },
+                        guestResearch: {
+                            type: 'boolean'
+                        },
+                        researchCredits: {
+                            type: 'integer'
+                        }
+                    },
+                    required: [
+                        'inBrief',
+                        'guestResearch',
+                        'researchCredits'
+                    ],
+                    description: 'Meeting prep in the morning brief, and the guest research budget per brief in credits.'
+                },
                 createdAt: {
                     type: 'string',
                     format: 'date-time',
@@ -80000,6 +80040,34 @@ export const UpdateSokoBotProactiveRequestSchema = {
         },
         mailAutoRead: {
             type: 'boolean'
+        },
+        meetingPrepInBrief: {
+            type: 'boolean'
+        },
+        meetingGuestResearch: {
+            type: 'boolean'
+        },
+        meetingResearchCredits: {
+            anyOf: [
+                {
+                    type: 'number',
+                    enum: [
+                        20
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        50
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        100
+                    ]
+                }
+            ]
         }
     },
     additionalProperties: false

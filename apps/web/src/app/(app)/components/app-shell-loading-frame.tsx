@@ -10,7 +10,7 @@ import { AppMobileChrome } from "./app-mobile-chrome.client";
 import {
   APP_CONTENT_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
-  APP_PREPROD_STRIP_HEIGHT_CLASS,
+  APP_PREPROD_STRIP_STYLE,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
@@ -56,9 +56,9 @@ export function AppShellLoadingFrame({
         className={cn(
           "flex min-w-0 flex-1 overflow-clip",
           APP_CONTENT_MD_PT_CLASS,
-          isPreprod && APP_PREPROD_STRIP_HEIGHT_CLASS,
         )}
         data-app-content
+        style={isPreprod ? APP_PREPROD_STRIP_STYLE : undefined}
       >
         <div
           className="flex min-w-0 flex-1 flex-col overflow-clip"

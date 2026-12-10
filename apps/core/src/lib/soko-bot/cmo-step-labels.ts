@@ -59,6 +59,7 @@ const CMO_STEP_LABELS: Record<string, string> = {
   find_agents: "Looking for a helper",
   get_agent_input_schema: "Looking for a helper",
   list_x402_resources: "Looking for a helper",
+  quote_x402_resource: "Checking a price",
   call_x402_resource: "Buying data",
   create_task: "Handing work to a helper",
   assign_task: "Handing work to a helper",

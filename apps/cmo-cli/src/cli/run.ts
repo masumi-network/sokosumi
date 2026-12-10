@@ -186,13 +186,15 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
     }
   };
 
+  const onStatus = (msg: string) => {
+    if (!parsed.json) io.stderr(`[cmo] ${msg}`);
+  };
+
   try {
     // 1. One-shot prompt mode (`cmo -p "..."`)
     if (parsed.prompt) {
       const result = await harness.executeInput(parsed.prompt, {
-        onStatus: (msg) => {
-          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-        },
+        onStatus,
       });
       emitResult(result);
       return 0;
@@ -303,9 +305,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         rest.length > 0 ? `/register ${rest.join(" ")}` : "/register";
       const result = await harness.executeInput(cmdLine, {
         openUrl: options.openUrl,
-        onStatus: (msg) => {
-          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-        },
+        onStatus,
       });
       emitResult(result);
       return 0;
@@ -316,9 +316,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         ? await harness.loginWithToken(parsed.token)
         : await harness.loginWithBrowser({
             openUrl: options.openUrl,
-            onStatus: (msg) => {
-              if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-            },
+            onStatus,
           });
       emitResult({
         text: formatCusoList(cusos, harness.activeProjectId),
@@ -383,7 +381,6 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       projects: "/cusos",
       use: "/use",
       tools: "/tools",
-      register: "/register",
       context: "/context",
     };
 
@@ -396,9 +393,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         openUrl: parsed.noOpen
           ? undefined
           : (options.openUrl ?? openExternalUrl),
-        onStatus: (msg) => {
-          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-        },
+        onStatus,
       });
       emitResult(result);
       return 0;
@@ -406,9 +401,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
 
     // Fallback: treat positional arguments as a direct natural-language prompt to Cuso
     const result = await harness.executeInput(parsed.positionals.join(" "), {
-      onStatus: (msg) => {
-        if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-      },
+      onStatus,
     });
     emitResult(result);
     return 0;

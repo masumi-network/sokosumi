@@ -295,7 +295,7 @@ export interface RouteRawDecision {
 
 export interface ClassificationResult {
   classification: TurnClassification &
-    Pick<PresetRoute, "systemKey" | "meetingPrepSlot">;
+    Pick<PresetRoute, "systemKey" | "meetingPrepSlot" | "x402Research">;
   model: string | null;
   version: string;
   latencyMs: number;
@@ -309,6 +309,11 @@ export interface PresetRoute {
   systemKey?: string;
   /** Original slot for a meeting brief rebuilt from its calendar evidence. */
   meetingPrepSlot?: string;
+  /**
+   * A stand-up that may pay one x402 research call: credits it may spend at
+   * most, and the occurrence start its spend is counted from.
+   */
+  x402Research?: { since: string; credits: number };
   route: SokoBotRoute;
   writeScope?: NonNullable<TurnClassification["writeScope"]>;
   reason: string;
@@ -336,6 +341,7 @@ export function presetClassificationResult(
       ...(preset.meetingPrepSlot
         ? { meetingPrepSlot: preset.meetingPrepSlot }
         : {}),
+      ...(preset.x402Research ? { x402Research: preset.x402Research } : {}),
       ...(preset.writeScope ? { writeScope: preset.writeScope } : {}),
     },
     model: null,
