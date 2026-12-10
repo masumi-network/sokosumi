@@ -2793,7 +2793,6 @@
         "credits": "{credits, plural, one {# credit} other {# credits}} per run",
         "free": "Free to run",
         "usually": "usually {duration}",
-        "profile": "Profile",
         "opensInNewTab": "(opens in a new tab)",
         "expand": "Show agent details",
         "collapse": "Hide agent details",

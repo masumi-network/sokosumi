@@ -2793,7 +2793,6 @@
         "credits": "{credits, plural, one {# Credit} other {# Credits}} pro Lauf",
         "free": "Kostenlos",
         "usually": "meist {duration}",
-        "profile": "Profil",
         "opensInNewTab": "(öffnet in einem neuen Tab)",
         "expand": "Agent-Details zeigen",
         "collapse": "Agent-Details ausblenden",

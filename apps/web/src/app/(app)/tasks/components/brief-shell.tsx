@@ -50,33 +50,36 @@ export function BriefShell({
       aria-label={label}
       className="bg-card-background mb-4 flex flex-col gap-3 rounded-lg p-4"
     >
-      <div className="flex items-center gap-3">
+      <div className="relative flex items-center gap-3">
         {avatar}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{name}</p>
+          <Link
+            href={profileHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group/profile relative z-10 inline-flex max-w-full items-center gap-0.5 rounded-sm text-sm font-semibold hover:underline hover:underline-offset-2"
+          >
+            <span className="truncate">{name}</span>
+            <ArrowUpRight
+              className="text-muted-foreground group-hover/profile:text-foreground size-3.5 shrink-0"
+              aria-hidden
+            />
+            <span className="sr-only">{t("opensInNewTab")}</span>
+          </Link>
           {facts.length > 0 ? (
             <p className="text-muted-foreground truncate text-xs">
               {facts.join(" · ")}
             </p>
           ) : null}
         </div>
-        <Link
-          href={profileHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-0.5 rounded-sm text-xs"
-        >
-          {t("profile")}
-          <ArrowUpRight className="size-3.5" aria-hidden />
-          <span className="sr-only">{t("opensInNewTab")}</span>
-        </Link>
+        {/* The whole row toggles; the name stays a link above it. */}
         <button
           type="button"
           aria-expanded={!isCollapsed}
           aria-controls={contentId}
           aria-label={isCollapsed ? t("expand") : t("collapse")}
           onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-          className="text-muted-foreground hover:text-foreground -mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md"
+          className="text-muted-foreground hover:text-foreground -mr-1 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md after:absolute after:inset-0 after:content-['']"
         >
           <ChevronDown
             className={cn(

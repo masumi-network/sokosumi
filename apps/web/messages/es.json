@@ -2793,7 +2793,6 @@
         "credits": "{credits, plural, one {# crédito} other {# créditos}} por ejecución",
         "free": "Gratis",
         "usually": "suele tardar {duration}",
-        "profile": "Perfil",
         "opensInNewTab": "(se abre en una pestaña nueva)",
         "expand": "Mostrar detalles del agente",
         "collapse": "Ocultar detalles del agente",
