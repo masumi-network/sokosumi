@@ -72,6 +72,7 @@ const names = {
 };
 const sharedSql = `
 CREATE EXTENSION pg_trgm WITH SCHEMA public;
+CREATE EXTENSION unaccent WITH SCHEMA public;
 CREATE TABLE shared_fixture(id integer PRIMARY KEY);
 CREATE TABLE sync_metadata(key text PRIMARY KEY, "cursorId" text);
 CREATE TABLE vendor(id uuid PRIMARY KEY,"createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" timestamp(3) NOT NULL,name text NOT NULL,slug text NOT NULL UNIQUE,"logoLight" text,"logoDark" text,listed boolean NOT NULL DEFAULT true);
@@ -80,6 +81,8 @@ CREATE TRIGGER fixture_trigger BEFORE INSERT ON shared_fixture FOR EACH ROW EXEC
 `;
 const networkSql = `CREATE TABLE network_fixture(id integer PRIMARY KEY, shared_id integer REFERENCES shared.shared_fixture(id), value text DEFAULT 'preserved');`;
 const ledgerSql = `CREATE TABLE public._prisma_migrations(id varchar(36) PRIMARY KEY,checksum varchar(64) NOT NULL,finished_at timestamptz,migration_name varchar(255) NOT NULL,logs text,rolled_back_at timestamptz,started_at timestamptz NOT NULL DEFAULT now(),applied_steps_count integer NOT NULL DEFAULT 0);`;
+const recreatedDictionary =
+  "ALTER EXTENSION unaccent DROP TEXT SEARCH DICTIONARY public.unaccent; DROP TEXT SEARCH DICTIONARY public.unaccent; CREATE TEXT SEARCH DICTIONARY public.unaccent (TEMPLATE = pg_catalog.simple); ALTER EXTENSION unaccent ADD TEXT SEARCH DICTIONARY public.unaccent";
 const ledgerName = (role: Role) => qualified(role, "_prisma_migrations");
 
 async function freePort() {
@@ -526,21 +529,54 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     );
 
     it.each([
-      ["catalog", "ALTER TABLE mainnet.network_fixture DROP COLUMN shared_id"],
       [
+        "catalog",
+        "catalog",
+        "ALTER TABLE mainnet.network_fixture DROP COLUMN shared_id",
+      ],
+      [
+        "symmetry",
         "symmetry",
         "ALTER TABLE preprod.network_fixture ALTER COLUMN value SET DEFAULT 'drift'",
       ],
       [
         "outcome",
+        "outcome",
         "CREATE OR REPLACE FUNCTION shared.fixture_trigger() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.id:=2; RETURN NEW; END $$",
       ],
-      ["dump", "ALTER TABLE shared.shared_fixture REPLICA IDENTITY FULL"],
+      [
+        "dump",
+        "pg_dump",
+        "ALTER TABLE shared.shared_fixture REPLICA IDENTITY FULL",
+      ],
+      // Planted after the move: only the registration rules read these.
+      [
+        "outside child of a Mainnet table",
+        "boundary",
+        "CREATE SCHEMA outside_fixture; CREATE TABLE outside_fixture.child () INHERITS (mainnet.network_fixture)",
+      ],
+      [
+        "enabled event trigger",
+        "hooks",
+        "CREATE SCHEMA outside_fixture; CREATE FUNCTION outside_fixture.on_ddl() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END'; CREATE EVENT TRIGGER fixture_event ON ddl_command_start EXECUTE FUNCTION outside_fixture.on_ddl()",
+      ],
+      [
+        "replaced member of a required extension",
+        "boundary",
+        "CREATE OR REPLACE FUNCTION public.word_similarity(text, text) RETURNS real LANGUAGE sql AS 'SELECT 1::real'",
+      ],
+      ["recreated required dictionary", "boundary", recreatedDictionary],
+      [
+        "database setting",
+        "boundary",
+        "DO $$ BEGIN EXECUTE pg_catalog.format('ALTER DATABASE %I SET work_mem = %L', pg_catalog.current_database(), '8MB'); END $$",
+      ],
     ])(
       "refuses %s drift without recording a step",
-      async (_name, statement) => {
+      async (_name, source, statement) => {
         await sql(statement);
         await unchangedRun(2);
+        expect(lines.join("\n")).toContain(`drift source=${source} `);
         expect(
           (
             await sql(
@@ -761,6 +797,44 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         expect(await preserved(true)).toEqual(tables);
         expect(lines.join("\n")).toContain("L-MISMATCH");
         expect(lines.join("\n")).toContain("step=preprod status=not-run");
+      },
+      deadline,
+    );
+
+    it(
+      "refuses drift planted after a partial registration without a further step",
+      async () => {
+        await boundLedger("shared", "current");
+        await boundLedger("mainnet", "mismatch");
+        expect(
+          await run({
+            resolveChild: async () => {
+              throw Error("No child required.");
+            },
+          }),
+        ).toBe(1);
+        const partial = record.boundPlacement(await placement());
+        expect(partial.record.checkpoint).toBeNull();
+        expect(partial.record.receipts).toEqual({
+          shared: "resolved on move",
+          mainnet: "pending",
+          preprod: "pending",
+        });
+        await sql(recreatedDictionary);
+        lines.length = 0;
+        let childCalled = false;
+        await unchangedRun(2, {
+          resolveChild: async () => {
+            childCalled = true;
+            throw Error("No child expected.");
+          },
+        });
+        expect(childCalled).toBe(false);
+        expect(lines.join("\n")).toContain("drift source=boundary ");
+        expect(lines.join("\n")).toContain("step=mainnet status=not-run");
+        const resumed = record.boundPlacement(await placement());
+        expect(resumed.record.checkpoint).toBeNull();
+        expect(resumed.record.receipts).toEqual(partial.record.receipts);
       },
       deadline,
     );

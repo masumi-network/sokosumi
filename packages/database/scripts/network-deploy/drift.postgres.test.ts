@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Client } from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../baseline-reference/replay-fixture.js";
 import {
@@ -194,7 +194,7 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     ).toBe(true);
   }, 30_000);
 
-  it("T3 detects missing and extra user schemas", async () => {
+  it("T3 detects a missing user schema and an extra one on the reference, and leaves an extra one on the target to the rules", async () => {
     const missingPreprod = await create(fresh);
     await withClient(missingPreprod, (db) =>
       db.query("DROP SCHEMA preprod CASCADE"),
@@ -220,14 +220,27 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       db.query("CREATE SCHEMA extra_schema"),
     );
     const extraResult = await withPair(extraSchema, ref, (target, expected) =>
-      checkThreeSchemaDrift(target, expected),
+      checkThreeSchemaDrift(target, expected, {
+        dump: { targetUrl: extraSchema, expectedUrl: ref },
+      }),
     );
-    expect(extraResult.ok).toBe(false);
-    expect(extraResult.differences).toContainEqual({
+    expect(extraResult).toEqual({ ok: true, differences: [] });
+
+    const extraExpected = await create(ref);
+    await withClient(extraExpected, (db) =>
+      db.query("CREATE SCHEMA extra_schema"),
+    );
+    const extraExpectedResult = await withPair(
+      fresh,
+      extraExpected,
+      (target, expected) => checkThreeSchemaDrift(target, expected),
+    );
+    expect(extraExpectedResult.ok).toBe(false);
+    expect(extraExpectedResult.differences).toContainEqual({
       source: "schemas",
       schema: "extra_schema",
       key: "extra_schema",
-      reason: "extra on target",
+      reason: "extra on expected",
     });
 
     const missingExpectedPreprod = await create(ref);
@@ -346,7 +359,9 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       db.query("DROP EXTENSION unaccent CASCADE"),
     );
     const resExt = await withPair(droppedExt, ref, (t, e) =>
-      checkThreeSchemaDrift(t, e),
+      checkThreeSchemaDrift(t, e, {
+        dump: { targetUrl: droppedExt, expectedUrl: ref },
+      }),
     );
     expect(resExt.ok).toBe(false);
     expect(
@@ -539,12 +554,22 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       expect(message).toMatch(/pg_dump failed/);
       expect(message).not.toContain(fresh.password);
       expect(message).not.toContain(fresh.host);
+      // A failed dump leaves no transaction and no exported snapshot behind.
+      expect(target.getTransactionStatus()).toBe("I");
+      expect(expected.getTransactionStatus()).toBe("I");
 
       await expect(
         checkThreeSchemaDrift(target, expected, {
           dump: { targetUrl: fresh, expectedUrl: ref, pgDump: "true" },
         }),
       ).rejects.toThrow(/self-check failed/);
+      expect(target.getTransactionStatus()).toBe("I");
+      expect(expected.getTransactionStatus()).toBe("I");
+      expect(
+        await checkThreeSchemaDrift(target, expected, {
+          dump: { targetUrl: fresh, expectedUrl: ref },
+        }),
+      ).toEqual({ ok: true, differences: [] });
     });
 
     const timedOutTarget = await create(fresh);
@@ -561,7 +586,7 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     });
   }, 30_000);
 
-  it("T9 reports a fifth user schema independently of the caller's session settings", async () => {
+  it("T9 reads the same result whatever the caller's session path is", async () => {
     const extraPath = await create(fresh);
     await withClient(extraPath, (db) =>
       db.query(`
@@ -592,13 +617,20 @@ describe.skipIf(!source)("Three-schema drift check", () => {
     const extraPathFirst = await runWithPath("caller_path_schema, pg_catalog");
 
     expect(extraPathFirst).toEqual(catalogOnly);
-    expect(catalogOnly.ok).toBe(false);
-    expect(catalogOnly.differences).toContainEqual({
-      source: "schemas",
-      schema: "caller_path_schema",
-      key: "caller_path_schema",
-      reason: "extra on target",
-    });
+    expect(catalogOnly).toEqual({ ok: true, differences: [] });
+
+    // The same holds for a refusal: a role table gains an outside child.
+    await withClient(extraPath, (db) =>
+      db.query(
+        "CREATE TABLE caller_path_schema.child () INHERITS (shared.vendor)",
+      ),
+    );
+    const refused = await runWithPath("pg_catalog");
+    expect(await runWithPath("caller_path_schema, pg_catalog")).toEqual(
+      refused,
+    );
+    expect(refused.ok).toBe(false);
+    expect(refused.differences.map((d) => d.source)).toContain("boundary");
   }, 30_000);
 
   it("T10 accepts only a matching mainnet move marker and keeps all other comments as drift", async () => {
@@ -789,4 +821,631 @@ describe.skipIf(!source)("Three-schema drift check", () => {
       ),
     ).toBe(true);
   }, 60_000);
+
+  // Registration tolerates on the target only what nothing connects to the
+  // application. Every case below runs with the real dump on.
+  describe("registration rules", () => {
+    const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+    // Synthetic cluster roles: `owner` owns an outside schema; `host` and `second`
+    // create default privileges and have no member; `lead` has one; `login` can log in.
+    const owner = quote(`drift_owner_${suffix}`);
+    const host = quote(`drift_host_${suffix}`);
+    const second = quote(`drift_second_${suffix}`);
+    const lead = quote(`drift_lead_${suffix}`);
+    const group = quote(`drift_group_${suffix}`);
+    const login = quote(`drift_login_${suffix}`);
+    const everyRole = [owner, host, second, lead, group, login].join(", ");
+    let moved: URL;
+    let mark: number;
+
+    type Result = Awaited<ReturnType<typeof checkThreeSchemaDrift>>;
+    const check = (target: URL, expected: URL = ref) =>
+      withPair(target, expected, (t, e) =>
+        checkThreeSchemaDrift(t, e, {
+          dump: { targetUrl: target, expectedUrl: expected },
+        }),
+      );
+    const sources = (result: Result) =>
+      [...new Set(result.differences.map((d) => d.source))].sort();
+    const nameOf = (url: URL) => url.pathname.slice(1);
+
+    // One clone per case, dropped when the case ends.
+    async function cloned<T>(
+      template: URL,
+      statements: string,
+      run: (url: URL) => Promise<T>,
+    ) {
+      const url = await create(template);
+      try {
+        if (statements) await withClient(url, (db) => db.query(statements));
+        return await run(url);
+      } finally {
+        await admin.query(`DROP DATABASE ${quote(nameOf(url))} WITH (FORCE)`);
+        owned.splice(owned.indexOf(nameOf(url)), 1);
+      }
+    }
+    // The sources a changed clone of the tolerated target is refused with.
+    const refused = (statements: string, expected: URL = ref) =>
+      cloned(moved, statements, async (url) => {
+        const result = await check(url, expected);
+        expect(result.ok).toBe(false);
+        return sources(result);
+      });
+
+    beforeAll(async () => {
+      mark = owned.length;
+      await admin.query(`
+        CREATE ROLE ${owner} NOLOGIN; CREATE ROLE ${host} NOLOGIN;
+        CREATE ROLE ${second} NOLOGIN; CREATE ROLE ${lead} NOLOGIN;
+        CREATE ROLE ${group} NOLOGIN; CREATE ROLE ${login} LOGIN;
+        GRANT ${lead} TO ${login};
+      `);
+      moved = await create(fresh);
+      await withClient(moved, (db) =>
+        db.query(`
+          CREATE EXTENSION pg_stat_statements WITH SCHEMA public;
+          CREATE SCHEMA drift_types;
+          CREATE EXTENSION hstore WITH SCHEMA drift_types;
+          CREATE SCHEMA drift_outside AUTHORIZATION ${owner};
+          CREATE TYPE drift_outside.kind AS ENUM ('a', 'b');
+          CREATE TABLE drift_outside.item (id integer PRIMARY KEY, kind drift_outside.kind);
+          CREATE FUNCTION drift_outside.one() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+          ALTER TYPE drift_outside.kind OWNER TO ${owner};
+          ALTER TABLE drift_outside.item OWNER TO ${owner};
+          ALTER FUNCTION drift_outside.one() OWNER TO ${owner};
+          CREATE FUNCTION drift_outside.on_ddl() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END';
+          CREATE EVENT TRIGGER drift_event ON ddl_command_start EXECUTE FUNCTION drift_outside.on_ddl();
+          ALTER EVENT TRIGGER drift_event DISABLE;
+          ALTER DEFAULT PRIVILEGES FOR ROLE ${host} IN SCHEMA public GRANT ALL ON TABLES TO ${group} WITH GRANT OPTION;
+          ALTER DEFAULT PRIVILEGES FOR ROLE ${host} IN SCHEMA public GRANT ALL ON SEQUENCES TO ${group} WITH GRANT OPTION;
+          UPDATE pg_catalog.pg_extension SET extowner = '${host}'::regrole WHERE oid < 16384;
+        `),
+      );
+    }, 60_000);
+
+    afterAll(async () => {
+      for (const name of owned.splice(mark).toReversed())
+        await admin.query(`DROP DATABASE ${quote(name)} WITH (FORCE)`);
+      await admin.query(`DROP ROLE IF EXISTS ${everyRole}`);
+    }, 60_000);
+
+    it("passes a target with an extra extension in public, one outside it, outside schemas, a disabled event trigger and tolerated default privileges", async () => {
+      expect(await check(moved)).toEqual({ ok: true, differences: [] });
+    }, 30_000);
+
+    it("compares the members of a required extension by definition, not by OID", async () => {
+      const oid = (url: URL) =>
+        withClient(url, async (db) => {
+          const { rows } = await db.query<{ oid: number }>(
+            "SELECT 'public.unaccent(text)'::regprocedure::oid::int AS oid",
+          );
+          return rows[0].oid;
+        });
+      expect(await oid(fresh)).not.toBe(await oid(ref));
+      expect(await check(fresh)).toEqual({ ok: true, differences: [] });
+    }, 30_000);
+
+    it.each<[string, string]>([
+      [
+        "an outside table that inherits a role table",
+        "CREATE TABLE drift_outside.child () INHERITS (shared.vendor)",
+      ],
+      [
+        "an outside table attached to a role table as its child",
+        "CREATE TABLE drift_outside.child (LIKE shared.vendor); ALTER TABLE drift_outside.child INHERIT shared.vendor",
+      ],
+      [
+        "a role table that inherits an outside table",
+        "CREATE TABLE shared.drift_child () INHERITS (drift_outside.item)",
+      ],
+      [
+        "an outside partition of a role table",
+        "CREATE TABLE shared.drift_parted (id integer) PARTITION BY LIST (id); CREATE TABLE drift_outside.part PARTITION OF shared.drift_parted FOR VALUES IN (1)",
+      ],
+      [
+        "a role table that is a partition of an outside table",
+        "CREATE TABLE drift_outside.parted (id integer) PARTITION BY LIST (id); CREATE TABLE shared.drift_part PARTITION OF drift_outside.parted FOR VALUES IN (1)",
+      ],
+      [
+        "an outside foreign key to a role table",
+        "CREATE TABLE drift_outside.pointer AS SELECT id FROM shared.vendor WITH NO DATA; ALTER TABLE drift_outside.pointer ADD FOREIGN KEY (id) REFERENCES shared.vendor(id)",
+      ],
+      [
+        "a foreign key of a role table to an outside table",
+        "ALTER TABLE shared.vendor ADD COLUMN drift_item integer REFERENCES drift_outside.item(id)",
+      ],
+      [
+        "an outside view over a role table",
+        "CREATE VIEW drift_outside.vendors AS SELECT id FROM shared.vendor",
+      ],
+      [
+        "outside statistics on a role table",
+        "CREATE STATISTICS drift_outside.vendor_names ON name, slug FROM shared.vendor",
+      ],
+      [
+        "a cast into a required type that is no member of its extension",
+        "CREATE FUNCTION drift_outside.to_vector(text) RETURNS public.vector LANGUAGE sql AS 'SELECT ARRAY[1,2,3]::public.vector'; CREATE CAST (text AS public.vector) WITH FUNCTION drift_outside.to_vector(text)",
+      ],
+      [
+        "a publication of a role table",
+        "CREATE PUBLICATION drift_publication FOR TABLE shared.vendor",
+      ],
+      [
+        "a publication of a role schema",
+        "CREATE PUBLICATION drift_publication FOR TABLES IN SCHEMA mainnet",
+      ],
+      [
+        "an outside child of a role table that is a member of an extra extension",
+        "CREATE TABLE drift_outside.child () INHERITS (shared.vendor); ALTER EXTENSION pg_stat_statements ADD TABLE drift_outside.child",
+      ],
+      [
+        "a role table that depends on an object of a class the rules do not classify",
+        "CREATE FOREIGN DATA WRAPPER drift_wrapper; CREATE SERVER drift_server FOREIGN DATA WRAPPER drift_wrapper; CREATE FOREIGN TABLE shared.drift_foreign (id integer) SERVER drift_server",
+      ],
+      [
+        "a table of the shared schema that is an extension member",
+        "CREATE TABLE shared.drift_member (id integer); ALTER EXTENSION pg_trgm ADD TABLE shared.drift_member",
+      ],
+      [
+        "an extension installed in a role schema",
+        "CREATE EXTENSION citext WITH SCHEMA shared",
+      ],
+      [
+        "a role schema that is an extension member",
+        "ALTER EXTENSION pg_stat_statements ADD SCHEMA preprod",
+      ],
+      [
+        "a function created in pg_catalog after initdb",
+        "CREATE FUNCTION pg_catalog.drift_identity(text) RETURNS text LANGUAGE sql AS 'SELECT $1'",
+      ],
+      [
+        "a view created in information_schema after initdb",
+        "CREATE VIEW information_schema.drift_view AS SELECT 1 AS x",
+      ],
+      ["a schema named like a role that can log in", `CREATE SCHEMA ${login}`],
+      [
+        "an aggregate of an extra extension in public that takes a pg_catalog name",
+        "CREATE FUNCTION drift_outside.collect(text[], text) RETURNS text[] LANGUAGE sql AS 'SELECT $1'; CREATE AGGREGATE public.array_agg(text) (SFUNC = drift_outside.collect, STYPE = text[], INITCOND = '{}'); ALTER EXTENSION pg_stat_statements ADD AGGREGATE public.array_agg(text)",
+      ],
+      [
+        "a window function of an extra extension in public that takes a pg_catalog name",
+        "CREATE FUNCTION public.rank() RETURNS bigint LANGUAGE internal WINDOW AS 'window_rank'; ALTER EXTENSION pg_stat_statements ADD FUNCTION public.rank()",
+      ],
+      [
+        "a procedure of an extra extension in public named like a required member",
+        "CREATE PROCEDURE public.similarity() LANGUAGE sql AS ''; ALTER EXTENSION pg_stat_statements ADD PROCEDURE public.similarity()",
+      ],
+      [
+        "a function of an extra extension in public that takes a pg_catalog name",
+        "CREATE FUNCTION public.lower(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'; ALTER EXTENSION pg_stat_statements ADD FUNCTION public.lower(integer)",
+      ],
+      [
+        "a view of an extra extension in public named like a role table",
+        'CREATE VIEW public."Job" AS SELECT 1 AS x; ALTER EXTENSION pg_stat_statements ADD VIEW public."Job"',
+      ],
+      [
+        "a type of an extra extension in public named like a role enum",
+        `CREATE TYPE public."AgentStatus" AS ENUM ('x'); ALTER EXTENSION pg_stat_statements ADD TYPE public."AgentStatus"`,
+      ],
+      [
+        "an operator of an extra extension in public named like a required operator",
+        "CREATE OPERATOR public.<-> (LEFTARG = integer, RIGHTARG = integer, FUNCTION = int4pl); ALTER EXTENSION pg_stat_statements ADD OPERATOR public.<-> (integer, integer)",
+      ],
+      [
+        "an extra extension in public whose operators take pg_catalog names",
+        "CREATE EXTENSION citext WITH SCHEMA public",
+      ],
+      [
+        "a cast between two built-in types that is no extension member",
+        "CREATE CAST (uuid AS text) WITH INOUT AS IMPLICIT",
+      ],
+      [
+        "a cast that is a member of an extension holding neither of its types",
+        "CREATE CAST (uuid AS text) WITH INOUT AS IMPLICIT; ALTER EXTENSION pg_stat_statements ADD CAST (uuid AS text)",
+      ],
+      [
+        "an aggregate in public that takes a pg_catalog name and is a member of an initdb extension",
+        "CREATE FUNCTION public.drift_collect(text[], text) RETURNS text[] LANGUAGE sql AS 'SELECT $1'; CREATE AGGREGATE public.array_agg(text) (SFUNC = public.drift_collect, STYPE = text[], INITCOND = '{}'); ALTER EXTENSION plpgsql ADD FUNCTION public.drift_collect(text[], text); ALTER EXTENSION plpgsql ADD AGGREGATE public.array_agg(text)",
+      ],
+    ])(
+      "refuses %s",
+      async (_rule, statements) => {
+        expect(await refused(statements)).toContain("boundary");
+      },
+      30_000,
+    );
+
+    // Nothing else sees these: the catalog rows, the symmetry check and the four
+    // dumps are equal, so the rule is the only source.
+    it.each<[string, string, string?]>([
+      [
+        "an extension member in both Network schemas alike",
+        `CREATE FUNCTION mainnet.drift_member() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+         CREATE FUNCTION preprod.drift_member() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+         ALTER EXTENSION pg_trgm ADD FUNCTION mainnet.drift_member();
+         ALTER EXTENSION pg_trgm ADD FUNCTION preprod.drift_member()`,
+      ],
+      [
+        "a member of an initdb extension outside pg_catalog",
+        "CREATE FUNCTION public.drift_plain() RETURNS integer LANGUAGE sql AS 'SELECT 1'; ALTER EXTENSION plpgsql ADD FUNCTION public.drift_plain()",
+      ],
+      [
+        "an aggregate of one Network schema that is a member of an initdb extension",
+        "CREATE FUNCTION mainnet.drift_collect(text[], text) RETURNS text[] LANGUAGE sql AS 'SELECT $1'; CREATE AGGREGATE mainnet.array_agg(text) (SFUNC = mainnet.drift_collect, STYPE = text[], INITCOND = '{}'); ALTER EXTENSION plpgsql ADD FUNCTION mainnet.drift_collect(text[], text); ALTER EXTENSION plpgsql ADD AGGREGATE mainnet.array_agg(text)",
+      ],
+      [
+        "a required dictionary recreated on another template",
+        "ALTER EXTENSION unaccent DROP TEXT SEARCH DICTIONARY public.unaccent; DROP TEXT SEARCH DICTIONARY public.unaccent; CREATE TEXT SEARCH DICTIONARY public.unaccent (TEMPLATE = pg_catalog.simple); ALTER EXTENSION unaccent ADD TEXT SEARCH DICTIONARY public.unaccent",
+      ],
+      [
+        "a required dictionary with another rules file",
+        "SET client_min_messages = error; ALTER TEXT SEARCH DICTIONARY public.unaccent (RULES = 'xsyn_sample')",
+      ],
+      [
+        "a required function with another cost",
+        "ALTER FUNCTION public.word_similarity(text, text) COST 1000",
+      ],
+      [
+        "a required function that gained an argument default",
+        "CREATE OR REPLACE FUNCTION public.unaccent(text DEFAULT 'x') RETURNS text LANGUAGE c STABLE STRICT PARALLEL SAFE AS '$libdir/unaccent', 'unaccent_dict'",
+      ],
+      [
+        "a required function with another volatility",
+        "ALTER FUNCTION public.similarity(text, text) VOLATILE",
+      ],
+      [
+        "a required function with another strictness",
+        "ALTER FUNCTION public.similarity(text, text) CALLED ON NULL INPUT",
+      ],
+      [
+        "a required function with another security attribute",
+        "ALTER FUNCTION public.similarity(text, text) SECURITY DEFINER",
+      ],
+      [
+        "a required function with a configuration parameter",
+        "ALTER FUNCTION public.similarity(text, text) SET work_mem = '1MB'",
+      ],
+      [
+        "a required function replaced in another language",
+        "CREATE OR REPLACE FUNCTION public.word_similarity(text, text) RETURNS real LANGUAGE sql AS 'SELECT 1::real'",
+      ],
+      [
+        "a required function whose SQL-standard body differs",
+        "CREATE OR REPLACE FUNCTION public.word_similarity(text, text) RETURNS real LANGUAGE sql RETURN 1::real",
+        "CREATE OR REPLACE FUNCTION public.word_similarity(text, text) RETURNS real LANGUAGE sql RETURN 2::real",
+      ],
+      [
+        "a required function with another access list",
+        "REVOKE EXECUTE ON FUNCTION public.unaccent(text) FROM PUBLIC",
+      ],
+      [
+        "a required operator with another owner",
+        `ALTER OPERATOR public.<-> (public.vector, public.vector) OWNER TO ${owner}`,
+      ],
+      [
+        "a required operator family without one of its entries",
+        "ALTER OPERATOR FAMILY public.gist_trgm_ops USING gist DROP FUNCTION 8 (text, text)",
+      ],
+      [
+        "a member of a class the rules have no definition for, the same on both sides",
+        "CREATE TEXT SEARCH CONFIGURATION public.drift_config (COPY = pg_catalog.simple); ALTER EXTENSION unaccent ADD TEXT SEARCH CONFIGURATION public.drift_config",
+        "CREATE TEXT SEARCH CONFIGURATION public.drift_config (COPY = pg_catalog.simple); ALTER EXTENSION unaccent ADD TEXT SEARCH CONFIGURATION public.drift_config",
+      ],
+    ])(
+      "refuses %s, and no other source sees it",
+      async (_rule, statements, onReference) => {
+        if (!onReference) {
+          expect(await refused(statements)).toEqual(["boundary"]);
+          return;
+        }
+        await cloned(ref, onReference, async (expected) => {
+          expect(await refused(statements, expected)).toEqual(["boundary"]);
+        });
+      },
+      30_000,
+    );
+
+    it("passes a required function with the same SQL-standard body on both sides", async () => {
+      const body =
+        "CREATE OR REPLACE FUNCTION public.word_similarity(text, text) RETURNS real LANGUAGE sql RETURN 2::real";
+      await cloned(ref, body, (expected) =>
+        cloned(moved, body, async (target) => {
+          expect(await check(target, expected)).toEqual({
+            ok: true,
+            differences: [],
+          });
+        }),
+      );
+    }, 30_000);
+
+    it("refuses another version of a required extension by its catalog row alone", async () => {
+      expect(
+        await refused(
+          "UPDATE pg_catalog.pg_extension SET extversion = '0.0.0' WHERE extname = 'vector'",
+        ),
+      ).toEqual(["catalog"]);
+    }, 30_000);
+
+    it.each<[string, string]>([
+      ["an enabled event trigger", "ALTER EVENT TRIGGER drift_event ENABLE"],
+      [
+        "a publication for all tables",
+        "CREATE PUBLICATION drift_publication FOR ALL TABLES",
+      ],
+    ])(
+      "refuses %s",
+      async (_rule, statements) => {
+        expect(await refused(statements)).toEqual(["hooks"]);
+      },
+      30_000,
+    );
+
+    it("refuses an enabled subscription of the database", async () => {
+      await cloned(moved, "", async (url) => {
+        try {
+          await withClient(url, async (db) => {
+            await db.query(`
+              CREATE SUBSCRIPTION drift_subscription
+                CONNECTION 'host=127.0.0.1 port=1 dbname=none user=none password=none'
+                PUBLICATION drift_publication
+                WITH (connect = false, create_slot = false, enabled = false, slot_name = NONE)
+            `);
+            await db.query(
+              "UPDATE pg_catalog.pg_subscription SET subenabled = true WHERE subname = 'drift_subscription'",
+            );
+          });
+          const result = await check(url);
+          expect(result.ok).toBe(false);
+          expect(sources(result)).toEqual(["hooks"]);
+        } finally {
+          // A database that holds a subscription cannot be dropped.
+          await withClient(url, async (db) => {
+            await db.query(
+              "UPDATE pg_catalog.pg_subscription SET subenabled = false WHERE subname = 'drift_subscription'",
+            );
+            await db.query("DROP SUBSCRIPTION IF EXISTS drift_subscription");
+          });
+        }
+      });
+    }, 30_000);
+
+    it.each<[string, (database: string) => string]>([
+      [
+        "a database setting of the path",
+        (database) =>
+          `ALTER DATABASE ${quote(database)} SET search_path = public`,
+      ],
+      [
+        "a database setting of another parameter",
+        (database) => `ALTER DATABASE ${quote(database)} SET work_mem = '8MB'`,
+      ],
+      [
+        "a path setting of one role in the database",
+        (database) =>
+          `ALTER ROLE ${login} IN DATABASE ${quote(database)} SET search_path = public`,
+      ],
+      [
+        "another setting of one role in the database",
+        (database) =>
+          `ALTER ROLE ${login} IN DATABASE ${quote(database)} SET work_mem = '8MB'`,
+      ],
+    ])(
+      "refuses %s",
+      async (_rule, setting) => {
+        await cloned(moved, "", async (url) => {
+          await admin.query(setting(nameOf(url)));
+          const result = await check(url);
+          expect(result.ok).toBe(false);
+          // A path setting is also a catalog row of its own.
+          expect(sources(result).filter((s) => s !== "catalog")).toEqual([
+            "boundary",
+          ]);
+        });
+      },
+      30_000,
+    );
+
+    // These two settings and the login below exist in the whole cluster for the
+    // length of one check.
+    it.each<[string, string, string]>([
+      [
+        "a path setting of one role in every database",
+        `ALTER ROLE ${login} SET search_path = public`,
+        `ALTER ROLE ${login} RESET search_path`,
+      ],
+      [
+        "a setting of every role in every database",
+        "ALTER ROLE ALL SET lock_timeout = 0",
+        "ALTER ROLE ALL RESET lock_timeout",
+      ],
+    ])(
+      "refuses %s",
+      async (_rule, set, reset) => {
+        await admin.query(set);
+        try {
+          const result = await check(moved);
+          expect(result.ok).toBe(false);
+          expect(sources(result)).toEqual(["boundary"]);
+        } finally {
+          await admin.query(reset);
+        }
+      },
+      30_000,
+    );
+
+    it("refuses a role schema named like a role that can log in", async () => {
+      await admin.query("CREATE ROLE mainnet LOGIN");
+      try {
+        const result = await check(moved);
+        expect(result.ok).toBe(false);
+        expect(sources(result)).toEqual(["boundary"]);
+      } finally {
+        await admin.query("DROP ROLE mainnet");
+      }
+    }, 30_000);
+
+    it("refuses a session whose default path is not the standard one", async () => {
+      const target = new Client({
+        connectionString: moved.href,
+        options: "-c search_path=public",
+      });
+      await target.connect();
+      try {
+        const result = await withClient(ref, (expected) =>
+          checkThreeSchemaDrift(target, expected, {
+            dump: { targetUrl: moved, expectedUrl: ref },
+          }),
+        );
+        expect(result.ok).toBe(false);
+        expect(sources(result)).toEqual(["boundary"]);
+      } finally {
+        await target.end();
+      }
+    }, 30_000);
+
+    it("reports a target without any required extension as differences, not as an error", async () => {
+      const result = await cloned(
+        moved,
+        "DROP EXTENSION vector, pg_trgm, unaccent CASCADE",
+        (url) => check(url),
+      );
+      expect(result.ok).toBe(false);
+      expect(sources(result)).toEqual(
+        expect.arrayContaining(["boundary", "catalog"]),
+      );
+    }, 30_000);
+
+    it.each<[string, string, string]>([
+      [
+        "a plain table in public",
+        "CREATE TABLE public.drift_plain (id integer)",
+        "catalog",
+      ],
+      [
+        "a plain view in public",
+        "CREATE VIEW public.drift_plain AS SELECT 1 AS x",
+        "catalog",
+      ],
+      [
+        "a plain function in public",
+        "CREATE FUNCTION public.drift_plain() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+        "catalog",
+      ],
+      [
+        "a plain operator in public",
+        "CREATE OPERATOR public.|+| (LEFTARG = integer, RIGHTARG = integer, FUNCTION = int4pl)",
+        "pg_dump",
+      ],
+      [
+        "a view detached from an extra extension",
+        "ALTER EXTENSION pg_stat_statements DROP VIEW public.pg_stat_statements_info",
+        "catalog",
+      ],
+    ])(
+      "refuses %s",
+      async (_rule, statements, source) => {
+        expect(await refused(statements)).toContain(source);
+      },
+      30_000,
+    );
+
+    // Default privileges. Only whole entries of public that pass every condition
+    // are left out; what stays is compared as a catalog row.
+    const granted = `ALTER DEFAULT PRIVILEGES FOR ROLE ${second} IN SCHEMA public GRANT ALL ON TABLES TO ${group}`;
+    it.each<[string, string]>([
+      [
+        "at global scope",
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${second} GRANT ALL ON TABLES TO ${group}`,
+      ],
+      [
+        "in a role schema",
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${second} IN SCHEMA mainnet GRANT ALL ON TABLES TO ${group}`,
+      ],
+      [
+        "granted to PUBLIC",
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${second} IN SCHEMA public GRANT SELECT ON TABLES TO PUBLIC`,
+      ],
+      [
+        "granted to a role that can log in",
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${second} IN SCHEMA public GRANT SELECT ON TABLES TO ${login}`,
+      ],
+      [
+        "with one grantee that passes and one that can log in",
+        `${granted}; ALTER DEFAULT PRIVILEGES FOR ROLE ${second} IN SCHEMA public GRANT SELECT ON TABLES TO ${login}`,
+      ],
+      [
+        "whose creator has a member",
+        `ALTER DEFAULT PRIVILEGES FOR ROLE ${lead} IN SCHEMA public GRANT ALL ON TABLES TO ${group}`,
+      ],
+      [
+        "whose creator owns a role table",
+        `${granted}; ALTER TABLE mainnet."Job" OWNER TO ${second}`,
+      ],
+      [
+        "whose creator owns a role schema",
+        `${granted}; ALTER SCHEMA preprod OWNER TO ${second}`,
+      ],
+      [
+        "whose creator owns a required extension",
+        `${granted}; UPDATE pg_catalog.pg_extension SET extowner = '${second}'::regrole WHERE extname = 'vector'`,
+      ],
+    ])(
+      "keeps a default-privilege entry %s as a catalog difference",
+      async (_rule, statements) => {
+        const result = await cloned(moved, statements, (url) => check(url));
+        expect(result.ok).toBe(false);
+        expect(
+          result.differences.some(
+            (d) =>
+              d.source === "catalog" && d.key.includes("default privileges"),
+          ),
+        ).toBe(true);
+      },
+      30_000,
+    );
+
+    it("passes a second tolerated default-privilege creator in public", async () => {
+      await cloned(moved, granted, async (url) => {
+        expect(await check(url)).toEqual({ ok: true, differences: [] });
+      });
+    }, 30_000);
+
+    it("reads the catalog and all four dumps from one state", async () => {
+      await cloned(moved, "", async (url) => {
+        // Stands in for pg_dump: commits a change on the target, then runs the real one.
+        const late = join(work, "late-dump.mjs");
+        await writeFile(
+          late,
+          `import { spawnSync } from "node:child_process";
+import pg from "pg";
+const args = process.argv.slice(2);
+if (!args.some((arg) => arg.startsWith("--snapshot="))) process.exit(3);
+if (new URL(args.at(-1)).pathname === ${JSON.stringify(url.pathname)}) {
+  const db = new pg.Client({ connectionString: args.at(-1) });
+  await db.connect();
+  await db.query("CREATE TABLE IF NOT EXISTS shared.drift_late (id integer)");
+  await db.end();
+}
+const [program, ...prefix] = ${JSON.stringify((process.env.PG_DUMP ?? "pg_dump").trim().split(/\s+/))};
+const result = spawnSync(program, [...prefix, ...args], { stdio: "inherit" });
+process.exit(result.status ?? 1);
+`,
+        );
+        const held = await withPair(url, ref, (t, e) =>
+          checkThreeSchemaDrift(t, e, {
+            dump: {
+              targetUrl: url,
+              expectedUrl: ref,
+              pgDump: `${process.execPath} ${late}`,
+            },
+          }),
+        );
+        expect(held).toEqual({ ok: true, differences: [] });
+        // The change was committed: the next read reports it.
+        const next = await check(url);
+        expect(next.ok).toBe(false);
+        expect(sources(next)).toEqual(["catalog", "pg_dump"]);
+      });
+    }, 60_000);
+  });
 });
