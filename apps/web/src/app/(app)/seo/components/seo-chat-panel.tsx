@@ -48,6 +48,8 @@ const SEO_CHAT_SHEET_INPUT_ID = "seo-chat-question";
 export const SEO_INLINE_CHAT_INPUT_ID = "seo-inline-chat-question";
 /** 24rem, the window's `min-h-96`. */
 const SEO_INLINE_CHAT_MIN_HEIGHT_PX = 384;
+/** Of the screen: the page shows above and below, so the wheel can still scroll it. */
+const SEO_INLINE_CHAT_SCREEN_SHARE = 0.8;
 
 type Chat = ReturnType<typeof useSeoChat>;
 
@@ -356,12 +358,17 @@ function SeoInlineChatBody({
   footer?: ReactNode;
 }) {
   const chat = useSeoChat(model, { enabled: true, defaultPlan: plan });
-  // A chat window one screen tall: older messages scroll out above, the
-  // composer stays in view.
+  // A chat window most of a screen tall: older messages scroll out above, the
+  // composer stays in view. Narrower than the card, so the wheel over its
+  // sides scrolls the page, not the thread.
   const box = useRef<HTMLDivElement>(null);
-  useFillScrollParent(box, SEO_INLINE_CHAT_MIN_HEIGHT_PX);
+  useFillScrollParent(
+    box,
+    SEO_INLINE_CHAT_MIN_HEIGHT_PX,
+    SEO_INLINE_CHAT_SCREEN_SHARE,
+  );
   return (
-    <div ref={box} className="flex min-h-96 flex-col">
+    <div ref={box} className="mx-auto flex min-h-96 w-full max-w-3xl flex-col">
       <SeoChatThread
         model={model}
         chat={chat}
