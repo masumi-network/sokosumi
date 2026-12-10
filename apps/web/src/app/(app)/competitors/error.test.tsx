@@ -36,7 +36,12 @@ describe("CompetitorsError", () => {
     const { error } = renderError();
 
     expect(report).toHaveBeenCalledWith(error);
-    expect(screen.getByText("App.Competitors.error.title")).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "App.Competitors.error.title",
+      }),
+    ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "App.Error.goApp" }),
     ).toHaveAttribute("href", "/");
