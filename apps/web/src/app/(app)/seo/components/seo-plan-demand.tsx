@@ -18,8 +18,8 @@ export const SEO_PLAN_DEMAND_ROWS = 5;
  * falls back to the site's Search Console position before it says the checked page was not found.
  * Search Console's position counts every country, so the fallback says it is for all countries, and with
  * rows in several markets each row names its market.
- * A row links to the first plan step that names its keyword among the step's queries, ideas or
- * cited keywords.
+ * A row links to the first plan step that names its keyword among the step's queries or ideas, else
+ * to the first one that cites a record of it: a step may cite another page's keyword only as context.
  */
 export function SeoPlanDemandSignal({
   model,
@@ -72,22 +72,25 @@ export function SeoPlanDemandSignal({
   };
   const stepFor = (keyword: string) => {
     const key = normalizeQuery(keyword);
-    const position = steps.findIndex((step) =>
-      [
-        ...(step.queries ?? []),
-        ...(step.ideas ?? []),
-        ...(step.keywords ?? []),
-      ].some((query) => normalizeQuery(query) === key),
+    const names = (words: readonly string[] | undefined) =>
+      (words ?? []).some((word) => normalizeQuery(word) === key);
+    const targeted = steps.findIndex(
+      (step) => names(step.queries) || names(step.ideas),
     );
+    const position =
+      targeted < 0 ? steps.findIndex((step) => names(step.keywords)) : targeted;
     return position < 0
       ? null
       : { step: steps[position], number: position + 1 };
   };
   // The question goes to the most searched keyword the site does not reach on the first page, by the rank
-  // check or else by the Search Console position the row shows.
+  // check or else by the Search Console position the row shows. A row with neither counts only when its
+  // rank check looked through the whole first page: an unknown position is not off it.
   const gap = demand.rows.find((row) => {
     const position = row.best ?? average(row);
-    return position === null || position > SEO_FIRST_PAGE_RANK;
+    return position === null
+      ? (row.checkedDepth ?? 0) >= SEO_FIRST_PAGE_RANK
+      : position > SEO_FIRST_PAGE_RANK;
   });
   return (
     <div data-testid="seo-plan-demand" className="min-w-0 space-y-3">

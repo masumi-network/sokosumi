@@ -20,7 +20,11 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate, SeoPeriod } from "./seo-date";
-import { seoMarketEvidence, seoMarketsShown } from "./seo-markets-model";
+import {
+  seoCountryRegion,
+  seoMarketEvidence,
+  seoMarketsShown,
+} from "./seo-markets-model";
 import {
   SEO_STACKED_TABLE_CLASS,
   SeoFoldSummary,
@@ -34,8 +38,10 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 const COUNTRIES_SHOWN = 5;
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 const languages = new Intl.DisplayNames(["en"], { type: "language" });
-const countryName = (code: string) =>
-  /^[A-Z]{2}$/.test(code) ? (regions.of(code) ?? code) : code;
+const countryName = (code: string) => {
+  const region = seoCountryRegion(code);
+  return /^[A-Z]{2}$/.test(region) ? (regions.of(region) ?? code) : code;
+};
 const marketName = (country: string, language: string) =>
   [
     countryName(country),
@@ -216,15 +222,15 @@ export function SeoMarkets({
                 style={{ width: `${intlBarPct}%` }}
               />
             </div>
-            {unidentifiedImpressions > 0 ? (
-              <p className="text-muted-foreground text-xs">
-                {t("unidentifiedImpressions", {
-                  count: unidentifiedImpressions,
-                  impressions: format.number(unidentifiedImpressions),
-                })}
-              </p>
-            ) : null}
           </div>
+        ) : null}
+        {unidentifiedImpressions > 0 ? (
+          <p className="text-muted-foreground text-xs">
+            {t("unidentifiedImpressions", {
+              count: unidentifiedImpressions,
+              impressions: format.number(unidentifiedImpressions),
+            })}
+          </p>
         ) : null}
 
         {comparison ? (

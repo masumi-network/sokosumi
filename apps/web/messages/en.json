@@ -17563,7 +17563,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
-        "unidentifiedImpressions": "{count, plural, one {1 impression from an unidentified country is} other {{impressions} impressions from unidentified countries are}} left out of these shares.",
+        "unidentifiedImpressions": "{count, plural, one {1 impression has no country in Search Console and counts} other {{impressions} impressions have no country in Search Console and count}} in no share.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {
