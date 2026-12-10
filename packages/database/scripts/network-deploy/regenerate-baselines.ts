@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import {
-  copyFile,
   mkdir,
   mkdtemp,
   readdir,
+  readFile,
   rename,
   rm,
   rmdir,
@@ -24,6 +24,7 @@ import {
   repositoryRoot,
   sourceInputs,
 } from "./check-baseline-source.js";
+import { replayHistoricalMigrations } from "./historical-replay.js";
 
 class Refusal extends Error {}
 class RestoreError extends Error {}
@@ -100,39 +101,36 @@ export async function regenerateBaselines(
     );
     execFileSync("tar", ["-xf", join(work, "source.tar"), "-C", source]);
     const prisma = join(source, "packages/database/prisma");
-    // The pinned deploy config; artifact.ts would refuse to load beside stale baselines.
-    await copyFile(
-      new URL("./__fixtures__/shared/prisma.config.ts", import.meta.url),
-      join(prisma, "prisma.config.ts"),
-    );
-    await writeFile(
-      join(prisma, "schema.prisma"),
-      'datasource db {\n  provider = "postgresql"\n}\n',
+    const historical = JSON.parse(
+      await readFile(
+        join(
+          source,
+          "packages/database/scripts/network-deploy/historical-order.json",
+        ),
+        "utf8",
+      ),
     );
     const reference = await fixture.create();
-    run(
-      "pnpm",
-      [
-        "exec",
-        "prisma",
-        "migrate",
-        "deploy",
-        "--config",
-        join(prisma, "prisma.config.ts"),
-      ],
-      reference,
-    );
-    run(
-      "bash",
-      [
-        join(source, "packages/database/scripts/split-network-layout.sh"),
-        reference.href,
-      ],
-      reference,
-    );
     const out = join(work, "out");
     const db = await connect(reference);
+    let legacyCount: number;
     try {
+      legacyCount = await replayHistoricalMigrations(
+        db,
+        reference,
+        join(prisma, "migrations"),
+        historical,
+        join(work, "stage"),
+      );
+      run(
+        "bash",
+        [
+          join(source, "packages/database/scripts/split-network-layout.sh"),
+          reference.href,
+        ],
+        reference,
+      );
+
       await generateBaselines(
         db,
         out,
@@ -142,9 +140,6 @@ export async function regenerateBaselines(
     } finally {
       await db.end();
     }
-    const legacyCount = (
-      await readdir(join(prisma, "migrations"), { withFileTypes: true })
-    ).filter((entry) => entry.isDirectory()).length;
     await writeFile(
       join(out, "source.json"),
       `${JSON.stringify({ commit, inputs, legacyCount, postgres: version }, null, 2)}\n`,
