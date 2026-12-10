@@ -6,10 +6,13 @@ import {
 } from "./cmo-post-formats";
 
 describe("cmo-post-formats", () => {
-  it("defines 100 unique, brand-agnostic format blueprints", () => {
-    expect(CMO_POST_FORMATS).toHaveLength(100);
+  it("defines 110 unique, brand-agnostic format blueprints (including 10 industry humor/meme formats)", () => {
+    expect(CMO_POST_FORMATS).toHaveLength(110);
     const ids = new Set(CMO_POST_FORMATS.map((f) => f.id));
-    expect(ids.size).toBe(100);
+    expect(ids.size).toBe(110);
+    expect(CMO_POST_FORMATS.filter((f) => f.category === "humor")).toHaveLength(
+      10,
+    );
 
     const brandLeakRe =
       /\b(cmo\.xyz|cuso|nmkr|sokosumi|brand brain|jev|cardano|\$7,800|\$167|\$500)\b/i;
@@ -173,5 +176,44 @@ describe("cmo-post-formats", () => {
     });
     expect(xPromoLine).toContain('NEVER "first comment"');
     expect(xPromoLine).not.toContain("ZERO brand");
+  });
+
+  it("assigns humor/meme blueprints to industry_humor and entertainment slots for bold/balanced voices only", () => {
+    const slots = [
+      {
+        id: "humor-x",
+        channel: "x",
+        approach: "educational",
+        angle: "industry_humor",
+        date: "2026-12-11",
+        format: "post",
+      },
+      {
+        id: "ent-li",
+        channel: "linkedin",
+        approach: "entertainment",
+        date: "2026-12-12",
+        format: "post",
+      },
+      {
+        id: "serious-x",
+        channel: "x",
+        approach: "educational",
+        angle: "teardown",
+        date: "2026-12-13",
+        format: "post",
+      },
+    ];
+
+    const boldAssigned = assignCmoPostFormats(slots, { voiceProfile: "bold" });
+    expect(boldAssigned.get("humor-x")?.category).toBe("humor");
+    expect(boldAssigned.get("ent-li")?.category).toBe("humor");
+    expect(boldAssigned.get("serious-x")?.category).not.toBe("humor");
+
+    const formalAssigned = assignCmoPostFormats(slots, {
+      voiceProfile: "formal",
+    });
+    expect(formalAssigned.get("humor-x")?.category).not.toBe("humor");
+    expect(formalAssigned.get("ent-li")?.category).not.toBe("humor");
   });
 });

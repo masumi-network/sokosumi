@@ -469,6 +469,21 @@ export const sokoBotGenerateImageInputSchema = z
       .describe(
         "Cuso only: short headline lettered into a styled picture. Requires styleReferenceId; omit headline when styleReferenceId is not passed.",
       ),
+    /**
+     * Cuso meme mode: generates a strictly text-free visual scene from prompt,
+     * then composites crisp zero-typo meme captions onto it in Core.
+     */
+    meme: z
+      .object({
+        layout: z.enum(["top_bar", "overlay", "two_panel"]).default("top_bar"),
+        topText: z.string().trim().min(1).max(140),
+        bottomText: z.string().trim().min(1).max(140).optional(),
+        theme: z.enum(["light", "dark"]).optional(),
+      })
+      .optional()
+      .describe(
+        "Cuso meme mode: generates a text-free comedic visual scene from prompt and composites crisp zero-typo meme captions on top (top_bar = white bar above image, overlay = classic top/bottom outlined captions, two_panel = vertical expectation-vs-reality split). Omit styleReferenceId and headline when using meme.",
+      ),
   })
   .strict();
 

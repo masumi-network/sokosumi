@@ -965,6 +965,9 @@ async function startProductionRun(
     clientTurnId,
     message,
     source: "EVENT",
+    // Paid, owner-approved month production must never be blocked by the
+    // unprompted proactive daily-turn cap or proactive pause switch.
+    personStarted: true,
     presetRoute: {
       route: "MANAGE_WORK",
       writeScope: "WORK",

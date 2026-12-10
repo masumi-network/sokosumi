@@ -960,6 +960,7 @@ describe("advanceCmoProduction", () => {
       userId: "user-1",
       sokoBotId: "bot-1",
       source: "EVENT",
+      personStarted: true,
       clientTurnId: `${RUN}:1:0w0`,
       background: { parentTurnId: "turn-0", destinationRoomId: "room-1" },
       presetRoute: { sandbox: false },
