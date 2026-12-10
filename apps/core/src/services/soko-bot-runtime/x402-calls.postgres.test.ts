@@ -650,4 +650,50 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
       }),
     CASE_TIMEOUT,
   );
+
+  it(
+    "hands person research only the resources that look a person up",
+    () =>
+      withWorld(async (world) => {
+        const agentId = await world.agent();
+        await loaded.mainnet().agentRegistrySpec.create({
+          data: {
+            agentId,
+            spec: {
+              resources: [
+                ...SPEC.resources,
+                {
+                  resource: "https://agent.example.com/api/leadership",
+                  method: "POST",
+                  description: "Personal finance report",
+                  inputSchema: null,
+                },
+                {
+                  resource: "https://agent.example.com/api/people/enrich",
+                  method: "POST",
+                  description: "Enrich a person's LinkedIn profile",
+                  inputSchema: null,
+                },
+              ],
+            },
+            specFormat: "X402Manifest",
+            specValidatedAt: new Date(),
+            syncedAt: new Date(),
+          },
+        });
+        const { x402PersonLookups } = await import(
+          "@/lib/agent-catalog/bot-x402"
+        );
+        const found = await x402PersonLookups(
+          scopes.createNetworkScope("mainnet"),
+          3,
+        );
+        expect(
+          found
+            .filter((item) => item.agentId === agentId)
+            .map((item) => item.resource),
+        ).toEqual(["https://agent.example.com/api/people/enrich"]);
+      }),
+    CASE_TIMEOUT,
+  );
 });
