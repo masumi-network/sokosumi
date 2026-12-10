@@ -3859,6 +3859,11 @@
           "stop": "Stop sharing",
           "stopped": "Sharing stopped. The link no longer works.",
           "stopError": "Couldn't stop sharing. Try again."
+        },
+        "tables": {
+          "title": "Tables",
+          "empty": "No tables on this project yet. Open a table and choose Project… in its menu.",
+          "open": "Open tables"
         }
       },
       "Newsletter": {
@@ -13343,6 +13348,16 @@
         "colColumns": "Columns",
         "colUpdated": "Updated",
         "empty": "No tables yet. Paste from a spreadsheet or import a file."
+      },
+      "project": {
+        "menu": "Project…",
+        "title": "Put this table on a project",
+        "description": "The table shows on the project's Overview, so everyone on the project finds it there.",
+        "open": "Open {name}",
+        "chosen": "On {name}",
+        "none": "Not on a project",
+        "clear": "Remove from project",
+        "showAll": "Show tables from every project"
       }
     },
     "ProjectScope": {

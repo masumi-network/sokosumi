@@ -11,6 +11,7 @@
     "src/helpers/__tests__/history-task-amount-link.postgres.test.ts",
     "src/helpers/admin-seo-billing.postgres.test.ts",
     "src/helpers/data-table-layout.postgres.test.ts",
+    "src/helpers/data-table-project.postgres.test.ts",
     "src/helpers/job-spend.postgres.test.ts",
     "src/helpers/soko-bot-delegation-job-deletion.postgres.test.ts",
     "src/helpers/soko-bot-deletion.races.postgres.test.ts",

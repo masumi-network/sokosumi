@@ -55321,6 +55321,10 @@ export type PatchDriveTablesByIdData = {
             width?: number | null;
             wrap?: boolean | null;
         }>;
+        /**
+         * Puts the table on an open Project of this workspace; null takes it off. A person only: Coworkers and Soko Bots get 403. A CMO Project, as either end, gets 409 cmo_project_read_only.
+         */
+        projectId?: string | null;
     };
     headers?: {
         /**
@@ -55409,7 +55413,7 @@ export type PatchDriveTablesByIdErrors = {
         };
     };
     /**
-     * Conflict
+     * Conflict, or cmo_project_read_only when projectId moves the table onto or off a CMO Project
      */
     409: {
         error: string;

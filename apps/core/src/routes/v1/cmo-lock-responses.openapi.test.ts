@@ -32,6 +32,7 @@ const DIRECT_LOCKED = new Set([
   "POST /seo/audits/{id}/console-exports/{taskId}",
   "POST /seo/audits/{id}/crawl-continuations",
   "PATCH /drive/resources/{id}/metadata",
+  "PATCH /drive/tables/{id}",
   "DELETE /drive/folders/delete",
   "PATCH /drive/folders/rename",
   "PATCH /drive/files/move",
