@@ -19,9 +19,11 @@ import { useSokoBotTargetId } from "./soko-bot-target";
 
 function timeZones(): string[] {
   try {
-    const supported = (
-      Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
-    ).supportedValuesOf?.("timeZone");
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
+    const intl = Intl as unknown as {
+      supportedValuesOf?: (key: string) => string[];
+    };
+    const supported = intl.supportedValuesOf?.("timeZone");
     if (supported?.length) return supported;
   } catch {
     // Older runtimes: fall through to the short list.
