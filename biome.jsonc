@@ -88,7 +88,10 @@
       "includes": [
         "src/**/*.ts",
         "src/**/*.tsx",
+        "src/**/*.mts",
+        "src/**/*.cts",
         "!**/*.test.*",
+        "!**/*.spec.*",
         "!**/__tests__/**",
         "!**/test/**",
         "!**/*.d.ts"

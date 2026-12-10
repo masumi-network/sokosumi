@@ -105,7 +105,7 @@ const NAMED_IMPORT = new RegExp(
   "g",
 );
 const LOCAL_EXPORT =
-  /export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)|export\s+default\s+([\w$]+)\s*;|export\s*=\s*([\w$]+)/g;
+  /export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)|export\s+default\s+([\w$]+)\s*(?:;|$)|export\s*=\s*([\w$]+)/gm;
 
 // Tracked source files in each workspace, with the package that owns them.
 const WORKSPACE_SOURCES = WORKSPACE_MANIFESTS.flatMap((manifest) => {
@@ -114,6 +114,13 @@ const WORKSPACE_SOURCES = WORKSPACE_MANIFESTS.flatMap((manifest) => {
     .filter((file) => SOURCE_FILE.test(file) && !NOT_SOURCE.test(file))
     .map((file) => ({ file, ownName }));
 });
+
+// Module specifiers in static, dynamic, require and side-effect imports,
+// including a template literal with no substitution.
+const MODULE_SPECIFIER =
+  /(?:\bfrom|\bimport\s*\(|\brequire\s*\(|\bimport)\s*(["'`])([^"'`$\n]+)\1/g;
+const DB_SPECIFIER =
+  /^(?:@sokosumi\/database|@prisma\/[^/]+|prisma|pg|pg-pool|postgres|@neondatabase\/[^/]+|@vercel\/postgres)(?:\/.*)?$|(?:^|\/)packages\/database(?:\/|$)/;
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
@@ -160,41 +167,94 @@ function crossPackageReexports(file, text, ownName) {
   return found;
 }
 
-const SUPPRESSION =
-  /biome-ignore(?:-all|-start)?\s+(lint(?:\/(?:plugin|style)(?:\/(?:no-double-cast|noEnum))?)?)(?=[\s:])/g;
+// Biome reads every category up to `:` (a `(value)` suffix narrows it), so
+// parse them all. Selectors that would silence a guarded rule.
+const DIRECTIVE = /biome-ignore(-all|-start|-end)?[ \t]+([^:\n]*)/g;
+const GUARDED = {
+  "lint/plugin/no-double-cast": ["lint", "lint/plugin"],
+  "lint/style/noEnum": ["lint", "lint/style"],
+};
+// Web's database boundary takes no exemption at all.
+const WEB_DB_RULE = "lint/style/noRestrictedImports";
 
-// Counts suppressions that silence the cast plugin or noEnum, including the
-// group-wide forms that silence them along with everything else.
-function suppressionCounts(files) {
-  const counts = {
-    "lint/plugin/no-double-cast": 0,
-    "lint/style/noEnum": 0,
-  };
+// Returns the site exemptions for the guarded rules (rule -> file -> the
+// trimmed line each one silences) and every directive that could silence a
+// guarded rule some other way: file- or range-wide, group-wide, with other
+// categories, with a value, or on the Web database boundary.
+function exemptions(files) {
+  const sites = Object.fromEntries(
+    Object.keys(GUARDED).map((rule) => [rule, {}]),
+  );
+  const rejected = [];
   for (const file of files) {
-    for (const [, target] of (read(file) ?? "").matchAll(SUPPRESSION)) {
-      if (target === "lint" || target.startsWith("lint/plugin")) {
-        counts["lint/plugin/no-double-cast"]++;
+    const text = read(file);
+    if (text === null) continue;
+    const lines = text.split("\n");
+    for (const match of text.matchAll(DIRECTIVE)) {
+      const [, kind, header] = match;
+      const selectors = header.trim().split(/\s+/).filter(Boolean);
+      const bare = selectors.map((selector) => selector.replace(/\(.*$/, ""));
+      const rules = Object.entries(GUARDED)
+        .filter(([rule, groups]) =>
+          bare.some((name) => name === rule || groups.includes(name)),
+        )
+        .map(([rule]) => rule);
+      const webDb =
+        file.startsWith("apps/web/") &&
+        bare.some((name) => ["lint", "lint/style", WEB_DB_RULE].includes(name));
+      if (!rules.length && !webDb) continue;
+      const line = lineOf(text, match.index);
+      if (
+        webDb ||
+        kind ||
+        selectors.length !== 1 ||
+        selectors[0] !== rules[0] ||
+        rules.length !== 1
+      ) {
+        rejected.push(
+          `${file}:${line} biome-ignore${kind ?? ""} ${header.trim()}`,
+        );
+        continue;
       }
-      if (target === "lint" || target.startsWith("lint/style")) {
-        counts["lint/style/noEnum"]++;
-      }
+      const silenced = (lines[line] ?? "").trim();
+      (sites[rules[0]][file] ??= []).push(silenced);
     }
   }
-  return counts;
+  for (const byFile of Object.values(sites)) {
+    for (const list of Object.values(byFile)) list.sort();
+  }
+  return { sites, rejected };
 }
 
+// Reads the baseline at `ref`. Null only when `ref` is a commit that predates
+// the baseline file; an unknown ref or an unreadable file throws.
 function baselineAt(ref) {
+  const git = (args) =>
+    execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: "pipe" });
   try {
-    return JSON.parse(
-      execFileSync("git", ["show", `${ref}:${BASELINE_FILE}`], {
-        cwd: ROOT,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
+    git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  } catch {
+    throw new Error(
+      `EFFECT_BASELINE_BASE_REF "${ref}" is not a commit here; fetch it.`,
     );
+  }
+  try {
+    git(["cat-file", "-e", `${ref}:${BASELINE_FILE}`]);
   } catch {
     return null;
   }
+  return JSON.parse(git(["show", `${ref}:${BASELINE_FILE}`]));
+}
+
+// Entries in `head` that `base` does not have, counted as a multiset.
+function added(head, base) {
+  const left = [...(base ?? [])];
+  return head.filter((entry) => {
+    const index = left.indexOf(entry);
+    if (index === -1) return true;
+    left.splice(index, 1);
+    return false;
+  });
 }
 
 describe("repo conventions", () => {
@@ -228,36 +288,50 @@ describe("repo conventions", () => {
   });
 
   test("Web reaches data only through Core", () => {
-    const banned =
-      /^(?:@sokosumi\/database|@prisma\/.+|prisma|pg|pg-pool|postgres|@neondatabase\/.+|@vercel\/postgres)$/;
+    const hint =
+      "Web uses the generated Core client; add a Core endpoint instead (docs/agents/architecture.md#database-access).";
     assert.deepEqual(
       dependencies(readJson("apps/web/package.json"))
         .map(([name]) => name)
-        .filter((name) => banned.test(name)),
+        .filter((name) => DB_SPECIFIER.test(name)),
       [],
-      "Web uses the generated Core client; add a Core endpoint instead (docs/agents/architecture.md#database-access).",
+      hint,
     );
-    // pnpm-workspace.yaml public-hoists @prisma/client and pg, so Web could
-    // import them without a manifest entry. apps/web/biome.json bans them.
+    // Every Web source file, including the Biome-excluded `src/components/ui`.
+    // pnpm-workspace.yaml public-hoists @prisma/client and pg, so an import
+    // resolves without a manifest entry.
+    const imports = WORKSPACE_SOURCES.filter(({ file }) =>
+      file.startsWith("apps/web/"),
+    ).flatMap(({ file }) => {
+      const text = read(file) ?? "";
+      return [...text.matchAll(MODULE_SPECIFIER)]
+        .filter((match) => DB_SPECIFIER.test(match[2]))
+        .map((match) => `${file}:${lineOf(text, match.index)} ${match[2]}`);
+    });
+    assert.deepEqual(imports, [], hint);
+    // apps/web/biome.json gives the same answer in the editor.
     const groups = readJson("apps/web/biome.json")
-      .overrides.filter((override) => override.includes?.includes("**"))
+      .overrides.filter(
+        (override) =>
+          override.includes?.includes("**") &&
+          override.linter?.rules?.style?.noRestrictedImports?.level === "error",
+      )
       .flatMap(
         (override) =>
-          override.linter?.rules?.style?.noRestrictedImports?.options
-            ?.patterns ?? [],
+          override.linter.rules.style.noRestrictedImports.options?.patterns ??
+          [],
       )
       .flatMap((pattern) => pattern.group);
     for (const name of [
-      "@sokosumi/database",
       "@sokosumi/database/**",
       "**/packages/database/**",
-      "@prisma/*",
-      "pg",
-      "pg-pool",
+      "@prisma/**",
+      "pg/**",
+      "pg-pool/**",
     ]) {
       assert.ok(
         groups.includes(name),
-        `apps/web/biome.json no longer bans ${name}`,
+        `apps/web/biome.json no longer bans ${name} at error level`,
       );
     }
     assert.deepEqual(
@@ -312,8 +386,13 @@ describe("repo conventions", () => {
       );
       if (fields.length) wrong.push(`${manifest} depends on @biomejs/biome`);
     }
-    if (rootManifest.dependencies?.["@biomejs/biome"]) {
-      wrong.push("package.json lists @biomejs/biome outside devDependencies");
+    for (const field of DEPENDENCY_FIELDS) {
+      if (
+        field !== "devDependencies" &&
+        rootManifest[field]?.["@biomejs/biome"]
+      ) {
+        wrong.push(`package.json lists @biomejs/biome in ${field}`);
+      }
     }
     assert.deepEqual(
       wrong,
@@ -324,20 +403,34 @@ describe("repo conventions", () => {
 
   test("convention baselines only shrink", () => {
     const { reexports, ...baseline } = JSON.parse(read(BASELINE_FILE));
-    assert.deepEqual(
-      suppressionCounts(WORKSPACE_SOURCES.map(({ file }) => file)),
-      baseline,
-      `Fix the new \`as unknown as\` or enum instead of suppressing it. When you remove a suppression, lower ${BASELINE_FILE}.`,
+    const { sites, rejected } = exemptions(
+      WORKSPACE_SOURCES.map(({ file }) => file),
     );
+    assert.deepEqual(
+      rejected,
+      [],
+      "Exempt a cast or an enum with one `biome-ignore <rule>: reason` line naming only that rule, and never Web's noRestrictedImports.",
+    );
+    assert.deepEqual(
+      sites,
+      baseline,
+      `Fix the new \`as unknown as\` or enum instead of suppressing it. When you remove an exemption, delete its line from ${BASELINE_FILE}.`,
+    );
+    // The Biome job sets the base ref on PRs and merge groups and requires it.
     const baseRef = process.env.EFFECT_BASELINE_BASE_REF;
+    if (process.env.CONVENTION_BASELINE_REQUIRE_BASE && !baseRef) {
+      assert.fail("EFFECT_BASELINE_BASE_REF is required here.");
+    }
     const previous = baseRef ? baselineAt(baseRef) : null;
     if (!previous) return;
-    for (const [rule, count] of Object.entries(previous)) {
-      if (rule === "reexports") continue;
-      assert.ok(
-        baseline[rule] <= count,
-        `${BASELINE_FILE}: ${rule} grew from ${count} to ${baseline[rule]} against ${baseRef}. It may only shrink.`,
-      );
+    for (const [rule, byFile] of Object.entries(baseline)) {
+      for (const [file, lines] of Object.entries(byFile)) {
+        assert.deepEqual(
+          added(lines, previous[rule]?.[file]),
+          [],
+          `${BASELINE_FILE}: new ${rule} exemption in ${file} against ${baseRef}. Exemptions may only go.`,
+        );
+      }
     }
     for (const [file, count] of Object.entries(reexports)) {
       assert.ok(

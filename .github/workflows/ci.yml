@@ -681,6 +681,7 @@ jobs:
               exit 1
             fi
             export EFFECT_BASELINE_BASE_REF="HEAD^1"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ -z "$MERGE_GROUP_BASE_SHA" ]; then
               echo "::error::MERGE_GROUP_BASE_SHA is empty on merge_group."
@@ -688,6 +689,7 @@ jobs:
             fi
             git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
             export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           fi
           pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs scripts/ci/__tests__/repo-conventions.test.mjs
 
