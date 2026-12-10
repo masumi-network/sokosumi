@@ -85,8 +85,11 @@ export function UnreadInboxSection({
   needsYou,
   other,
   roomRowProps,
+  onShowAll,
 }: {
   caughtUp: boolean;
+  /** Turns the All unreads filter off, from the caught-up message. */
+  onShowAll: () => void;
   showsReadLabel: boolean;
   hasNeedsYou: boolean;
   needsYou: readonly ChatRoom[];
@@ -105,8 +108,8 @@ export function UnreadInboxSection({
     <div className="[&:not(:has(li,[role=status]))]:hidden">
       <AnimatePresence initial={false}>
         {caughtUp ? (
-          // A message, not a row: nothing here opens. The way back to
-          // every room is the tinted Unreads chip above it. Row
+          // A message, not a row: nothing here opens. Show all is the way
+          // back to every room, beside the words that say none is left. Row
           // sized, so a room arriving takes its place and nothing below
           // moves. Muted like a read row: the tinted circle and weight
           // are the unread signal, and this says there is none.
@@ -122,9 +125,16 @@ export function UnreadInboxSection({
               <SidebarRowSlot>
                 <CheckCheck aria-hidden />
               </SidebarRowSlot>
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 flex-1 truncate">
                 {t("UnreadNav.caughtUp")}
               </span>
+              <button
+                type="button"
+                onClick={onShowAll}
+                className="text-foreground hover:decoration-foreground decoration-muted-foreground relative shrink-0 rounded-sm text-sm font-medium underline underline-offset-4 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] md:before:-inset-y-1"
+              >
+                {t("UnreadNav.showAll")}
+              </button>
             </div>
           </motion.div>
         ) : null}

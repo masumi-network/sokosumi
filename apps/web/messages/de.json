@@ -10757,14 +10757,15 @@
       "UnreadNav": {
         "label": "Ungelesen",
         "threads": "Threads",
-        "allUnreads": "Ungelesene",
-        "allUnreadsShortcut": "Ungelesene ({shortcut})",
+        "allUnreads": "Nur ungelesene",
+        "allUnreadsShortcut": "Nur ungelesene ({shortcut})",
         "unreadThreads": "{count, plural, one {# ungelesener Thread} other {# ungelesene Threads}}",
         "unreadThreadsCapped": "Mehr als {max} ungelesene Threads",
         "mentions": "{count, plural, one {# Erwähnung} other {# Erwähnungen}}",
         "markAllRead": "Alle als gelesen markieren",
         "markAllReadError": "Nicht alles konnte als gelesen markiert werden.",
         "caughtUp": "Alles gelesen",
+        "showAll": "Alle anzeigen",
         "justRead": "Gerade gelesen",
         "elsewhereLabel": "Ungelesen in anderen Arbeitsbereichen",
         "elsewhereMore": "{count} weitere in anderen Arbeitsbereichen"

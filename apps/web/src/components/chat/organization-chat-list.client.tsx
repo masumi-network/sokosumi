@@ -592,6 +592,7 @@ export function OrganizationChatList({
             needsYou={needsYouInboxRooms}
             other={otherInboxRooms}
             roomRowProps={inboxRoomRowProps}
+            onShowAll={() => handleUnreadOnlyChange(false)}
           />
         ) : null}
         {!unreadOnly && pinned.length > 0 ? (

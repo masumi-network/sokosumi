@@ -20,11 +20,11 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipContent: () => null,
 }));
 
-// The filter is a mode, not a place: switched on, its tint holds under the
+// The filter is a mode, not a place: switched on, its fill holds under the
 // pointer and the press instead of giving way to the grey hover fill
 // (PR #5119).
 describe("All unreads filter under the pointer", () => {
-  it("keeps its tint on hover and press rather than the grey fill", () => {
+  it("keeps its fill on hover and press rather than the grey fill", () => {
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
         <SidebarProvider>
@@ -40,12 +40,12 @@ describe("All unreads filter under the pointer", () => {
     );
 
     const classes = screen
-      .getByRole("button", { name: "Unreads" })
+      .getByRole("button", { name: "Unread only" })
       .className.split(/\s+/);
-    expect(classes).toContain("hover:bg-quinary");
-    expect(classes).toContain("active:bg-quinary");
+    expect(classes).toContain("hover:bg-foreground");
+    expect(classes).toContain("active:bg-foreground");
     expect(classes.filter((c) => c.startsWith("hover:bg-"))).toEqual([
-      "hover:bg-quinary",
+      "hover:bg-foreground",
     ]);
   });
 });
