@@ -23,6 +23,8 @@ const NewTaskWizard = dynamic(
 export interface NewTaskWizardOptions {
   projectId?: string | null;
   prompt?: string | null;
+  /** `prompt` came from another site; nothing reads it before Create. */
+  promptImported?: boolean;
   assigneeId?: string | null;
   /** Further prefill for a copy of an existing Task ("Duplicate"). */
   copy?: NewTaskCopyPrefill;
@@ -84,6 +86,7 @@ export function NewTaskWizardProvider({
           instance={instance}
           defaultProjectId={options.projectId ?? null}
           initialPrompt={options.prompt ?? null}
+          initialPromptImported={options.promptImported ?? false}
           initialAssigneeId={options.assigneeId ?? null}
           initialCopy={options.copy ?? null}
           onTaskCreated={options.onTaskCreated}

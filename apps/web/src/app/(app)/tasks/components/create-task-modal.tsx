@@ -52,6 +52,8 @@ interface CreateTaskModalContextType {
   /** `undefined` means no Calendar source was chosen yet, `null` the Workspace. */
   projectOverrideId: string | null | undefined;
   promptOverride: string | null;
+  /** The prompt came from another site; see `importedPrefill`. */
+  promptImported: boolean;
   runAtOverride: RunAtPrefill | null;
   copyOverride: NewTaskCopyPrefill | null;
   formInstanceKey: number;
@@ -74,6 +76,7 @@ const CreateTaskModalContext = createContext<CreateTaskModalContextType>({
   assigneeOverrideId: null,
   projectOverrideId: null,
   promptOverride: null,
+  promptImported: false,
   runAtOverride: null,
   copyOverride: null,
   formInstanceKey: 0,
@@ -96,6 +99,8 @@ interface CreateTaskModalProviderProps {
   initialAssigneeId?: string | null;
   initialProjectId?: string | null;
   initialPrompt?: string | null;
+  /** `initialPrompt` came from another site; see `importedPrefill`. */
+  initialPromptImported?: boolean;
   initialCopy?: NewTaskCopyPrefill | null;
   onTaskCreated?: (taskId: string) => void;
 }
@@ -107,6 +112,7 @@ export function CreateTaskModalProvider({
   initialAssigneeId = null,
   initialProjectId = null,
   initialPrompt = null,
+  initialPromptImported = false,
   initialCopy = null,
   onTaskCreated,
 }: CreateTaskModalProviderProps) {
@@ -127,6 +133,9 @@ export function CreateTaskModalProvider({
   const [promptOverride, setPromptOverride] = useState<string | null>(() =>
     initialOpen && initialPrompt ? initialPrompt : null,
   );
+  const [promptImported, setPromptImported] = useState(
+    () => initialOpen && Boolean(initialPrompt) && initialPromptImported,
+  );
   const [runAtOverride, setRunAtOverride] = useState<RunAtPrefill | null>(null);
   const [copyOverride, setCopyOverride] = useState<NewTaskCopyPrefill | null>(
     () => (initialOpen ? initialCopy : null),
@@ -137,6 +146,7 @@ export function CreateTaskModalProvider({
     setAssigneeOverrideId(null);
     setProjectOverrideId(initialProjectId || null);
     setPromptOverride(null);
+    setPromptImported(false);
     setRunAtOverride(null);
     setCopyOverride(null);
     setFormInstanceKey((key) => key + 1);
@@ -148,6 +158,7 @@ export function CreateTaskModalProvider({
       setAssigneeOverrideId(assigneeId || null);
       setProjectOverrideId(initialProjectId || null);
       setPromptOverride(prompt ?? null);
+      setPromptImported(false);
       setRunAtOverride(null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
@@ -165,6 +176,7 @@ export function CreateTaskModalProvider({
         "projectId" in defaults ? defaults.projectId : initialProjectId || null,
       );
       setPromptOverride(null);
+      setPromptImported(false);
       setRunAtOverride(defaults.runAt ?? null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
@@ -180,6 +192,7 @@ export function CreateTaskModalProvider({
 
   const clearPromptOverride = useCallback(() => {
     setPromptOverride(null);
+    setPromptImported(false);
     setCopyOverride(null);
   }, []);
 
@@ -190,6 +203,7 @@ export function CreateTaskModalProvider({
         assigneeOverrideId,
         projectOverrideId,
         promptOverride,
+        promptImported,
         runAtOverride,
         copyOverride,
         formInstanceKey,
@@ -248,6 +262,7 @@ export function CreateTaskModal({
     assigneeOverrideId,
     projectOverrideId,
     promptOverride,
+    promptImported,
     runAtOverride,
     copyOverride,
     formInstanceKey,
@@ -394,7 +409,12 @@ export function CreateTaskModal({
           initialDesignMdAttachment={initialDesignMdAttachment}
           initialValues={{
             ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
-            ...(promptOverride ? { description: promptOverride } : {}),
+            ...(promptOverride
+              ? {
+                  description: promptOverride,
+                  ...(promptImported ? { importedPrefill: true } : {}),
+                }
+              : {}),
             ...(copyOverride
               ? {
                   tags: copyOverride.tags,

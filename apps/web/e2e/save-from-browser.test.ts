@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, test } from "vitest";
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
 
-// A new user opens Tasks › Display › Save pages from your browser and gets the
+// A new user opens Tasks › View options › Save from browser and gets the
 // Save to Sokosumi bookmark. Run on another site's page, the bookmark opens
 // New task in a new tab with that page's title, link and selected text in the
 // brief. Nothing is created. Each size signs up its own disposable mail.tm
@@ -78,7 +78,19 @@ for (const { name: size, isMobile, userAgent, ...viewport } of PROJECTS) {
       const page = await context.newPage();
       page.setDefaultTimeout(30_000);
       const errors: string[] = [];
-      page.on("pageerror", (e) => errors.push(e.message));
+      // ponytail: app pages on phone and tablet (e.g. /contacts, untouched
+      // here) report React #418 on some loads, while they hydrate. That
+      // baseline is let through only until each page has loaded; once the
+      // feature is in use, every error fails. Drop this when #418 is fixed.
+      const loading = new Set<Page>();
+      const watch = (tab: Page) => {
+        loading.add(tab);
+        tab.on("pageerror", (e) => {
+          if (!(isMobile && loading.has(tab) && e.message.includes("#418")))
+            errors.push(e.message);
+        });
+      };
+      watch(page);
 
       const mailbox = await createMailbox();
       await page.goto(`${BASE_URL}/signup`);
@@ -95,8 +107,14 @@ for (const { name: size, isMobile, userAgent, ...viewport } of PROJECTS) {
       await page.waitForURL(`${BASE_URL}/chat`);
 
       await page.goto(`${BASE_URL}/tasks`);
-      await page.getByRole("button", { name: "View options" }).click();
-      await page.getByRole("button", { name: "Save from browser…" }).click();
+      const viewOptions = page.getByRole("button", { name: "View options" });
+      await viewOptions.waitFor();
+      await viewOptions.click();
+      const menuItem = page.getByRole("button", { name: "Save from browser…" });
+      await menuItem.waitFor();
+      // The menu opened, so the page has hydrated.
+      loading.delete(page);
+      await menuItem.click();
       const dialog = page.getByRole("dialog", {
         name: "Start a task from any web page",
       });
@@ -122,7 +140,14 @@ for (const { name: size, isMobile, userAgent, ...viewport } of PROJECTS) {
         context.waitForEvent("page"),
         site.evaluate(href.slice("javascript:".length)),
       ]);
-      opened.on("pageerror", (e) => errors.push(e.message));
+      watch(opened);
+      // Nothing of the page may leave the browser before Create.
+      const leaked: string[] = [];
+      opened.on("request", (request) => {
+        const sent = `${request.url()} ${request.postData() ?? ""}`;
+        if (/Annual|Example Shop|shop\.example\.test/.test(sent))
+          leaked.push(request.url());
+      });
       const newTask = opened.getByRole("dialog", { name: "New task" });
       await newTask.waitFor();
       // The page's text came in the fragment, which never reaches a server,
@@ -131,19 +156,18 @@ for (const { name: size, isMobile, userAgent, ...viewport } of PROJECTS) {
       assert.equal(new URL(opened.url()).hash, "");
       const details = newTask.getByRole("textbox", { name: "Details" });
       await details.getByText("Plans and pricing | Example Shop").waitFor();
+      // The dialog is drawn in the browser, so the tab has hydrated.
+      loading.delete(opened);
       const brief = await details.innerText();
       assert.match(brief, /shop\.example\.test\/pricing/);
       assert.match(brief, /Annual plans save 20 percent\./);
       await noSidewaysScroll(opened);
       await shot(opened, size, "2-new-task");
+      // Tag suggestions and similar-task search would have fired by now.
+      await opened.waitForTimeout(3_000);
+      assert.deepEqual(leaked, []);
 
-      // ponytail: app pages on phone and tablet (e.g. /contacts) report
-      // React #418 on some loads today, before this feature runs; drop the
-      // filter once that hydration mismatch is fixed.
-      assert.deepEqual(
-        errors.filter((e) => !(isMobile && e.includes("#418"))),
-        [],
-      );
+      assert.deepEqual(errors, []);
       await context.close();
     });
   });

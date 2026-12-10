@@ -50,7 +50,8 @@ function SaveFromBrowserContent() {
 
   return (
     <>
-      <DialogHeader>
+      {/* Left-aligned on phones too: the steps below read left-aligned. */}
+      <DialogHeader className="text-left">
         <DialogTitle>{t("title")}</DialogTitle>
         <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>

@@ -81,6 +81,12 @@ interface TaskFormInitialValues extends TaskFormTagPrefill {
   visibility?: "PUBLIC" | "PRIVATE";
   /** Create only: this form makes a copy of that Task ("Duplicate"). */
   copyOfTaskId?: string;
+  /**
+   * Create only: the description came from another site (the Save to
+   * Sokosumi bookmark). Nothing reads it before Create: no tag suggestions,
+   * no similar-task search.
+   */
+  importedPrefill?: boolean;
 }
 
 export type TaskFormInitialDesignMdAttachment = EffectiveDesignMdAttachment;

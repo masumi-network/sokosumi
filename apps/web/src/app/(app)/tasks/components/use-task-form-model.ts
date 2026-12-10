@@ -498,6 +498,7 @@ export function useTaskFormModel(
     enabled:
       mode === "create" &&
       !isCopy &&
+      !initialValues?.importedPrefill &&
       Boolean(session) &&
       !createdTask &&
       !isSubmitting,

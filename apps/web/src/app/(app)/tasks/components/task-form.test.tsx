@@ -712,6 +712,52 @@ describe("TaskForm", () => {
     expect(screen.queryByTestId("similar-tasks-hint")).not.toBeInTheDocument();
   });
 
+  it("reads nothing of a brief imported from another site before Create", async () => {
+    const SECRET = "Quarterly plan xq7-secret-token for Example Shop pricing";
+    vi.useFakeTimers();
+    const sent = vi.fn<typeof fetch>(
+      async () => new Response("{}", { status: 503 }),
+    );
+    vi.stubGlobal("fetch", sent);
+    const form = (importedPrefill: boolean) => (
+      <TaskForm
+        key={String(importedPrefill)}
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{
+          assigneeUserId: "user-1",
+          description: SECRET,
+          importedPrefill,
+        }}
+        onSuccess={vi.fn()}
+      />
+    );
+    const sentSecret = () =>
+      sent.mock.calls.some(([, init]) =>
+        String(init?.body ?? "").includes("xq7-secret-token"),
+      );
+    try {
+      // Control: a brief typed in Sokosumi is classified and searched.
+      const { rerender } = render(form(false));
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(sentSecret()).toBe(true);
+      expect(screen.getByTestId("similar-tasks-hint")).toBeInTheDocument();
+
+      sent.mockClear();
+      rerender(form(true));
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(sent).not.toHaveBeenCalled();
+      expect(
+        screen.queryByTestId("similar-tasks-hint"),
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the title field on create and on edit", () => {
     const { rerender } = render(
       <TaskForm

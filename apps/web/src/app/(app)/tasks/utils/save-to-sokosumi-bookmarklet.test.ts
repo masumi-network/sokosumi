@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { saveToSokosumiBookmarklet } from "./save-to-sokosumi-bookmarklet";
+import {
+  PROMPT_FRAGMENT_LIMIT,
+  saveToSokosumiBookmarklet,
+} from "./save-to-sokosumi-bookmarklet";
 
 /** Runs the bookmarklet as a browser would on a page, and returns what it opened. */
 function runOnPage(
@@ -57,34 +60,47 @@ describe("saveToSokosumiBookmarklet", () => {
     );
   });
 
-  it("keeps a long selection short enough for a link", () => {
-    const { prompt } = runOnPage(saveToSokosumiBookmarklet("https://x.test"), {
-      title: "T",
-      url: "https://u.test",
-      selection: "a".repeat(5000),
-    });
-
-    expect(prompt).toBe(`T\nhttps://u.test\n\n> ${"a".repeat(1000)}`);
-  });
-
   it("never splits an emoji at the cut", () => {
     const { prompt } = runOnPage(saveToSokosumiBookmarklet("https://x.test"), {
       title: "T",
       url: "https://u.test",
-      selection: `${"a".repeat(999)}😀😀`,
+      selection: "😀".repeat(3000),
     });
 
-    expect(prompt).toBe(`T\nhttps://u.test\n\n> ${"a".repeat(999)}😀`);
+    expect(prompt.startsWith("T\nhttps://u.test\n\n> 😀")).toBe(true);
+    expect(prompt).toBe(prompt.toWellFormed());
   });
 
-  it("keeps a long selection in any script to a few kilobytes", () => {
-    const { url } = runOnPage(saveToSokosumiBookmarklet("https://x.test"), {
+  it.each([
+    [
+      "emoji selection",
+      { title: "T", url: "https://u.test", selection: "😀".repeat(5000) },
+    ],
+    [
+      "CJK selection",
+      { title: "T", url: "https://u.test", selection: "漢".repeat(5000) },
+    ],
+    ["long title", { title: "📈".repeat(5000), url: "https://u.test" }],
+    ["long link", { title: "T", url: `https://u.test/?q=${"é".repeat(9000)}` }],
+  ])("keeps the encoded prompt within budget with a %s", (_, page) => {
+    const { url } = runOnPage(
+      saveToSokosumiBookmarklet("https://x.test"),
+      page,
+    );
+
+    expect(url.hash.length - "#new-task=".length).toBeLessThanOrEqual(
+      PROMPT_FRAGMENT_LIMIT,
+    );
+  });
+
+  it("keeps a short page whole", () => {
+    const { prompt } = runOnPage(saveToSokosumiBookmarklet("https://x.test"), {
       title: "T",
       url: "https://u.test",
-      selection: "漢".repeat(5000),
+      selection: "a".repeat(2000),
     });
 
-    expect(url.href.length).toBeLessThan(10_000);
+    expect(prompt).toBe(`T\nhttps://u.test\n\n> ${"a".repeat(2000)}`);
   });
 
   it("has no characters a bookmark address would mangle", () => {

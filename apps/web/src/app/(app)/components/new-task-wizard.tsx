@@ -28,6 +28,8 @@ interface NewTaskWizardProps {
   defaultProjectId?: string | null;
   /** Prefilled description, for a task made from somewhere else. */
   initialPrompt?: string | null;
+  /** `initialPrompt` came from another site; nothing reads it before Create. */
+  initialPromptImported?: boolean;
   initialAssigneeId?: string | null;
   initialCopy?: NewTaskCopyPrefill | null;
   onTaskCreated?: (taskId: string) => void;
@@ -45,6 +47,7 @@ export function NewTaskWizard({
   instance,
   defaultProjectId = null,
   initialPrompt = null,
+  initialPromptImported = false,
   initialAssigneeId = null,
   initialCopy = null,
   onTaskCreated,
@@ -55,6 +58,7 @@ export function NewTaskWizard({
       initialOpen
       initialProjectId={defaultProjectId}
       initialPrompt={initialPrompt}
+      initialPromptImported={initialPromptImported}
       initialAssigneeId={initialAssigneeId}
       initialCopy={initialCopy}
       onTaskCreated={onTaskCreated}

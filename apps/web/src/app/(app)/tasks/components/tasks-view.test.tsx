@@ -2784,7 +2784,7 @@ it("clears a pending archive pin when a complete server snapshot replaces the co
   }
 });
 
-it("opens Save pages from your browser from the view options menu", async () => {
+it("opens Save from browser from the view options menu", async () => {
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={new QueryClient()}>

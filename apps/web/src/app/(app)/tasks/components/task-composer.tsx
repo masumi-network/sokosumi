@@ -266,7 +266,7 @@ export function TaskComposer({
           </div>
         ) : null}
 
-        {session && !isCopy ? (
+        {session && !isCopy && !initialValues?.importedPrefill ? (
           <div className="mt-2">
             <SimilarTasksHint
               brief={description}

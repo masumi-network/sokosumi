@@ -458,7 +458,7 @@ export function TasksView(props: TasksViewProps) {
   // The Save to Sokosumi bookmark lands here with its prompt in the fragment.
   const newTaskWizard = useOptionalNewTaskWizard();
   useNewTaskFromHash(canCreateTask && newTaskWizard !== null, (prompt) =>
-    newTaskWizard?.openNewTaskWizard({ prompt }),
+    newTaskWizard?.openNewTaskWizard({ prompt, promptImported: true }),
   );
 
   const shownSort = effectiveTasksSort(routeFilters.sort, viewMode);
