@@ -12,9 +12,9 @@ function scrollParentOf(element: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Sizes `box` to fill its scroll container from where the box starts to the
- * container's bottom padding, so a page opened at its top ends with the box.
- * Re-measures when the container or anything above the box changes size.
+ * Sizes `box` to the visible height of its scroll container, inside its
+ * padding, so a box that starts low on the page is still one screen tall once
+ * scrolled to. Re-measures when the container changes size.
  */
 export function useFillScrollParent(
   box: RefObject<HTMLElement | null>,
@@ -31,20 +31,15 @@ export function useFillScrollParent(
       const element = box.current;
       const parent = element ? scrollParentOf(element) : null;
       if (!element || !parent) return;
-      const top =
-        element.getBoundingClientRect().top -
-        parent.getBoundingClientRect().top -
-        parent.clientTop +
-        parent.scrollTop;
-      const bottomPadding = Number.parseFloat(
-        getComputedStyle(parent).paddingBottom,
-      );
+      const { paddingTop, paddingBottom } = getComputedStyle(parent);
       const height = Math.max(
         minHeightPx,
-        parent.clientHeight - top - bottomPadding,
+        parent.clientHeight -
+          Number.parseFloat(paddingTop) -
+          Number.parseFloat(paddingBottom),
       );
       element.style.height = `${Math.floor(height)}px`;
     },
-    { immediate: true, observeChildren: true },
+    { immediate: true },
   );
 }

@@ -80,6 +80,41 @@ function SeoChatHeading({
   );
 }
 
+/** An agent message of the thread that is not a chat turn, such as a report's Strategy brief. */
+export type SeoChatThreadMessage = {
+  key: string;
+  /** When it was made. Without a time it stands before every turn. */
+  at?: Date;
+  node: ReactNode;
+  /** The report the page is about: the thread opens at it when it is not the newest. */
+  selected?: boolean;
+};
+
+type SeoChatTimelineItem =
+  | { key: string; at: number; turn: Chat["turns"][number]; node?: never }
+  | { key: string; at: number; turn?: never; node: ReactNode };
+
+/** Turns and agent messages in time order; a message made at the same moment as a question stands before it. */
+function seoChatTimeline(
+  turns: Chat["turns"],
+  messages: SeoChatThreadMessage[],
+): SeoChatTimelineItem[] {
+  const time = (at: Date | undefined) => {
+    const value = at ? new Date(at).getTime() : Number.NaN;
+    return Number.isNaN(value) ? Number.NEGATIVE_INFINITY : value;
+  };
+  const items: SeoChatTimelineItem[] = [
+    ...messages.map((message) => ({
+      key: message.key,
+      at: time(message.at),
+      node: message.node,
+    })),
+    ...turns.map((turn) => ({ key: turn.id, at: time(turn.createdAt), turn })),
+  ];
+  // Stable: turns keep their order, and a message before a turn of the same time.
+  return items.sort((a, b) => a.at - b.at);
+}
+
 /** The conversation and its composer, inside either the chat sheet or the inline Agent card. */
 function SeoChatThread({
   model,
@@ -88,8 +123,8 @@ function SeoChatThread({
   className,
   inline = false,
   hasPlan = false,
-  header,
-  headerAt,
+  messages = [],
+  footer,
 }: {
   model: SeoWorkspaceModel;
   chat: Chat;
@@ -99,10 +134,10 @@ function SeoChatThread({
   inline?: boolean;
   /** True when a Strategy brief is already shown, omitting redundant "What should I do first?" starter. */
   hasPlan?: boolean;
-  /** Optional Strategy brief shown in the thread among the conversation turns. */
-  header?: ReactNode;
-  /** When the brief's report was made: turns asked before it stand above it, later turns below. */
-  headerAt?: Date;
+  /** Agent messages, such as a report's Strategy brief, placed among the turns by when they were made. */
+  messages?: SeoChatThreadMessage[];
+  /** What the agent is doing now, such as a running check: after every message. */
+  footer?: ReactNode;
 }) {
   const t = useTranslations("App.Seo");
   // A new question stays in view: the thread follows its end. A reply to a
@@ -114,21 +149,21 @@ function SeoChatThread({
   const landed =
     Boolean(newest) && newest === sent && newest?.status !== "running";
   // The thread reads in time order: a report made after a question is a new
-  // message below it, not a header above the whole conversation.
-  const headerTime = headerAt ? new Date(headerAt).getTime() : Number.NaN;
-  const asked = (turn: Chat["turns"][number]) =>
-    new Date(turn.createdAt).getTime();
-  const before = Number.isNaN(headerTime)
-    ? []
-    : chat.turns.filter((turn) => asked(turn) < headerTime);
-  const after = Number.isNaN(headerTime)
-    ? chat.turns
-    : chat.turns.filter((turn) => asked(turn) >= headerTime);
-  // The thread opens at its newest message; a reply that lands opens at its question.
-  const startAt = landed ? "article:last-of-type" : null;
-  const follow = `${newest?.id}:${newest?.status}:${chat.pending !== null}:${headerTime}`;
+  // message below it, and older reports scroll out above.
+  const timeline = seoChatTimeline(chat.turns, messages);
+  const last = timeline.at(-1);
+  const selectedMessage = messages.find((message) => message.selected);
+  // The thread opens at its newest message; a reply that lands opens at its
+  // question, and a picked older report opens at that report.
+  const startAt = landed
+    ? "article:last-of-type"
+    : selectedMessage &&
+        selectedMessage.key !== timeline.findLast((item) => !item.turn)?.key
+      ? `[data-seo-thread-message="${selectedMessage.key}"]`
+      : null;
+  const follow = `${last?.key}:${newest?.status}:${chat.pending !== null}:${selectedMessage?.key}`;
   const hasConversation =
-    chat.turns.length > 0 || Boolean(chat.pending) || Boolean(header);
+    timeline.length > 0 || Boolean(chat.pending) || Boolean(footer);
   useSeoChatThreadScroll(thread, follow, startAt, hasConversation);
   // Spoken, and short: the question this panel sent is out, its reply has
   // landed, or its turn failed after the send. Old turns stay quiet, and a
@@ -190,8 +225,19 @@ function SeoChatThread({
           inline ? "px-1 py-3 sm:px-3" : "p-4",
         )}
       >
-        {before.map(turn)}
-        {header ? <div className="space-y-5">{header}</div> : null}
+        {timeline.map((item) =>
+          item.turn ? (
+            turn(item.turn)
+          ) : (
+            <div
+              key={item.key}
+              data-seo-thread-message={item.key}
+              className="space-y-5"
+            >
+              {item.node}
+            </div>
+          ),
+        )}
         {chat.history.isPending ? (
           <div role="status" className="space-y-4">
             <span className="sr-only">{t("chat.loadingHistory")}</span>
@@ -215,7 +261,7 @@ function SeoChatThread({
             </Button>
           </div>
         ) : null}
-        {after.map(turn)}
+        {footer}
         {chat.pending ? (
           // The question shows at once, before Core has answered.
           <div className="content-rise space-y-4">
@@ -277,14 +323,14 @@ export function SeoChatPanel({ model }: { model: SeoWorkspaceModel }) {
 export function SeoInlineChat({
   model,
   plan,
-  header,
-  headerAt,
+  messages,
+  footer,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
-  /** The Strategy brief, a message of the thread. */
-  header?: ReactNode;
-  headerAt?: Date;
+  /** The reports' Strategy briefs, messages of the thread. */
+  messages?: SeoChatThreadMessage[];
+  footer?: ReactNode;
 }) {
   const identity = useSeoChatIdentity(model);
   return (
@@ -292,8 +338,8 @@ export function SeoInlineChat({
       key={identity}
       model={model}
       plan={plan}
-      header={header}
-      headerAt={headerAt}
+      messages={messages}
+      footer={footer}
     />
   );
 }
@@ -301,17 +347,17 @@ export function SeoInlineChat({
 function SeoInlineChatBody({
   model,
   plan,
-  header,
-  headerAt,
+  messages,
+  footer,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
-  header?: ReactNode;
-  headerAt?: Date;
+  messages?: SeoChatThreadMessage[];
+  footer?: ReactNode;
 }) {
   const chat = useSeoChat(model, { enabled: true, defaultPlan: plan });
-  // A chat window as tall as the rest of the page: older messages scroll out
-  // above, the composer stays in view.
+  // A chat window one screen tall: older messages scroll out above, the
+  // composer stays in view.
   const box = useRef<HTMLDivElement>(null);
   useFillScrollParent(box, SEO_INLINE_CHAT_MIN_HEIGHT_PX);
   return (
@@ -322,8 +368,8 @@ function SeoInlineChatBody({
         inputId={SEO_INLINE_CHAT_INPUT_ID}
         inline
         hasPlan
-        header={header}
-        headerAt={headerAt}
+        messages={messages}
+        footer={footer}
         className="flex-1"
       />
     </div>
@@ -454,27 +500,34 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
           inputId={SEO_CHAT_SHEET_INPUT_ID}
           className="flex-1"
           hasPlan={Boolean(planMessage)}
-          headerAt={selected.report?.observedAt}
-          header={
-            planMessage ? (
-              <SeoPlanBriefBubble
-                key={selected.report?.id ?? "default"}
-                model={model}
-                message={planMessage}
-                previousReport={seoPreviousPlanReport(
-                  selected.reports,
-                  selected.report,
-                )}
-                titleRef={sheetTitleRef}
-                compact
-                onAskQuestion={askQuestionInSheet}
-                onAskLever={askLeverInSheet}
-                onNavigateToActions={() => {
-                  skipCloseFocusRef.current = true;
-                  model.setChatOpen(false);
-                }}
-              />
-            ) : null
+          messages={
+            planMessage
+              ? [
+                  {
+                    key: selected.report?.id ?? "default",
+                    at: selected.report?.observedAt,
+                    node: (
+                      <SeoPlanBriefBubble
+                        key={selected.report?.id ?? "default"}
+                        model={model}
+                        message={planMessage}
+                        previousReport={seoPreviousPlanReport(
+                          selected.reports,
+                          selected.report,
+                        )}
+                        titleRef={sheetTitleRef}
+                        compact
+                        onAskQuestion={askQuestionInSheet}
+                        onAskLever={askLeverInSheet}
+                        onNavigateToActions={() => {
+                          skipCloseFocusRef.current = true;
+                          model.setChatOpen(false);
+                        }}
+                      />
+                    ),
+                  },
+                ]
+              : []
           }
         />
       </SheetContent>
