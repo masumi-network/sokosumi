@@ -27,6 +27,8 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import pLimit from "p-limit";
+import { sendEmail } from "@/clients/email.client";
+import { getEnv } from "@/config/env";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
@@ -36,6 +38,7 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import {
   emitCoreWarning,
   recordCoreError,
@@ -1666,6 +1669,14 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
+    await notifyCmoMonthReady(
+      cuso,
+      version.id,
+      strategy,
+      approvedAt,
+      current,
+      now,
+    );
     const needsReviewFacts = cmoMonthReviewNeedsFacts(
       version.monthReview,
       runs,
@@ -1881,6 +1892,94 @@ async function alertCmoMonthBelowFloor(
         promised: status.floor.promised,
       },
     );
+}
+
+/**
+ * Emails the owner once per approved strategy version when all posts in the
+ * active month finish generating. Guarded by `monthWriter.readyEmailSentAt`
+ * under `FOR UPDATE` so concurrent syncs never send duplicates, and restricted
+ * to versions approved within the last 7 days so legacy completed months never
+ * trigger stale notifications.
+ */
+async function notifyCmoMonthReady(
+  cuso: Cuso,
+  versionId: string,
+  strategy: MarketingStrategyPlan | null,
+  approvedAt: Date | null,
+  status: CmoProductionStatus,
+  now: Date,
+): Promise<void> {
+  if (
+    status.ready <= 0 ||
+    !strategy?.monthWriter ||
+    strategy.monthWriter.readyEmailSentAt
+  ) {
+    return;
+  }
+  if (approvedAt && now.getTime() - approvedAt.getTime() > 7 * DAY_MS) {
+    return;
+  }
+  const { renderCmoMonthReadyEmail } = await import("@sokosumi/email");
+  try {
+    if (await isEvalWorkspaceNow(prisma, cuso.workspaceId)) return;
+    const recipientId = await cmoRunnerUserId(cuso);
+    if (!recipientId) return;
+    const user = await prisma.user.findUnique({
+      where: { id: recipientId },
+      select: { email: true, name: true },
+    });
+    if (!user?.email) return;
+
+    const claimed = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${versionId}::uuid FOR UPDATE`;
+      const version = await tx.marketingStrategy.findUnique({
+        where: { id: versionId },
+        select: { plan: true },
+      });
+      const plan = parseMarketingPlan(version?.plan);
+      if (!plan?.monthWriter || plan.monthWriter.readyEmailSentAt) return false;
+      await tx.marketingStrategy.update({
+        where: { id: versionId },
+        data: {
+          plan: jsonInput({
+            ...plan,
+            monthWriter: {
+              ...plan.monthWriter,
+              readyEmailSentAt: now.toISOString(),
+            },
+          }),
+        },
+      });
+      return true;
+    });
+    if (!claimed) return;
+
+    const actionUrl = `${getEnv().CMO_APP_BASE_URL.replace(/\/+$/, "")}/calendar?project=${encodeURIComponent(cuso.projectId)}`;
+    const rendered = await renderCmoMonthReadyEmail({
+      actionUrl,
+      businessName: cuso.businessName,
+      cusoName: "Cuso",
+      locale: "en",
+      readyCount: status.ready,
+      recipientName: user.name,
+    });
+    await sendEmail({
+      to: user.email,
+      tag: "cmo-month-ready",
+      subject: rendered.subject,
+      html: rendered.html,
+    });
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "cmo_production", sokoBot: { id: cuso.sokoBotId } },
+      {
+        message: "Could not send CMO month-ready notification email",
+        why: "Rendering or delivering the month-ready email threw",
+        fix: "Check email client health and failure details; production state is unaffected.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+  }
 }
 
 /**

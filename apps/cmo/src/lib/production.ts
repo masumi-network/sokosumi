@@ -222,8 +222,8 @@ export function liveMonthGeneration(
       title: "Planning your month, topic by topic",
       detail:
         floorTotal > 0
-          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. Posts appear automatically as they are ready.`
-          : "Mapping out your month for your calendar. Posts appear automatically as they are ready.",
+          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. You can close this tab; we'll email you as soon as all your posts are ready.`
+          : "Mapping out your month for your calendar. You can close this tab; we'll email you as soon as all your posts are ready.",
       percent: null,
       countLabel:
         floorTotal > 0
@@ -271,9 +271,9 @@ export function liveMonthGeneration(
       detail:
         production.state === "starting" && production.written === 0
           ? hasVisuals
-            ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
-            : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
-          : `${liveSteps}. Posts appear on Calendar as they are ready.`,
+            ? "Starting now: writing every post first, then making visuals and scheduling. You can close this tab; we'll email you once all your posts are ready."
+            : "Starting now: writing every post first, then scheduling them. You can close this tab; we'll email you once all your posts are ready."
+          : `${liveSteps}. Posts appear on Calendar as they are ready, and we'll email you once the whole month is done.`,
       percent: share,
       countLabel,
       hasVisuals,
@@ -284,7 +284,7 @@ export function liveMonthGeneration(
     return {
       stage: "media",
       title: "Making visuals and videos",
-      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes, and we'll email you once the whole month is done.`,
       percent: share,
       countLabel,
       hasVisuals: true,
@@ -294,7 +294,7 @@ export function liveMonthGeneration(
   return {
     stage: "scheduling",
     title: "Scheduling your posts",
-    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Scheduling on your connected accounts, and we'll email you as soon as everything is ready.`,
     percent: share,
     countLabel,
     hasVisuals,
