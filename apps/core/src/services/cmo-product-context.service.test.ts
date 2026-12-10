@@ -454,4 +454,28 @@ describe("loadCmoProductContextForBatch", () => {
     expect(requestedIds).toHaveLength(10);
     expect(res.noteTextByPath.size).toBe(10);
   });
+
+  it("exposes persisted rejectedSourceIds alongside loaded site page notes", async () => {
+    const pages = [
+      makePage("https://cmo.xyz/pricing", "Pricing", [], "note-1"),
+    ];
+    readCmoResearchJson.mockResolvedValue({
+      fileId: "bank-1",
+      data: {
+        version: 1,
+        createdAt: "2026-12-10T00:00:00.000Z",
+        bigIdeas: [],
+        slotAssignments: {},
+        rejectedSourceIds: ["i3", "i5"],
+      },
+    });
+    const res = await loadCmoProductContextForBatch({
+      projectId: "proj-1",
+      strategyVersionId: "ver-1",
+      pieces: [{ id: "p-1", title: "Post 1", brief: "Brief 1" }],
+      sitePages: pages,
+    });
+    expect([...(res.rejectedSourceIds ?? [])].sort()).toEqual(["i3", "i5"]);
+    expect(res.noteTextByPath.size).toBe(0);
+  });
 });

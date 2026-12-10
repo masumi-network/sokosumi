@@ -214,9 +214,9 @@ const JEV_RETRY_DELAY_MS = 50;
 export const CMO_HUMAN_NON_SLOP_RULE =
   "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
 
-/** Atomic guardrail 1 (cmo-v32+): first-person voice with zero third-person self-citation. */
+/** Atomic guardrail 1 (cmo-v32+): first-person voice when speaking for the brand, with zero third-person self-citation; standalone educational posts that never mention the business pass. */
 export const CMO_GUARDRAIL_VOICE_POV_RULE =
-  "It is written directly in the business's own first-person voice, with no third-person self-citation ('Brand's page states...', 'At Brand...') and no third-person brochure copy.";
+  "When speaking for or about the business, it uses direct first-person voice ('we'/'our') with no third-person self-citation ('Brand's page states...', 'At Brand...') and no third-person brochure copy; standalone educational or industry-observation posts that do not mention the business pass.";
 
 /** Atomic guardrail 2 (cmo-v32+): clean publishable public copy with zero leaked prompt/visual meta-talk. */
 export const CMO_GUARDRAIL_CLEAN_COPY_RULE =
@@ -280,6 +280,10 @@ export interface CmoMadePiece {
   claim?: string;
   /** Approved calendar story context from the owner or plan. */
   story?: string;
+  /** Content approach (educational, product-led, social-proof, promotional). */
+  approach?: string;
+  /** Assigned editorial framing angle, when present. */
+  angle?: string;
   /** First comment attached to the Social post, when present. */
   firstComment?: string;
   /** Parent video entry id for cross-posted videoOf copies so product context inherits cleanly. */
@@ -526,6 +530,8 @@ async function madePieces(
         ...(brief ? { brief: brief.slice(0, 600) } : {}),
         ...(claim ? { claim: claim.slice(0, 300) } : {}),
         ...(story ? { story: story.slice(0, 400) } : {}),
+        ...(entry.approach ? { approach: entry.approach } : {}),
+        ...(entry.angle ? { angle: entry.angle } : {}),
         ...(firstComment ? { firstComment: firstComment.slice(0, 500) } : {}),
         ...(entry.videoOf ? { videoOf: entry.videoOf, skipPillar: true } : {}),
         problems: [
@@ -813,9 +819,27 @@ function formatIndustryForFacts(
       >[]
     | null
     | undefined,
+  citedIds?: ReadonlySet<string>,
 ): NonNullable<CmoBrandFacts["industryResearch"]> | undefined {
   if (!items?.length) return undefined;
-  return items.slice(0, MAX_INDUSTRY_FACT_ITEMS).map((item) => ({
+  const kept: Pick<
+    CmoIndustryResearch["items"][number],
+    "id" | "point" | "sourceTitle"
+  >[] = [];
+  const seen = new Set<string>();
+  for (const item of items.slice(0, MAX_INDUSTRY_FACT_ITEMS)) {
+    kept.push(item);
+    seen.add(item.id);
+  }
+  if (citedIds && citedIds.size > 0) {
+    for (const item of items) {
+      if (citedIds.has(item.id) && !seen.has(item.id)) {
+        kept.push(item);
+        seen.add(item.id);
+      }
+    }
+  }
+  return kept.map((item) => ({
     id: item.id,
     point: item.point,
     sourceTitle: item.sourceTitle,
@@ -824,7 +848,7 @@ function formatIndustryForFacts(
 
 const attemptedResearchByFacts = new WeakMap<
   object,
-  { sitePages: boolean; industry: boolean }
+  { sitePages: boolean; industry: boolean; dailyNews: boolean }
 >();
 const rawSitePagesByFacts = new WeakMap<object, readonly CmoSitePage[]>();
 
@@ -845,6 +869,8 @@ export function cmoBrandFacts(
           "id" | "point" | "sourceTitle"
         >[]
       | null;
+    /** Optional calendar `sourceIds` so cited items beyond index 30 stay grounded in Jev. */
+    citedIndustryIds?: ReadonlySet<string>;
   },
 ): CmoBrandFacts {
   const profileFacts: Record<
@@ -935,7 +961,10 @@ export function cmoBrandFacts(
     }
   }
   const sitePages = formatSitePagesForFacts(extra?.sitePages);
-  const industryResearch = formatIndustryForFacts(extra?.industry);
+  const industryResearch = formatIndustryForFacts(
+    extra?.industry,
+    extra?.citedIndustryIds,
+  );
   const facts: CmoBrandFacts = {
     summary: brain.summary,
     products: brain.products,
@@ -956,6 +985,7 @@ export function cmoBrandFacts(
     attemptedResearchByFacts.set(facts, {
       sitePages: "sitePages" in extra,
       industry: "industry" in extra,
+      dailyNews: false,
     });
     const fullPages = (extra.sitePages ?? []).filter(isFullSitePage);
     if (fullPages.length > 0) {
@@ -1125,6 +1155,8 @@ export async function readCmoMonth(input: {
           ...(piece.brief ? { approvedBrief: piece.brief.slice(0, 600) } : {}),
           ...(piece.claim ? { approvedClaim: piece.claim.slice(0, 300) } : {}),
           ...(piece.story ? { approvedStory: piece.story.slice(0, 400) } : {}),
+          ...(piece.approach ? { approach: piece.approach } : {}),
+          ...(piece.angle ? { angle: piece.angle } : {}),
           ...(pagePaths?.length ? { pagePaths } : {}),
           ...(piece.script ? { script: piece.script } : {}),
           ...(piece.hookLine ? { hookLine: piece.hookLine } : {}),
@@ -1383,12 +1415,14 @@ async function enrichFactsForVersion(
   versionId: string,
   facts: CmoBrandFacts | null | undefined,
   projectId?: string,
+  citedIndustryIds?: ReadonlySet<string>,
 ): Promise<CmoBrandFacts | null | undefined> {
   if (!facts) return facts;
   const attempted = attemptedResearchByFacts.get(facts);
   const needSite = !facts.sitePages && !attempted?.sitePages;
   const needIndustry = !facts.industryResearch && !attempted?.industry;
-  if (!needSite && !needIndustry) return facts;
+  const needDailyNews = !attempted?.dailyNews;
+  if (!needSite && !needIndustry && !needDailyNews) return facts;
   const resolvedProjectId =
     projectId ??
     (await Promise.resolve()
@@ -1408,20 +1442,22 @@ async function enrichFactsForVersion(
     needIndustry
       ? readCmoIndustry(resolvedProjectId).catch(() => null)
       : Promise.resolve(null),
-    needIndustry
+    needDailyNews
       ? readRecentCmoDailyNewsFacts(resolvedProjectId).catch(() => [])
       : Promise.resolve([]),
   ]);
   const sitePages = facts.sitePages ?? formatSitePagesForFacts(site?.pages);
+  const baseIndustry =
+    facts.industryResearch ??
+    formatIndustryForFacts(industry?.items, citedIndustryIds) ??
+    [];
+  const seenIndustryIds = new Set(baseIndustry.map((item) => item.id));
   const combinedIndustryResearch = [
-    ...(formatIndustryForFacts(industry?.items) ?? []),
-    ...dailyNewsFacts,
+    ...baseIndustry,
+    ...dailyNewsFacts.filter((item) => !seenIndustryIds.has(item.id)),
   ];
   const industryResearch =
-    facts.industryResearch ??
-    (combinedIndustryResearch.length > 0
-      ? combinedIndustryResearch
-      : undefined);
+    combinedIndustryResearch.length > 0 ? combinedIndustryResearch : undefined;
   const enriched: CmoBrandFacts = {
     ...facts,
     ...(sitePages ? { sitePages } : {}),
@@ -1430,6 +1466,7 @@ async function enrichFactsForVersion(
   attemptedResearchByFacts.set(enriched, {
     sitePages: attempted?.sitePages || needSite,
     industry: attempted?.industry || needIndustry,
+    dailyNews: attempted?.dailyNews || needDailyNews,
   });
   const cachedPages = site?.pages ?? rawSitePagesByFacts.get(facts);
   if (cachedPages && cachedPages.length > 0) {
@@ -1685,9 +1722,17 @@ export async function advanceCmoMonthReview(input: {
       ? await claimProblems(toCheck, strategy.calendar)
       : { flagged: 0, costUsd: 0 };
   const pictureKinds = await cmoPictureKindMix(strategy.calendar);
+  const citedIndustryIds = new Set<string>(
+    strategy.calendar.flatMap((entry) => entry.sourceIds ?? []),
+  );
   const facts =
     toCheck.length > 0
-      ? await enrichFactsForVersion(version.id, input.facts, input.projectId)
+      ? await enrichFactsForVersion(
+          version.id,
+          input.facts,
+          input.projectId,
+          citedIndustryIds,
+        )
       : input.facts;
   const reviewSitePages = facts ? (rawSitePagesByFacts.get(facts) ?? []) : [];
   const reviewUsesProductContext =
