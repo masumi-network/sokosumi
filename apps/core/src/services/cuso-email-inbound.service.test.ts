@@ -455,18 +455,48 @@ describe("processing an inbound email", () => {
     });
   });
 
-  it("gives no fixed reply once today's is taken", async () => {
+  it("records a reply the daily cap held back apart from one it never earned", async () => {
     m.user = null;
     m.fixedReply = false;
-    const row = storedMessage();
+    const capped = storedMessage();
 
     await expect(
       processCusoInboundEmail(RECEIVED_EMAIL_ID),
     ).resolves.toMatchObject({
+      reason: "unknown_sender_reply_capped",
+      fixedReply: null,
+    });
+    expect(capped).toMatchObject({
+      status: "DROPPED",
+      reason: "unknown_sender_reply_capped",
+      authVerdict: "PASS",
+    });
+
+    m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+    const untrusted = storedMessage({ providerEmailId: "second" });
+    await expect(processCusoInboundEmail("second")).resolves.toMatchObject({
       reason: "unknown_sender",
       fixedReply: null,
     });
-    expect(row).toMatchObject({ status: "DROPPED", reason: "unknown_sender" });
+    expect(untrusted).toMatchObject({
+      status: "DROPPED",
+      reason: "unknown_sender",
+      authVerdict: "FAIL",
+    });
+    expect(m.claimFixedReply).toHaveBeenCalledOnce();
+  });
+
+  it("names the cause of a capped could-not-verify reply", async () => {
+    m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+    m.fixedReply = false;
+    const row = storedMessage();
+
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+
+    expect(row).toMatchObject({
+      status: "DROPPED",
+      reason: "dkim_fail_reply_capped",
+    });
   });
 
   it("drops mail whose signed From is Cuso's own address", async () => {
@@ -871,8 +901,14 @@ describe("sending fixed replies", () => {
     await processCusoInboundEmail(RECEIVED_EMAIL_ID);
     await processCusoInboundEmail("second");
 
-    expect(first).toMatchObject({ status: "REFUSED" });
-    expect(second).toMatchObject({ status: "DROPPED" });
+    expect(first).toMatchObject({
+      status: "REFUSED",
+      reason: "unknown_sender",
+    });
+    expect(second).toMatchObject({
+      status: "DROPPED",
+      reason: "unknown_sender_reply_capped",
+    });
     expect(m.sendCusoFixedReply).toHaveBeenCalledExactlyOnceWith(
       { kind: "unknown_sender" },
       answering(first),
