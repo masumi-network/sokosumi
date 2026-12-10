@@ -83,6 +83,8 @@ export async function researchPersonForOwner(
     now?: Date;
     search?: GuestWebSearch;
     deps?: PeopleSearchDeps;
+    /** False when the turn cannot pay: no x402 offer then. */
+    x402?: boolean;
   } = {},
 ): Promise<PersonResearch> {
   const now = options.now ?? new Date();
@@ -174,6 +176,7 @@ export async function researchPersonForOwner(
     getEnv().SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS,
   );
   const x402 =
+    options.x402 !== false &&
     left > 0 &&
     priorX402.jobs === 0 &&
     (await x402EnabledFor(actor.workspaceId))

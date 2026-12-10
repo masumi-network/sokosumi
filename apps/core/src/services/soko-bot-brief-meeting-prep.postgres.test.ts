@@ -632,6 +632,13 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
         ? { maxCredits: 17 - again.creditsSpent, resources: [] }
         : null,
     );
+    // A turn that cannot pay gets no offer it cannot follow.
+    const unpaid = await researchPersonForOwner(actor as never, id, {
+      deps: scripted(),
+      search: webSearch,
+      x402: false,
+    });
+    expect(unpaid.x402).toBeNull();
   });
 
   it("does nothing on Preprod, with the switch off, or in an eval lane", async () => {
