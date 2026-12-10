@@ -10112,8 +10112,7 @@
         "jobTitle": "Job auf {network} nicht verfügbar",
         "jobDescription": "Dieser Job ist auf {network} nicht verfügbar. Du kannst zu {other} wechseln, um dort nachzusehen.",
         "openOn": "Auf {network} öffnen"
-      },
-      "publicShareLabel": "Preprod – Testdaten"
+      }
     },
     "DesignMd": {
       "adHocDialogTitle": "Eine andere Marke verwenden",
