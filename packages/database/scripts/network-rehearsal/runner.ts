@@ -71,6 +71,11 @@ import {
   type Time,
   type Timing,
 } from "./move.js";
+import {
+  type OutsideSectionSummary,
+  type OutsideSurfaceWitness,
+  readOutsideSurface,
+} from "./outside-surface.js";
 import { lockSchemas, placementSchemas } from "./placement.js";
 import type { MoveDelta } from "./record.js";
 import type { ProbeSet } from "./write-probes.js";
@@ -987,6 +992,9 @@ export async function rehearse(
     let before: CatalogObject[] = [];
     let beforeCatalog = baseline?.catalog;
     let beforeMetrics = baseline?.metrics;
+    let outsideBefore:
+      | { witness: OutsideSurfaceWitness; sections: OutsideSectionSummary[] }
+      | undefined;
     if (!reverse) {
       stage = "Validate public layout before capture";
       const schemas = await userSchemas(db);
@@ -1017,6 +1025,11 @@ export async function rehearse(
           appRoles.map(({ name }) => name),
           [...new Set(before.map(({ schema }) => schema))],
         );
+        stage = "Capture outside surface before";
+        outsideBefore = await time(stage, async () => {
+          const captured = await readOutsideSurface(db, { layout: "pre-move" });
+          return { witness: captured.witness, sections: captured.sections };
+        });
         stage = "Check cutover gates before move";
         await time(stage, async () => {
           gates.push(
@@ -1040,6 +1053,12 @@ export async function rehearse(
         schemas,
         catalog: beforeCatalog,
         metrics: beforeMetrics,
+        outside: outsideBefore
+          ? {
+              ...outsideBefore.witness,
+              sections: outsideBefore.sections,
+            }
+          : undefined,
       });
       if (gates.some(({ pass }) => !pass))
         throw new RehearsalError(
@@ -1245,6 +1264,25 @@ export async function rehearse(
             ),
           ),
         );
+        stage = "Compare outside surface after";
+        const outsideAfter = await time(stage, () =>
+          readOutsideSurface(db, { layout: "split", mode: "collect" }),
+        );
+        const outsidePass =
+          outsideAfter.violations.length === 0 &&
+          outsideBefore !== undefined &&
+          outsideAfter.witness.format === outsideBefore.witness.format &&
+          outsideAfter.witness.root === outsideBefore.witness.root;
+        catalogChecks.push({
+          name: "Outside surface continuity",
+          pass: outsidePass,
+          detail:
+            outsideAfter.violations.length > 0
+              ? outsideAfter.violations.map((v) => v.reason).join(" ")
+              : outsidePass
+                ? `Equal before and after (${outsideAfter.witness.format} ${outsideAfter.witness.root}).`
+                : `Root ${outsideBefore?.witness.root ?? "missing"} → ${outsideAfter.witness.root}.`,
+        });
         stage = "Check cutover gates after move";
         await time(stage, async () => {
           const preprod = after.filter(
@@ -1279,24 +1317,28 @@ export async function rehearse(
       try {
         delta = await time(stage, async () => {
           let checked: MoveDelta;
+          let recordedOutside: OutsideSurfaceWitness | undefined;
           await db.query("BEGIN READ ONLY");
           try {
             await db.query("SET LOCAL row_security = off");
             await lockSchemas(db);
-            ({ delta: checked } = await checkPendingMove(
-              db,
-              endpointDigest,
-              runId,
-            ));
+            ({ delta: checked, outside: recordedOutside } =
+              await checkPendingMove(db, endpointDigest, runId));
           } catch (error) {
             await db.query("ROLLBACK").catch(() => {});
             throw error;
           }
           await db.query("ROLLBACK");
+          const witnessBound =
+            outsideBefore === undefined ||
+            (recordedOutside?.format === outsideBefore.witness.format &&
+              recordedOutside.root === outsideBefore.witness.root);
           catalogChecks.push({
             name: stage,
-            pass: true,
-            detail: `Pending for this move. ${renameCounts(checked.keys.length)}`,
+            pass: witnessBound,
+            detail: witnessBound
+              ? `Pending for this move. ${renameCounts(checked.keys.length)}`
+              : "Recorded outside surface witness differs from preflight.",
           });
           return checked;
         });

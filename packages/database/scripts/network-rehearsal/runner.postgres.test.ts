@@ -61,6 +61,7 @@ import {
 import { crossingKeyManifest } from "./crossing-keys.js";
 import { crossingKeys, matchesMoveMarker, move, recordTiming } from "./move.js";
 import { readAssetOutcome } from "./outcome.js";
+import { OUTSIDE_SURFACE_FORMAT } from "./outside-surface.js";
 import {
   inventory,
   lockRelations,
@@ -166,9 +167,13 @@ describe.skipIf(!databaseUrl)(
     }
 
     async function expectPending(database: string, directory: string) {
-      const { runId } = JSON.parse(
+      const { runId, outside } = JSON.parse(
         await readFile(join(directory, "baseline.json"), "utf8"),
       );
+      expect(outside).toMatchObject({
+        format: OUTSIDE_SURFACE_FORMAT,
+        root: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
       const endpointDigest = digest(JSON.stringify([base.hostname, base.port]));
       await withDatabase(database, async (db) => {
         await db.query("BEGIN READ ONLY; SET LOCAL row_security = off");
@@ -202,6 +207,10 @@ describe.skipIf(!databaseUrl)(
             payload: expect.objectContaining({
               origin: "move",
               runId,
+              outside: {
+                format: OUTSIDE_SURFACE_FORMAT,
+                root: outside.root,
+              },
               receipts: {
                 shared: "pending",
                 mainnet: "pending",

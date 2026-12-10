@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import {
@@ -16,6 +17,10 @@ import {
   serverEndpoint,
 } from "./empty-catalog.js";
 import { type CursorRename, networkCursorKeys } from "./keys.js";
+import {
+  isValidOutsideWitness,
+  type OutsideSurfaceWitness,
+} from "./outside-surface.js";
 import {
   boundCounts,
   inventory,
@@ -83,6 +88,7 @@ export type Format1 =
       origin: "move";
       bindings: Bindings & { ledgerOid: string };
       delta: MoveDelta;
+      outside?: OutsideSurfaceWitness;
     })
   | (Format1Base & {
       origin: "empty";
@@ -93,6 +99,7 @@ type Format1Fields = Omit<Format1Base, "splitLedgerOids"> & {
   origin: "move" | "empty";
   bindings: Bindings;
   delta: MoveDelta | null;
+  outside?: OutsideSurfaceWitness;
 };
 
 type OldPublic = { state: "old-public" };
@@ -198,7 +205,7 @@ const checkpointFields: Checks<Checkpoint> = {
     new Set(v.map(([name]) => name)).size === v.length &&
     new Set(v.map(([, id]) => id)).size === v.length,
 };
-const fields: Checks<Format1Fields> = {
+const fields: Checks<Omit<Format1Fields, "outside">> = {
   checkpoint: (v) => v === null || matches(v, checkpointFields),
   format: (v) => v === 1,
   revision: (v) => typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v),
@@ -385,22 +392,27 @@ function validOrigin(record: Format1Fields): record is Format1 {
   const empty = record.origin === "empty";
   return (
     (record.delta === null) === empty &&
-    (record.bindings.ledgerOid === null) === empty
+    (record.bindings.ledgerOid === null) === empty &&
+    (!Object.hasOwn(record, "outside") || !empty)
   );
 }
 
 // Revision zero has no proved split ledgers. The first transition records their OIDs with membership.
 function validRecord(payload: unknown, revision: string): payload is Format1 {
+  const hasOutside = object(payload) && Object.hasOwn(payload, "outside");
+  const baseFields: Checks<Format1Fields> = hasOutside
+    ? { ...fields, outside: isValidOutsideWitness }
+    : (fields as Checks<Format1Fields>);
   if (revision === "0") {
     return (
-      matches(payload, fields) &&
+      matches(payload, baseFields) &&
       payload.checkpoint === null &&
       validOrigin(payload)
     );
   }
   return (
     matches<Format1Fields & { splitLedgerOids: LedgerOids }>(payload, {
-      ...fields,
+      ...baseFields,
       splitLedgerOids: (v) =>
         object(v) &&
         Object.keys(v).length === roles.length &&
@@ -467,6 +479,7 @@ async function insertRecord(
     | undefined,
   runId: string,
   delta: MoveDelta | null,
+  outside?: OutsideSurfaceWitness,
 ): Promise<Format1> {
   await settled(db);
   const before = await snapshot(db, target, false);
@@ -500,6 +513,7 @@ async function insertRecord(
       runId,
       receipts: { shared: "pending", mainnet: "pending", preprod: "pending" },
       delta,
+      ...(outside !== undefined && { outside }),
     };
     const { rows } = await db.query<{ payload: unknown }>(
       `
@@ -531,6 +545,7 @@ export async function createRecord(
   previous: RecordState,
   runId: string,
   delta: MoveDelta,
+  outside?: OutsideSurfaceWitness,
 ) {
   const source =
     previous.state === "old-public" ? sources.get(previous) : undefined;
@@ -540,6 +555,7 @@ export async function createRecord(
     source?.origin === "move" ? source : undefined,
     runId,
     delta,
+    outside,
   );
 }
 
@@ -706,6 +722,20 @@ async function writeProvenUpdate(
   current: Format1,
   first: Pick<Snapshot, "live" | "entries">,
 ) {
+  const priorPayload = first.entries?.[0]?.payload;
+  const priorHasOutside =
+    object(priorPayload) && Object.hasOwn(priorPayload, "outside");
+  const nextHasOutside = Object.hasOwn(current, "outside");
+  if (
+    priorHasOutside !== nextHasOutside ||
+    (priorHasOutside &&
+      !isDeepStrictEqual(
+        priorPayload.outside,
+        (current as { outside?: unknown }).outside,
+      ))
+  ) {
+    throw new RehearsalError("Placement outside witness is immutable.");
+  }
   // The writer rechecks the shape, all live bindings and the row it validated
   // in the UPDATE's snapshot. PostgreSQL rechecks the target revision after a wait.
   const {

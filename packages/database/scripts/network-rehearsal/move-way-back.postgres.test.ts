@@ -3062,5 +3062,23 @@ describe.skipIf(!databaseUrl)(
       expect(Array.isArray(locks)).toBe(true);
       expect(locks.length).toBeGreaterThan(tableRows.length);
     });
+
+    it("preserves the SQL way-back path for older pending move records lacking an outside witness", async () => {
+      const database = await copy("legacy_pending_wayback");
+      const source = await record(database);
+      expect(await execute("run", database)).toBe(0);
+      await within(database, async (db) => {
+        const { rows } = await db.query<{ hasOutside: boolean }>(
+          "SELECT (payload ? 'outside') AS \"hasOutside\" FROM ONLY public.sokosumi_network_placement",
+        );
+        expect(rows).toEqual([{ hasOutside: true }]);
+        await db.query(
+          "UPDATE public.sokosumi_network_placement SET payload = payload - 'outside'",
+        );
+      });
+      expect(await execute("rollback", database)).toBe(0);
+      expect(await within(database, userSchemas)).toEqual(["public"]);
+      expect(await record(database)).toEqual(source);
+    }, 30_000);
   },
 );

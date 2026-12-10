@@ -30,6 +30,8 @@ const ALLOWED: Record<string, string> = {
     "standalone rehearsal only: sets a transaction-local path to replay catalog definitions into Preprod on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/outcome.ts":
     "standalone rehearsal only: reads the path without setting it to compare it with the path the mover set on its dedicated connection to the caller's isolated database",
+  "packages/database/scripts/network-rehearsal/outside-surface.ts":
+    "standalone rehearsal and registration witness only: sets a transaction-local catalog path to deparse outside definitions and resolves login effective paths via pg_catalog on dedicated connections",
   "packages/database/scripts/network-rehearsal/placement-session.ts":
     "standalone placement session only: sets the session path to pg_catalog on its own dedicated pg.Client connection to the admitted destination, never a pooled or Core connection",
   "packages/database/scripts/network-rehearsal/record.ts":

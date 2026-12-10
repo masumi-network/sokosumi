@@ -24,6 +24,7 @@ import { sequenceChecksum } from "./checks.js";
 import { admitDestination } from "./destination.js";
 import { listCatalogs } from "./empty-catalog.js";
 import { checkPendingMove, move } from "./move.js";
+import { OUTSIDE_SURFACE_FORMAT } from "./outside-surface.js";
 import {
   boundCounts,
   inventory,
@@ -4061,5 +4062,147 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         await admin.query(`DROP ROLE IF EXISTS ${quote(subRole)}`);
       }
     });
+  });
+
+  it("validates outside witness shape, empty-origin absence, update immutability, and legacy pending readability in record.ts", async () => {
+    const dbName = `outside_witness_${randomBytes(5).toString("hex")}`;
+    await admin.query(`CREATE DATABASE ${quote(dbName)} TEMPLATE template0`);
+    databases.add(dbName);
+    const parsed = new URL(databaseUrl!);
+    parsed.pathname = `/${dbName}`;
+    const dest = admitDestination(
+      "rehearsal",
+      "shared",
+      {
+        NETWORK_REHEARSAL_URL: parsed.href,
+        DATABASE_SCHEMA_SHARED: "shared",
+        DATABASE_SCHEMA_MAINNET: "mainnet",
+        DATABASE_SCHEMA_PREPROD: "preprod",
+      },
+      [parsed.hostname, `${parsed.hostname}:${parsed.port || 5432}`],
+    );
+    const delta: MoveDelta = {
+      keys: [],
+      path: mainnetCatalogPath,
+      quoting: "off",
+      indexes: [],
+      functions: [],
+    };
+    const witness = {
+      format: OUTSIDE_SURFACE_FORMAT,
+      root: "f".repeat(64),
+    } as const;
+
+    const db = await connect(dbName);
+    await db.query(`
+      CREATE TABLE public._prisma_migrations (
+        id varchar(36) PRIMARY KEY,
+        checksum varchar(64) NOT NULL,
+        finished_at timestamptz,
+        migration_name varchar(255) NOT NULL
+      );
+    `);
+
+    for (const invalid of [
+      { format: "other", root: "f".repeat(64) },
+      { format: OUTSIDE_SURFACE_FORMAT, root: "F".repeat(64) },
+      { format: OUTSIDE_SURFACE_FORMAT, root: "f".repeat(63) },
+      { format: OUTSIDE_SURFACE_FORMAT, root: "f".repeat(64), extra: true },
+    ]) {
+      await db.query(
+        "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+      );
+      try {
+        const previous = await readPlacement(db, dest);
+        await db.query(
+          "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+        );
+        await expect(
+          createRecord(
+            db,
+            dest,
+            previous,
+            randomUUID(),
+            delta,
+            invalid as never,
+          ),
+        ).rejects.toThrow(RehearsalError);
+      } finally {
+        await db.query("ROLLBACK; SELECT pg_catalog.pg_advisory_unlock_all()");
+      }
+    }
+
+    const moveRunId = randomUUID();
+    await db.query(
+      "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+    );
+    const previous = await readPlacement(db, dest);
+    await db.query(
+      "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+    );
+    await createRecord(db, dest, previous, moveRunId, delta, witness);
+    await db.query("COMMIT");
+
+    await db.query("SET search_path=pg_catalog; SET row_security=off; BEGIN");
+    await lockSchemas(db);
+    const initial = await readPlacement(db, dest);
+    expect(initial.state).toBe("pending");
+    expect(
+      initial.state === "pending" &&
+        initial.record.origin === "move" &&
+        initial.record.outside,
+    ).toEqual(witness);
+
+    const stepRunId = randomUUID();
+    const baseStep = {
+      destination: dest,
+      runId: stepRunId,
+      role: "shared" as Role,
+    };
+    const rev = initial.state === "pending" ? initial.record.revision : "1";
+    await checkpoint(db, rev, {
+      ...baseStep,
+      artifact: "1".repeat(64),
+      ledger: "2".repeat(64),
+    });
+    await db.query(
+      "CREATE TABLE shared._prisma_migrations (id varchar(36) PRIMARY KEY)",
+    );
+    await reseal(db, String(BigInt(rev) + 1n), {
+      ...baseStep,
+      added: ["_prisma_migrations"],
+      removed: [],
+    });
+    await sealReceipt(db, String(BigInt(rev) + 2n), baseStep);
+    await stepEnd(db, String(BigInt(rev) + 3n), baseStep);
+    const sealedPayload = (
+      await db.query<{ payload: { outside: unknown } }>(
+        "SELECT payload FROM public.sokosumi_network_placement",
+      )
+    ).rows[0].payload;
+    expect(sealedPayload.outside).toEqual(witness);
+    await db.query("ROLLBACK");
+
+    await begin(db);
+    await db.query(
+      "UPDATE public.sokosumi_network_placement SET payload = pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(payload, '{origin}', '\"empty\"'), '{delta}', 'null'), '{bindings,ledgerOid}', 'null')",
+    );
+    await lockSchemas(db);
+    expect((await readPlacement(db, dest)).state).toBe("invalid");
+    await db.query("ROLLBACK");
+
+    await begin(db);
+    await db.query(
+      "UPDATE public.sokosumi_network_placement SET payload = payload - 'outside'",
+    );
+    await lockSchemas(db);
+    const legacy = await readPlacement(db, dest);
+    expect(legacy.state).toBe("pending");
+    expect(
+      legacy.state === "pending" &&
+        legacy.record.origin === "move" &&
+        legacy.record.outside,
+    ).toBeUndefined();
+    await db.query("ROLLBACK; SELECT pg_catalog.pg_advisory_unlock_all()");
   });
 });

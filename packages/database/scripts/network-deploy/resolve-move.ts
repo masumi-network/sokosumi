@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   admitDestination,
   type Destination,
 } from "../network-rehearsal/destination.js";
+import { isValidOutsideWitness } from "../network-rehearsal/outside-surface.js";
 import { lockSchemas } from "../network-rehearsal/placement.js";
 import { withPlacement } from "../network-rehearsal/placement-session.js";
 import {
@@ -29,6 +31,8 @@ function refusal(state: RecordState) {
   if (state.state === "invalid") return `invalid ${state.check}`;
   if (state.state !== "pending") return state.state;
   if (state.record.origin !== "move") return "pending origin empty";
+  if (!isValidOutsideWitness(state.record.outside))
+    return "pending outside witness required";
   if (roles.some((r) => state.record.receipts[r] === "applied on empty"))
     return "pending contradictory receipt";
   if (
@@ -93,7 +97,13 @@ export async function registerMoveBaselines(options: Options = {}) {
         if (busy.length) return refuse(`not quiescent (${busy.join(" ")})`);
         const why = refusal(state);
         if (why) return refuse(why);
-        if (state.state !== "pending") return refuse(state.state);
+        if (
+          state.state !== "pending" ||
+          state.record.origin !== "move" ||
+          !isValidOutsideWitness(state.record.outside)
+        )
+          return refuse(why ?? state.state);
+        const originalOutside = structuredClone(state.record.outside);
         const checked = await withPlacement(
           reference,
           async ({ db: expected, state: ref }) => {
@@ -126,6 +136,7 @@ export async function registerMoveBaselines(options: Options = {}) {
             const drift = await checkThreeSchemaDrift(db, expected, {
               allowPlacementRecord: true,
               allowMoveMarkerRunId: state.record.runId,
+              outside: originalOutside,
               expectedOutcome: options.expectedOutcome,
               dump,
             });
@@ -158,6 +169,13 @@ export async function registerMoveBaselines(options: Options = {}) {
                 const why = refusal(s);
                 if (why || s.state !== "pending") {
                   detail = why ?? s.state;
+                  return { defer: false };
+                }
+                if (
+                  s.record.origin !== "move" ||
+                  !isDeepStrictEqual(s.record.outside, originalOutside)
+                ) {
+                  detail = "outside witness changed";
                   return { defer: false };
                 }
                 sealed = s.record.receipts[role] === "resolved on move";
@@ -211,7 +229,11 @@ export async function registerMoveBaselines(options: Options = {}) {
               allowUnbound: true,
               afterSeal: async () => {
                 const s = await readPlacement(db, destination);
-                if (!("record" in s) || s.record.origin !== "move")
+                if (
+                  !("record" in s) ||
+                  s.record.origin !== "move" ||
+                  !isDeepStrictEqual(s.record.outside, originalOutside)
+                )
                   throw new Error("Move origin required.");
               },
             },
@@ -228,6 +250,8 @@ export async function registerMoveBaselines(options: Options = {}) {
         });
         if (
           final.state !== "ready" ||
+          final.record.origin !== "move" ||
+          !isDeepStrictEqual(final.record.outside, originalOutside) ||
           roles.some((r) => final.record.receipts[r] !== "resolved on move")
         ) {
           summary.set("preprod", "failed final placement verification");

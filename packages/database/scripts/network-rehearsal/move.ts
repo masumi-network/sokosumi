@@ -43,6 +43,10 @@ import { renameCounts, renameCursorKeys, restoreCursorKeys } from "./keys.js";
 
 import { checkOutcome } from "./outcome.js";
 import {
+  type OutsideSurfaceWitness,
+  readOutsideSurface,
+} from "./outside-surface.js";
+import {
   lockSchemas,
   lockSplitRelations,
   placementSchemas,
@@ -691,6 +695,7 @@ export async function move(
     started?: string,
     functionChecksums?: Map<string, string | null>,
   ) => Promise<void>,
+  expectedOutside?: OutsideSurfaceWitness,
 ) {
   const time: Time = (name, run) => step(name, () => measure(name, run));
   await transaction(db, mode, time, async () => {
@@ -864,6 +869,17 @@ export async function move(
       throw new RehearsalError(
         `${historyBefore.name}: ${historyBefore.detail}`,
       );
+    const outside = await time("Capture outside surface", async () => {
+      const captured = await readOutsideSurface(db, { layout: "pre-move" });
+      if (
+        expectedOutside &&
+        (captured.witness.format !== expectedOutside.format ||
+          captured.witness.root !== expectedOutside.root)
+      ) {
+        throw new RehearsalError("Outside surface changed since preflight.");
+      }
+      return captured;
+    });
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -1026,6 +1042,7 @@ export async function move(
         previous,
         runId,
         delta,
+        outside.witness,
       );
       if (mode === "move" && gate) {
         const {

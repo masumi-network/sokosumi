@@ -30,6 +30,10 @@ import {
   recordTiming,
 } from "../network-rehearsal/move.js";
 import { readAssetOutcome } from "../network-rehearsal/outcome.js";
+import {
+  OUTSIDE_SURFACE_FORMAT,
+  readOutsideSurface,
+} from "../network-rehearsal/outside-surface.js";
 import { lockSchemas, MEMBERS } from "../network-rehearsal/placement.js";
 import { withPlacement } from "../network-rehearsal/placement-session.js";
 import * as record from "../network-rehearsal/record.js";
@@ -58,7 +62,9 @@ const names = {
   DATABASE_SCHEMA_PREPROD: "preprod",
 };
 const sharedSql = `
-CREATE EXTENSION pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 CREATE TABLE shared_fixture(id integer PRIMARY KEY);
 CREATE TABLE sync_metadata(key text PRIMARY KEY, "cursorId" text);
 CREATE TABLE vendor(id uuid PRIMARY KEY,"createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" timestamp(3) NOT NULL,name text NOT NULL,slug text NOT NULL UNIQUE,"logoLight" text,"logoDark" text,listed boolean NOT NULL DEFAULT true);
@@ -306,6 +312,12 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
           "INSERT INTO public._prisma_migrations(id,checksum,finished_at,migration_name) VALUES($1,$2,now(),$3)",
           [randomUUID(), digest("legacy"), "legacy"],
         );
+        await db.query(`
+          CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+          CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+          CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+        `);
+        const outside = await readOutsideSurface(db, { layout: "pre-move" });
         await record.createCanonicalSchemas(db);
         await db.query(`SET LOCAL search_path=shared,public; ${sharedSql}`);
         for (const role of ["mainnet", "preprod"])
@@ -313,13 +325,20 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
             `SET LOCAL search_path=${quote(role)},shared,public; ${networkSql}`,
           );
         await db.query("SET LOCAL search_path=pg_catalog");
-        await record.createRecord(db, destination(), previous, randomUUID(), {
-          keys: [],
-          path: mainnetCatalogPath,
-          quoting: "off",
-          indexes: [],
-          functions: [],
-        });
+        await record.createRecord(
+          db,
+          destination(),
+          previous,
+          randomUUID(),
+          {
+            keys: [],
+            path: mainnetCatalogPath,
+            quoting: "off",
+            indexes: [],
+            functions: [],
+          },
+          outside.witness,
+        );
         await db.query("COMMIT");
         await db.query(
           "INSERT INTO shared.shared_fixture VALUES(1); INSERT INTO mainnet.network_fixture VALUES(1,1,'mainnet-preserved'); INSERT INTO preprod.network_fixture VALUES(2,1,'preprod-preserved')",
@@ -1204,7 +1223,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
                   )
                 ).rows[0].hash;
                 await db.query(
-                  "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(payload,'{origin}','\"empty\"'),'{delta}','null'),'{bindings,ledgerOid}','null'),'{bindings,membership,public}',pg_catalog.to_jsonb($1::text))",
+                  "UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(pg_catalog.jsonb_set(payload - 'outside','{origin}','\"empty\"'),'{delta}','null'),'{bindings,ledgerOid}','null'),'{bindings,membership,public}',pg_catalog.to_jsonb($1::text))",
                   [hash],
                 );
                 await db.query("COMMIT");
@@ -1415,5 +1434,340 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         await rm(tempDir, { recursive: true, force: true });
       }
     }, 240_000);
+
+    it(
+      "refuses inherited outside child and enabled event hook in the reachable interval before any child, checkpoint, ledger, or receipt",
+      async () => {
+        // (1) Foreign inherited child attached to recorded mainnet relation after move commit.
+        await sql(`
+          CREATE SCHEMA reg_outside_ns;
+          CREATE TABLE reg_outside_ns.inherited_child () INHERITS (mainnet.network_fixture);
+        `);
+        const childCalls: string[] = [];
+        await unchangedRun(2, {
+          resolveChild: async (opts) => {
+            childCalls.push(opts.destination.role);
+            return runResolveChild(opts);
+          },
+        });
+        expect(childCalls).toEqual([]);
+        expect(
+          (
+            await sql(
+              "SELECT count(*)::int AS count FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=ANY($1::text[]) AND c.relname='_prisma_migrations'",
+              [roles],
+            )
+          ).rows[0].count,
+        ).toBe(0);
+        const stateAfterInherit = record.boundPlacement(await placement());
+        expect(stateAfterInherit.record.revision).toBe("0");
+        expect(stateAfterInherit.record.checkpoint).toBeNull();
+        expect(lines.join("\n")).toContain("drift source=boundary");
+
+        // (2) Enabled event hook in the reachable interval on a fresh moved database.
+        const hookDb = await create("register_hook_interval_");
+        database = hookDb;
+        env = {
+          ...environment(hookDb),
+          NETWORK_MOVE_REFERENCE_URL: url(reference),
+        };
+        lines = [];
+        await witness(async (db) => {
+          await db.query(
+            "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+          );
+          const previous = await record.readPlacement(db, destination());
+          await db.query(ledgerSql);
+          await db.query(
+            "INSERT INTO public._prisma_migrations(id,checksum,finished_at,migration_name) VALUES($1,$2,now(),$3)",
+            [randomUUID(), digest("legacy"), "legacy"],
+          );
+          await db.query(`
+            CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+            CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+            CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+            CREATE SCHEMA hook_ns;
+            CREATE FUNCTION hook_ns.noop_evt() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
+            CREATE EVENT TRIGGER reg_interval_evt ON ddl_command_end EXECUTE FUNCTION hook_ns.noop_evt();
+            ALTER EVENT TRIGGER reg_interval_evt DISABLE;
+          `);
+          const outside = await readOutsideSurface(db, { layout: "pre-move" });
+          await record.createCanonicalSchemas(db);
+          await db.query(`SET LOCAL search_path=shared,public; ${sharedSql}`);
+          for (const role of ["mainnet", "preprod"])
+            await db.query(
+              `SET LOCAL search_path=${quote(role)},shared,public; ${networkSql}`,
+            );
+          await db.query("SET LOCAL search_path=pg_catalog");
+          await record.createRecord(
+            db,
+            destination(),
+            previous,
+            randomUUID(),
+            {
+              keys: [],
+              path: mainnetCatalogPath,
+              quoting: "off",
+              indexes: [],
+              functions: [],
+            },
+            outside.witness,
+          );
+          await db.query("COMMIT");
+          await db.query(
+            "INSERT INTO shared.shared_fixture VALUES(1); INSERT INTO mainnet.network_fixture VALUES(1,1,'mainnet-sentinel'); INSERT INTO preprod.network_fixture VALUES(2,1,'preprod-sentinel')",
+          );
+          // Enable the hook in the interval between move commit and registration.
+          await db.query("ALTER EVENT TRIGGER reg_interval_evt ENABLE");
+        }, hookDb);
+        originalMainnet.set(
+          hookDb,
+          (await preserved()).map((table) => table.oid),
+        );
+
+        await unchangedRun(2, {
+          resolveChild: async (opts) => {
+            childCalls.push(opts.destination.role);
+            return runResolveChild(opts);
+          },
+        });
+        expect(childCalls).toEqual([]);
+        expect(
+          (
+            await sql(
+              "SELECT count(*)::int AS count FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=ANY($1::text[]) AND c.relname='_prisma_migrations'",
+              [roles],
+            )
+          ).rows[0].count,
+        ).toBe(0);
+        expect(record.boundPlacement(await placement()).record.revision).toBe(
+          "0",
+        );
+        expect(lines.join("\n")).toContain("drift source=hooks");
+      },
+      deadline,
+    );
+
+    it(
+      "refuses absent, malformed, wrong-digest outside witness, and stale reference artifact before any write",
+      async () => {
+        const childCalls: string[] = [];
+        const spyChild: typeof runResolveChild = async (opts) => {
+          childCalls.push(opts.destination.role);
+          return runResolveChild(opts);
+        };
+
+        // (1) Older pending move-origin record lacking outside field: readable as pending, refused for registration.
+        const savedPayload = (
+          await sql("SELECT payload FROM public.sokosumi_network_placement")
+        ).rows[0].payload;
+        await sql(
+          "UPDATE public.sokosumi_network_placement SET payload = payload - 'outside'",
+        );
+        const legacyState = await placement();
+        expect(legacyState.state).toBe("pending");
+        await unchangedRun(2, { resolveChild: spyChild });
+        expect(lines.join("\n")).toContain("pending outside witness required");
+        expect(childCalls).toEqual([]);
+
+        // (2) Wrong-run / wrong-DB outside root digest.
+        lines = [];
+        await sql(
+          "UPDATE public.sokosumi_network_placement SET payload = $1::jsonb",
+          [
+            JSON.stringify({
+              ...savedPayload,
+              outside: {
+                format: OUTSIDE_SURFACE_FORMAT,
+                root: "f".repeat(64),
+              },
+            }),
+          ],
+        );
+        await unchangedRun(2, { resolveChild: spyChild });
+        expect(lines.join("\n")).toContain("drift source=outside");
+        expect(childCalls).toEqual([]);
+
+        // (3) Malformed outside format in record -> invalid record format refusal.
+        lines = [];
+        await sql(
+          "UPDATE public.sokosumi_network_placement SET payload = $1::jsonb",
+          [
+            JSON.stringify({
+              ...savedPayload,
+              outside: {
+                format: "pg16-outside-surface-v0",
+                root: "f".repeat(64),
+              },
+            }),
+          ],
+        );
+        await unchangedRun(2, { resolveChild: spyChild });
+        expect(lines.join("\n")).toContain("invalid record format");
+        expect(childCalls).toEqual([]);
+
+        // Restore valid payload and test stale reference artifact refusal before write.
+        lines = [];
+        await sql(
+          "UPDATE public.sokosumi_network_placement SET payload = $1::jsonb",
+          [JSON.stringify(savedPayload)],
+        );
+        const staleDir = await mkdtemp(join(root, "stale-artifact-"));
+        for (const side of ["shared", "network"])
+          await cp(join(fixtures, side), join(staleDir, side), {
+            recursive: true,
+          });
+        await writeFile(
+          join(
+            staleDir,
+            "shared/migrations/20261202000000_shared/migration.sql",
+          ),
+          `${sharedSql}\n-- stale migration bytes\n`,
+        );
+        await writeFile(
+          join(
+            staleDir,
+            "network/migrations/20261202000000_network/migration.sql",
+          ),
+          networkSql,
+        );
+        const staleArtifact = buildArtifact(
+          join(staleDir, "shared"),
+          join(staleDir, "network"),
+        );
+        await unchangedRun(2, {
+          artifact: staleArtifact,
+          resolveChild: spyChild,
+        });
+        expect(childCalls).toEqual([]);
+        expect(record.boundPlacement(await placement()).record.revision).toBe(
+          "0",
+        );
+      },
+      deadline,
+    );
+
+    it(
+      "resolves a witnessed move with pre-existing outside objects and revalidates partial-resume against the original witness",
+      async () => {
+        const richDb = await create("register_rich_outside_");
+        database = richDb;
+        env = {
+          ...environment(richDb),
+          NETWORK_MOVE_REFERENCE_URL: url(reference),
+        };
+        lines = [];
+        let capturedRoot = "";
+        await witness(async (db) => {
+          await db.query(
+            "SET search_path=pg_catalog; SET row_security=off; SELECT pg_catalog.pg_advisory_lock(40,45); BEGIN",
+          );
+          const previous = await record.readPlacement(db, destination());
+          await db.query(ledgerSql);
+          await db.query(
+            "INSERT INTO public._prisma_migrations(id,checksum,finished_at,migration_name) VALUES($1,$2,now(),$3)",
+            [randomUUID(), digest("legacy"), "legacy"],
+          );
+          await db.query(`
+            CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+            CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+            CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+            CREATE SCHEMA host_extra;
+            CREATE EXTENSION hstore WITH SCHEMA host_extra;
+            CREATE TABLE host_extra.items (id int PRIMARY KEY, note text DEFAULT 'ok');
+            INSERT INTO host_extra.items VALUES (1, 'kept');
+            CREATE VIEW public.host_ext_view AS SELECT id, note FROM host_extra.items;
+            ALTER EXTENSION hstore ADD VIEW public.host_ext_view;
+            CREATE FUNCTION host_extra.noop_evt() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
+            CREATE EVENT TRIGGER host_disabled_evt ON ddl_command_end EXECUTE FUNCTION host_extra.noop_evt();
+            ALTER EVENT TRIGGER host_disabled_evt DISABLE;
+          `);
+          const outside = await readOutsideSurface(db, { layout: "pre-move" });
+          capturedRoot = outside.witness.root;
+          await record.createCanonicalSchemas(db);
+          await db.query(`SET LOCAL search_path=shared,public; ${sharedSql}`);
+          for (const role of ["mainnet", "preprod"])
+            await db.query(
+              `SET LOCAL search_path=${quote(role)},shared,public; ${networkSql}`,
+            );
+          await db.query("SET LOCAL search_path=pg_catalog");
+          await record.createRecord(
+            db,
+            destination(),
+            previous,
+            randomUUID(),
+            {
+              keys: [],
+              path: mainnetCatalogPath,
+              quoting: "off",
+              indexes: [],
+              functions: [],
+            },
+            outside.witness,
+          );
+          await db.query("COMMIT");
+          await db.query(
+            "INSERT INTO shared.shared_fixture VALUES(1); INSERT INTO mainnet.network_fixture VALUES(1,1,'mainnet-preserved'); INSERT INTO preprod.network_fixture VALUES(2,1,'preprod-preserved')",
+          );
+        }, richDb);
+        originalMainnet.set(
+          richDb,
+          (await preserved()).map((table) => table.oid),
+        );
+
+        // Step 1: fail on mainnet after shared seals, then reconcile open checkpoint.
+        expect(
+          await run({
+            resolveChild: async (opts) =>
+              opts.destination.role === "mainnet"
+                ? { code: 1, signal: null, output: "", retryable: false }
+                : runResolveChild(opts),
+          }),
+        ).toBe(1);
+        expect(
+          await runReconcile(["--close"], {
+            artifact,
+            env,
+            log: (line) => lines.push(line),
+          }),
+        ).toBe(0);
+        const midState = record.boundPlacement(await placement());
+        expect(midState.record.receipts).toEqual({
+          shared: "resolved on move",
+          mainnet: "pending",
+          preprod: "pending",
+        });
+        expect(
+          midState.record.origin === "move" && midState.record.outside?.root,
+        ).toBe(capturedRoot);
+
+        // Step 2: mutate outside before resume -> resume must refuse against original witness without advancing mainnet!
+        await sql("CREATE TABLE host_extra.late_mutation (id int)");
+        lines = [];
+        await unchangedRun(2);
+        expect(lines.join("\n")).toContain("drift source=outside");
+        expect(
+          (
+            await sql(
+              "SELECT pg_catalog.to_regclass('mainnet._prisma_migrations') IS NULL AS absent",
+            )
+          ).rows[0].absent,
+        ).toBe(true);
+
+        // Step 3: undo late mutation so outside matches original witness again -> resume completes cleanly!
+        await sql("DROP TABLE host_extra.late_mutation");
+        lines = [];
+        expect(await run()).toBe(0);
+        const finalState = record.boundPlacement(await placement());
+        expect(finalState.state).toBe("ready");
+        expect(
+          finalState.record.origin === "move" &&
+            finalState.record.outside?.root,
+        ).toBe(capturedRoot);
+        for (const role of roles)
+          expect(finalState.record.receipts[role]).toBe("resolved on move");
+      },
+      deadline,
+    );
   },
 );
