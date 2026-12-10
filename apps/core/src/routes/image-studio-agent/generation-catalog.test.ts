@@ -96,6 +96,8 @@ describe("agent catalog and generation HTTP contract", () => {
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
         catalogProductId,
+        useProductCutout: true,
+        groundedProduct: true,
       }),
     });
   }
@@ -170,6 +172,8 @@ describe("agent catalog and generation HTTP contract", () => {
         route: "edit",
         experimentArm: "router:opus-5.5",
         product: { id: productId, name: "Clay mug" },
+        preferProductCutout: true,
+        groundedProduct: true,
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
         referenceFileIds: [fileId],

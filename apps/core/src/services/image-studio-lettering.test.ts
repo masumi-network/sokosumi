@@ -2,12 +2,14 @@ import "./image-studio-two-step.fixture";
 
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { describe, expect, it, vi } from "vitest";
+import { unprocessableEntity } from "@/helpers/error";
 import {
   getImageCatalog,
   imageModel,
   setResolvedImageCatalog,
 } from "@/lib/image-studio/catalog";
 import { creditsPerImage } from "@/lib/image-studio/image-model";
+import { validateStudioProductCutout } from "@/lib/image-studio/product-cutout";
 import { expectCoreLogWhys } from "@/test/core-log";
 import {
   createImageJob,
@@ -175,6 +177,127 @@ describe("optional two-step lettering", () => {
     expect(jobs[0]?.lettering).toBe("ideogram");
     expect(jobs[1]?.parentAssetId).toBe(assets[0]?.id);
     expect(mocks.charge).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])(
+    "resolves chat cutout eligibility %s before the single delivery charge",
+    async (transparent) => {
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(new Uint8Array([7, 8, 9]), {
+            headers: { "content-type": "image/png" },
+          }),
+      );
+      if (!transparent)
+        vi.mocked(validateStudioProductCutout).mockRejectedValueOnce(
+          unprocessableEntity("opaque photo"),
+        );
+      try {
+        await createImageJob({
+          ...INPUT,
+          exportHeadline: undefined,
+          lettering: "overlay",
+          product: { id: "sku", name: "Fern Tin" },
+          preferProductCutout: true,
+          prompt: "Place the Fern Tin on the table.",
+          backdropPrompt: "Empty ivory tabletop in daylight.",
+          groundedProduct: true,
+          referenceFileIds: ["photo-1"],
+          referenceFileActor: {
+            kind: "interactive",
+            userId: "user-1",
+            organizationId: null,
+          },
+        });
+        const submitted = mocks.submit.mock.calls[0]?.[0].input.prompt;
+        expect(submitted).toContain(
+          transparent ? "Empty ivory tabletop" : "Place the Fern Tin",
+        );
+        if (transparent) expect(submitted).not.toContain("Fern Tin");
+        expect(jobs[0]?.kind).toBe(transparent ? "GENERATE" : "EDIT");
+        expect(mocks.submit).toHaveBeenCalledTimes(1);
+        await settleWithMedia(
+          scope,
+          "job-1",
+          "https://v3.fal.media/backdrop.png",
+        );
+        expect(mocks.compose).toHaveBeenCalledTimes(transparent ? 1 : 0);
+        if (transparent) {
+          expect(jobs[0]?.productCutoutChecksum).toMatch(/^[a-f0-9]{64}$/);
+          expect(assets[0]?.backdropBlobPathname).toBeTruthy();
+        }
+        expect(mocks.charge).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("creates a fresh cutout revision from a regular parent and reuses its clean backdrop on the next edit", async () => {
+    const actor = {
+      kind: "interactive" as const,
+      userId: "user-1",
+      organizationId: null,
+    };
+    const request = {
+      ...INPUT,
+      exportHeadline: undefined,
+      lettering: "overlay" as const,
+    };
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(new Uint8Array([7, 8, 9]), {
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    try {
+      await createImageJob(request);
+      await settleWithMedia(scope, "job-1", "https://v3.fal.media/scene.png");
+      const parent = String(assets[0]?.id);
+      await createImageJob({
+        ...request,
+        idempotencyKey: "swap",
+        parentAssetId: parent,
+        referenceAssetIds: [parent],
+        referenceFileIds: ["photo-1"],
+        referenceFileActor: actor,
+        product: { id: "sku", name: "Ember Tin" },
+        preferProductCutout: true,
+        groundedProduct: true,
+        backdropPrompt: "Empty ivory countertop.",
+      });
+      await settleWithMedia(scope, "job-2", "https://v3.fal.media/edited.png");
+      const revision = String(assets[1]?.id);
+      mocks.assetFindMany.mockResolvedValueOnce([assets[1]]);
+      expect(jobs[1]).toMatchObject({
+        useProductCutout: true,
+        parentAssetId: parent,
+      });
+      expect(assets[1]?.backdropBlobPathname).toBeTruthy();
+      await createImageJob({
+        ...request,
+        idempotencyKey: "warm-setting",
+        parentAssetId: revision,
+        referenceAssetIds: [revision],
+        reuseParentCutout: true,
+        referenceFileActor: actor,
+      });
+      expect(jobs[2]).toMatchObject({
+        useProductCutout: true,
+        parentAssetId: revision,
+        productCutoutChecksum: jobs[1]?.productCutoutChecksum,
+        settings: expect.objectContaining({ groundedProduct: true }),
+      });
+      expect(mocks.readAsset).toHaveBeenLastCalledWith(
+        assets[1]?.backdropBlobPathname,
+        expect.any(Number),
+      );
+      expect(mocks.charge).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("letters the delivered composite when the original product cutout is enabled", async () => {

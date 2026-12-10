@@ -12,6 +12,7 @@ import {
   CURATED_EDIT_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
 } from "../lib/models";
+import { productCutoutFields } from "../lib/product-cutout";
 import { studioRouterForSession } from "../lib/router-trial";
 
 const editGeometry = z.object({
@@ -41,6 +42,7 @@ export default defineTool({
       .describe(
         "Relevant image IDs from read_brand_context. Use gemini-pro with references; allow four total, including the source version and product photo.",
       ),
+    ...productCutoutFields,
     catalogProductId: z
       .string()
       .uuid()
@@ -56,7 +58,9 @@ export default defineTool({
       .string()
       .min(1)
       .max(4000)
-      .describe("What should change, and what should stay the same."),
+      .describe(
+        "Name only the requested SKU or lighting change. Lock camera, framing, crop, landmark positions and handedness to their respective references. Preserve label hues under warmer light.",
+      ),
     variant: z
       .number()
       .int()
@@ -112,6 +116,9 @@ export default defineTool({
     }
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
+      useProductCutout: input.useProductCutout,
+      groundedProduct: input.groundedProduct,
+      backdropPrompt: input.backdropPrompt,
       qaBrief: studioUserBrief(ctx.messages),
       route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
