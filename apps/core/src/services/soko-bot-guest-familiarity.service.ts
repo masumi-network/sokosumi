@@ -168,7 +168,7 @@ export async function guestHistoryLines(input: {
     const label = guest.name?.trim() || profile?.name || guest.email;
     if (input.regulars.has(guest.email.toLowerCase())) {
       history.push(
-        `  - ${label}: met in the last ${CALENDAR_LOOKBACK_DAYS} days, a regular; the owner knows them, skip their background`,
+        `  - ${label}: met in the last ${CALENDAR_LOOKBACK_DAYS} days; the owner knows them, skip their background`,
       );
       continue;
     }
