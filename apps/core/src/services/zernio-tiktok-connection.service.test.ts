@@ -16,7 +16,7 @@ const PROFILE = "0123456789abcdef01234567";
 describe("createZernioIntent", () => {
   beforeEach(() => {
     zernioRequest.mockReset();
-    zernioRequest.mockResolvedValue({ profile: { _id: PROFILE } });
+    zernioRequest.mockResolvedValue({ id: PROFILE });
   });
 
   it("comes back to the caller's origin with the connection and a proof only Core can check", async () => {
@@ -43,7 +43,6 @@ describe("createZernioIntent", () => {
     expect(searchParams.get("project")).toBe("project-2");
     expect(searchParams.get("from")).toBe("app");
     expect(searchParams.has("next")).toBe(false);
-    expect(searchParams.get("pendingDataOnly")).toBe("true");
     // The proof is Core's own, never the caller's.
     expect(searchParams.getAll("proof")).toHaveLength(1);
     expect(searchParams.get("proof")).not.toBe("forged");

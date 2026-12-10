@@ -474,8 +474,7 @@ describe("social accounts", () => {
     const signIn = {
       connectionId: "zernio:profile",
       callbackProof: "proof",
-      pendingDataToken: "pending",
-      connectToken: "connect",
+      zernioConnectionId: "conn_1",
     };
     expect(await finalizeChannel("project-1", signIn)).toEqual({
       state: "choose",

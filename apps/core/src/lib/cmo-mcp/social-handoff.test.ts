@@ -301,42 +301,50 @@ describe("Real Composio and Zernio social OAuth handoffs via CMO MCP callbacks",
     h.zernioRequest.mockImplementation(
       async (path: string, init?: { method?: string }) => {
         if (path === "/profiles" && init?.method === "POST") {
-          return { profile: { _id: ZERNIO_PROFILE_ID } };
+          return { id: ZERNIO_PROFILE_ID };
         }
-        if (path.startsWith("/connect/pending-data")) {
-          return {
-            platform: "linkedin",
-            profileId: ZERNIO_PROFILE_ID,
-            tempToken: "li-temp-token",
-            userProfile: {
-              id: "urn:li:person:founder",
-              username: "founder",
-              displayName: "Founder",
+        const pending = {
+          id: "conn_live_1",
+          platform: "linkedin",
+          profileId: ZERNIO_PROFILE_ID,
+          status: "awaiting_selection",
+          accountIds: [],
+          options: [
+            {
+              id: "founder",
+              name: "Founder",
+              kind: "member",
+              detail: null,
             },
-            organizations: [
-              {
-                id: "org-li-1",
-                urn: "urn:li:organization:101",
-                name: "Acme Corp",
-                vanityName: "acme-corp",
-              },
-              {
-                id: "org-li-2",
-                urn: "urn:li:organization:202",
-                name: "Acme Labs",
-                vanityName: "acme-labs",
-              },
-            ],
+            {
+              id: "101",
+              name: "Acme Corp",
+              kind: "organization",
+              detail: "acme-corp",
+            },
+            {
+              id: "202",
+              name: "Acme Labs",
+              kind: "organization",
+              detail: "acme-labs",
+            },
+          ],
+        };
+        if (path === "/connections/conn_live_1") return pending;
+        if (path === "/connections/conn_live_1/complete") {
+          return {
+            ...pending,
+            status: "connected",
+            accountIds: [ZERNIO_ACCOUNT_ID],
+            options: null,
           };
         }
-        if (path === "/connect/linkedin/select-organization") {
+        if (path === `/accounts/${ZERNIO_ACCOUNT_ID}`) {
           return {
-            account: {
-              accountId: ZERNIO_ACCOUNT_ID,
-              username: "acme-corp",
-              displayName: "Acme Corp",
-              profilePicture: null,
-            },
+            id: ZERNIO_ACCOUNT_ID,
+            username: "acme-corp",
+            displayName: "Acme Corp",
+            profilePicture: null,
           };
         }
         throw new Error(`Unexpected Zernio request: ${path}`);
@@ -356,9 +364,6 @@ describe("Real Composio and Zernio social OAuth handoffs via CMO MCP callbacks",
     expect(intentData.callback.origin).toBe("https://mcp.cmo.xyz");
     expect(intentData.callback.pathname).toBe("/callbacks/social");
     expect(intentData.callback.searchParams.get("state")).toBe(state);
-    expect(intentData.callback.searchParams.get("pendingDataOnly")).toBe(
-      "true",
-    );
     expect(intentData.callback.searchParams.get("connection")).toBe(
       `zernio:${ZERNIO_PROFILE_ID}`,
     );
@@ -391,7 +396,7 @@ describe("Real Composio and Zernio social OAuth handoffs via CMO MCP callbacks",
 
     // Simulate Zernio returning to the exact callback URL it built (mounted at `/social` on callbacks router)
     const app = createCmoMcpCallbacksRouter();
-    const callbackPathWithQuery = `/social${intentData.callback.search}&pendingDataToken=pdt_live_1&connect_token=ct_live_1`;
+    const callbackPathWithQuery = `/social${intentData.callback.search}&connectionId=conn_live_1&connection_status=awaiting_selection`;
     const pickerRes = await app.request(
       `https://mcp.cmo.xyz${callbackPathWithQuery}`,
     );

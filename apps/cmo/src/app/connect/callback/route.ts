@@ -15,11 +15,14 @@ import {
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  const connectionId =
-    params.get("connectedAccountId") ??
-    params.get("connected_account_id") ??
-    params.get("connectionId") ??
-    params.get("connection");
+  // A Zernio sign-in waiting for a pick also carries Zernio's own `connectionId`.
+  const ownZernioConnection = params.get("connection");
+  const connectionId = ownZernioConnection?.startsWith("zernio:")
+    ? ownZernioConnection
+    : (params.get("connectedAccountId") ??
+      params.get("connected_account_id") ??
+      params.get("connectionId") ??
+      ownZernioConnection);
   const failed =
     /fail|error|cancel/i.test(params.get("status") ?? "") ||
     params.has("error");
@@ -32,8 +35,10 @@ export async function GET(request: NextRequest) {
           connectionId,
           sessionUri: params.get("session_uri") ?? params.get("sessionUri"),
           callbackProof: params.get("proof"),
-          pendingDataToken: params.get("pendingDataToken"),
-          connectToken: params.get("connect_token"),
+          zernioConnectionId:
+            params.get("connection_status") === "awaiting_selection"
+              ? params.get("connectionId")
+              : null,
         }
       : null;
   const result: ChannelFinalized =

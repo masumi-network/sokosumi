@@ -48872,17 +48872,11 @@ export const FinalizeProjectSocialConnectionRequestSchema = {
             minLength: 1,
             example: 'ca_123'
         },
-        pendingDataToken: {
+        zernioConnectionId: {
             type: 'string',
             minLength: 1,
-            maxLength: 512,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.'
-        },
-        connectToken: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 4096,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.'
+            maxLength: 64,
+            description: 'Returned with a LinkedIn sign-in that waits for its account: Zernio\'s connection awaiting the pick.'
         },
         accountChoiceId: {
             type: 'string',

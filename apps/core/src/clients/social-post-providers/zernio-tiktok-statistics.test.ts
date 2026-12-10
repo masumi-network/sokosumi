@@ -18,12 +18,13 @@ const connection = {
   externalAccountId: "user",
   externalHandle: "name",
 };
-const platform = {
+const row = {
+  postId: "zpost",
+  externalPostId: "external",
   platform: "tiktok",
   accountId: "alpha",
-  status: "published",
   syncStatus: "synced",
-  analytics: { views: 7, likes: 1, comments: 0, shares: 2, saves: 0 },
+  metrics: { views: 7, likes: 1, comments: 0, shares: 2, saves: 0 },
 };
 const expectedMetrics = {
   views: 7,
@@ -41,23 +42,19 @@ describe("Zernio TikTok statistics", () => {
 
   it("reads a published post's synced counters for its exact connected account", async () => {
     vi.mocked(zernioRequest).mockResolvedValueOnce({
-      platformAnalytics: [
-        { ...platform, accountId: "other", analytics: { views: 99 } },
-        platform,
-      ],
+      data: [{ ...row, accountId: "other", metrics: { views: 99 } }, row],
     });
     await expect(
       fetchSocialPostStatistics({ ...connection, externalId: "zpost" }),
     ).resolves.toEqual(expectedMetrics);
-    expect(zernioRequest).toHaveBeenCalledWith(
-      "/analytics?platform=tiktok&accountId=alpha&postId=zpost",
-      { signal: undefined },
-    );
+    expect(zernioRequest).toHaveBeenCalledWith("/metrics/posts?postId=zpost", {
+      signal: undefined,
+    });
   });
 
   it("reports pending metrics as unavailable", async () => {
     vi.mocked(zernioRequest).mockResolvedValueOnce({
-      platformAnalytics: [{ ...platform, syncStatus: "pending" }],
+      data: [{ ...row, syncStatus: "pending" }],
     });
     await expect(
       fetchSocialPostStatistics({ ...connection, externalId: "zpost" }),
@@ -67,22 +64,27 @@ describe("Zernio TikTok statistics", () => {
   it("maps follower totals and a history page with the original Zernio post id", async () => {
     vi.mocked(zernioRequest)
       .mockResolvedValueOnce({
-        accounts: [{ _id: "alpha", platform: "tiktok", currentFollowers: 12 }],
+        data: [
+          {
+            accountId: "alpha",
+            platform: "tiktok",
+            metrics: { followers: 12, following: 3, profileLikes: 40 },
+          },
+        ],
       })
       .mockResolvedValueOnce({
-        pagination: { page: 1, total: 51, limit: 50 },
-        posts: [
+        pagination: { nextCursor: "next-page", hasMore: true },
+        data: [
           {
-            _id: "external",
-            latePostId: "zpost",
-            content: "Hello",
+            ...row,
             publishedAt: "2026-11-18T11:00:00Z",
-            mediaType: "video",
-            platforms: [platform],
+            post: { content: "Hello", mediaType: "video", mediaItems: [] },
           },
           {
-            _id: "otherpost",
-            platforms: [{ ...platform, accountId: "other" }],
+            ...row,
+            postId: null,
+            externalPostId: "otherpost",
+            accountId: "other",
           },
         ],
       });
@@ -97,6 +99,12 @@ describe("Zernio TikTok statistics", () => {
       period: "lifetime",
       unit: "count",
     });
+    expect(page.accountMetrics).toContainEqual({
+      key: "likes_count",
+      value: 40,
+      period: "lifetime",
+      unit: "count",
+    });
     expect(page.posts).toMatchObject([
       {
         externalId: "zpost",
@@ -105,7 +113,31 @@ describe("Zernio TikTok statistics", () => {
         metrics: expectedMetrics,
       },
     ]);
-    expect(page.nextCursor).toBe("2");
+    expect(page.nextCursor).toMatch(
+      /^\d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}~next-page$/,
+    );
+    expect(zernioRequest).toHaveBeenCalledWith(
+      "/metrics/accounts?accountId=alpha&metrics=followers%2Cfollowing%2CprofileLikes%2CvideoCount",
+      { signal: undefined },
+    );
+  });
+
+  it("continues history in the window its cursor was issued for", async () => {
+    vi.mocked(zernioRequest).mockResolvedValueOnce({
+      pagination: { nextCursor: null, hasMore: false },
+      data: [],
+    });
+    const page = await fetchSocialAccountStatisticsPage({
+      ...connection,
+      cursor: "2025-12-09~2026-12-09~next-page",
+      includeProfile: false,
+    });
+    expect(page.historyError).toBeNull();
+    expect(page.nextCursor).toBeNull();
+    expect(zernioRequest).toHaveBeenCalledWith(
+      "/metrics/posts?accountId=alpha&fromDate=2025-12-09&toDate=2026-12-09&cursor=next-page&include=post&limit=50",
+      { signal: undefined },
+    );
   });
 
   it("surfaces inaccessible analytics independently of the publishing connection", async () => {

@@ -1170,6 +1170,29 @@ async function enrichMetaHistory(
     result.metricWarning = `${socialPostProviderLabel(context.provider)} published posts were imported, but some post insights are unavailable.`;
 }
 
+/**
+ * The widest window Zernio reads in one list: the last 366 days, today
+ * included. Zernio refuses a cursor sent with another window, so a page
+ * cursor carries the window it was issued for: `fromDate~toDate~cursor`.
+ */
+function zernioHistoryPage(pageCursor: string | null): Record<
+  string,
+  string
+> & {
+  fromDate: string;
+  toDate: string;
+} {
+  if (pageCursor) {
+    const [fromDate, toDate, next, ...rest] = pageCursor.split("~");
+    if (!fromDate || !toDate || !next || rest.length)
+      throw new Error("Invalid history cursor");
+    return { fromDate, toDate, cursor: next };
+  }
+  const day = (offset: number) =>
+    new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+  return { fromDate: day(365), toDate: day(0) };
+}
+
 /** A Zernio account is one identity: a TikTok creator, or the LinkedIn Page or profile picked at sign-in. */
 async function readZernioStatistics(
   context: SocialAccountStatisticsContext,
@@ -1180,23 +1203,29 @@ async function readZernioStatistics(
   const label = socialPostProviderLabel(platform);
   if (context.includeProfile) {
     try {
+      const query = new URLSearchParams({
+        accountId,
+        metrics:
+          platform === "tiktok"
+            ? "followers,following,profileLikes,videoCount"
+            : "followers",
+      });
       const data = record(
-        await zernioRequest(
-          `/accounts/follower-stats?accountIds=${encodeURIComponent(accountId)}`,
-          { signal: context.signal },
-        ),
+        await zernioRequest(`/metrics/accounts?${query}`, {
+          signal: context.signal,
+        }),
       );
-      const account = objects(data?.accounts).find(
-        (entry) => entry._id === accountId && entry.platform === platform,
+      const account = objects(data?.data).find(
+        (entry) => entry.accountId === accountId && entry.platform === platform,
       );
       if (!account) throw new Error("Account statistics unavailable");
-      const stats = record(account.accountStats);
+      const stats = record(account.metrics);
       result.accountMetrics = [
-        metric("follower_count", counter(account.currentFollowers)),
+        metric("follower_count", counter(stats?.followers)),
         ...(platform === "tiktok"
           ? [
-              metric("following_count", counter(stats?.followingCount)),
-              metric("likes_count", counter(stats?.likesCount)),
+              metric("following_count", counter(stats?.following)),
+              metric("likes_count", counter(stats?.profileLikes)),
               metric("video_count", counter(stats?.videoCount)),
             ]
           : []),
@@ -1207,52 +1236,40 @@ async function readZernioStatistics(
     }
   }
   try {
-    const page = Number(context.cursor ?? 1);
-    if (!Number.isSafeInteger(page) || page < 1)
-      throw new Error("Invalid history pagination");
+    if (context.cursor !== null && cursor(context.cursor) === null)
+      throw new Error("Invalid history cursor");
+    const page = zernioHistoryPage(context.cursor);
     const query = new URLSearchParams({
-      platform,
       accountId,
-      page: String(page),
+      ...page,
+      include: "post",
       limit: "50",
     });
     const data = record(
-      await zernioRequest(`/analytics?${query}`, { signal: context.signal }),
+      await zernioRequest(`/metrics/posts?${query}`, {
+        signal: context.signal,
+      }),
     );
     const pagination = record(data?.pagination);
-    const total = counter(pagination?.total);
-    if (pagination?.page !== page || pagination?.limit !== 50 || total === null)
+    if (typeof pagination?.hasMore !== "boolean")
       throw new Error("Invalid history pagination");
-    for (const item of requiredList(data, "posts", 50)) {
-      const platforms = objects(item.platforms);
-      const entry = platforms.find(
-        (entry) =>
-          entry.platform === platform &&
-          entry.accountId === accountId &&
-          entry.status === "published",
-      );
-      if (
-        !entry &&
-        (platforms.length ||
-          item.platform !== platform ||
-          !date(item.publishedAt) ||
-          (item.status != null && item.status !== "published"))
-      )
-        continue;
+    for (const row of requiredList(data, "data", 50)) {
+      if (row.accountId !== accountId || row.platform !== platform) continue;
+      const content = record(row.post);
       const imported = post(
-        { id: item.latePostId ?? item._id },
-        item.content,
-        date(item.publishedAt),
-        entry?.platformPostUrl ?? item.platformPostUrl,
+        { id: row.postId ?? row.externalPostId },
+        content?.content,
+        date(row.publishedAt),
+        row.platformPostUrl,
       );
       if (!imported) continue;
       imported.contentType =
-        item.mediaType === "carousel" ||
-        item.mediaType === "image" ||
-        item.mediaType === "video"
-          ? item.mediaType
+        content?.mediaType === "carousel" ||
+        content?.mediaType === "image" ||
+        content?.mediaType === "video"
+          ? content.mediaType
           : "unknown";
-      imported.media = objects(item.mediaItems)
+      imported.media = objects(content?.mediaItems)
         .slice(0, 20)
         .flatMap((media) =>
           media.type === "image" || media.type === "video"
@@ -1261,13 +1278,12 @@ async function readZernioStatistics(
         );
       imported.metrics = zernioPostMetrics(
         platform,
-        entry
-          ? entry.syncStatus === "synced" && entry.analytics
-          : item.analytics,
+        row.syncStatus === "synced" && row.metrics,
       );
       result.posts.push(imported);
     }
-    result.nextCursor = page * 50 < total ? String(page + 1) : null;
+    const next = pagination.hasMore ? cursor(pagination.nextCursor) : null;
+    result.nextCursor = next ? `${page.fromDate}~${page.toDate}~${next}` : null;
   } catch {
     context.signal?.throwIfAborted();
     result.historyError = `${label} published history is unavailable through Zernio.`;

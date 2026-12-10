@@ -130,17 +130,15 @@ export async function fetchSocialPostStatistics(
   let sessionId: string | undefined;
   try {
     if (zernioAccountId) {
-      const query = new URLSearchParams({
-        platform: context.provider,
-        accountId: zernioAccountId,
-        postId: context.externalId,
-      });
+      const query = new URLSearchParams({ postId: context.externalId });
       const result = record(
-        await zernioRequest(`/analytics?${query}`, { signal: context.signal }),
+        await zernioRequest(`/metrics/posts?${query}`, {
+          signal: context.signal,
+        }),
       );
-      const platform =
-        Array.isArray(result?.platformAnalytics) &&
-        result.platformAnalytics
+      const row =
+        Array.isArray(result?.data) &&
+        result.data
           .map(record)
           .find(
             (entry) =>
@@ -150,7 +148,7 @@ export async function fetchSocialPostStatistics(
           );
       const metrics = zernioPostMetrics(
         context.provider === "linkedin" ? "linkedin" : "tiktok",
-        platform && platform.analytics,
+        row && row.metrics,
       );
       if (Object.values(metrics).every((value) => value === null))
         throw new SocialPostStatisticsUnavailableError(unavailable);

@@ -430,7 +430,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
     const app = createCmoMcpCallbacksRouter();
 
     const pickerResponse = await app.request(
-      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connection=zernio:507f1f77bcf86cd799439011&proof=pf_1&pendingDataToken=pdt_1&connect_token=ct_1`,
+      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connection=zernio:507f1f77bcf86cd799439011&proof=pf_1&connectionId=conn_1&connection_status=awaiting_selection`,
     );
     const pickerHtml = await pickerResponse.text();
     expect(pickerResponse.status).toBe(200);
@@ -459,8 +459,7 @@ describe("CMO MCP zero-website browser callbacks", () => {
       userId: USER_ID,
       connectionId: "zernio:507f1f77bcf86cd799439011",
       callbackProof: "pf_1",
-      pendingDataToken: "pdt_1",
-      connectToken: "ct_1",
+      zernioConnectionId: "conn_1",
       accountChoiceId: "page-1",
       offerChoice: true,
     });

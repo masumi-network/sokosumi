@@ -88,9 +88,8 @@ export interface FinalizeProjectSocialConnectionInput {
   userId: string;
   connectionId: string;
   callbackProof?: string;
-  /** Zernio's handle on a LinkedIn sign-in that waits for its account. */
-  pendingDataToken?: string;
-  connectToken?: string;
+  /** Zernio's connection of a LinkedIn sign-in that waits for its account. */
+  zernioConnectionId?: string;
   /** The `SocialAccountChoice.id` the owner picked among the sign-in's accounts. */
   accountChoiceId?: string;
   /**
@@ -568,14 +567,12 @@ async function getZernioIdentity(
     return getZernioProfileIdentity(profileId, "tiktok");
   }
   // A sign-in with nothing to pick comes back with the account already kept.
-  if (!input.pendingDataToken) {
+  if (!input.zernioConnectionId) {
     return getZernioProfileIdentity(profileId, "linkedin");
   }
-  if (!input.connectToken) throw notFound("Unknown or expired connection");
   return connectZernioLinkedInAccount({
     profileId,
-    pendingDataToken: input.pendingDataToken,
-    connectToken: input.connectToken,
+    zernioConnectionId: input.zernioConnectionId,
     pick: await accountPick(input, intent),
   });
 }

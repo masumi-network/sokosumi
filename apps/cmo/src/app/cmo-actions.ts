@@ -1294,9 +1294,8 @@ export interface ChannelSignIn {
   sessionUri?: string | null;
   /** TikTok and LinkedIn come back with a one-use proof instead of a session. */
   callbackProof?: string | null;
-  /** LinkedIn only: names the Pages the sign-in reaches, and lets Core finish it. */
-  pendingDataToken?: string | null;
-  connectToken?: string | null;
+  /** LinkedIn only: Zernio's connection awaiting the pick among the sign-in's accounts. */
+  zernioConnectionId?: string | null;
 }
 
 export type ChannelFinalized =
@@ -1330,10 +1329,9 @@ export async function finalizeChannel(
     body: {
       connectionId: signIn.connectionId,
       ...(signIn.callbackProof ? { callbackProof: signIn.callbackProof } : {}),
-      ...(signIn.pendingDataToken
-        ? { pendingDataToken: signIn.pendingDataToken }
+      ...(signIn.zernioConnectionId
+        ? { zernioConnectionId: signIn.zernioConnectionId }
         : {}),
-      ...(signIn.connectToken ? { connectToken: signIn.connectToken } : {}),
       ...(accountChoiceId ? { accountChoiceId } : {}),
     },
   });

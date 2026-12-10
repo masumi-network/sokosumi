@@ -209,17 +209,21 @@ export async function listPostComments(
   if (getZernioAccountId(context.connectedAccountId)) {
     const query = new URLSearchParams({
       accountId: zernioAccount(context),
+      postId: externalPostId,
       limit: "50",
     });
     const payload = record(
-      await zernioRequest(
-        `/inbox/comments/${encodeURIComponent(externalPostId)}?${query}`,
-        { signal: context.signal },
-      ),
+      await zernioRequest(`/comments?${query}`, { signal: context.signal }),
     );
     return items(payload)
-      .filter((raw) => record(record(raw)?.from)?.isOwner !== true)
-      .map((raw) => normalize(context.provider, raw))
+      .map(record)
+      .filter((raw) => record(raw?.from)?.isOwner !== true)
+      .map((raw) =>
+        normalize(context.provider, {
+          ...raw,
+          id: raw?.platformCommentId,
+        }),
+      )
       .filter(notOwn(context));
   }
   if (context.provider === "x" || ZERNIO_ONLY.includes(context.provider))
@@ -333,22 +337,25 @@ export async function replyToComment(
   if (isEvalSocialAccount(context.connectedAccountId))
     return evalExternalId("reply", comment.idempotencyKey);
   if (getZernioAccountId(context.connectedAccountId)) {
+    const commentId = [
+      zernioAccount(context),
+      comment.externalPostId,
+      comment.externalCommentId,
+    ]
+      .map(encodeURIComponent)
+      .join(":");
     const result = record(
       await zernioRequest(
-        `/inbox/comments/${encodeURIComponent(comment.externalPostId)}`,
+        `/comments/${encodeURIComponent(commentId)}/replies`,
         {
           method: "POST",
           idempotencyKey: comment.idempotencyKey,
           signal: context.signal,
-          body: {
-            accountId: zernioAccount(context),
-            commentId: comment.externalCommentId,
-            message,
-          },
+          body: { text: message },
         },
       ),
     );
-    return text(record(result?.data)?.commentId);
+    return text(result?.platformCommentId);
   }
   if (ZERNIO_ONLY.includes(context.provider))
     throw new Error(

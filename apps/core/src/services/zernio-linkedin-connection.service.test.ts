@@ -7,41 +7,50 @@ import { socialAccountChoiceId } from "@/helpers/social-account-choice";
 import { connectZernioLinkedInAccount } from "./zernio-linkedin-connection.service";
 
 const PROFILE = "0123456789abcdef01234567";
-const person = {
+const ACCOUNT = "abcdef0123456789abcdef01";
+const member = {
   id: "member-1",
-  username: "Alice Doe",
-  displayName: "Alice Doe",
+  name: "Alice Doe",
+  kind: "member",
+  detail: null,
 };
 const acme = {
   id: "42",
   urn: "urn:li:organization:42",
   name: "Acme",
-  vanityName: "acme",
+  kind: "organization",
+  detail: "acme",
 };
-const signIn = {
-  profileId: PROFILE,
-  pendingDataToken: "pending-token",
-  connectToken: "connect-token",
-};
+const signIn = { profileId: PROFILE, zernioConnectionId: "conn_1" };
 const choiceOf = (externalAccountId: string) =>
   socialAccountChoiceId(`zernio:${PROFILE}`, externalAccountId);
 
-function pending(organizations: unknown[]) {
+function connection(
+  options: unknown[],
+  overrides: Record<string, unknown> = {},
+) {
   return {
+    id: "conn_1",
     platform: "linkedin",
     profileId: PROFILE,
-    tempToken: "temp-token",
-    userProfile: person,
-    selectionType: "organizations",
-    organizations,
+    status: "awaiting_selection",
+    accountIds: [],
+    options,
+    ...overrides,
   };
 }
+const option = ({ urn: _urn, ...rest }: typeof acme) => rest;
+const connected = connection([], {
+  status: "connected",
+  accountIds: [ACCOUNT],
+  options: null,
+});
 
 describe("connectZernioLinkedInAccount", () => {
   beforeEach(() => zernioRequest.mockReset());
 
   it("asks which account when the person administers a Page, Pages first", async () => {
-    zernioRequest.mockResolvedValueOnce(pending([acme]));
+    zernioRequest.mockResolvedValueOnce(connection([member, option(acme)]));
     await expect(
       connectZernioLinkedInAccount({ ...signIn, pick: { offerChoice: true } }),
     ).rejects.toMatchObject({
@@ -56,28 +65,26 @@ describe("connectZernioLinkedInAccount", () => {
         {
           id: choiceOf("member-1"),
           name: "Alice Doe",
-          handle: "Alice Doe",
+          handle: null,
           kind: "profile",
         },
       ],
     });
     // Nothing is connected until the owner picked.
     expect(zernioRequest).toHaveBeenCalledTimes(1);
-    expect(zernioRequest).toHaveBeenCalledWith(
-      "/connect/pending-data?token=pending-token",
-    );
+    expect(zernioRequest).toHaveBeenCalledWith("/connections/conn_1");
   });
 
   it("connects the picked Page as an organization account", async () => {
-    zernioRequest.mockResolvedValueOnce(pending([acme])).mockResolvedValueOnce({
-      account: {
-        accountId: "abcdef0123456789abcdef01",
+    zernioRequest
+      .mockResolvedValueOnce(connection([member, option(acme)]))
+      .mockResolvedValueOnce(connected)
+      .mockResolvedValueOnce({
+        id: ACCOUNT,
         username: "acme",
         displayName: "Acme",
         profilePicture: "https://media.licdn.com/logo.png",
-        accountType: "organization",
-      },
-    });
+      });
     await expect(
       connectZernioLinkedInAccount({
         ...signIn,
@@ -93,29 +100,18 @@ describe("connectZernioLinkedInAccount", () => {
         subscriptionType: null,
       },
     });
-    expect(zernioRequest).toHaveBeenLastCalledWith(
-      "/connect/linkedin/select-organization",
-      {
-        method: "POST",
-        headers: { "X-Connect-Token": "connect-token" },
-        body: {
-          profileId: PROFILE,
-          tempToken: "temp-token",
-          userProfile: person,
-          accountType: "organization",
-          selectedOrganization: acme,
-        },
-      },
-    );
+    expect(zernioRequest).toHaveBeenCalledWith("/connections/conn_1/complete", {
+      method: "POST",
+      body: { optionIds: ["42"] },
+    });
+    expect(zernioRequest).toHaveBeenLastCalledWith(`/accounts/${ACCOUNT}`);
   });
 
   it("connects the profile at once when the person administers no Page", async () => {
-    zernioRequest.mockResolvedValueOnce(pending([])).mockResolvedValueOnce({
-      account: {
-        accountId: "abcdef0123456789abcdef01",
-        accountType: "personal",
-      },
-    });
+    zernioRequest
+      .mockResolvedValueOnce(connection([member]))
+      .mockResolvedValueOnce(connected)
+      .mockResolvedValueOnce({ id: ACCOUNT });
     const { identity } = await connectZernioLinkedInAccount({
       ...signIn,
       pick: { offerChoice: true },
@@ -124,26 +120,24 @@ describe("connectZernioLinkedInAccount", () => {
       id: "member-1",
       displayName: "Alice Doe",
     });
-    expect(zernioRequest.mock.calls[1][1].body).toMatchObject({
-      accountType: "personal",
+    expect(zernioRequest.mock.calls[1][1].body).toEqual({
+      optionIds: ["member-1"],
     });
-    expect(zernioRequest.mock.calls[1][1].body).not.toHaveProperty(
-      "selectedOrganization",
-    );
   });
 
   it("refuses a pick the sign-in does not reach, and a sign-in of another profile", async () => {
-    zernioRequest.mockResolvedValueOnce(pending([acme]));
+    zernioRequest.mockResolvedValueOnce(connection([member, option(acme)]));
     await expect(
       connectZernioLinkedInAccount({
         ...signIn,
         pick: { choiceId: choiceOf("urn:li:organization:999") },
       }),
     ).rejects.toMatchObject({ status: 409 });
-    zernioRequest.mockResolvedValueOnce({
-      ...pending([acme]),
-      profileId: "ffffffffffffffffffffffff",
-    });
+    zernioRequest.mockResolvedValueOnce(
+      connection([member, option(acme)], {
+        profileId: "ffffffffffffffffffffffff",
+      }),
+    );
     await expect(
       connectZernioLinkedInAccount({
         ...signIn,
@@ -154,7 +148,7 @@ describe("connectZernioLinkedInAccount", () => {
   });
 
   it("names each account by an id of this sign-in, never the provider's", async () => {
-    zernioRequest.mockResolvedValueOnce(pending([acme]));
+    zernioRequest.mockResolvedValueOnce(connection([member, option(acme)]));
     const error = await connectZernioLinkedInAccount({
       ...signIn,
       pick: { offerChoice: true },
