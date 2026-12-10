@@ -382,7 +382,9 @@ export function OrganizationChatList({
       roomId,
       starredAt: new Date(base + index),
     }));
-    applyOrderToBothStores(localOrder);
+    // Pending: the list holds back a read again until Core answers.
+    applyPinnedOrder(localOrder, true);
+    applyOtherWorkspacePinnedOrder(localOrder);
 
     async function reloadAfterFailure() {
       // A newer reorder owns the list now.

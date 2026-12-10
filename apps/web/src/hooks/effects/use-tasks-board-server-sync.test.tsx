@@ -7,6 +7,7 @@ import type {
   TasksBoardDataState,
   TaskWithCoworker,
 } from "@/app/tasks/types/task-board";
+import type { TasksSort } from "@/app/tasks/utils/task-sort";
 import type { TasksViewMode } from "@/lib/ui-preferences/tasks-view-mode";
 import { useTasksBoardServerSync } from "./use-tasks-board-server-sync";
 
@@ -52,6 +53,7 @@ function setup(initial: {
   pendingMoves?: Map<string, PendingMove>;
   columnNextCursors?: Record<KanbanColumnId, string | null>;
   columnHiddenCounts?: Record<KanbanColumnId, number>;
+  filters?: typeof NO_FILTERS & { sort?: TasksSort };
 }) {
   const callbacks = {
     resetBoard: vi.fn(),
@@ -78,7 +80,7 @@ function setup(initial: {
   }) => ({
     ...props,
     columns: COLUMNS,
-    initialFilters: NO_FILTERS,
+    initialFilters: initial.filters ?? NO_FILTERS,
     initialColumnNextCursorById: initial.columnNextCursors ?? NO_MORE_PAGES,
     initialColumnHiddenCountById: initial.columnHiddenCounts ?? NO_HIDDEN,
     initialListNextCursor,
@@ -290,5 +292,53 @@ describe("useTasksBoardServerSync", () => {
     expect(merged.loadedBoardColumnByTaskId).toEqual(
       new Map([[loaded.id, "done"]]),
     );
+  });
+
+  it("drops a deleted card that sorted inside the refreshed first page, with its Load more entry", () => {
+    const at = (minute: number) =>
+      `2026-03-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    const card = (id: string, minute: number) =>
+      ({ ...task(id), updatedAt: at(minute) }) as TaskWithCoworker;
+    const first = [card("top", 10), card("deleted", 8), card("last", 6)];
+    const loaded = card("loaded-page-2", 2);
+    const fresh = [card("top", 10), card("last", 6)];
+    const previous: TasksBoardDataState = {
+      ...boardOf(first),
+      items: [...first, loaded],
+      columnCursorById: { ...NO_MORE_PAGES, todo: "after-loaded-page" },
+      loadedBoardColumnByTaskId: new Map([
+        [loaded.id, "todo"],
+        ["deleted", "todo"],
+      ]),
+    };
+    const run = (sort: TasksSort | undefined) => {
+      const { rerender, lastMerge } = setup({
+        tasks: first,
+        defaultViewMode: "board",
+        columnNextCursors: { ...NO_MORE_PAGES, todo: "fresh-first-page" },
+        columnHiddenCounts: { ...NO_HIDDEN, todo: 3 },
+        filters: { ...NO_FILTERS, sort },
+      });
+      rerender({ tasks: fresh, defaultViewMode: "board" });
+      return lastMerge(previous);
+    };
+
+    const merged = run(undefined);
+    expect(merged.items.map((item) => item.id)).toEqual([
+      "top",
+      "last",
+      "loaded-page-2",
+    ]);
+    expect(merged.loadedBoardColumnByTaskId).toEqual(
+      new Map([[loaded.id, "todo"]]),
+    );
+
+    // A priority change can move a card still in the column past page 1.
+    expect(run("priority").items.map((item) => item.id)).toEqual([
+      "top",
+      "last",
+      "deleted",
+      "loaded-page-2",
+    ]);
   });
 });

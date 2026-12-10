@@ -29,6 +29,13 @@ interface MergeTasksOnServerRefreshParams {
    * left the column (e.g. archived in another tab) and must be dropped.
    */
   completeColumnIds?: ReadonlySet<KanbanColumnId>;
+  /**
+   * The board order of the refreshed first pages, given only when a card still
+   * in its column cannot sort later than its loaded copy. A missing card that
+   * sorts at or before its column's last refreshed row would be on that page,
+   * so it left the column (deleted or moved) and is dropped.
+   */
+  compareBoardTasks?: (a: TaskWithCoworker, b: TaskWithCoworker) => number;
 }
 
 /**
@@ -43,6 +50,7 @@ export function mergeTasksOnServerRefresh({
   loadedBoardColumnByTaskId,
   loadingColumnIds,
   completeColumnIds,
+  compareBoardTasks,
 }: MergeTasksOnServerRefreshParams): TaskWithCoworker[] {
   const prevById = new Map(prev.map((task) => [task.id, task]));
   const next = serverTasks.map((task) => {
@@ -62,6 +70,15 @@ export function mergeTasksOnServerRefresh({
     ...loadedBoardColumnByTaskId.values(),
     ...(loadingColumnIds ?? []),
   ]);
+  const lastServerTaskByColumn = new Map<KanbanColumnId, TaskWithCoworker>();
+  if (compareBoardTasks) {
+    for (const task of serverTasks) {
+      const last = lastServerTaskByColumn.get(task.columnId);
+      if (!last || compareBoardTasks(task, last) > 0) {
+        lastServerTaskByColumn.set(task.columnId, task);
+      }
+    }
+  }
   for (const task of prev) {
     if (nextIds.has(task.id)) continue;
     if (
@@ -71,6 +88,15 @@ export function mergeTasksOnServerRefresh({
           loadedBoardColumnByTaskId.has(task.id) ||
           loadedColumnIds.has(task.columnId)
         ))
+    ) {
+      continue;
+    }
+    const lastServerTask = lastServerTaskByColumn.get(task.columnId);
+    if (
+      !pendingMoveTaskIds.has(task.id) &&
+      lastServerTask &&
+      compareBoardTasks &&
+      compareBoardTasks(task, lastServerTask) <= 0
     ) {
       continue;
     }

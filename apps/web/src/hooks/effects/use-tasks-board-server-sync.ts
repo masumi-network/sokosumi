@@ -11,6 +11,7 @@ import type {
 import { isTaskArchivePending } from "@/app/tasks/utils/archived-task-ids";
 import { mergeTasksOnServerRefresh } from "@/app/tasks/utils/merge-tasks-on-server-refresh";
 import { buildInitialColumnCursorById } from "@/app/tasks/utils/task-pages";
+import { compareTasks, effectiveTasksSort } from "@/app/tasks/utils/task-sort";
 import type { TasksFilters } from "@/app/tasks/utils/tasks-filters";
 import type { TasksViewMode } from "@/lib/ui-preferences/tasks-view-mode";
 
@@ -18,7 +19,10 @@ interface UseTasksBoardServerSyncOptions {
   tasks: TaskWithCoworker[];
   columns: KanbanColumnDefinition[];
   defaultViewMode: TasksViewMode | undefined;
-  initialFilters: Pick<TasksFilters, "search" | "tag" | "needsMe" | "mentions">;
+  initialFilters: Pick<
+    TasksFilters,
+    "search" | "tag" | "needsMe" | "mentions" | "sort"
+  >;
   initialColumnNextCursorById: Record<KanbanColumnId, string | null>;
   initialColumnHiddenCountById: Record<KanbanColumnId, number>;
   initialListNextCursor: string | null;
@@ -122,6 +126,14 @@ export function useTasksBoardServerSync({
     const pendingMoves = new Map(pendingMoveByTaskIdRef.current);
     const pendingMoveTaskIds = new Set(pendingMoves.keys());
     const loadingColumnIds = new Set(loadingColumnIdsRef.current);
+    // createdAt never changes and updatedAt only grows, so under these orders
+    // a card still in its column can only move up. A priority or due day
+    // change can move it down past the first page.
+    const boardSort = effectiveTasksSort(initialFilters.sort, "board");
+    const compareFirstPages =
+      boardSort === "createdAt" || boardSort === "updatedAt"
+        ? compareTasks(boardSort)
+        : undefined;
 
     mergeBoard((prev) => {
       const isNewSnapshot = prev.snapshot !== tasks;
@@ -150,6 +162,9 @@ export function useTasksBoardServerSync({
         loadedBoardColumnByTaskId: prev.loadedBoardColumnByTaskId,
         loadingColumnIds,
         completeColumnIds,
+        // Only a fresh read: a Load more after this snapshot can hold a card
+        // whose newer key sorts inside a first page that predates it.
+        compareBoardTasks: isNewSnapshot ? compareFirstPages : undefined,
       });
 
       if (isListView) {
@@ -297,6 +312,7 @@ export function useTasksBoardServerSync({
     initialFilters.mentions,
     initialFilters.needsMe,
     initialFilters.search,
+    initialFilters.sort,
     initialFilters.tag,
     initialListNextCursor,
     isLoadingListMoreRef,
