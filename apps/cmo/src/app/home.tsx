@@ -400,10 +400,13 @@ export async function Home({ searchParams, view }: HomeProps) {
       />
     );
   }
+  const initialView = step === "connect" ? "channels" : view;
+  const needMessages = initialView === "chat" || initialView === "brain";
+  const needWork = initialView === "chat";
   // "Your Cusos" leads somewhere only when there is another Cuso to open.
   const [messages, work, { manyCusos, mayHire }, revision] = await Promise.all([
-    loadMessages(projectId).catch(() => []),
-    loadChatWork(projectId).catch(() => []),
+    needMessages ? loadMessages(projectId).catch(() => []) : [],
+    needWork ? loadChatWork(projectId).catch(() => []) : [],
     loadCusos()
       .then(({ cusos, mayHire }) => ({ manyCusos: cusos.length > 1, mayHire }))
       .catch(() => ({ manyCusos: false, mayHire: false })),
@@ -425,7 +428,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       name={name}
       email={session.user.email}
       image={session.user.image ?? null}
-      initialView={step === "connect" ? "channels" : view}
+      initialView={initialView}
       connectError={
         step === "connect"
           ? connectReturnError(first(params.connect) ?? null)

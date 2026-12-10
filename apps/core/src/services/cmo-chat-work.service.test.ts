@@ -532,6 +532,45 @@ describe("listCmoChatWork", () => {
       },
     ]);
   });
+
+  it("runs tool calls, chat records, and SEO work subsystems in parallel", async () => {
+    let resolveCalls: ((value: unknown[]) => void) | undefined;
+    let resolveRecords: ((value: unknown[]) => void) | undefined;
+    let resolveSeo: ((value: unknown[]) => void) | undefined;
+    const started: string[] = [];
+
+    db.sokoBotToolCall.findMany.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started.push("calls");
+          resolveCalls = resolve;
+        }),
+    );
+    records.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started.push("records");
+          resolveRecords = resolve;
+        }),
+    );
+    seoWork.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started.push("seo");
+          resolveSeo = resolve;
+        }),
+    );
+
+    const pending = listCmoChatWork(target);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(started).toEqual(["calls", "records", "seo"]);
+    resolveCalls?.([]);
+    resolveRecords?.([]);
+    resolveSeo?.([]);
+    await expect(pending).resolves.toEqual([]);
+  });
 });
 
 describe("readCmoChatWorkText", () => {

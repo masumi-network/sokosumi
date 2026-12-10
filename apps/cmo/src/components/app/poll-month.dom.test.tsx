@@ -89,8 +89,18 @@ it("names the month it holds and keeps showing it when the poll leaves it out", 
   await poll();
   await poll();
 
-  expect(loadApp).toHaveBeenNthCalledWith(1, "r1");
-  expect(loadApp).toHaveBeenNthCalledWith(2, "r1");
+  expect(loadApp).toHaveBeenNthCalledWith(1, {
+    view: "calendar",
+    calendarRevision: "r1",
+    updatesRevision: undefined,
+    brandBrainUpdatedAt: "2026-11-01T09:01:00.000Z",
+  });
+  expect(loadApp).toHaveBeenNthCalledWith(2, {
+    view: "calendar",
+    calendarRevision: "r1",
+    updatesRevision: undefined,
+    brandBrainUpdatedAt: "2026-11-01T09:01:00.000Z",
+  });
   expect(host.textContent).toContain("Acme Rockets");
   expect(host.textContent).toContain("Why we built it");
 });
@@ -106,8 +116,18 @@ it("asks for the whole month until it holds one it can name", async () => {
   await poll();
   await poll();
 
-  expect(loadApp).toHaveBeenNthCalledWith(1, undefined);
-  expect(loadApp).toHaveBeenNthCalledWith(2, "r2");
+  expect(loadApp).toHaveBeenNthCalledWith(1, {
+    view: "calendar",
+    calendarRevision: undefined,
+    updatesRevision: undefined,
+    brandBrainUpdatedAt: "2026-11-01T09:01:00.000Z",
+  });
+  expect(loadApp).toHaveBeenNthCalledWith(2, {
+    view: "calendar",
+    calendarRevision: "r2",
+    updatesRevision: undefined,
+    brandBrainUpdatedAt: "2026-11-01T09:01:00.000Z",
+  });
 });
 
 it("polls on the 4s cadence and on tab return, and stops when the app is hidden", async () => {

@@ -60,6 +60,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SHOWN_DAYS = 30;
 const SHOWN_CALLS = 40;
 const SHOWN_RUNS = 6;
+/** Bounded coworker answer scan across asked rooms. */
+const MAX_ANSWERS_PER_ROOM = 10;
+const MAX_ANSWERS_TOTAL = 100;
 /** Rows and people a card shows before "Show all". */
 const CARD_ROWS = 5;
 /** Rows "Show all" opens inside the chat. */
@@ -307,17 +310,22 @@ function isBeingWritten(message: { metadata: unknown }): boolean {
 }
 
 /** The Coworker's finished answers in the rooms Cuso asked in, oldest first. */
-async function loadAnswers(roomIds: string[]): Promise<Answer[]> {
-  if (roomIds.length === 0) return [];
+async function loadAnswers(roomIds: string[], after?: Date): Promise<Answer[]> {
+  const uniqueRoomIds = [...new Set(roomIds)];
+  if (uniqueRoomIds.length === 0) return [];
   const answers = await prisma.chatRoomMessage.findMany({
     where: {
-      roomId: { in: roomIds },
+      roomId: { in: uniqueRoomIds },
       deletedAt: null,
       senderCoworkerId: { not: null },
       content: { not: "" },
-      createdAt: { gte: since() },
+      createdAt: after ? { gt: after } : { gte: since() },
     },
     orderBy: { createdAt: "asc" },
+    take: Math.min(
+      uniqueRoomIds.length * MAX_ANSWERS_PER_ROOM,
+      MAX_ANSWERS_TOTAL,
+    ),
     select: {
       roomId: true,
       content: true,
@@ -411,6 +419,11 @@ export async function listCmoChatRecords(
     loadAnswers(
       asks.flatMap(
         (call) => askedSchema.safeParse(call.result).data?.roomId ?? [],
+      ),
+      asks.reduce<Date | undefined>(
+        (earliest, call) =>
+          !earliest || call.createdAt < earliest ? call.createdAt : earliest,
+        undefined,
       ),
     ),
   ]);
@@ -519,7 +532,9 @@ export async function readCmoChatRecordText(
   const [call] = await recordCalls(cuso, { id, capability: ASKED });
   if (!call) return null;
   const asked = askedSchema.safeParse(call.result).data;
-  const answers = asked ? await loadAnswers([asked.roomId]) : [];
+  const answers = asked
+    ? await loadAnswers([asked.roomId], call.createdAt)
+    : [];
   return answerTo(call, answers)?.content.trim() || null;
 }
 

@@ -57,6 +57,14 @@ describe("MadeInChat", () => {
       "For the search &quot;cardano nft marketplace&quot;",
     );
     expect(html).toContain("Open SEO");
+
+    const written = card({
+      ...saved,
+      suggestions: (saved.suggestions ?? []).map((item) =>
+        item.kind === "article" ? { ...item, hasDraft: true } : item,
+      ),
+    });
+    expect(written).toContain("Written, ready to copy.");
   });
 
   it("says a picture is being made, and where it will show", () => {

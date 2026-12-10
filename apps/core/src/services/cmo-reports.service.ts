@@ -75,14 +75,35 @@ export async function listCmoReports(
   sokoBotId: string,
   take: number,
   db: Prisma.TransactionClient = prisma,
+  options?: { before?: Date },
 ): Promise<CmoUpdateRecord[]> {
   const messages = await db.chatRoomMessage.findMany({
-    where: cmoReportMessageWhere(sokoBotId),
+    where: {
+      ...cmoReportMessageWhere(sokoBotId),
+      ...(options?.before ? { createdAt: { lt: options.before } } : {}),
+    },
     orderBy: { createdAt: "desc" },
     take,
     select: { id: true, createdAt: true, metadata: true },
   });
   return messages.flatMap((message) => toRecord(message) ?? []);
+}
+
+/** Cheap revision token for Cuso's report cards without loading attachments. */
+export async function readCmoUpdatesRevision(
+  sokoBotId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<string> {
+  const where = cmoReportMessageWhere(sokoBotId);
+  const [count, latest] = await Promise.all([
+    db.chatRoomMessage.count({ where }),
+    db.chatRoomMessage.findFirst({
+      where,
+      orderBy: { createdAt: "desc" },
+      select: { id: true, createdAt: true, editedAt: true },
+    }),
+  ]);
+  return `${count}:${latest?.id ?? ""}:${latest?.createdAt.toISOString() ?? ""}:${latest?.editedAt?.toISOString() ?? ""}`;
 }
 
 /**

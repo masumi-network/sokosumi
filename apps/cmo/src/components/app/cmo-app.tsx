@@ -99,13 +99,19 @@ export interface CmoAppActions
   extends AdActions,
     Omit<SeoActions, "connectSearchConsole"> {
   /**
-   * The overview, messages and what Cuso made in the chat, in one call. The
-   * overview leaves out the month while it is the one `monthRevision` names.
+   * Lightweight shell poll + conditional slice fetches. Leaves heavy slices out
+   * while the page holds matching revision tokens, and skips chat-work/messages
+   * off the chat tab.
    */
-  loadApp: (monthRevision?: string) => Promise<{
+  loadApp: (options?: {
+    view?: View;
+    calendarRevision?: string;
+    updatesRevision?: string;
+    brandBrainUpdatedAt?: string | null;
+  }) => Promise<{
     overview: PolledOverview | null;
-    messages: CusoMessage[];
-    work: ChatWork[];
+    messages?: CusoMessage[];
+    work?: ChatWork[];
   }>;
   /** The full words of a file Cuso wrote or of work he handed on. */
   loadChatWorkText: (id: string) => Promise<string | null>;
@@ -400,11 +406,86 @@ export function CmoApp({
     },
     [view],
   );
+  // The owner's message from the press of Send until Core has it.
+  const [pending, setPending] = useState<CusoMessage | null>(null);
+  // When the owner's last message went in, until Cuso is seen working or
+  // answering: his working row shows from the send, not from the next read.
+  const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
+  // Server actions run one at a time: a read must never queue behind another
+  // read, or a send behind both.
+  const reading = useRef(false);
+  const sendingNow = useRef(false);
+  // The overview whose revisions the last poll named. Revisions apply only
+  // while that overview is still on screen, so an overview an action handed
+  // back since is never swapped for an older one.
+  const named = useRef(
+    initialMonthRevision ||
+      initialOverview.calendarRevision ||
+      initialOverview.updatesRevision
+      ? {
+          overview: initialOverview,
+          calendarRevision:
+            initialMonthRevision ?? initialOverview.calendarRevision,
+          updatesRevision: initialOverview.updatesRevision,
+        }
+      : null,
+  );
+
+  const refresh = useCallback(
+    async (targetView?: View) => {
+      if (reading.current || sendingNow.current) return;
+      reading.current = true;
+      try {
+        const activeView = targetView ?? view;
+        const held =
+          named.current?.overview === overview ? named.current : null;
+        const brandBrainUpdatedAt = overview.brandBrainUpdatedAt
+          ? new Date(overview.brandBrainUpdatedAt).toISOString()
+          : null;
+        const state = await actions
+          .loadApp({
+            view: activeView,
+            calendarRevision: held?.calendarRevision,
+            updatesRevision: held?.updatesRevision,
+            brandBrainUpdatedAt,
+          })
+          .catch(() => null);
+        if (!state?.overview) return;
+        const next = withHeldMonth(state.overview, overview);
+        const calendarRevision =
+          state.overview.monthRevision ?? state.overview.calendarRevision;
+        const updatesRevision =
+          state.overview.updatesRevision ?? held?.updatesRevision;
+        named.current =
+          calendarRevision || updatesRevision
+            ? { overview: next, calendarRevision, updatesRevision }
+            : null;
+        setOverview(next);
+        if (state.messages !== undefined) setMessages(state.messages);
+        if (state.work !== undefined) setWork(state.work);
+        setAwaitingReply((since) =>
+          since &&
+          (next.botStatus === "RUNNING" ||
+            Date.now() - Date.parse(since) > REPLY_WAIT_MS ||
+            (state.messages ?? []).some(
+              (message) => message.fromCuso && message.createdAt > since,
+            ))
+            ? null
+            : since,
+        );
+      } finally {
+        reading.current = false;
+      }
+    },
+    [actions, overview, view],
+  );
+
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
   const go = useCallback(
     (next: View, entryId: string | null = null) =>
       whenReady(next, () => {
+        const switched = next !== view;
         turnPage(next, () => {
           setFocusEntry(entryId);
           selectView(next);
@@ -413,17 +494,30 @@ export function CmoApp({
         if (`${window.location.pathname}${window.location.search}` !== target) {
           window.history.pushState(null, "", target);
         }
+        if (
+          switched &&
+          (next === "chat" || next === "brain" || next === "results")
+        ) {
+          void refresh(next);
+        }
       }),
-    [overview.projectId, selectView, turnPage, whenReady],
+    [overview.projectId, refresh, selectView, turnPage, view, whenReady],
   );
   useEventListener("window", "popstate", () => {
     const next = viewFromPath(window.location.pathname) ?? "today";
-    whenReady(next, () =>
+    const switched = next !== view;
+    whenReady(next, () => {
       turnPage(next, () => {
         setFocusEntry(null);
         selectView(next);
-      }),
-    );
+      });
+      if (
+        switched &&
+        (next === "chat" || next === "brain" || next === "results")
+      ) {
+        void refresh(next);
+      }
+    });
   });
   const openOnCalendar = useCallback(
     (entryId: string) => go("calendar", entryId),
@@ -439,62 +533,11 @@ export function CmoApp({
   // while keeping ?project= pinned for multi-tab isolation.
   useCmoAppInitialUrl(initialView, overview.projectId);
 
-  // The owner's message from the press of Send until Core has it.
-  const [pending, setPending] = useState<CusoMessage | null>(null);
-  // When the owner's last message went in, until Cuso is seen working or
-  // answering: his working row shows from the send, not from the next read.
-  const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
-  // Server actions run one at a time: a read must never queue behind another
-  // read, or a send behind both.
-  const reading = useRef(false);
-  const sendingNow = useRef(false);
-  // The overview whose month the last poll named. The poll names it only while
-  // that overview is still on screen, so a month an action handed back since is
-  // never swapped for an older one.
-  const named = useRef(
-    initialMonthRevision
-      ? { overview: initialOverview, revision: initialMonthRevision }
-      : null,
-  );
-
-  const refresh = useCallback(async () => {
-    if (reading.current || sendingNow.current) return;
-    reading.current = true;
-    try {
-      const known =
-        named.current?.overview === overview
-          ? named.current.revision
-          : undefined;
-      const state = await actions.loadApp(known).catch(() => null);
-      if (!state?.overview) return;
-      const next = withHeldMonth(state.overview, overview);
-      const { monthRevision } = state.overview;
-      named.current = monthRevision
-        ? { overview: next, revision: monthRevision }
-        : null;
-      setOverview(next);
-      setMessages(state.messages);
-      setWork(state.work);
-      setAwaitingReply((since) =>
-        since &&
-        (next.botStatus === "RUNNING" ||
-          Date.now() - Date.parse(since) > REPLY_WAIT_MS ||
-          state.messages.some(
-            (message) => message.fromCuso && message.createdAt > since,
-          ))
-          ? null
-          : since,
-      );
-    } finally {
-      reading.current = false;
-    }
-  }, [actions, overview]);
-
   /** Poll only while the document is visible and refresh when visibility returns. */
   function poll() {
     if (document.visibilityState === "visible") void refresh();
   }
-  useInterval(poll, POLL_MS, { resetKey: refresh });
+  useInterval(poll, POLL_MS, { resetKey: overview });
   useEventListener("document", "visibilitychange", poll);
 
   const thread = buildThread(

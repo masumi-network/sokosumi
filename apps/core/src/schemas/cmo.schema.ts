@@ -10,7 +10,6 @@ import {
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
-import { cmoSeoSuggestionSchema } from "@/schemas/cmo-seo.schema";
 import { marketingStrategyVersionSchema } from "@/schemas/marketing-strategy.schema";
 import { socialAccountChoiceSchema } from "@/schemas/project-social-connection.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
@@ -426,6 +425,29 @@ export const cmoChatTableSchema = z
   })
   .openapi("CmoChatTable");
 
+export const cmoChatSeoSuggestionSchema = z
+  .object({
+    id: z.string().uuid(),
+    kind: z.enum(["article", "page_change", "landing_page"]),
+    title: z.string(),
+    keyword: z.union([z.string(), z.null()]),
+    pageUrl: z.union([z.string(), z.null()]),
+    why: z.string(),
+    newText: z.union([z.string(), z.null()]),
+    currentText: z.union([z.string(), z.null()]),
+    element: z.union([
+      z.enum(["title", "description", "heading", "text"]),
+      z.null(),
+    ]),
+    hasDraft: z
+      .boolean()
+      .describe(
+        "Whether Cuso has already written a full article draft for this suggestion.",
+      ),
+  })
+  .openapi("CmoChatSeoSuggestion");
+export type CmoChatSeoSuggestion = z.infer<typeof cmoChatSeoSuggestionSchema>;
+
 export const cmoChatWorkItemSchema = z
   .object({
     id: z
@@ -506,10 +528,10 @@ export const cmoChatWorkItemSchema = z
         "A background run's own turn: its report in the room is this card.",
       ),
     suggestions: z
-      .array(cmoSeoSuggestionSchema)
+      .array(cmoChatSeoSuggestionSchema)
       .optional()
       .describe(
-        "seo_saved: what Cuso saved to the SEO page, as the page shows it.",
+        "seo_saved: compact summary of what Cuso saved to the SEO page.",
       ),
   })
   .openapi("CmoChatWorkItem");
@@ -1108,9 +1130,95 @@ export const cmoOverviewSchema = z
       published: z.number(),
       failed: z.number(),
     }),
+    calendarRevision: z
+      .string()
+      .optional()
+      .describe(
+        "Server-computed revision token for strategy, calendar, media, post revisions, and production state.",
+      ),
+    updatesRevision: z
+      .string()
+      .optional()
+      .describe("Server-computed revision token for Cuso's report updates."),
     createdAt: dateTimeSchema,
   })
   .openapi("CmoOverview");
+
+export const cmoOverviewShellSchema = cmoOverviewSchema
+  .omit({
+    strategy: true,
+    approvedStrategy: true,
+    strategyShort: true,
+    strategyCalendarIncomplete: true,
+    media: true,
+    postRevisions: true,
+    strategyVersions: true,
+    updates: true,
+    brandBrain: true,
+    brandMedia: true,
+    upNext: true,
+    production: true,
+  })
+  .extend({
+    calendarRevision: z
+      .string()
+      .describe(
+        "Server-computed revision token for strategy, calendar, media, post revisions, and production state.",
+      ),
+    updatesRevision: z
+      .string()
+      .describe("Server-computed revision token for Cuso's report updates."),
+  })
+  .openapi("CmoOverviewShell");
+
+export const cmoCalendarQuerySchema = z.object({
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("YYYY-MM-DD inclusive start date for calendar entries."),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("YYYY-MM-DD inclusive end date for calendar entries."),
+});
+
+export const cmoCalendarSchema = z
+  .object({
+    strategy: cmoOverviewSchema.shape.strategy,
+    approvedStrategy: cmoOverviewSchema.shape.approvedStrategy,
+    strategyShort: cmoOverviewSchema.shape.strategyShort,
+    strategyCalendarIncomplete:
+      cmoOverviewSchema.shape.strategyCalendarIncomplete,
+    strategyVersion: cmoOverviewSchema.shape.strategyVersion,
+    strategyVersions: cmoOverviewSchema.shape.strategyVersions,
+    media: cmoOverviewSchema.shape.media,
+    postRevisions: cmoOverviewSchema.shape.postRevisions,
+    production: cmoProductionSchema,
+    upNext: z.array(cmoUpNextItemSchema),
+    calendarRevision: z.string(),
+  })
+  .openapi("CmoCalendar");
+
+export const cmoUpdatesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(60).optional(),
+  before: dateTimeSchema.optional(),
+});
+
+export const cmoUpdatesSchema = z
+  .object({
+    updates: z.array(cmoUpdateSchema),
+    nextCursor: z.union([dateTimeSchema, z.null()]),
+    updatesRevision: z.string(),
+  })
+  .openapi("CmoUpdates");
+
+export const cmoBrandMediaResponseSchema = z
+  .object({
+    brandMedia: z.union([cmoBrandMediaSchema, z.null()]),
+  })
+  .openapi("CmoBrandMediaResponse");
 
 export const cmoTurnStartedSchema = z
   .object({ turnId: z.string() })

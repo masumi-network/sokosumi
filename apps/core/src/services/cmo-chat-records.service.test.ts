@@ -431,6 +431,29 @@ describe("questions to a Coworker", () => {
       senderCoworkerId: { not: null },
       content: { not: "" },
     });
+    expect(db.chatRoomMessage.findMany.mock.calls[0]?.[0].take).toBe(10);
+  });
+
+  it("deduplicates roomIds and bounds take when multiple questions share a room", async () => {
+    calls(
+      asked,
+      call("ask-2", "ask_coworker", 15, {
+        input: { coworkerIds: ["hannah"], question: "Any update?" },
+        result: { roomId: "room-ask", coworkers: [{ name: "Hannah" }] },
+      }),
+    );
+    db.chatRoomMessage.findMany.mockResolvedValue([]);
+
+    await listCmoChatRecords(cuso);
+    expect(db.chatRoomMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          roomId: { in: ["room-ask"] },
+          createdAt: { gt: at(10) },
+        }),
+        take: 10,
+      }),
+    );
   });
 
   it("reads the Coworker's whole answer", async () => {

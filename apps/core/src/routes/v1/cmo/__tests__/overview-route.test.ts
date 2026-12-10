@@ -238,6 +238,15 @@ const mockPrisma = vi.hoisted(() => ({
     groupBy: vi.fn(async () =>
       trackDb(async () => [{ status: "DRAFT", _count: { _all: 1 } }]),
     ),
+    aggregate: vi.fn(async () =>
+      trackDb(async () => ({
+        _count: { _all: 1 },
+        _max: {
+          updatedAt: APPROVED_AT,
+          revision: state.postRevision,
+        },
+      })),
+    ),
     findMany: vi.fn(async () =>
       trackDb(async () => {
         if (!state.strategyResolved) {
@@ -276,8 +285,37 @@ const mockPrisma = vi.hoisted(() => ({
       }),
     ),
   },
+  marketingStrategy: {
+    findFirst: vi.fn(async () =>
+      trackDb(async () => ({
+        id: STRATEGY_ID,
+        projectId: PROJECT_ID,
+        createdAt: APPROVED_AT,
+        updatedAt: APPROVED_AT,
+        authorSokoBotId: "cccccccc-cccc-4ccc-8ccc-000000000010",
+        authorUserId: null,
+        authorTurnId: null,
+        approvedAt: APPROVED_AT,
+        approvedByUserId: "user-1",
+      })),
+    ),
+  },
   marketingStrategyFile: {
     findMany: vi.fn(async () => trackDb(async () => [])),
+    aggregate: vi.fn(async () =>
+      trackDb(async () => ({
+        _count: { _all: 0 },
+        _max: { updatedAt: null },
+      })),
+    ),
+  },
+  projectImageJob: {
+    aggregate: vi.fn(async () =>
+      trackDb(async () => ({
+        _count: { _all: 0 },
+        _max: { updatedAt: null },
+      })),
+    ),
   },
   fileResource: {
     findMany: vi.fn(async () => trackDb(async () => [])),
@@ -366,6 +404,7 @@ vi.mock("@/services/cmo-drafts.service", () => ({
 
 vi.mock("@/services/cmo-reports.service", () => ({
   listCmoReports: vi.fn(async () => trackDb(async () => [])),
+  readCmoUpdatesRevision: vi.fn(async () => trackDb(async () => "0:::")),
 }));
 
 vi.mock("@/services/cmo-hiring.service", () => ({
@@ -387,7 +426,9 @@ vi.mock("@/services/cmo-seo-audit.service", () => ({
   cmoSeoAuditRoutine: vi.fn(async () => trackDb(async () => null)),
 }));
 
+import { cmoBrandMedia } from "@/services/cmo-brand-media.service";
 import { CMO_OVERVIEW_READ_CONCURRENCY } from "@/services/cmo-overview.service";
+import { listCmoReports } from "@/services/cmo-reports.service";
 
 import cmoRouter from "../index";
 
@@ -477,11 +518,16 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       }),
     ]);
     expect(data.billing.hasTesterCredits).toBe(true);
-    expect(data.approvedStrategy?.calendar[0]).toMatchObject({
+    // approvedStrategy is deduplicated on the wire when approved.id === newest.id.
+    expect(data.approvedStrategy).toBeNull();
+    expect(data.strategy?.calendar[0]).toMatchObject({
       id: POST_ID,
       date: "2026-01-07",
       time: "17:00",
     });
+    expect(data.calendarRevision).toBeTruthy();
+    expect(data.updatesRevision).toBe("0:::");
+    expect(cmoBrandMedia).not.toHaveBeenCalled();
   });
 
   it("produces no unhandled rejection when the Tester-credit read fails for a non-allowlisted user", async () => {
@@ -547,11 +593,103 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(response.status).toBe(200);
     const { data } = await response.json();
 
-    expect(data.approvedStrategy?.calendar[0]).toMatchObject({
+    expect(data.approvedStrategy).toBeNull();
+    expect(data.strategy?.calendar[0]).toMatchObject({
       id: POST_ID,
       date: "2026-01-07",
       time: "17:00",
     });
+  });
+
+  it("serves lightweight /shell without loading social posts, reports, or brandMedia", async () => {
+    state.postRevision = 3;
+    const response = await createApp().request(`/projects/${PROJECT_ID}/shell`);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+
+    expect(data.projectId).toBe(PROJECT_ID);
+    expect(data.calendarRevision).toContain("|3|");
+    expect(data.updatesRevision).toBe("0:::");
+    expect(data).not.toHaveProperty("strategy");
+    expect(data).not.toHaveProperty("approvedStrategy");
+    expect(data).not.toHaveProperty("updates");
+    expect(data).not.toHaveProperty("brandMedia");
+    expect(mockPrisma.socialPost.findMany).not.toHaveBeenCalled();
+    expect(listCmoReports).not.toHaveBeenCalled();
+    expect(cmoBrandMedia).not.toHaveBeenCalled();
+  });
+
+  it("windows /calendar entries and postRevisions when from/to query params are given", async () => {
+    state.postRevision = 4;
+    const inRange = await createApp().request(
+      `/projects/${PROJECT_ID}/calendar?from=2026-01-01&to=2026-01-31`,
+    );
+    expect(inRange.status).toBe(200);
+    const inBody = await inRange.json();
+    expect(inBody.data.strategy?.calendar).toHaveLength(1);
+    expect(inBody.data.approvedStrategy).toBeNull();
+    expect(inBody.data.postRevisions).toEqual({ [POST_ID]: 4 });
+    expect(inBody.data.calendarRevision).toContain("|4|");
+
+    const outOfRange = await createApp().request(
+      `/projects/${PROJECT_ID}/calendar?from=2026-02-01&to=2026-02-28`,
+    );
+    expect(outOfRange.status).toBe(200);
+    const outBody = await outOfRange.json();
+    expect(outBody.data.strategy?.calendar).toEqual([]);
+    expect(outBody.data.postRevisions).toEqual({});
+  });
+
+  it("serves paginated /updates with nextCursor and updatesRevision", async () => {
+    vi.mocked(listCmoReports).mockResolvedValueOnce([
+      {
+        id: "upd-2",
+        kind: "weekly",
+        headline: "Week 2",
+        done: [],
+        upNext: [],
+        changes: [],
+        at: "2026-01-14T10:00:00.000Z",
+        turnId: null,
+      },
+      {
+        id: "upd-1",
+        kind: "weekly",
+        headline: "Week 1",
+        done: [],
+        upNext: [],
+        changes: [],
+        at: "2026-01-07T10:00:00.000Z",
+        turnId: null,
+      },
+    ]);
+    const response = await createApp().request(
+      `/projects/${PROJECT_ID}/updates?limit=1`,
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.updates).toHaveLength(1);
+    expect(data.updates[0].id).toBe("upd-2");
+    expect(data.nextCursor).toBe("2026-01-14T10:00:00.000Z");
+    expect(data.updatesRevision).toBe("0:::");
+  });
+
+  it("serves onboarding /brand-media on demand", async () => {
+    vi.mocked(cmoBrandMedia).mockResolvedValueOnce({
+      capturedAt: "2026-01-05T09:00:00.000Z",
+      pages: [],
+      sections: [],
+      competitors: [],
+      pictures: [],
+      logos: { logo: null, dark: null, mark: null },
+    });
+    const response = await createApp().request(
+      `/projects/${PROJECT_ID}/brand-media`,
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(cmoBrandMedia).toHaveBeenCalledTimes(1);
+    expect(data.brandMedia?.capturedAt).toBe("2026-01-05T09:00:00.000Z");
   });
 
   it("bounds concurrent DB read fan-out per overview call", async () => {

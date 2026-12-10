@@ -223,6 +223,56 @@ describe("saved suggestions", () => {
     db.projectSeoSuggestion.findMany.mockResolvedValue([]);
     expect(await listCmoChatSeoWork(cuso, now)).toEqual([]);
   });
+
+  it("returns slim hasDraft boolean and omits full draft/body/sources/evidence", async () => {
+    const SAVED = "01a1f0eb-1488-76ff-835f-5d99fc1b0003";
+    db.sokoBotToolCall.findMany.mockImplementation(
+      async (query: { where: { capability: string } }) =>
+        query.where.capability === "save_seo_suggestions"
+          ? [
+              {
+                id: "save-2",
+                createdAt: now,
+                input: {},
+                result: { saved: [{ id: SAVED, title: "Cardano guide" }] },
+              },
+            ]
+          : [],
+    );
+    db.projectSeoSuggestion.findMany.mockResolvedValue([
+      {
+        id: SAVED,
+        kind: "article",
+        title: "Cardano guide",
+        keyword: "cardano guide",
+        pageUrl: null,
+        why: "High intent keyword",
+        newText: null,
+        currentText: null,
+        element: null,
+        draft: "# Full 5,000 word article draft...",
+      },
+    ]);
+
+    const work = await listCmoChatSeoWork(cuso, now);
+    const suggestion = work[0]?.suggestions?.[0];
+    expect(suggestion).toEqual({
+      id: SAVED,
+      kind: "article",
+      title: "Cardano guide",
+      keyword: "cardano guide",
+      pageUrl: null,
+      why: "High intent keyword",
+      newText: null,
+      currentText: null,
+      element: null,
+      hasDraft: true,
+    });
+    expect(suggestion).not.toHaveProperty("draft");
+    expect(suggestion).not.toHaveProperty("body");
+    expect(suggestion).not.toHaveProperty("sources");
+    expect(suggestion).not.toHaveProperty("evidence");
+  });
 });
 
 describe("readCmoChatSeoText", () => {
