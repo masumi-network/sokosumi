@@ -164,6 +164,26 @@ describe("sendCusoEmailReply", () => {
     });
   });
 
+  it("keeps the thread's root when a long References chain is trimmed", async () => {
+    const chain = Array.from({ length: 25 }, (_, i) => `<m${i}@mail.example>`);
+    m.emailFind.mockImplementation(async ({ where }) =>
+      where.direction === "IN"
+        ? {
+            ...inbound,
+            references: chain,
+            messageIdHeader: "<last@mail.example>",
+          }
+        : null,
+    );
+
+    await sendCusoEmailReply(input);
+
+    const references = sentEmail().payload.headers.References.split(" ");
+    expect(references).toHaveLength(20);
+    expect(references[0]).toBe("<m0@mail.example>");
+    expect(references.at(-1)).toBe("<last@mail.example>");
+  });
+
   it("drops links into Sokosumi and names it nowhere in what it sends", async () => {
     m.message.mockResolvedValue({
       content:

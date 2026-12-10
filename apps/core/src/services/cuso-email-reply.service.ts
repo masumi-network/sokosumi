@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import type { CusoReplyFailure } from "@sokosumi/email";
 import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { z } from "zod";
 
@@ -63,18 +64,16 @@ const failureSchema = z.object({
  * What the email says: Cuso's answer without links into Sokosumi, or, for a
  * reply that did not finish, the words CMO's chat shows for it.
  */
+const FAILURE_BY_KIND: Readonly<Record<string, CusoReplyFailure>> = {
+  turn_cancelled: "cancelled",
+  ai_budget_exceeded: "usageLimit",
+};
+
 function replyBody(message: { content: string; metadata: unknown }) {
   const failure = failureSchema.safeParse(message.metadata);
   if (failure.success) {
-    const kind = failure.data.mention_failure?.kind;
-    return {
-      failure:
-        kind === "turn_cancelled"
-          ? ("cancelled" as const)
-          : kind === "ai_budget_exceeded"
-            ? ("usageLimit" as const)
-            : ("failed" as const),
-    };
+    const kind = failure.data.mention_failure?.kind ?? "";
+    return { failure: FAILURE_BY_KIND[kind] ?? "failed" };
   }
   return { answer: withoutSokosumiLinks(message.content, getWebAppBaseUrl()) };
 }
@@ -150,9 +149,15 @@ export async function sendCusoEmailReply(input: {
   if (bot?.projectId) appUrl.searchParams.set("project", bot.projectId);
 
   const inReplyTo = inbound.messageIdHeader;
-  const references = [
+  const chain = [
     ...new Set([...inbound.references, ...(inReplyTo ? [inReplyTo] : [])]),
-  ].slice(-REFERENCES_KEPT);
+  ];
+  // Trimmed in the middle: clients thread on the first (the thread's root)
+  // and the last ids.
+  const references =
+    chain.length > REFERENCES_KEPT
+      ? [...chain.slice(0, 1), ...chain.slice(1 - REFERENCES_KEPT)]
+      : chain;
   const { renderCusoReplyEmail } = await import("@sokosumi/email");
   const rendered = await renderCusoReplyEmail({
     ...replyBody(answer),

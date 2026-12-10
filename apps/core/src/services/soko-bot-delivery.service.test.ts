@@ -101,6 +101,7 @@ vi.mock("./soko-bot-chat.service", () => ({
 }));
 
 import prisma from "@/lib/db/prisma";
+import { expectCoreLog } from "@/test/core-log";
 import {
   deliverSokoBotDelivery,
   deliverSokoBotTurnOutbox,
@@ -1177,7 +1178,11 @@ describe("Cuso's email reply (ADR 0093)", () => {
       turn: expect.objectContaining({ chatMentionId: "mention" }),
     });
     expect(mocks.claim.mock.calls.at(-1)?.[0]).toMatchObject({
-      where: { id: "email-delivery", leaseToken: expect.any(String) },
+      where: {
+        id: "email-delivery",
+        leaseToken: expect.any(String),
+        leaseUntil: { gt: expect.any(Date) },
+      },
       data: { status: "PUBLISHED", leaseToken: null },
     });
     expect(mocks.message).not.toHaveBeenCalled();
@@ -1222,6 +1227,7 @@ describe("Cuso's email reply (ADR 0093)", () => {
     mocks.sendReply.mockRejectedValue(new Error("Resend is down"));
 
     expect(await deliverSokoBotDelivery("delivery")).toBe(false);
+    expectCoreLog("warn", "Could not send Cuso's email reply");
     const retry = mocks.claim.mock.calls.at(-1)?.[0];
     expect(retry.data.lastErrorCategory).toBe("TRANSPORT_FAILED");
     expect(retry.data).not.toHaveProperty("status");

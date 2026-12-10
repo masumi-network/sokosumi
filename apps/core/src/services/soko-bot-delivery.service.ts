@@ -29,6 +29,8 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { emitCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import { backgroundFailureText } from "@/lib/soko-bot/background-failure";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
@@ -413,16 +415,30 @@ async function deliverEmailReply(
       },
     },
   });
-  const outcome = delivery.messageId
+  const answerMessageId = delivery.messageId;
+  const outcome = answerMessageId
     ? await sendCusoEmailReply({
         deliveryId: id,
         threadId: delivery.destinationId,
-        answerMessageId: delivery.messageId,
+        answerMessageId,
         turn: delivery.turn,
+      }).catch((error: unknown) => {
+        emitCoreWarning(
+          { operation: "cuso_email_reply", deliveryId: id },
+          {
+            message: "Could not send Cuso's email reply",
+            why: "Resend refused the reply or recording it failed",
+            fix: "The delivery sync retries it for a day with the same idempotency key.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        throw error;
       })
     : ({ status: "suppressed", reason: "ANSWER_WITHDRAWN" } as const);
+  // A lapsed lease leaves the row to the next claim, which finds the reply
+  // already recorded and publishes it without sending again.
   const ended = await prisma.sokoBotDelivery.updateMany({
-    where: { id, leaseToken },
+    where: { id, leaseToken, leaseUntil: { gt: new Date() } },
     data: {
       ...(outcome.status === "sent"
         ? {
@@ -786,8 +802,20 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
     }, "Delivery publication collided with reminder staging");
     // Sent now rather than on the next sync. Its own failures stay on its
     // row, which the sync retries, so they never fail this delivery.
-    if (published.count === 1 && emailReply.current)
-      await deliverSokoBotDelivery(emailReply.current).catch(() => false);
+    if (published.count === 1 && emailReply.current) {
+      const emailDeliveryId = emailReply.current;
+      await deliverSokoBotDelivery(emailDeliveryId).catch((error: unknown) =>
+        emitCoreWarning(
+          { operation: "cuso_email_reply", deliveryId: emailDeliveryId },
+          {
+            message: "Could not start Cuso's email reply",
+            why: "Recording the email delivery's attempt failed",
+            fix: "The delivery sync picks the row up on its next run.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        ),
+      );
+    }
     return published.count === 1;
   } catch (error) {
     const delivery = await prisma.sokoBotDelivery.findFirst({

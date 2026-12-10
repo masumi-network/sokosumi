@@ -11,31 +11,31 @@ const SCOPE = "cusoReply";
 const PREVIEW_LENGTH = 140;
 
 /**
- * Markdown with every `<` outside code written as `&lt;`, so raw HTML in an
- * answer (Cuso quoting a member's email, say) shows as text and never becomes
- * a tag, a link or a tracking image. Code keeps its `<`: Markdown escapes it
- * there already. One pass over the text, so no input can make it slow.
+ * Markdown with every `<` that could open a tag outside code written as
+ * `&lt;`, so raw HTML in an answer (Cuso quoting a member's email, say) shows
+ * as text and never becomes a tag, a link or a tracking image. Code spans and
+ * fenced blocks keep their text: Markdown escapes it there already. One pass
+ * over the text, so no input can make it slow.
  */
 function withoutRawHtml(markdown: string): string {
   let out = "";
   let index = 0;
   while (index < markdown.length) {
-    const char = markdown[index];
-    if (char === "`") {
+    const char = markdown[index] ?? "";
+    if (char === "`" || (char === "~" && markdown.startsWith("~~~", index))) {
       let run = 1;
-      while (markdown[index + run] === "`") run += 1;
-      const fence = "`".repeat(run);
+      while (markdown[index + run] === char) run += 1;
+      const fence = char.repeat(run);
       const close = markdown.indexOf(fence, index + run);
-      if (close !== -1) {
-        out += markdown.slice(index, close + run);
-        index = close + run;
-        continue;
-      }
-      out += fence;
-      index += run;
+      const end = close === -1 ? index + run : close + run;
+      out += markdown.slice(index, end);
+      index = end;
       continue;
     }
-    out += char === "<" ? "&lt;" : char;
+    out +=
+      char === "<" && /[A-Za-z/!?]/.test(markdown[index + 1] ?? "")
+        ? "&lt;"
+        : char;
     index += 1;
   }
   return out;

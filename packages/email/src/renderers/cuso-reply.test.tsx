@@ -99,4 +99,15 @@ describe("renderCusoReplyEmail", () => {
     expect(rendered.html).toContain("<code");
     expect(rendered.text).toContain("a < b");
   });
+
+  it("keeps code in tilde fences as written", async () => {
+    const rendered = await renderCusoReplyEmail({
+      answer: 'Paste this:\n\n~~~\n<meta name="x">\n~~~',
+      appUrl: APP_URL,
+      threadSubject: "Plan",
+    });
+
+    expect(rendered.html).toContain("&lt;meta name=");
+    expect(rendered.html).not.toContain("&amp;lt;");
+  });
 });
