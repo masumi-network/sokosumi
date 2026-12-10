@@ -1,10 +1,28 @@
 language js
 
+pattern db_literal() {
+  r"[\"'`](?:@sokosumi/database|@prisma/[^/\"'`]+|prisma|pg|pg-pool|postgres|@neondatabase/[^/\"'`]+|@vercel/postgres)(?:/[^\"'`]*)?[\"'`]|[\"'`](?:[^\"'`]*/)?packages/database(?:/[^\"'`]*)?[\"'`]|[\"'`][^\"'`]*\\[^\"'`]*[\"'`]"
+}
+
+// Only a whole literal, parentheses unwrapped: `require("pg" + x)` is computed.
+pattern specifier() {
+  or {
+    JsStringLiteralExpression() as $s,
+    JsTemplateExpression() as $s,
+    TsStringLiteralType() as $s,
+    JsModuleSource() as $s,
+    JsParenthesizedExpression(expression=specifier())
+  } where {
+    $s <: db_literal(),
+    register_diagnostic(span=$s, message="database import in Web", severity="error")
+  }
+}
+
 or {
-  JsModuleSource() as $s,
-  JsImportCallExpression(arguments=JsCallArguments(args=[$s, ...])),
-  JsCallExpression(callee=`require`, arguments=JsCallArguments(args=[$s, ...]))
-} where {
-  $s <: r"[\"'`](?:@sokosumi/database|@prisma/[^/\"'`]+|prisma|pg|pg-pool|postgres|@neondatabase/[^/\"'`]+|@vercel/postgres)(?:/[^\"'`]*)?[\"'`]|[\"'`][^\"'`]*packages/database[^\"'`]*[\"'`]|[\"'`][^\"'`]*\\[^\"'`]*[\"'`]",
-  register_diagnostic(span=$s, message="database import in Web", severity="error")
+  JsModuleSource() as $m where { $m <: specifier() },
+  JsImportCallExpression(arguments=JsCallArguments(args=[specifier(), ...])),
+  JsCallExpression(callee=`require`, arguments=JsCallArguments(args=[
+    specifier(), ...
+  ])),
+  TsImportTypeArguments(argument=specifier())
 }

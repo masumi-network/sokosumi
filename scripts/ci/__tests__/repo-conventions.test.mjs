@@ -277,12 +277,15 @@ function lintUnsuppressed(files, rules, plugin) {
       join(dir, "biome.json"),
       JSON.stringify({
         plugins: [`./${plugin}`],
+        files: { maxSize: 256 * 1024 * 1024 },
         linter: { rules: { preset: "none", ...rules } },
       }),
     );
+    let copied = 0;
     for (const file of files) {
       const text = read(file);
       if (text === null) continue;
+      copied += 1;
       mkdirSync(join(dir, dirname(file)), { recursive: true });
       writeFileSync(
         join(dir, file),
@@ -297,12 +300,19 @@ function lintUnsuppressed(files, rules, plugin) {
         "--reporter=json",
         "--max-diagnostics=none",
         "--vcs-enabled=false",
-        ".",
+        ...new Set(files.map((file) => file.split("/")[0])),
       ],
       { cwd: dir, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
     );
     assert.ok(run.stdout, run.stderr);
-    return JSON.parse(run.stdout).diagnostics.map((diagnostic) => ({
+    const report = JSON.parse(run.stdout);
+    // A file Biome skips (size, unknown type) would pass silently.
+    assert.equal(
+      report.summary.changed + report.summary.unchanged,
+      copied,
+      "Biome skipped a file in the convention lint.",
+    );
+    return report.diagnostics.map((diagnostic) => ({
       category: diagnostic.category,
       file: diagnostic.location?.path,
       line: diagnostic.location?.start?.line,
@@ -357,21 +367,15 @@ describe("repo conventions", () => {
       [],
       hint,
     );
-    // Every Web source file, including the Biome-excluded `src/components/ui`,
+    // Every tracked Web source file, including the Biome-excluded `src/components/ui`,
     // suppressions disabled. pnpm-workspace.yaml public-hoists @prisma/client
     // and pg, so an import resolves without a manifest entry.
+    // Tracked files only: generated/ and dist/ count here too.
     const imports = lintUnsuppressed(
-      WORKSPACE_SOURCES.filter(({ file }) => file.startsWith("apps/web/")).map(
-        ({ file }) => file,
-      ),
+      tracked("apps/web").filter((file) => SOURCE_FILE.test(file)),
       {},
       "web-db-imports.grit",
-    )
-      .filter(
-        ({ category }) =>
-          category === "plugin" || category?.startsWith("parse"),
-      )
-      .map(({ category, file, line }) => `${file}:${line} ${category}`);
+    ).map(({ category, file, line }) => `${file}:${line} ${category}`);
     assert.deepEqual(imports, [], hint);
     // apps/web/biome.json gives the same answer in the editor.
     const groups = readJson("apps/web/biome.json")
