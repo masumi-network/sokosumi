@@ -5,6 +5,7 @@ import {
 } from "@sokosumi/utils";
 import { getTranslations } from "next-intl/server";
 import { AutoContextSwitch } from "@/app/components/auto-context-switch";
+import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
 import { BalanceBillingPortalLink } from "@/components/billing/balance-billing-portal-link";
 import { BalanceSection } from "@/components/billing/balance-section";
 import { BillingPortalErrorToast } from "@/components/billing/billing-portal-error-toast";
@@ -83,11 +84,15 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
   ]);
 
   if (requestNetwork.status === PREPROD) {
-    return query.network === PREPROD ? (
-      <MainnetOnlyNotice variant="billing" className="m-4 md:m-6" />
-    ) : (
-      <PreprodStatusGate status="billing" />
-    );
+    if (query.network === PREPROD) {
+      const tTitle = await getTranslations("App.UserAvatar");
+      return (
+        <WorkspacePageShell title={tTitle("billing")}>
+          <MainnetOnlyNotice variant="billing" />
+        </WorkspacePageShell>
+      );
+    }
+    return <PreprodStatusGate status="billing" />;
   }
 
   const [t, tSubscriptions, tPurchaseSuccess, session, activeOrganization] =

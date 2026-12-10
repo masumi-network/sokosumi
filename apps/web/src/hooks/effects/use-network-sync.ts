@@ -55,9 +55,10 @@ export function useStalePreprodReset(noticeMessage: string | null) {
     if (!noticeMessage) return;
     const returnTo = `${window.location.pathname}${window.location.search}`;
     const finish = (ok: boolean) => {
-      if (ok && readNetworkChoice(document.cookie) === null)
+      if (ok && readNetworkChoice(document.cookie) === null) {
+        document.documentElement.removeAttribute(AUTO_RESET_ATTR);
         toast.info(noticeMessage);
-      else setFailed(true);
+      } else setFailed(true);
     };
     const opts = { network: MAINNET, returnTo, preserveDetail: true };
     await setNetworkAction(opts).then(

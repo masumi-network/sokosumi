@@ -572,7 +572,7 @@ function PanelBody({
         </DropdownMenu>
       </header>
 
-      {showEnrichNotice ? (
+      {showEnrichNotice && isPreprod ? (
         <MainnetOnlyNotice announce className="mx-6 mt-4" />
       ) : null}
 

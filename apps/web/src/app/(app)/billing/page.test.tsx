@@ -1162,6 +1162,9 @@ describe("BillingPage", () => {
       </NextIntlClientProvider>,
     );
 
+    expect(view.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "billing",
+    );
     expect(view.getByTestId("mainnet-only-notice")).toBeInTheDocument();
     expect(
       view.getByRole("button", { name: "Open Mainnet billing" }),
@@ -1193,7 +1196,13 @@ describe("BillingPage", () => {
     const { default: BillingPage } = await import("./page");
 
     const baselineView = render(
-      await BillingPage({ searchParams: Promise.resolve({}) }),
+      <NextIntlClientProvider
+        locale="en"
+        messages={en}
+        formats={createFormats("h23")}
+      >
+        {await BillingPage({ searchParams: Promise.resolve({}) })}
+      </NextIntlClientProvider>,
     );
     const baselineCalls = recordCoreCalls();
     expect(baselineCalls.length).toBeGreaterThan(0);
@@ -1209,9 +1218,17 @@ describe("BillingPage", () => {
       getActiveOrganizationMock.mockResolvedValue(null);
 
       const view = render(
-        await BillingPage({
-          searchParams: Promise.resolve({ network: "preprod" }),
-        }),
+        <NextIntlClientProvider
+          locale="en"
+          messages={en}
+          formats={createFormats("h23")}
+        >
+          {
+            await BillingPage({
+              searchParams: Promise.resolve({ network: "preprod" }),
+            })
+          }
+        </NextIntlClientProvider>,
       );
       expect(view.queryByTestId("mainnet-only-notice")).toBeNull();
       expect(view.queryByTestId("preprod-billing-fallback")).toBeNull();

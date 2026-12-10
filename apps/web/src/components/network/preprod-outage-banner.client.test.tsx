@@ -316,4 +316,88 @@ describe("PreprodStatusGate", () => {
       expect(setNetworkActionMock).toHaveBeenCalled();
     });
   });
+
+  it("resets automatically again on a later stale state in the same document after a confirmed stale reset", async () => {
+    setNetworkActionMock.mockImplementation(async () => {
+      clearNetworkCookie();
+    });
+    const { PreprodStatusGate } = await import(
+      "./preprod-outage-banner.client"
+    );
+
+    const first = render(<PreprodStatusGate status="stale" />);
+    await waitFor(() => {
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        "App.Network.Notice.unavailable",
+      );
+    });
+    first.unmount();
+
+    setNetworkActionMock.mockClear();
+    toastInfoMock.mockClear();
+    document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
+
+    const deferred = Promise.withResolvers<undefined>();
+    setNetworkActionMock.mockImplementation(() => deferred.promise);
+    render(<PreprodStatusGate status="stale" />);
+
+    expect(screen.getByRole("status")).toBe(
+      screen.getByTestId("preprod-stale-fallback"),
+    );
+    expect(setNetworkActionMock).toHaveBeenCalledWith({
+      network: "mainnet",
+      returnTo: "/agents/a/jobs/b?tab=output",
+      preserveDetail: true,
+    });
+
+    await act(async () => {
+      clearNetworkCookie();
+      deferred.resolve(undefined);
+    });
+    expect(toastInfoMock).toHaveBeenCalledWith(
+      "App.Network.Notice.unavailable",
+    );
+  });
+
+  it("resets automatically on a later stale state in the same document after a confirmed billing reset", async () => {
+    setNetworkActionMock.mockImplementation(async () => {
+      clearNetworkCookie();
+    });
+    const { PreprodStatusGate } = await import(
+      "./preprod-outage-banner.client"
+    );
+
+    const first = render(<PreprodStatusGate status="billing" />);
+    await waitFor(() => {
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        "App.Network.MainnetOnly.billingNotice",
+      );
+    });
+    first.unmount();
+
+    setNetworkActionMock.mockClear();
+    toastInfoMock.mockClear();
+    document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
+
+    const deferred = Promise.withResolvers<undefined>();
+    setNetworkActionMock.mockImplementation(() => deferred.promise);
+    render(<PreprodStatusGate status="stale" />);
+
+    expect(screen.getByRole("status")).toBe(
+      screen.getByTestId("preprod-stale-fallback"),
+    );
+    expect(setNetworkActionMock).toHaveBeenCalledWith({
+      network: "mainnet",
+      returnTo: "/agents/a/jobs/b?tab=output",
+      preserveDetail: true,
+    });
+
+    await act(async () => {
+      clearNetworkCookie();
+      deferred.resolve(undefined);
+    });
+    expect(toastInfoMock).toHaveBeenCalledWith(
+      "App.Network.Notice.unavailable",
+    );
+  });
 });

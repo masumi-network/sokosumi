@@ -530,4 +530,37 @@ describe("ContactPanel people", () => {
     expect(within(notice).getByRole("button")).toHaveFocus();
     expect(enrich).not.toHaveBeenCalled();
   });
+
+  it("hides the Enrich MainnetOnlyNotice when the active Network switches to Mainnet", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const renderWithNetwork = (network: "mainnet" | "preprod") => (
+      <NuqsTestingAdapter>
+        <CoreNetworkProvider network={network}>
+          <QueryClientProvider client={client}>
+            <ContactPanel
+              contactId="c-1"
+              lists={[]}
+              teammates={[]}
+              onClose={vi.fn()}
+              onOpenContact={vi.fn()}
+              onMerge={vi.fn()}
+            />
+          </QueryClientProvider>
+        </CoreNetworkProvider>
+      </NuqsTestingAdapter>
+    );
+
+    const view = render(renderWithNetwork("preprod"));
+
+    await user.click(
+      await screen.findByRole("button", { name: "panel.enrichHint" }),
+    );
+    expect(screen.getByTestId("mainnet-only-notice")).toBeInTheDocument();
+
+    view.rerender(renderWithNetwork("mainnet"));
+    expect(screen.queryByTestId("mainnet-only-notice")).toBeNull();
+  });
 });
