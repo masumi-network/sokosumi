@@ -432,7 +432,6 @@ export {
   trendHookTypeSchema,
   trendPatternExtractionSchema,
   trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
 } from "./trends.js";
 export {
