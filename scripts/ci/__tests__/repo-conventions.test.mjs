@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test } from "vitest";
@@ -115,10 +123,6 @@ const WORKSPACE_SOURCES = WORKSPACE_MANIFESTS.flatMap((manifest) => {
     .map((file) => ({ file, ownName }));
 });
 
-// Module specifiers in static, dynamic, require and side-effect imports,
-// including a template literal with no substitution.
-const MODULE_SPECIFIER =
-  /(?:\bfrom|\bimport\s*\(|\brequire\s*\(|\bimport)\s*(["'`])([^"'`$\n]+)\1/g;
 const DB_SPECIFIER =
   /^(?:@sokosumi\/database|@prisma\/[^/]+|prisma|pg|pg-pool|postgres|@neondatabase\/[^/]+|@vercel\/postgres)(?:\/.*)?$|(?:^|\/)packages\/database(?:\/|$)/;
 
@@ -169,7 +173,8 @@ function crossPackageReexports(file, text, ownName) {
 
 // Biome reads every category up to `:` (a `(value)` suffix narrows it), so
 // parse them all. Selectors that would silence a guarded rule.
-const DIRECTIVE = /biome-ignore(-all|-start|-end)?[ \t]+([^:\n]*)/g;
+const DIRECTIVE =
+  /biome-ignore(-all|-start|-end)?[ \t]+((?:[^:\n(]|\([^)\n]*\))*)/g;
 const GUARDED = {
   "lint/plugin/no-double-cast": ["lint", "lint/plugin"],
   "lint/style/noEnum": ["lint", "lint/style"],
@@ -186,6 +191,7 @@ function exemptions(files) {
     Object.keys(GUARDED).map((rule) => [rule, {}]),
   );
   const rejected = [];
+  const locations = [];
   for (const file of files) {
     const text = read(file);
     if (text === null) continue;
@@ -218,12 +224,13 @@ function exemptions(files) {
       }
       const silenced = (lines[line] ?? "").trim();
       (sites[rules[0]][file] ??= []).push(silenced);
+      locations.push({ rule: rules[0], file, line: line + 1 });
     }
   }
   for (const byFile of Object.values(sites)) {
     for (const list of Object.values(byFile)) list.sort();
   }
-  return { sites, rejected };
+  return { sites, rejected, locations };
 }
 
 // Reads the baseline at `ref`. Null only when `ref` is a commit that predates
@@ -256,6 +263,59 @@ function added(head, base) {
     return false;
   });
 }
+
+const BIOME = join(ROOT, "node_modules/@biomejs/biome/bin/biome");
+
+// Lints copies of `files` with every biome-ignore disabled (line numbers
+// kept), so Biome reports what the directives would hide. Biome parses the
+// source, so comments and quoting cannot move a finding.
+function lintUnsuppressed(files, rules, plugin) {
+  const dir = mkdtempSync(join(tmpdir(), "repo-conventions-"));
+  try {
+    copyFileSync(join(ROOT, "biome-plugins", plugin), join(dir, plugin));
+    writeFileSync(
+      join(dir, "biome.json"),
+      JSON.stringify({
+        plugins: [`./${plugin}`],
+        linter: { rules: { preset: "none", ...rules } },
+      }),
+    );
+    for (const file of files) {
+      const text = read(file);
+      if (text === null) continue;
+      mkdirSync(join(dir, dirname(file)), { recursive: true });
+      writeFileSync(
+        join(dir, file),
+        text.replaceAll("biome-ignore", "biome-unused"),
+      );
+    }
+    const run = spawnSync(
+      process.execPath,
+      [
+        BIOME,
+        "lint",
+        "--reporter=json",
+        "--max-diagnostics=none",
+        "--vcs-enabled=false",
+        ".",
+      ],
+      { cwd: dir, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    );
+    assert.ok(run.stdout, run.stderr);
+    return JSON.parse(run.stdout).diagnostics.map((diagnostic) => ({
+      category: diagnostic.category,
+      file: diagnostic.location?.path,
+      line: diagnostic.location?.start?.line,
+    }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const RULE_CATEGORY = {
+  "lint/plugin/no-double-cast": "plugin",
+  "lint/style/noEnum": "lint/style/noEnum",
+};
 
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
@@ -297,17 +357,21 @@ describe("repo conventions", () => {
       [],
       hint,
     );
-    // Every Web source file, including the Biome-excluded `src/components/ui`.
-    // pnpm-workspace.yaml public-hoists @prisma/client and pg, so an import
-    // resolves without a manifest entry.
-    const imports = WORKSPACE_SOURCES.filter(({ file }) =>
-      file.startsWith("apps/web/"),
-    ).flatMap(({ file }) => {
-      const text = read(file) ?? "";
-      return [...text.matchAll(MODULE_SPECIFIER)]
-        .filter((match) => DB_SPECIFIER.test(match[2]))
-        .map((match) => `${file}:${lineOf(text, match.index)} ${match[2]}`);
-    });
+    // Every Web source file, including the Biome-excluded `src/components/ui`,
+    // suppressions disabled. pnpm-workspace.yaml public-hoists @prisma/client
+    // and pg, so an import resolves without a manifest entry.
+    const imports = lintUnsuppressed(
+      WORKSPACE_SOURCES.filter(({ file }) => file.startsWith("apps/web/")).map(
+        ({ file }) => file,
+      ),
+      {},
+      "web-db-imports.grit",
+    )
+      .filter(
+        ({ category }) =>
+          category === "plugin" || category?.startsWith("parse"),
+      )
+      .map(({ category, file, line }) => `${file}:${line} ${category}`);
     assert.deepEqual(imports, [], hint);
     // apps/web/biome.json gives the same answer in the editor.
     const groups = readJson("apps/web/biome.json")
@@ -403,7 +467,7 @@ describe("repo conventions", () => {
 
   test("convention baselines only shrink", () => {
     const { reexports, ...baseline } = JSON.parse(read(BASELINE_FILE));
-    const { sites, rejected } = exemptions(
+    const { sites, rejected, locations } = exemptions(
       WORKSPACE_SOURCES.map(({ file }) => file),
     );
     assert.deepEqual(
@@ -415,6 +479,26 @@ describe("repo conventions", () => {
       sites,
       baseline,
       `Fix the new \`as unknown as\` or enum instead of suppressing it. When you remove an exemption, delete its line from ${BASELINE_FILE}.`,
+    );
+    // Each exemption silences exactly one diagnostic of its rule.
+    const found = lintUnsuppressed(
+      [...new Set(locations.map(({ file }) => file))],
+      { style: { noEnum: "error" } },
+      "no-double-cast.grit",
+    );
+    const wrong = locations.flatMap(({ rule, file, line }) => {
+      const count = found.filter(
+        (diagnostic) =>
+          diagnostic.file === file &&
+          diagnostic.line === line &&
+          diagnostic.category === RULE_CATEGORY[rule],
+      ).length;
+      return count === 1 ? [] : [`${file}:${line} ${rule} silences ${count}`];
+    });
+    assert.deepEqual(
+      wrong,
+      [],
+      "Each exemption covers exactly one cast or enum.",
     );
     // The Biome job sets the base ref on PRs and merge groups and requires it.
     const baseRef = process.env.EFFECT_BASELINE_BASE_REF;

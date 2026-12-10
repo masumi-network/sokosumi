@@ -1,0 +1,10 @@
+language js
+
+or {
+  JsModuleSource() as $s,
+  JsImportCallExpression(arguments=JsCallArguments(args=[$s, ...])),
+  JsCallExpression(callee=`require`, arguments=JsCallArguments(args=[$s, ...]))
+} where {
+  $s <: r"[\"'`](?:@sokosumi/database|@prisma/[^/\"'`]+|prisma|pg|pg-pool|postgres|@neondatabase/[^/\"'`]+|@vercel/postgres)(?:/[^\"'`]*)?[\"'`]|[\"'`][^\"'`]*packages/database[^\"'`]*[\"'`]|[\"'`][^\"'`]*\\[^\"'`]*[\"'`]",
+  register_diagnostic(span=$s, message="database import in Web", severity="error")
+}
