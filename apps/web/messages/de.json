@@ -2804,7 +2804,8 @@
           "video": "ein Video",
           "audio": "eine Audiodatei",
           "pdf": "ein PDF",
-          "file": "eine Datei"
+          "file": "eine Datei",
+          "named": "die Datei „{name}“"
         },
         "needs": "Gib ihm <inputs></inputs>.",
         "optional": "Optional: <inputs></inputs>.",

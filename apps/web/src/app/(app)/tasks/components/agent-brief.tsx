@@ -214,7 +214,9 @@ function AgentBriefNeeds({
                 attachment.kinds.map((kind) => t(`fileKind.${kind}`)),
                 { type: "disjunction" },
               )
-            : t("fileKind.file");
+            : attachment.name
+              ? t("fileKind.named", { name: attachment.name })
+              : t("fileKind.file");
         return (
           <span key={attachment.id}>
             {" "}

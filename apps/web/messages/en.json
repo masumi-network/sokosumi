@@ -2804,7 +2804,8 @@
           "video": "a video",
           "audio": "an audio file",
           "pdf": "a PDF",
-          "file": "a file"
+          "file": "a file",
+          "named": "the {name}"
         },
         "needs": "Tell it <inputs></inputs>.",
         "optional": "Optionally add <inputs></inputs>.",

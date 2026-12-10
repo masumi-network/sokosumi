@@ -31,6 +31,8 @@ export interface AgentBriefAttachment {
   id: string;
   /** Empty when the agent takes any file, or one we cannot name. */
   kinds: AgentBriefFileKind[];
+  /** The input's own name, unless it only says "file". */
+  name: string | null;
   isOptional: boolean;
 }
 
@@ -80,12 +82,19 @@ function optionsOf(field: InputFieldSchemaType): string[] {
   return [];
 }
 
+/** A placeholder is sample text for an empty box, so it never explains. */
 function hintOf(field: InputFieldSchemaType): string | null {
-  const data: { description?: string | null; placeholder?: string | null } =
-    field.data ?? {};
-  const hint = data.description?.trim() || data.placeholder?.trim();
-  return hint ? hint : null;
+  const data: { description?: string | null } = field.data ?? {};
+  return data.description?.trim() || null;
 }
+
+const GENERIC_FILE_NAME = /^(files?|uploads?|attachments?)$/i;
+
+const FREE_TEXT: ReadonlySet<string> = new Set([
+  InputType.STRING,
+  InputType.TEXT,
+  InputType.TEXTAREA,
+]);
 
 const FILE_KIND_PATTERNS: readonly [AgentBriefFileKind, RegExp][] = [
   ["image", /^(image\/|\.(png|jpe?g|gif|webp|svg|heic|avif)$)/],
@@ -128,8 +137,9 @@ function hasDefault(field: InputFieldSchemaType): boolean {
  * What an agent asks for, split into files to attach, what it needs and what
  * helps. Left out, because the Coworker fills them: `none` notes, `hidden`
  * fields, `inferableIds` (Core's list of inputs the Coworker can work out), a
- * choice an attached file already answers (image or video), and an optional
- * input with a default.
+ * choice an attached file already answers (image or video), an optional
+ * input with a default, and the only free-text input, which the description
+ * itself fills.
  */
 export function describeAgentInputs(
   schema: InputSchemaSchemaType,
@@ -154,6 +164,10 @@ export function describeAgentInputs(
       result.attachments.push({
         id: field.id,
         kinds: fileKindsOf(field),
+        name:
+          field.name && !GENERIC_FILE_NAME.test(field.name.trim())
+            ? field.name.trim()
+            : null,
         isOptional: isOptional(field),
       });
       continue;
@@ -175,6 +189,18 @@ export function describeAgentInputs(
       isMultiple: field.type === InputType.MULTISELECT,
     };
     (isOptional(field) ? result.optional : result.required).push(input);
+  }
+  const freeText = fields.filter(
+    (field) => FREE_TEXT.has(field.type) && !inferableIds.has(field.id),
+  );
+  const [onlyFreeText] = freeText;
+  if (freeText.length === 1 && onlyFreeText) {
+    result.required = result.required.filter(
+      (input) => input.id !== onlyFreeText.id,
+    );
+    result.optional = result.optional.filter(
+      (input) => input.id !== onlyFreeText.id,
+    );
   }
   return result;
 }

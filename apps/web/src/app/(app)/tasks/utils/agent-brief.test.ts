@@ -40,6 +40,7 @@ describe("describeAgentInputs", () => {
           name: "Brand name",
           data: { description: "Text in the logo", placeholder: "Fern" },
         },
+        { id: "slogan", type: "string", name: "Slogan" },
         {
           id: "style",
           type: "option",
@@ -59,11 +60,14 @@ describe("describeAgentInputs", () => {
 
     const inputs = describeAgentInputs(schema);
 
-    expect(inputs.required.map((input) => input.id)).toEqual(["brand"]);
+    expect(inputs.required.map((input) => input.id)).toEqual([
+      "brand",
+      "slogan",
+    ]);
     expect(inputs.required[0]?.hint).toBe("Text in the logo");
     expect(inputs.optional.map((input) => input.id)).toEqual(["style", "tags"]);
     expect(inputs.optional[0]).toMatchObject({
-      hint: "Pick one",
+      hint: null,
       inlineOptions: ["Minimal", "Playful"],
       isMultiple: false,
     });
@@ -80,7 +84,10 @@ describe("describeAgentInputs", () => {
         {
           id: "g",
           title: "Brand",
-          input_data: [{ id: "brand", type: "string", name: "Brand name" }],
+          input_data: [
+            { id: "brand", type: "string", name: "Brand name" },
+            { id: "slogan", type: "string", name: "Slogan" },
+          ],
         },
       ],
     });
@@ -110,7 +117,12 @@ describe("describeAgentInputs", () => {
   it("turns a file into an attach step and drops the choice the file answers", () => {
     expect(describeAgentInputs(knight)).toEqual({
       attachments: [
-        { id: "file", kinds: ["image", "video"], isOptional: false },
+        {
+          id: "file",
+          kinds: ["image", "video"],
+          name: null,
+          isOptional: false,
+        },
       ],
       required: [],
       optional: [],
@@ -188,6 +200,50 @@ describe("describeAgentInputs", () => {
     const inputs = describeAgentInputs(schema, new Set(["language"]));
     expect(inputs.required.map((input) => input.id)).toEqual(["topic"]);
     expect(inputs.optional.map((input) => input.id)).toEqual(["memeText"]);
+  });
+});
+
+describe("describeAgentInputs on live schemas", () => {
+  it("leaves the only free-text input to the description (Mass Image Generator)", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        { id: "info", type: "none", name: "Info" },
+        {
+          id: "prompt",
+          type: "textarea",
+          name: "Prompt",
+          data: {
+            placeholder: "Enter your image generation prompt here...",
+            default: "",
+          },
+          validations: [{ validation: "optional", value: "true" }],
+        },
+      ],
+    });
+
+    expect(describeAgentInputs(schema)).toEqual({
+      attachments: [],
+      required: [],
+      optional: [],
+    });
+  });
+
+  it("names a file by its input when it takes any file (Digital Mockup Generator)", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        {
+          id: "screenshot",
+          type: "file",
+          name: "Screenshot",
+          data: { outputFormat: "url" },
+          validations: null,
+        },
+      ],
+    });
+
+    expect(describeAgentInputs(schema).attachments).toEqual([
+      { id: "screenshot", kinds: [], name: "Screenshot", isOptional: false },
+    ]);
   });
 });
 
