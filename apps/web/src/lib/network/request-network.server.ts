@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import {
+  findPreprodWorkspace,
   MAINNET,
   networkFromWorkspaces,
   PREPROD,
@@ -130,3 +131,23 @@ export const getRequestNetwork = cache(async (): Promise<RequestNetwork> => {
     ? { network: PREPROD, workspaceId: choice.workspaceId, status: "preprod" }
     : { network: MAINNET, workspaceId: null, status: "stale" };
 });
+
+type Shared = { workspaces: readonly UserWorkspace[] } | null;
+const workspacesSlot = cache((): { read?: Promise<Shared> } => ({}));
+
+export function shareRequestWorkspaces<T extends Shared>(read: Promise<T>) {
+  workspacesSlot().read ??= read.catch(() => null);
+  return read;
+}
+
+/** Current Network when this request already proved active-Workspace Preprod access, else null. */
+export async function getNotFoundOfferNetwork(
+  session: { session: { activeOrganizationId?: string | null } } | null,
+): Promise<SokosumiNetwork | null> {
+  if (!session) return null;
+  const { status } = await getRequestNetwork();
+  if (status === "preprod") return PREPROD;
+  const data = status === "mainnet" ? await workspacesSlot().read : null;
+  const orgId = session.session.activeOrganizationId ?? null;
+  return data && findPreprodWorkspace(orgId, data.workspaces) ? MAINNET : null;
+}

@@ -6381,6 +6381,13 @@
         "description": "This link opens on {network}. Switch network to continue?",
         "confirm": "Switch to {network}",
         "cancel": "Stay here"
+      },
+      "NotFound": {
+        "agentTitle": "Agent not available on {network}",
+        "agentDescription": "This agent is not available on {network}. You can switch to {other} to check there.",
+        "jobTitle": "Job not available on {network}",
+        "jobDescription": "This job is not available on {network}. You can switch to {other} to check there.",
+        "openOn": "Open on {network}"
       }
     },
     "Subscriptions": {
