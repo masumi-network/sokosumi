@@ -164,7 +164,13 @@ describe("MenuItems", () => {
       (element) => element.textContent ?? "",
     );
 
-    const primaryOrder = ["sokoBotNav", "taskManager", "schedules"];
+    const primaryOrder = [
+      "taskManager",
+      "schedules",
+      "agentsNav",
+      "sokoBotNav",
+      "connections",
+    ];
     const positions = primaryOrder.map((label) =>
       menuLabels.findIndex((text) => text.includes(label)),
     );
@@ -250,51 +256,66 @@ describe("MenuItems groups", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "sokoBotNav",
-      "agentsNav",
       "taskManager",
       "schedules",
+      "agentsNav",
+      "sokoBotNav",
       "connections",
     ]);
+    expect(
+      screen
+        .getByRole("navigation", { name: "groups.work" })
+        .querySelectorAll('[data-slot="sidebar-separator"]'),
+    ).toHaveLength(2);
     unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
     expect(destinationsUnder("groups.records")).toEqual([
-      "contacts",
-      "tables",
       "drive",
+      "tables",
+      "contacts",
     ]);
     records.unmount();
     pathnameRef.current = "/company/team";
     const company = renderMenu(true, false, false, true);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
-      "companyDataRooms",
       "companyTeam",
-      "companyHolidays",
-      "companyFundraising",
       "companyProfile",
+      "companyHolidays",
+      "companyDataRooms",
+      "companyFundraising",
     ]);
     company.unmount();
     // A member keeps the rows that are theirs; Fundraising and Profile are the owner's.
     const member = renderMenu(true, false);
     expect(destinationsUnder("groups.company")).toEqual([
       "companyOverview",
-      "companyDataRooms",
       "companyTeam",
       "companyHolidays",
+      "companyDataRooms",
     ]);
     member.unmount();
     pathnameRef.current = "/seo/audit";
     renderMenu(true, false);
+    const marketingNav = screen.getByRole("navigation", {
+      name: "groups.marketing",
+    });
     expect(destinationsUnder("groups.marketing")).toEqual([
       "contentStudio",
       "tiktokStudio",
       "social",
-      "seo",
       "ads",
+      "seo",
       "competitors",
     ]);
+    for (const heading of [
+      "subGroups.create",
+      "subGroups.publish",
+      "subGroups.research",
+    ]) {
+      expect(within(marketingNav).getByText(heading)).toBeInTheDocument();
+    }
   });
 
   // The rail icon opens Calendar and the column's "Manage" opens the
@@ -384,15 +405,34 @@ describe("MenuItems groups", () => {
 
   // The phone keeps Home on the Sokosumi icon in its top bar.
   it("groups the phone sheet the same way, without Home", () => {
-    renderMenu(true, true);
+    const { unmount } = renderMenu(true, true);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "sokoBotNav",
-      "agentsNav",
       "taskManager",
       "schedules",
+      "agentsNav",
+      "sokoBotNav",
       "connections",
     ]);
+    expect(
+      screen
+        .getByRole("navigation", { name: "groups.work" })
+        .querySelectorAll('[data-slot="sidebar-separator"]'),
+    ).toHaveLength(2);
+    unmount();
+
+    pathnameRef.current = "/studio";
+    renderMenu(true, true);
+    const marketingNav = screen.getByRole("navigation", {
+      name: "groups.marketing",
+    });
+    for (const heading of [
+      "subGroups.create",
+      "subGroups.publish",
+      "subGroups.research",
+    ]) {
+      expect(within(marketingNav).getByText(heading)).toBeInTheDocument();
+    }
   });
 });
 
@@ -436,7 +476,7 @@ describe("MenuItems newsletter", () => {
     );
   });
 
-  it("files Newsletter under Marketing, after Social and Ads", () => {
+  it("files Newsletter under Marketing Publish, between Social posts and Ads", () => {
     pathnameRef.current = "/studio";
     renderMenu(true, false, true);
 
@@ -444,10 +484,10 @@ describe("MenuItems newsletter", () => {
       "contentStudio",
       "tiktokStudio",
       "social",
-      "seo",
-      "ads",
-      "competitors",
       "newsletter",
+      "ads",
+      "seo",
+      "competitors",
     ]);
   });
 

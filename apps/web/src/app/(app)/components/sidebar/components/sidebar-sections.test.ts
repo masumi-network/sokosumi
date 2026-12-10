@@ -35,9 +35,9 @@ describe("sidebarSection for Connected calendars", () => {
 // A desktop column row named like its rail icon only repeats the rail.
 describe("desktop sidebar rows", () => {
   const labels = en.App.Sidebar.Content.MenuItems;
-  // The Agents rail icon reopens the last Agents page (Schedules, say), so
-  // its "Agents" row is the way back to the team page and stays.
-  const kept = { group: "work", key: "agents" };
+  // The Files rail icon reopens the last Files page (Tables or Contacts, say),
+  // so its "Files" row is the way back to Files and stays.
+  const kept = { group: "records", key: "drive" };
 
   it.each(NAV_GROUPS.map(({ id }) => id))(
     "repeat no rail label in the %s column",
