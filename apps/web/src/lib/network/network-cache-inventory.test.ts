@@ -1193,7 +1193,9 @@ src/lib/auth/social-providers-cache.ts#getCachedCoreSocialProviders|use cache: r
 src/lib/bot-avatar/load.ts#<module>|map|Map|1
 src/lib/clients/utils/proxy-core-file-content.ts#proxyCoreFileContent|fetch|fetch|1
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|1
+src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|2
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|setItem|1
+src/lib/composio/use-composio-oauth-popup.ts#useComposioOAuthPopup/<callback>|storage|removeItem|1
 src/lib/composio/use-composio-oauth-popup.ts#useComposioOAuthPopup/<callback>|storage|setItem|1
 src/lib/files-archive.ts#createFilesArchive|fetch|fetch|1
 src/lib/project-scope-list.client.ts#fetchScopeList|fetch|fetch|1
