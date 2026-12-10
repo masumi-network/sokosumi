@@ -16,13 +16,11 @@ export async function OrganizationSettingsLoading() {
   const t = await getTranslations("App.Organizations.OrganizationDetail");
   return (
     <div className="min-h-full w-full">
-      <div
-        aria-busy="true"
-        aria-live="polite"
-        role="status"
-        className={cn(HOLDER_CLASS, "space-y-6 p-3")}
-      >
-        <span className="sr-only">{t("loading")}</span>
+      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+        {/* No aria-busy here: it can hold the announcement until the fallback unmounts. */}
+        <span role="status" className="sr-only">
+          {t("loading")}
+        </span>
         <div aria-hidden className="flex items-center gap-3 px-1">
           <Skeleton className="bg-card size-10 rounded-xl" />
           <div className="space-y-2">
