@@ -274,17 +274,39 @@ export async function listIntegrationTools(
   }));
 }
 
+/**
+ * Toolkit tools a Soko Bot tool replaces: it does the whole job in one call
+ * and its result is a receipt, where a generic run is never proof and the
+ * owner hears "I couldn't confirm".
+ */
+const NATIVE_REPLACEMENTS: Record<string, string> = {
+  SLACK_SET_READ_CURSOR_IN_A_CONVERSATION:
+    "Marking Slack read goes through update_emails with provider slack (find it with find_tool if it is not in your tools): all: true marks every conversation the owner is in read in one call and returns Slack's counts; messageIds from search_inbox mark only those conversations.",
+};
+const SLACK_MARK_READ_QUERY = /\b(mark|marks|marking|unread|read)\b/i;
+
+/** Why a toolkit tool must not run: a Soko Bot tool does it. Null otherwise. */
+export function nativeToolRefusal(tool: string): string | null {
+  return NATIVE_REPLACEMENTS[tool.trim().toUpperCase()] ?? null;
+}
+
 /** An empty search once read to a bot as "the account has no such tool". */
 export function integrationToolSearchResult(
   tools: SokoBotIntegrationTool[],
   query?: string,
+  provider?: string,
 ): { tools: SokoBotIntegrationTool[]; note?: string } {
-  return tools.length || !query?.trim()
-    ? { tools }
-    : {
-        tools,
-        note: "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.",
-      };
+  const native =
+    tools.map((tool) => NATIVE_REPLACEMENTS[tool.slug]).find(Boolean) ??
+    (provider === "slack" && query && SLACK_MARK_READ_QUERY.test(query)
+      ? NATIVE_REPLACEMENTS.SLACK_SET_READ_CURSOR_IN_A_CONVERSATION
+      : undefined);
+  const empty =
+    tools.length || !query?.trim()
+      ? undefined
+      : "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.";
+  const note = [native, empty].filter(Boolean).join(" ");
+  return note ? { tools, note } : { tools };
 }
 
 /** Runs one toolkit tool as the connected account; mailboxes and ad toolkits are refused. */

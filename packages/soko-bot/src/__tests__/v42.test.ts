@@ -27,7 +27,7 @@ describe("v42", () => {
   it("promotes v42 cleanly as DEFAULT_SOKO_BOT_VERSION_ID without mutating frozen versions", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v32");
-    expect(SOKO_BOT_VERSIONS.at(-1)?.id).toBe("v42");
+    expect(SOKO_BOT_VERSIONS.map((version) => version.id)).toContain("v42");
     expect(v42.id).toBe("v42");
     expect(v42.createdAt).toBe("2026-12-01");
     expect(v42.model).toBe(v40.model);

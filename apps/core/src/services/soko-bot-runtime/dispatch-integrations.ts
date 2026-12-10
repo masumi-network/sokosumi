@@ -27,6 +27,7 @@ import {
   adToolkitRefusal,
   integrationToolSearchResult,
   listIntegrationTools,
+  nativeToolRefusal,
   readIntegrationTool,
   runIntegrationTool,
 } from "@/services/composio-integration-tools.service";
@@ -335,6 +336,7 @@ export async function dispatchIntegrationsTools(
           limit: parsed.limit ?? 20,
         }),
         parsed.query,
+        integration.provider.id,
       );
     }
 
@@ -347,6 +349,8 @@ export async function dispatchIntegrationsTools(
       if (refusal) throw new SokoBotRefusedUnsentError(refusal);
       const xDmRefusal = await xDmToolRefusal(authorized, parsed.tool);
       if (xDmRefusal) throw new SokoBotRefusedUnsentError(xDmRefusal);
+      const native = nativeToolRefusal(parsed.tool);
+      if (native) throw new SokoBotRefusedUnsentError(native);
       const { integration, readOnly } = await genericIntegration(
         authorized.turn.sokoBotId,
         parsed.provider.toLowerCase(),

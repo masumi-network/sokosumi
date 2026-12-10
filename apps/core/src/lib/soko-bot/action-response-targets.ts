@@ -29,6 +29,22 @@ export function actionLabel(call: {
     z.object({ replaced: z.literal(true) }).safeParse(call.result).success
   )
     return "Updated file";
+  const slack = z
+    .object({
+      provider: z.literal("slack"),
+      markedRead: z.number().int().nonnegative(),
+      failed: z.number().int().nonnegative(),
+      remaining: z.number().int().nonnegative(),
+    })
+    .safeParse(call.result);
+  if (call.capability === "update_emails" && slack.success) {
+    const { markedRead, failed, remaining } = slack.data;
+    return [
+      `Marked ${markedRead} Slack conversation${markedRead === 1 ? "" : "s"} read`,
+      ...(failed ? [`${failed} refused`] : []),
+      ...(remaining ? [`${remaining} still to do`] : []),
+    ].join(", ");
+  }
   return ACTION_LABELS[call.capability] ?? call.capability;
 }
 
