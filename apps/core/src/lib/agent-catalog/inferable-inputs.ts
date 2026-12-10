@@ -125,14 +125,9 @@ export async function getInferableInputIds(
 
     const redis = getRedisClient();
     if (!redis) return [];
+    const leaseKey = `agent-brief:inferable-lease:${schemaHash}`;
     const lease = await bounded(
-      redis.set(
-        `agent-brief:inferable-lease:${schemaHash}`,
-        "1",
-        "EX",
-        LEASE_SECONDS,
-        "NX",
-      ),
+      redis.set(leaseKey, "1", "EX", LEASE_SECONDS, "NX"),
     );
     if (lease !== "OK") return [];
     const agentLease = await bounded(
@@ -144,7 +139,11 @@ export async function getInferableInputIds(
         "NX",
       ),
     );
-    if (agentLease !== "OK") return [];
+    if (agentLease !== "OK") {
+      // Over this agent's cap: free the schema for an agent that shares it.
+      await bounded(redis.del(leaseKey));
+      return [];
+    }
 
     const answers = await askJev({
       state: { inputs },

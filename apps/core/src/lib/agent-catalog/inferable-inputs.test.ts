@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { askJev, getRedisClient, redis, stored } = vi.hoisted(() => ({
   askJev: vi.fn(),
   getRedisClient: vi.fn(),
-  redis: { set: vi.fn() },
+  redis: { set: vi.fn(), del: vi.fn() },
   stored: { findUnique: vi.fn(), upsert: vi.fn() },
 }));
 vi.mock("@/lib/soko-bot/jev", () => ({ askJev }));
@@ -44,6 +44,7 @@ const knight = {
 beforeEach(() => {
   askJev.mockReset();
   redis.set.mockReset().mockResolvedValue("OK");
+  redis.del.mockReset().mockResolvedValue(1);
   stored.findUnique.mockReset().mockResolvedValue(null);
   stored.upsert.mockReset().mockResolvedValue({});
   getRedisClient.mockReset().mockReturnValue(redis);
@@ -102,6 +103,9 @@ describe("getInferableInputIds", () => {
     );
     expect(await getInferableInputIds("knight", knight)).toEqual([]);
     expect(askJev).not.toHaveBeenCalled();
+    expect(redis.del).toHaveBeenCalledWith(
+      expect.stringMatching(/^agent-brief:inferable-lease:[0-9a-f]{64}$/),
+    );
   });
 
   it("keeps an answer with a missing input for this request only", async () => {

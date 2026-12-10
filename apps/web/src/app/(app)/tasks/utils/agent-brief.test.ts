@@ -145,12 +145,18 @@ describe("describeAgentInputs", () => {
           name: "Output format",
           data: { values: ["image", "video"] },
         },
+        {
+          id: "outputFileType",
+          type: "option",
+          name: "Output file type",
+          data: { values: ["image", "video"] },
+        },
       ],
     });
 
     expect(
       describeAgentInputs(schema).required.map((input) => input.id),
-    ).toEqual(["outputFormat"]);
+    ).toEqual(["outputFormat", "outputFileType"]);
   });
 
   it("reads the accept list from data, where Knight sends it", () => {
@@ -256,10 +262,16 @@ describe("describeAgentInputs on live schemas", () => {
     const schema = inputSchemaSchema.parse({
       input_data: [{ id: "website", type: "string", name: "Website URL" }],
     });
+    const subtitles = inputSchemaSchema.parse({
+      input_data: [{ id: "subtitleText", type: "text", name: "Subtitle text" }],
+    });
 
     expect(
       describeAgentInputs(schema).required.map((input) => input.id),
     ).toEqual(["website"]);
+    expect(
+      describeAgentInputs(subtitles).required.map((input) => input.id),
+    ).toEqual(["subtitleText"]);
   });
 
   it("names a file by its input when it takes any file (Digital Mockup Generator)", () => {

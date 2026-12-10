@@ -92,10 +92,12 @@ function hintOf(field: InputFieldSchemaType): string | null {
  * A choice about the attached file itself, like Knight's `mediaType`. An
  * "Output format" of image or video is the person's choice and stays.
  */
-const ABOUT_THE_FILE = /media|file|upload|attach|input/i;
+const ABOUT_THE_FILE = /media|file|upload|attach/i;
+const ABOUT_THE_RESULT = /output|result|format/i;
 
 function describesTheFile(field: InputFieldSchemaType): boolean {
-  return ABOUT_THE_FILE.test(`${field.id} ${field.name}`);
+  const label = `${field.id} ${field.name}`;
+  return ABOUT_THE_FILE.test(label) && !ABOUT_THE_RESULT.test(label);
 }
 
 const GENERIC_FILE_NAME = /^(files?|uploads?|attachments?)$/i;
@@ -105,7 +107,7 @@ const GENERIC_FILE_NAME = /^(files?|uploads?|attachments?)$/i;
  * or "Brand name" is a fact the person must be told to give, so it stays.
  */
 const PROMPT_LIKE =
-  /prompt|text|query|request|description|instruction|message|brief|idea|topic/i;
+  /prompt|query|request|description|instruction|brief|idea|topic/i;
 
 const FREE_TEXT: ReadonlySet<string> = new Set([
   InputType.STRING,
