@@ -2,7 +2,9 @@ import type { Job, MemberWithOrganization } from "@sokosumi/core-client";
 import { HydrationBoundary } from "@tanstack/react-query";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { JobDetailsModal } from "@/app/agents/[agentId]/jobs/components/job-details-modal";
 import { AutoContextSwitch } from "@/app/components/auto-context-switch";
+import { NetworkNotFoundOffer } from "@/components/network/network-not-found-offer.client";
 import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { userService } from "@/lib/services/user.service";
 import { resolveAccountName } from "@/lib/utils/account-name";
@@ -21,10 +23,12 @@ export interface JobDetailsPresentationProps {
 export async function JobDetailsLoader({
   agentId,
   jobId,
+  modal = false,
   children,
 }: {
   agentId: string;
   jobId: string;
+  modal?: boolean;
   children: (props: JobDetailsPresentationProps) => ReactNode;
 }) {
   const [jobDetails, members, tOrganizationSwitcher, tJobs] = await Promise.all(
@@ -35,6 +39,15 @@ export async function JobDetailsLoader({
       getTranslations("App.Agents.Jobs"),
     ],
   );
+  if ("notFoundOnNetwork" in jobDetails) {
+    const el = <NetworkNotFoundOffer kind="job" network={jobDetails.network} />;
+    if (!modal) return el;
+    return (
+      <JobDetailsModal agentId={agentId} jobId={jobId}>
+        {el}
+      </JobDetailsModal>
+    );
+  }
   const {
     activeOrganizationId,
     dehydratedState,

@@ -5,8 +5,31 @@ import { serializedNetworkCookie } from "@/test-fixtures/network-cookie";
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 const WORKSPACE_B = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c02";
 
+const requestCache = vi.hoisted(() => ({
+  entries: new Map<(...args: never[]) => unknown, Map<string, unknown>>(),
+}));
+
 const headersMock = vi.fn();
 const readRouteSessionMock = vi.fn();
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    cache:
+      (fn: (...args: never[]) => unknown) =>
+      (...args: never[]) => {
+        let entries = requestCache.entries.get(fn);
+        if (!entries) {
+          entries = new Map();
+          requestCache.entries.set(fn, entries);
+        }
+        const key = JSON.stringify(args);
+        if (!entries.has(key)) entries.set(key, fn(...args));
+        return entries.get(key);
+      },
+  };
+});
 
 vi.mock("next/headers", () => ({ headers: () => headersMock() }));
 vi.mock("@/lib/auth/route-session", () => ({
@@ -58,6 +81,7 @@ function workspacesResponse(workspaces: UserWorkspace[]) {
 describe("getRequestNetwork status", () => {
   beforeEach(() => {
     vi.resetModules();
+    requestCache.entries.clear();
     headersMock.mockReset();
     readRouteSessionMock.mockReset();
   });
@@ -224,5 +248,136 @@ describe("getRequestNetwork status", () => {
       workspaceId: null,
       status: "mainnet",
     });
+  });
+});
+
+describe("getNotFoundOfferNetwork", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    requestCache.entries.clear();
+    headersMock.mockReset();
+    readRouteSessionMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns null without reading headers or Core when signed out", async () => {
+    const fetchSpy = stubWorkspaces(() => workspacesResponse([]));
+    const { getNotFoundOfferNetwork } = await import(
+      "./request-network.server"
+    );
+
+    await expect(getNotFoundOfferNetwork(null)).resolves.toBeNull();
+    expect(headersMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns null with zero Core reads when no Workspaces read ran in this request", async () => {
+    const fetchSpy = stubWorkspaces(() => workspacesResponse([workspace({})]));
+    headersMock.mockResolvedValue(new Headers());
+    const { getNotFoundOfferNetwork } = await import(
+      "./request-network.server"
+    );
+
+    await expect(
+      getNotFoundOfferNetwork({ session: { activeOrganizationId: "org-a" } }),
+    ).resolves.toBeNull();
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns null without reading Core when shared active workspace lacks canUsePreprod", async () => {
+    const fetchSpy = stubWorkspaces(() => workspacesResponse([]));
+    headersMock.mockResolvedValue(new Headers());
+    const { getNotFoundOfferNetwork, shareRequestWorkspaces } = await import(
+      "./request-network.server"
+    );
+    await shareRequestWorkspaces(
+      Promise.resolve({
+        workspaces: [
+          workspace({ organizationId: "org-a", canUsePreprod: false }),
+        ],
+      }),
+    );
+
+    await expect(
+      getNotFoundOfferNetwork({ session: { activeOrganizationId: "org-a" } }),
+    ).resolves.toBeNull();
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns mainnet on Mainnet when shared active workspace permits Preprod with zero extra reads", async () => {
+    const fetchSpy = stubWorkspaces(() => workspacesResponse([]));
+    headersMock.mockResolvedValue(new Headers());
+    const { getNotFoundOfferNetwork, shareRequestWorkspaces } = await import(
+      "./request-network.server"
+    );
+    await shareRequestWorkspaces(
+      Promise.resolve({
+        workspaces: [workspace({ organizationId: null, canUsePreprod: true })],
+      }),
+    );
+
+    await expect(
+      getNotFoundOfferNetwork({ session: { activeOrganizationId: null } }),
+    ).resolves.toBe("mainnet");
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns preprod on Preprod after request Network resolution without extra transport work", async () => {
+    const fetchSpy = stubWorkspaces(() =>
+      workspacesResponse([workspace({ canUsePreprod: true })]),
+    );
+    headersMock.mockResolvedValue(
+      new Headers({ cookie: serializedNetworkCookie(WORKSPACE_A) }),
+    );
+    readRouteSessionMock.mockResolvedValue({
+      status: "authenticated",
+      session: { session: { activeOrganizationId: "org-a" } },
+    });
+    const {
+      getNotFoundOfferNetwork,
+      getRequestNetwork,
+      shareRequestWorkspaces,
+    } = await import("./request-network.server");
+
+    await expect(getRequestNetwork()).resolves.toMatchObject({
+      network: "preprod",
+      status: "preprod",
+    });
+    await shareRequestWorkspaces(
+      Promise.resolve({
+        workspaces: [
+          workspace({ organizationId: "org-a", canUsePreprod: true }),
+        ],
+      }),
+    );
+    fetchSpy.mockClear();
+    readRouteSessionMock.mockClear();
+
+    await expect(
+      getNotFoundOfferNetwork({ session: { activeOrganizationId: "org-a" } }),
+    ).resolves.toBe("preprod");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("returns null when the shared Workspaces read rejects without issuing a retry", async () => {
+    const fetchSpy = stubWorkspaces(() => workspacesResponse([workspace({})]));
+    headersMock.mockResolvedValue(new Headers());
+    const { getNotFoundOfferNetwork, shareRequestWorkspaces } = await import(
+      "./request-network.server"
+    );
+    const failed = shareRequestWorkspaces(Promise.reject(new Error("down")));
+    await expect(failed).rejects.toThrow("down");
+
+    await expect(
+      getNotFoundOfferNetwork({ session: { activeOrganizationId: "org-a" } }),
+    ).resolves.toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

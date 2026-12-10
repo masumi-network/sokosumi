@@ -13,15 +13,35 @@ const MONTH_KEYS = [
   "postRevisions",
 ] as const;
 
+/**
+ * Every heavy overview slice omitted by `/shell` polls until its revision
+ * changes (`calendarRevision`, `updatesRevision`, or `brandBrainUpdatedAt`).
+ */
+const HELD_KEYS = [
+  ...MONTH_KEYS,
+  "strategyShort",
+  "strategyCalendarIncomplete",
+  "strategyVersions",
+  "updates",
+  "brandBrain",
+  "brandMedia",
+  "upNext",
+  "production",
+] as const;
+
 type Month = Pick<CmoOverview, (typeof MONTH_KEYS)[number]>;
+type HeldSlices = Pick<CmoOverview, (typeof HELD_KEYS)[number]>;
 
 /**
- * The overview as the poll sends it: the month is left out while the page
- * holds the one `monthRevision` names. Without a revision the page holds no
- * month it can name, and its next poll asks for the whole one.
+ * The overview as the poll sends it: heavy slices are left out while the page
+ * holds the revisions `monthRevision` / `updatesRevision` name. Without a
+ * revision the page holds no month it can name, and its next poll asks for it.
  */
-export type PolledOverview = Omit<CmoOverview, keyof Month> &
-  Partial<Month> & { monthRevision?: string };
+export type PolledOverview = Omit<CmoOverview, keyof HeldSlices> &
+  Partial<HeldSlices> & {
+    monthRevision?: string;
+    updatesRevision?: string;
+  };
 
 function monthOf(overview: Month): Month {
   return Object.fromEntries(
@@ -29,8 +49,21 @@ function monthOf(overview: Month): Month {
   ) as Month;
 }
 
-/** A short name for the month's content: equal months, equal names. */
-export async function monthRevision(overview: Month): Promise<string> {
+function heldOf(overview: CmoOverview): HeldSlices {
+  return Object.fromEntries(
+    HELD_KEYS.map((key) => [key, overview[key]]),
+  ) as HeldSlices;
+}
+
+/**
+ * A short name for the month's content: prefers Core's server-computed
+ * `calendarRevision` (avoiding JSON.stringify + SHA-256 over the full month),
+ * falling back to a SHA-256 hash when absent.
+ */
+export async function monthRevision(
+  overview: Month & { calendarRevision?: string },
+): Promise<string> {
+  if (overview.calendarRevision) return overview.calendarRevision;
   const bytes = new TextEncoder().encode(JSON.stringify(monthOf(overview)));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) =>
@@ -50,10 +83,10 @@ export async function withoutHeldMonth(
   return rest;
 }
 
-/** The whole overview: a poll's month where it sent one, else the held one. */
+/** The whole overview: a poll's slices where it sent them, else the held ones. */
 export function withHeldMonth(
   polled: PolledOverview,
   held: CmoOverview,
 ): CmoOverview {
-  return { ...monthOf(held), ...polled };
+  return { ...heldOf(held), ...polled };
 }

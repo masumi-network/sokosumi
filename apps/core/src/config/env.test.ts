@@ -399,22 +399,22 @@ describe("Cuso email environment", () => {
 
   it("accepts a complete configuration", () => {
     vi.stubEnv("RESEND_INBOUND_WEBHOOK_SECRET", "whsec_inbound");
-    vi.stubEnv("CUSO_EMAIL_FROM", "cuso@cmo.xyz");
-    vi.stubEnv("CUSO_EMAIL_REPLY_DOMAIN", "reply.cmo.xyz");
+    vi.stubEnv("CUSO_EMAIL_FROM", "cuso@sokosumi.com");
+    vi.stubEnv("CUSO_EMAIL_REPLY_DOMAIN", "reply.sokosumi.com");
     vi.stubEnv("CUSO_EMAIL_REPLY_SECRET", "a".repeat(32));
 
     expect(validateEnv()).toMatchObject({
       RESEND_INBOUND_WEBHOOK_SECRET: "whsec_inbound",
-      CUSO_EMAIL_FROM: "cuso@cmo.xyz",
-      CUSO_EMAIL_REPLY_DOMAIN: "reply.cmo.xyz",
+      CUSO_EMAIL_FROM: "cuso@sokosumi.com",
+      CUSO_EMAIL_REPLY_DOMAIN: "reply.sokosumi.com",
       CUSO_EMAIL_REPLY_SECRET: "a".repeat(32),
     });
   });
 
   it.each([
     ["RESEND_INBOUND_WEBHOOK_SECRET", ""],
-    ["CUSO_EMAIL_FROM", "Cuso <cuso@cmo.xyz>"],
-    ["CUSO_EMAIL_REPLY_DOMAIN", "https://reply.cmo.xyz"],
+    ["CUSO_EMAIL_FROM", "Cuso <cuso@sokosumi.com>"],
+    ["CUSO_EMAIL_REPLY_DOMAIN", "https://reply.sokosumi.com"],
     ["CUSO_EMAIL_REPLY_SECRET", "too-short"],
   ])("rejects an invalid %s", (variable, value) => {
     vi.stubEnv(variable, value);
