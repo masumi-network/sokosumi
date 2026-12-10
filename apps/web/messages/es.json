@@ -10070,8 +10070,9 @@
     "Network": {
       "Notice": {
         "unavailable": "Se volvió a Mainnet. Preprod no está disponible aquí.",
+        "staleBody": "Preprod no está disponible aquí. Cambia a Mainnet para continuar.",
         "outageTitle": "Preprod no está disponible",
-        "outageBody": "No se pudo conectar con Preprod. Mainnet no se ve afectado.",
+        "outageBody": "No se pudo conectar con Preprod. Inténtalo de nuevo o cambia a Mainnet.",
         "retry": "Intentar de nuevo"
       },
       "Strip": {

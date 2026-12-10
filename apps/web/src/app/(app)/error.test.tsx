@@ -31,17 +31,19 @@ import ErrorPage from "./error";
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
 describe("(app) error boundary", () => {
-  it("renders PreprodOutageBanner on Preprod without clearing the cookie", () => {
+  it("keeps the standard ErrorState for an ordinary error on Preprod without clearing the cookie", () => {
     document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
 
     render(
       <CoreNetworkProvider network="preprod">
-        <ErrorPage error={new Error("503")} reset={vi.fn()} />
+        <ErrorPage error={new Error("Unexpected render bug")} reset={vi.fn()} />
       </CoreNetworkProvider>,
     );
 
-    expect(screen.getByTestId("preprod-outage-banner")).toBeVisible();
-    expect(screen.queryByTestId("mainnet-error-state")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mainnet-error-state")).toBeVisible();
+    expect(
+      screen.queryByTestId("preprod-outage-banner"),
+    ).not.toBeInTheDocument();
     expect(document.cookie).toContain("sokosumi_network=");
   });
 

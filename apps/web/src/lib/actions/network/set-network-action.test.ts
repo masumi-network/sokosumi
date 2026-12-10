@@ -61,7 +61,11 @@ function readsWorkspaces(...rows: UserWorkspace[]) {
   });
 }
 
-async function run(input: { network: string; returnTo?: string }) {
+async function run(input: {
+  network: string;
+  returnTo?: string;
+  preserveDetail?: boolean;
+}) {
   const { setNetworkAction } = await import("./set-network-action");
   return setNetworkAction(input).then(
     (result) => ({ result, redirectedTo: null as string | null }),
@@ -229,6 +233,27 @@ describe("setNetworkAction", () => {
     expect(
       (await run({ network: "preprod", returnTo: "/billing" })).redirectedTo,
     ).toBe("/history");
+  });
+
+  it("preserves Mainnet detail paths with query on a stale reset, while still sanitizing foreign targets", async () => {
+    expect(
+      (
+        await run({
+          network: "mainnet",
+          returnTo: "/agents/agent-1/jobs/job-1?tab=output",
+          preserveDetail: true,
+        })
+      ).redirectedTo,
+    ).toBe("/agents/agent-1/jobs/job-1?tab=output");
+    expect(
+      (
+        await run({
+          network: "mainnet",
+          returnTo: "https://elsewhere.example/agents/1",
+          preserveDetail: true,
+        })
+      ).redirectedTo,
+    ).toBe("/");
   });
 });
 

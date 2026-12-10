@@ -10,6 +10,7 @@ import {
   TOAST_GAP_BELOW_HEADER_PX,
 } from "@/lib/constants/notification-toaster";
 import { PREPROD } from "@/lib/network/network-choice";
+import { APP_PREPROD_STRIP_HEIGHT } from "./app-shell-safe-area";
 
 export function NotificationToaster() {
   const t = useTranslations("Components.NotificationCenter");
@@ -34,7 +35,9 @@ export function NotificationToaster() {
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
-          ...(isPreprod ? { "--app-strip-height": "2.5rem" } : {}),
+          ...(isPreprod
+            ? { "--app-strip-height": APP_PREPROD_STRIP_HEIGHT }
+            : {}),
         } as React.CSSProperties
       }
       toastOptions={{

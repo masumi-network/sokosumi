@@ -27,6 +27,35 @@ describe("resolveNetworkSwitchTarget", () => {
     ).toBe("/agents?category=dev");
   });
 
+  it.each([
+    "/agents/soko-bots",
+    "/agents/soko-bots?q=helper",
+    "/agents/soko-bots/bot-1",
+    "/agents/coworkers",
+    "/agents/coworkers/cw-1",
+  ])("preserves /agents list subpath %s across switches", (returnTo) => {
+    expect(resolveNetworkSwitchTarget(returnTo, PREPROD, ORIGIN)).toBe(
+      returnTo,
+    );
+    expect(resolveNetworkSwitchTarget(returnTo, MAINNET, ORIGIN)).toBe(
+      returnTo,
+    );
+  });
+
+  it("preserves Mainnet agent and job detail paths with query when preserveDetail is set (stale reset)", () => {
+    expect(
+      resolveNetworkSwitchTarget(
+        "/agents/agent-1/jobs/job-9?tab=output",
+        MAINNET,
+        ORIGIN,
+        true,
+      ),
+    ).toBe("/agents/agent-1/jobs/job-9?tab=output");
+    expect(
+      resolveNetworkSwitchTarget("/agents/agent-1?q=1", MAINNET, ORIGIN, true),
+    ).toBe("/agents/agent-1?q=1");
+  });
+
   it("routes /billing to /history when switching to Preprod and keeps it on Mainnet", () => {
     expect(resolveNetworkSwitchTarget("/billing", PREPROD, ORIGIN)).toBe(
       "/history",

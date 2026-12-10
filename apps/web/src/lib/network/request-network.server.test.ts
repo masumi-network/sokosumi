@@ -202,4 +202,27 @@ describe("getRequestNetwork status", () => {
       status: "mainnet",
     });
   });
+
+  it("returns mainnet without outage notice when the workspaces read responds 401", async () => {
+    stubWorkspaces(
+      () =>
+        new Response(JSON.stringify({ error: "unauthorized" }), {
+          status: 401,
+        }),
+    );
+    headersMock.mockResolvedValue(
+      new Headers({ cookie: serializedNetworkCookie(WORKSPACE_A) }),
+    );
+    readRouteSessionMock.mockResolvedValue({
+      status: "authenticated",
+      session: { session: { activeOrganizationId: "org-a" } },
+    });
+
+    const { getRequestNetwork } = await import("./request-network.server");
+    await expect(getRequestNetwork()).resolves.toEqual({
+      network: "mainnet",
+      workspaceId: null,
+      status: "mainnet",
+    });
+  });
 });

@@ -9,28 +9,43 @@ import {
   CardContent,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { useStalePreprodReset } from "@/hooks/effects/use-network-sync";
 import { MAINNET } from "@/lib/network/network-choice";
 
-/** Shown on a Preprod outage without clearing the saved Preprod cookie. */
-export function PreprodOutageBanner({ onRetry }: { onRetry?: () => void }) {
+/** Handles stale-cookie reset or Preprod outage before Network-scoped content renders. */
+export function PreprodStatusGate({
+  status,
+}: {
+  status: "stale" | "unavailable";
+}) {
   const t = useTranslations("App.Network.Notice");
   const tStrip = useTranslations("App.Network.Strip");
   const [isPending, startTransition] = useTransition();
+  const isStale = status === "stale";
+  const failed = useStalePreprodReset(isStale ? t("unavailable") : null);
+
   const switchMainnet = () =>
-    startTransition(() => runNetworkSwitch(MAINNET, tStrip("switchError")));
-  const retry = () => (onRetry ? onRetry() : window.location.reload());
+    startTransition(() =>
+      runNetworkSwitch(MAINNET, tStrip("switchError"), isStale),
+    );
 
   return (
     <div className="mx-auto flex min-h-[80dvh] max-w-4xl items-center justify-center px-4 py-6">
-      <Card className="w-full max-w-md" data-testid="preprod-outage-banner">
+      <Card
+        className="w-full max-w-md"
+        data-testid={
+          isStale ? "preprod-stale-fallback" : "preprod-outage-banner"
+        }
+        role={isStale && !failed ? "status" : "alert"}
+      >
         <CardHeader>
-          <CardTitle>{t("outageTitle")}</CardTitle>
+          <h1 className="leading-none font-semibold">{t("outageTitle")}</h1>
         </CardHeader>
         <CardContent>
-          <p className="text-muted-foreground">{t("outageBody")}</p>
+          <p className="text-muted-foreground">
+            {t(isStale ? "staleBody" : "outageBody")}
+          </p>
         </CardContent>
         <CardFooter className="gap-2">
           <Button
@@ -42,28 +57,19 @@ export function PreprodOutageBanner({ onRetry }: { onRetry?: () => void }) {
           >
             {tStrip("switchToMainnet")}
           </Button>
-          <Button
-            className="flex-1"
-            disabled={isPending}
-            onClick={retry}
-            type="button"
-            variant="outline"
-          >
-            {t("retry")}
-          </Button>
+          {!isStale && (
+            <Button
+              className="flex-1"
+              disabled={isPending}
+              onClick={() => window.location.reload()}
+              type="button"
+              variant="outline"
+            >
+              {t("retry")}
+            </Button>
+          )}
         </CardFooter>
       </Card>
     </div>
   );
-}
-
-/** Handles stale-cookie reset or Preprod outage before Network-scoped content renders. */
-export function PreprodStatusGate({
-  status,
-}: {
-  status: "stale" | "unavailable";
-}) {
-  const t = useTranslations("App.Network.Notice");
-  useStalePreprodReset(status === "stale" ? t("unavailable") : null);
-  return status === "unavailable" ? <PreprodOutageBanner /> : null;
 }

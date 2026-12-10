@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HeaderChrome } from "@/app/components/header/header-chrome.client";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import enMessages from "../../../messages/en.json";
-import { PreprodStrip } from "./preprod-strip.client";
+import { PreprodStrip, runNetworkSwitch } from "./preprod-strip.client";
 
 const setNetworkActionMock = vi.fn();
 
@@ -85,6 +85,18 @@ describe("PreprodStrip", () => {
         "Could not switch network. Try again.",
       );
     });
+  });
+
+  it("propagates Next redirect control flow without showing an error toast", async () => {
+    const redirectError = Object.assign(new Error("NEXT_REDIRECT"), {
+      digest: "NEXT_REDIRECT;replace;/agents;307;",
+    });
+    setNetworkActionMock.mockRejectedValueOnce(redirectError);
+
+    await expect(
+      runNetworkSwitch("mainnet", "Could not switch network. Try again."),
+    ).rejects.toBe(redirectError);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

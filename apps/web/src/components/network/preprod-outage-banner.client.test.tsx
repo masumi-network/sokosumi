@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serializedNetworkCookie } from "@/test-fixtures/network-cookie";
 
 const setNetworkActionMock = vi.fn();
@@ -24,32 +24,51 @@ vi.mock("next-intl", () => ({
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
-describe("PreprodOutageBanner and PreprodStatusGate", () => {
+function clearNetworkCookie() {
+  document.cookie = "sokosumi_network=; path=/; max-age=0";
+}
+
+describe("PreprodStatusGate", () => {
+  const reloadMock = vi.fn();
+
   beforeEach(() => {
     setNetworkActionMock.mockReset();
     toastInfoMock.mockReset();
     toastErrorMock.mockReset();
+    reloadMock.mockReset();
     document.cookie = `${serializedNetworkCookie(WORKSPACE_A)}; path=/`;
+    vi.stubGlobal("location", {
+      ...window.location,
+      reload: reloadMock,
+    });
   });
 
-  it("renders outage copy without clearing the cookie until Switch to Mainnet is clicked", async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("announces the outage card with a heading and buttons without clearing the cookie", async () => {
     setNetworkActionMock.mockResolvedValue(undefined);
-    const onRetry = vi.fn();
     const user = userEvent.setup();
-    const { PreprodOutageBanner } = await import(
+    const { PreprodStatusGate } = await import(
       "./preprod-outage-banner.client"
     );
 
-    render(<PreprodOutageBanner onRetry={onRetry} />);
+    render(<PreprodStatusGate status="unavailable" />);
 
-    expect(screen.getByText("App.Network.Notice.outageTitle")).toBeVisible();
+    const alert = screen.getByRole("alert");
+    expect(alert).toBe(screen.getByTestId("preprod-outage-banner"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "App.Network.Notice.outageTitle",
+    );
     expect(setNetworkActionMock).not.toHaveBeenCalled();
+    expect(toastInfoMock).not.toHaveBeenCalled();
     expect(document.cookie).toContain("sokosumi_network=");
 
     await user.click(
       screen.getByRole("button", { name: "App.Network.Notice.retry" }),
     );
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(reloadMock).toHaveBeenCalledTimes(1);
     expect(setNetworkActionMock).not.toHaveBeenCalled();
 
     await user.click(
@@ -63,7 +82,69 @@ describe("PreprodOutageBanner and PreprodStatusGate", () => {
     });
   });
 
-  it("commits the stale-cookie reset via setNetworkAction and shows the generic notice", async () => {
+  it("renders a visible stale fallback and announces the switch notice only after the reset clears the cookie", async () => {
+    const deferred = Promise.withResolvers<undefined>();
+    setNetworkActionMock.mockImplementation(() => deferred.promise);
+    const { PreprodStatusGate } = await import(
+      "./preprod-outage-banner.client"
+    );
+
+    render(<PreprodStatusGate status="stale" />);
+
+    expect(screen.getByRole("status")).toBe(
+      screen.getByTestId("preprod-stale-fallback"),
+    );
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "App.Network.Notice.outageTitle",
+    );
+    expect(
+      screen.getByRole("button", { name: "App.Network.Strip.switchToMainnet" }),
+    ).toBeVisible();
+    expect(toastInfoMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      clearNetworkCookie();
+      deferred.reject(
+        Object.assign(new Error("NEXT_REDIRECT"), {
+          digest: "NEXT_REDIRECT;replace;/;307;",
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(toastInfoMock).toHaveBeenCalledWith(
+        "App.Network.Notice.unavailable",
+      );
+    });
+  });
+
+  it("keeps the fallback with a retry button and omits the notice when stale reset fails", async () => {
+    setNetworkActionMock.mockRejectedValueOnce(new Error("network down"));
+    const user = userEvent.setup();
+    const { PreprodStatusGate } = await import(
+      "./preprod-outage-banner.client"
+    );
+
+    render(<PreprodStatusGate status="stale" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBe(
+        screen.getByTestId("preprod-stale-fallback"),
+      );
+    });
+    expect(toastInfoMock).not.toHaveBeenCalled();
+
+    setNetworkActionMock.mockResolvedValueOnce(undefined);
+    await user.click(
+      screen.getByRole("button", { name: "App.Network.Strip.switchToMainnet" }),
+    );
+    await waitFor(() => {
+      expect(setNetworkActionMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("keeps the fallback and omits the notice if the reset resolves without clearing the cookie", async () => {
     setNetworkActionMock.mockResolvedValue(undefined);
     const { PreprodStatusGate } = await import(
       "./preprod-outage-banner.client"
@@ -72,28 +153,10 @@ describe("PreprodOutageBanner and PreprodStatusGate", () => {
     render(<PreprodStatusGate status="stale" />);
 
     await waitFor(() => {
-      expect(setNetworkActionMock).toHaveBeenCalledWith({
-        network: "mainnet",
-        returnTo: expect.any(String),
-      });
+      expect(screen.getByRole("alert")).toBe(
+        screen.getByTestId("preprod-stale-fallback"),
+      );
     });
-    expect(toastInfoMock).toHaveBeenCalledWith(
-      "App.Network.Notice.unavailable",
-    );
-    expect(
-      screen.queryByTestId("preprod-outage-banner"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders PreprodOutageBanner without calling setNetworkAction for unavailable status", async () => {
-    const { PreprodStatusGate } = await import(
-      "./preprod-outage-banner.client"
-    );
-
-    render(<PreprodStatusGate status="unavailable" />);
-
-    expect(screen.getByTestId("preprod-outage-banner")).toBeVisible();
-    expect(setNetworkActionMock).not.toHaveBeenCalled();
     expect(toastInfoMock).not.toHaveBeenCalled();
     expect(document.cookie).toContain("sokosumi_network=");
   });

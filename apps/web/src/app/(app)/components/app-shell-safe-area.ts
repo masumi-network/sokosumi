@@ -52,6 +52,7 @@ export const APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS =
   "md:max-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]" as const;
 
 /** Single strip height custom property; set only when the Preprod strip mounts. */
+export const APP_PREPROD_STRIP_HEIGHT = "2.5rem" as const;
 export const APP_PREPROD_STRIP_HEIGHT_CLASS =
   "[--app-strip-height:2.5rem]" as const;
 

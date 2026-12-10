@@ -1,11 +1,11 @@
 "use client";
 
 import type { SokosumiNetwork } from "@sokosumi/core-client";
+import { unstable_rethrow } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { notifyNetworkChange } from "@/hooks/effects/use-network-sync";
 import { setNetworkAction } from "@/lib/actions/network/set-network-action";
 import { MAINNET } from "@/lib/network/network-choice";
 
@@ -18,19 +18,21 @@ const PREPROD_STRIP_ACTION_CLASS =
 export async function runNetworkSwitch(
   network: SokosumiNetwork,
   errorMessage: string,
+  preserveDetail?: boolean,
 ): Promise<void> {
   const returnTo =
     typeof window !== "undefined"
       ? `${window.location.pathname}${window.location.search}`
       : "/";
   try {
-    const result = await setNetworkAction({ network, returnTo });
-    if (result && !result.ok) {
-      toast.error(errorMessage);
-    } else {
-      notifyNetworkChange();
-    }
-  } catch {
+    const result = await setNetworkAction(
+      preserveDetail
+        ? { network, returnTo, preserveDetail: true }
+        : { network, returnTo },
+    );
+    if (result && !result.ok) toast.error(errorMessage);
+  } catch (error) {
+    unstable_rethrow(error);
     toast.error(errorMessage);
   }
 }

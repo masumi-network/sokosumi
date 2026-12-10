@@ -80,9 +80,9 @@ async function readActiveWorkspacesResult(): Promise<ActiveWorkspacesRead> {
  * The session's active Workspace and the person's Workspaces, read fresh.
  * Null (never an error) for no session, an unavailable session or a failed
  * Workspaces read. The Workspaces read goes through a client that never sends
- * the Network header, so it cannot ask this decision again. The imports are
- * lazy: `core.client` and the session read both reach this module, and a
- * Mainnet request never needs either.
+ * the Network header, so it cannot ask this decision again. The imports in
+ * `readActiveWorkspacesResult` are lazy: `core.client` and the session read
+ * both reach this module, and a Mainnet request never needs either.
  */
 export async function readActiveWorkspaces(): Promise<ActiveWorkspaces | null> {
   const read = await readActiveWorkspacesResult();
@@ -109,7 +109,8 @@ async function readCookieHeader(): Promise<string | null> {
  * Whether this request is a Preprod request, decided once per request.
  * Without a well-formed `preprod:<uuid>` cookie it answers Mainnet before any
  * other read; with one it asks Core (rows 2 and 3 of the slice's state table)
- * and falls back to Mainnet on every failure.
+ * and returns `network: "mainnet"` with `status: "stale"` when not permitted
+ * or `status: "unavailable"` on read failures.
  */
 export const getRequestNetwork = cache(async (): Promise<RequestNetwork> => {
   const choice = readNetworkChoice(await readCookieHeader());
