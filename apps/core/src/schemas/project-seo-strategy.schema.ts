@@ -176,6 +176,9 @@ const seoStrategyGroup = z.object({
 });
 const strategyGroupsMax = 1000;
 
+/** The site audit names a few brand terms; a longer list is not a brand. */
+export const SEO_DETECTED_BRAND_TERM_LIMIT = 10;
+
 /** The strategy results of a site audit that Core keeps. The helper checks each URL at import. */
 const seoStrategyFields = z.object({
   markets: seoMarkets.optional(),
@@ -253,6 +256,13 @@ export const seoStrategyPayloadSchema = seoStrategyFields.extend({
       }),
     )
     .max(strategyGroupsMax),
+  /** The brand terms the audit found on the site. Older rows have none; the workspace reads them on their own. */
+  brandTerms: z
+    .array(z.string().min(1).max(100))
+    .min(1)
+    .max(SEO_DETECTED_BRAND_TERM_LIMIT)
+    .optional()
+    .catch(undefined),
 });
 export type SeoStrategyPayload = z.infer<typeof seoStrategyPayloadSchema>;
 

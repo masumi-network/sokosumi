@@ -700,6 +700,8 @@ export async function getProjectSeoWorkspace(
   );
   return {
     ...ranked,
-    ...(brandTerms ? { brandTerms } : {}),
+    ...(brandTerms
+      ? { brandTerms: brandTerms.terms, brandTermsSource: brandTerms.source }
+      : {}),
   };
 }

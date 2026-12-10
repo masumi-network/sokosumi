@@ -43,7 +43,7 @@ import {
   SeoTooltip,
   seoSiteUrl,
 } from "./seo-shared";
-import { SeoSiteTrafficReportView } from "./seo-site-traffic";
+import { SeoSiteTrafficPages, SeoSiteTrafficTrend } from "./seo-site-traffic";
 import { seoQueryPeriod } from "./seo-statistics-model";
 import {
   readTrafficPages,
@@ -58,6 +58,7 @@ import { SeoTrafficOverview } from "./seo-traffic-overview";
 import {
   SEO_TRAFFIC_VIEWS,
   type SeoTrafficView,
+  seoBreakdownShown,
   seoTopPagesRows,
   seoTrafficViews,
 } from "./seo-traffic-overview-model";
@@ -97,6 +98,17 @@ function SeoTrafficContent({
     (model.filters.pageId || model.filters.scopeId || model.filters.channel
       ? "selected"
       : "site");
+  const [viewChoice, setViewChoice] = useQueryState(
+    "trafficView",
+    // Links from before the split name the old Breakdown tab, which is Markets now.
+    parseAsStringLiteral([
+      ...SEO_TRAFFIC_VIEWS,
+      "breakdown",
+    ] as const).withOptions({
+      history: "push",
+    }),
+  );
+  const viewList = useRef<HTMLDivElement>(null);
   const [urls, setUrls] = useState<string[]>();
   const client = useIsClient();
   const previous = useMemo(
@@ -147,74 +159,51 @@ function SeoTrafficContent({
     !canChooseScope &&
     pending &&
     model.data.availableActions.canSyncMetrics;
-  const saved = (
-    <>
-      <SeoMeasurements model={model} />
-      {hasSaved && <SeoSelectedTraffic model={model} />}
-    </>
-  );
+  const livePages = Boolean(hasReport && live.pages.length);
+  // A live report can list pages: the tab stays while a new page set loads, so a filter change keeps the reader on it.
+  const views = seoTrafficViews(model.data, {
+    pageId: model.filters.pageId,
+    livePages: canChooseScope,
+  });
+  // A link to a sub tab whose section has no data now opens the Overview.
+  const chosen = viewChoice === "breakdown" ? "markets" : viewChoice;
+  const view = chosen && views.includes(chosen) ? chosen : "overview";
+  const labels: Record<SeoTrafficView, string> = {
+    overview: t("traffic.views.overview"),
+    queries: t("traffic.views.queries"),
+    pages: t("traffic.views.pages"),
+    markets: t("traffic.views.markets"),
+    ai: t("traffic.aiAssistants"),
+  };
+  const select = (next: SeoTrafficView) =>
+    void setViewChoice(next === "overview" ? null : next);
+  function openView(next: SeoTrafficView) {
+    select(next);
+    // The focused tab scrolls into view, so the section starts in sight under the bar, not at the end of a short page.
+    requestAnimationFrame(() =>
+      viewList.current
+        ?.querySelector<HTMLElement>(`[data-traffic-view="${next}"]`)
+        ?.focus(),
+    );
+  }
+  const summary = hasSaved ? (
+    <SeoTrafficOverview
+      model={model}
+      views={views}
+      labels={labels}
+      onView={openView}
+    />
+  ) : null;
   // Live succeeded: keep saved per-page metrics folded so two Search Console charts never stack open.
   // Live failed/unavailable with saved data: promote saved measurements to the primary view with a quiet status bar.
   const showSavedBanner =
     canChooseScope && !hasReport && !loading && !live && !tooMany && hasSaved;
-  return (
+  const overview = (
     <div className="space-y-6">
-      {/* Compact inline toolbar controls instead of tall stacked form fields. */}
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
-        {seoSearchTypeShown(model) ? (
-          <div className="flex items-center">
-            <Label htmlFor="seo-search-type" className="sr-only">
-              {t("traffic.searchType")}
-            </Label>
-            <Select
-              value={model.filters.searchType ?? "web"}
-              onValueChange={(value) => {
-                const type = seoSearchType(value);
-                void model.setFilters({
-                  searchType: type === "web" ? null : type,
-                });
-              }}
-            >
-              <SeoTooltip content={t("traffic.searchType")}>
-                <SelectTrigger
-                  id="seo-search-type"
-                  size="sm"
-                  className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
-                >
-                  <Globe
-                    aria-hidden
-                    className="text-muted-foreground size-3.5"
-                  />
-                  <SelectValue />
-                </SelectTrigger>
-              </SeoTooltip>
-              <SelectContent>
-                {SEO_SEARCH_TYPES.map((type) => (
-                  <SelectItem key={type} value={type}>
-                    <bdi>{t(`traffic.searchTypes.${type}`)}</bdi>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-        {/* Saved data covers tracked pages for every scope, so a "Whole site" pick would contradict it.
-            A picked page set keeps its filter so the user can return to the whole site. */}
-        {canChooseScope && !(showSavedBanner && scope === "site") && (
-          <SeoTrafficPageFilter
-            scope={scope}
-            onScope={(v) => void setChoice(v)}
-            options={options}
-            selected={selected}
-            propertyId={whole.propertyId}
-            onApply={applyPages}
-          />
-        )}
-      </div>
       {canChooseScope && (
         <>
           {hasReport ? (
-            <SeoSiteTrafficReportView
+            <SeoSiteTrafficTrend
               key={scope + live.site}
               report={live}
               model={model}
@@ -292,19 +281,10 @@ function SeoTrafficContent({
           )}
         </>
       )}
-      <SeoMarkets
-        data={model.data}
-        pageId={model.filters.pageId}
-        onAsk={
-          model.data.auditId
-            ? (question: string) => model.openChat(question)
-            : undefined
-        }
-      />
       {/* While the first read runs, the setup card would ask for what is already on its way. */}
       {hasReport ? (
         <>
-          {hasSaved && <SeoSelectedTraffic model={model} />}
+          {summary}
           {hasSavedMetrics ? (
             <SeoFold heading="h2" title={t("siteTraffic.savedReports")}>
               <SeoMeasurements model={model} />
@@ -312,12 +292,158 @@ function SeoTrafficContent({
           ) : null}
         </>
       ) : hasSaved ? (
-        saved
+        <>
+          <SeoMeasurements model={model} />
+          {summary}
+        </>
       ) : waitingForConnection ? (
         <SeoSiteTrafficSkeleton />
       ) : loading || (Boolean(retry) && !available) ? null : (
-        saved
+        <SeoMeasurements model={model} />
       )}
+    </div>
+  );
+  return (
+    <div className="space-y-6">
+      {/* Compact inline toolbar controls instead of tall stacked form fields. */}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {seoSearchTypeShown(model) ? (
+          <div className="flex items-center">
+            <Label htmlFor="seo-search-type" className="sr-only">
+              {t("traffic.searchType")}
+            </Label>
+            <Select
+              value={model.filters.searchType ?? "web"}
+              onValueChange={(value) => {
+                const type = seoSearchType(value);
+                void model.setFilters({
+                  searchType: type === "web" ? null : type,
+                });
+              }}
+            >
+              <SeoTooltip content={t("traffic.searchType")}>
+                <SelectTrigger
+                  id="seo-search-type"
+                  size="sm"
+                  className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
+                >
+                  <Globe
+                    aria-hidden
+                    className="text-muted-foreground size-3.5"
+                  />
+                  <SelectValue />
+                </SelectTrigger>
+              </SeoTooltip>
+              <SelectContent>
+                {SEO_SEARCH_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    <bdi>{t(`traffic.searchTypes.${type}`)}</bdi>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        {/* Saved data covers tracked pages for every scope, so a "Whole site" pick would contradict it.
+            A picked page set keeps its filter so the user can return to the whole site. */}
+        {canChooseScope && !(showSavedBanner && scope === "site") && (
+          <SeoTrafficPageFilter
+            scope={scope}
+            onScope={(v) => void setChoice(v)}
+            options={options}
+            selected={selected}
+            propertyId={whole.propertyId}
+            onApply={applyPages}
+          />
+        )}
+      </div>
+      {/* One tree whatever the tab count: a tab that comes or goes must not remount the Overview and its reads. */}
+      <Tabs
+        value={view}
+        onValueChange={(next) => select(next as SeoTrafficView)}
+        // Selecting writes the URL, so arrow keys only move focus and Enter or Space selects.
+        activationMode="manual"
+        className="gap-4"
+      >
+        {views.length > 1 ? (
+          <TabsList
+            ref={viewList}
+            aria-label={t("traffic.views.label")}
+            // Five tabs pass a phone's width: the row scrolls on its own, never the page.
+            className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+          >
+            {views.map((item) => (
+              <TabsTrigger
+                key={item}
+                value={item}
+                data-traffic-view={item}
+                className="flex-none px-3"
+              >
+                {labels[item]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        ) : null}
+        <TabsContent
+          value="overview"
+          // Without a tab row the Overview is the page, not a panel of a tab no element names.
+          {...(views.length > 1
+            ? {}
+            : {
+                role: undefined,
+                "aria-labelledby": undefined,
+                tabIndex: undefined,
+              })}
+        >
+          {overview}
+        </TabsContent>
+        <TabsContent value="queries">
+          <SeoSearchQueries model={model} />
+        </TabsContent>
+        <TabsContent value="pages">
+          {livePages && live ? (
+            <SeoSiteTrafficPages report={live} />
+          ) : loading ? (
+            <SeoSiteTrafficSkeleton />
+          ) : tooMany ? (
+            // The saved top pages are the whole site's, not the pages picked.
+            <p role="status" className="text-muted-foreground text-sm">
+              {t("selectPagesLimit", { count: SEO_MAX_PAGES })}
+            </p>
+          ) : seoTopPagesRows(model.data) ? (
+            <SeoTopPages model={model} />
+          ) : retry && !live ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <p role="alert">{t("siteTraffic.failed")}</p>
+              <Button size="sm" variant="outline" onClick={() => void retry()}>
+                <RefreshCw className="size-3.5" aria-hidden />
+                {t("retry")}
+              </Button>
+            </div>
+          ) : (
+            <p role="status" className="text-muted-foreground text-sm">
+              {t(live ? "siteTraffic.noRows" : "siteTraffic.unavailable")}
+            </p>
+          )}
+        </TabsContent>
+        <TabsContent value="markets" className="space-y-6">
+          <SeoMarkets
+            data={model.data}
+            pageId={model.filters.pageId}
+            onAsk={
+              model.data.auditId
+                ? (question: string) => model.openChat(question)
+                : undefined
+            }
+          />
+          {seoBreakdownShown(model.data) ? (
+            <SeoBreakdown model={model} />
+          ) : null}
+        </TabsContent>
+        <TabsContent value="ai">
+          <SeoAiAssistants model={model} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -346,86 +472,6 @@ function SeoSiteTrafficSkeleton() {
         </div>
       </div>
     </div>
-  );
-}
-
-/** The saved sections of Traffic under one sub tab bar: an Overview first, each whole section on its own sub tab. */
-function SeoSelectedTraffic({ model }: { model: SeoWorkspaceModel }) {
-  const t = useTranslations("App.Seo");
-  const [choice, setChoice] = useQueryState(
-    "trafficView",
-    parseAsStringLiteral(SEO_TRAFFIC_VIEWS).withOptions({ history: "push" }),
-  );
-  const list = useRef<HTMLDivElement>(null);
-  const views = seoTrafficViews(model.data);
-  // A link to a sub tab whose section has no data now opens the Overview.
-  const view = choice && views.includes(choice) ? choice : "overview";
-  const labels: Record<SeoTrafficView, string> = {
-    overview: t("traffic.views.overview"),
-    queries: t("traffic.views.queries"),
-    pages: t("traffic.views.pages"),
-    ai: t("traffic.aiAssistants"),
-    breakdown: t("breakdown.title"),
-  };
-  const select = (next: SeoTrafficView) =>
-    void setChoice(next === "overview" ? null : next);
-  function openView(next: SeoTrafficView) {
-    select(next);
-    // The focused tab scrolls into view, so the section starts in sight under the bar, not at the end of a short page.
-    requestAnimationFrame(() =>
-      list.current
-        ?.querySelector<HTMLElement>(`[data-traffic-view="${next}"]`)
-        ?.focus(),
-    );
-  }
-  const overview = (
-    <SeoTrafficOverview
-      model={model}
-      views={views}
-      labels={labels}
-      onView={openView}
-    />
-  );
-  if (views.length < 2) return overview;
-  return (
-    // Selecting writes the URL, so arrow keys only move focus and Enter or Space selects.
-    <Tabs
-      value={view}
-      onValueChange={(next) => select(next as SeoTrafficView)}
-      activationMode="manual"
-      className="gap-4"
-    >
-      <TabsList
-        ref={list}
-        aria-label={t("traffic.views.label")}
-        // Five tabs pass a phone's width: the row scrolls on its own, never the page.
-        className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
-      >
-        {views.map((item) => (
-          <TabsTrigger
-            key={item}
-            value={item}
-            data-traffic-view={item}
-            className="flex-none px-3"
-          >
-            {labels[item]}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      <TabsContent value="overview">{overview}</TabsContent>
-      <TabsContent value="queries">
-        <SeoSearchQueries model={model} />
-      </TabsContent>
-      <TabsContent value="pages">
-        <SeoTopPages model={model} />
-      </TabsContent>
-      <TabsContent value="ai">
-        <SeoAiAssistants model={model} />
-      </TabsContent>
-      <TabsContent value="breakdown">
-        <SeoBreakdown model={model} />
-      </TabsContent>
-    </Tabs>
   );
 }
 

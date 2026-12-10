@@ -107,3 +107,13 @@ export function seoMarketEvidence(
     versions,
   };
 }
+
+/** The markets section has something to show: page or site evidence, or the audit's countries. */
+export function seoMarketsShown(
+  market: Pick<
+    ReturnType<typeof seoMarketEvidence>,
+    "page" | "site" | "evidence"
+  >,
+) {
+  return Boolean(market.page || market.site || market.evidence?.countries);
+}

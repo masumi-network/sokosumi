@@ -16463,12 +16463,13 @@
           "competitors": "{count, plural, one {# ranking site} other {# ranking sites}}"
         },
         "demand": {
-          "title": "Where search demand sits",
+          "title": "Search demand",
+          "context": "The {count} tracked keywords with the most monthly searches, and where your site shows for each.",
           "volumePerMonth": "{volume}/mo",
           "rank": "Rank #{rank}",
-          "notRanked": "Not ranked",
-          "contextRanked": "Your top {count} keywords by monthly searches · {ranked, plural, one {# currently ranks} other {# currently rank}}",
-          "contextUnranked": "Your top {count} keywords by monthly searches · none of them ranks yet"
+          "searchConsole": "Avg. position {position} in Search Console",
+          "pageNotInTop": "{depth, plural, one {Audited page not the top result} other {Audited page not in the top # results}}",
+          "pageNotFound": "Audited page not in the checked results"
         },
         "posture": {
           "label": "Strategic focus",
@@ -17152,6 +17153,7 @@
         "unavailable": "Live traffic requires a matching Search Console property for this website.",
         "saved": "Traffic for tracked pages",
         "brandBuckets": {
+          "all": "All",
           "branded": "Branded",
           "nonBranded": "Non-branded",
           "unlisted": "No query listed"
@@ -17164,7 +17166,8 @@
         "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
         "pagesHelp": "Find pages with many impressions and few clicks.",
         "savedBanner": "Live Google data is not available now. Showing saved data for tracked pages.",
-        "retryLive": "Retry live"
+        "retryLive": "Retry live",
+        "brandDetected": "Detected from your site"
       },
       "traffic": {
         "periodInsight": {
@@ -17211,7 +17214,8 @@
           "label": "Traffic sections",
           "overview": "Overview",
           "queries": "Queries",
-          "pages": "Pages"
+          "pages": "Pages",
+          "markets": "Markets"
         },
         "overview": {
           "topQueries": "Top queries",
@@ -17240,8 +17244,7 @@
         "brandSaved": "Brand terms saved",
         "noQueryData": "This search type has no query data",
         "keyEventsNotRead": "Not read: shares a landing path with another selected page",
-        "keyEventsNotSelected": "Not in this read",
-        "brandSplitHelp": "Compare searches that mention your brand with searches that use other terms."
+        "keyEventsNotSelected": "Not in this read"
       },
       "export": {
         "menu": "Export: {table}",

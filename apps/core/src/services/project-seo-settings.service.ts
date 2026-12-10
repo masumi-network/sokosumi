@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import {
+  detectedSeoBrandTerms,
+  uniqueSeoBrandTerms,
+} from "@/lib/seo/site-traffic-brand";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   saveSeoBrandTermsSchema,
@@ -18,17 +24,6 @@ import {
 
 /** Settings rows are not evidence of a page: they cover no page and stay out of the evidence load. */
 export const SEO_SETTINGS_KIND = "settings";
-
-/** The same term written twice, in another case or form, is one term. First spelling wins. */
-export function uniqueSeoBrandTerms(terms: string[]): string[] {
-  const seen = new Set<string>();
-  return terms.filter((term) => {
-    const key = term.normalize("NFKC").toLocaleLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
 
 function seoSettingsWhere(actor: SeoActor) {
   return { ...seoOwnerWhere(actor), kind: SEO_SETTINGS_KIND, ownerId: null };
@@ -84,15 +79,43 @@ export async function saveProjectSeoBrandTerms(
   }, "The brand terms changed. Please retry.");
 }
 
-/** The current brand terms, or none before the first save. */
+export type SeoBrandTerms = { terms: string[]; source: "saved" | "detected" };
+
+/**
+ * The owner's saved brand terms, else the ones the newest site audit found, else none.
+ * A saved empty list turns the split off: the detected terms do not come back.
+ */
 export async function loadSeoBrandTerms(
   actor: SeoActor,
-): Promise<string[] | undefined> {
+): Promise<SeoBrandTerms | undefined> {
   const row = await prisma.projectSeoObservation.findFirst({
     where: seoSettingsWhere(actor),
     orderBy: NEWEST_FIRST,
   });
-  if (!row) return undefined;
-  const parsed = seoSettingsPayloadSchema.safeParse(row.payload);
-  return parsed.success ? parsed.data.brandTerms : undefined;
+  if (row) {
+    const parsed = seoSettingsPayloadSchema.safeParse(row.payload);
+    if (parsed.success)
+      return { terms: parsed.data.brandTerms, source: "saved" };
+  }
+  const terms = await loadDetectedSeoBrandTerms(actor);
+  return terms ? { terms, source: "detected" } : undefined;
+}
+
+/** The terms of the newest shared site audit that has any. Only the list is read, not the whole report. */
+async function loadDetectedSeoBrandTerms(actor: SeoActor) {
+  const owner =
+    actor.owner.kind === "audit"
+      ? PrismaRaw.sql`"auditId" = ${actor.owner.id}::uuid AND "projectId" IS NULL`
+      : PrismaRaw.sql`"projectId" = ${actor.owner.id}::uuid AND "auditId" IS NULL`;
+  const rows = await prisma.$queryRaw<{ terms: unknown }[]>`
+    SELECT payload->'strategy'->'brandTerms' AS terms
+    FROM ${sharedTable("project_seo_observation")}
+    WHERE ${owner}
+      AND "ownerId" IS NULL
+      AND kind = 'audit_full'
+      AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array'
+    ORDER BY "observedAt" DESC, "createdAt" DESC, id DESC
+    LIMIT 1
+  `;
+  return detectedSeoBrandTerms(rows[0]?.terms);
 }

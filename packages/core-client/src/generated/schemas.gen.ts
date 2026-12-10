@@ -54203,6 +54203,13 @@ export const ProjectSeoWorkspaceSchema = {
                 type: 'string'
             }
         },
+        brandTermsSource: {
+            type: 'string',
+            enum: [
+                'saved',
+                'detected'
+            ]
+        },
         landingPages: {
             anyOf: [
                 {

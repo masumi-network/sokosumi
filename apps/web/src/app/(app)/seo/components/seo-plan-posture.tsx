@@ -17,10 +17,9 @@ import {
   Minus,
   Pause,
   Target,
-  TrendingUp,
   Wrench,
 } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -32,10 +31,6 @@ import type {
   SeoPlanStepDiffStatus,
 } from "./seo-plan-message-model";
 import { SeoTooltip, seoPageName } from "./seo-shared";
-import { seoKeywordDemand } from "./seo-summary-model";
-import type { SeoWorkspaceModel } from "./use-seo-workspace";
-
-const TOP_DEMAND_ROWS = 5;
 
 const LEVER_ICON: Record<SeoPlanLeverSummary["lever"], LucideIcon> = {
   foundations: Wrench,
@@ -86,108 +81,6 @@ function compactPageLabel(
     }
   }
   return seoPageName(url, siteUrl ?? null, home);
-}
-
-/**
- * Full-width top-5 search demand bars displayed below Key signals inside the Strategy brief,
- * with clickable keywords that jump straight to the Rankings tab filtered to that keyword.
- */
-export function SeoPlanDemandSample({
-  model,
-  onSelectKeyword,
-}: {
-  model: SeoWorkspaceModel;
-  onSelectKeyword?: () => void;
-}) {
-  const ui = useTranslations("App.Seo");
-  const format = useFormatter();
-  const headingId = useId();
-  const demand = seoKeywordDemand(model.data, TOP_DEMAND_ROWS);
-  if (!demand.rows.length) return null;
-
-  const rankedCount = demand.rows.filter((row) => row.best !== null).length;
-
-  return (
-    <section
-      data-testid="seo-plan-demand-sample"
-      aria-labelledby={headingId}
-      className="border-border min-w-0 space-y-4 border-t pt-7"
-    >
-      <div className="space-y-1">
-        <h4
-          id={headingId}
-          className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
-        >
-          <TrendingUp
-            aria-hidden
-            className="text-muted-foreground size-4 shrink-0"
-          />
-          <span>{ui("planMessage.demand.title")}</span>
-        </h4>
-        <p className="text-muted-foreground text-xs leading-relaxed tabular-nums">
-          {rankedCount > 0
-            ? ui("planMessage.demand.contextRanked", {
-                count: demand.rows.length,
-                ranked: rankedCount,
-              })
-            : ui("planMessage.demand.contextUnranked", {
-                count: demand.rows.length,
-              })}
-        </p>
-      </div>
-      <div>
-        <ul role="list" className="space-y-3">
-          {demand.rows.map((row) => {
-            const ratio = Math.max(
-              4,
-              Math.min(100, Math.round((row.volume / demand.max) * 100)),
-            );
-            return (
-              <li
-                key={`${row.keyword}:${row.countryCode}:${row.languageCode}`}
-                className="space-y-1.5 tabular-nums"
-              >
-                <div className="flex items-baseline justify-between gap-3 text-xs">
-                  <button
-                    type="button"
-                    lang="en"
-                    title={row.keyword}
-                    onClick={() => {
-                      model.setKeywordSearch(row.keyword);
-                      void model.setFilters({ tab: "keywords" });
-                      onSelectKeyword?.();
-                    }}
-                    className="text-foreground focus-visible:ring-ring hit-area min-w-0 truncate rounded-sm text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2"
-                  >
-                    {row.keyword}
-                  </button>
-                  <span className="text-muted-foreground shrink-0 whitespace-nowrap">
-                    {ui("planMessage.demand.volumePerMonth", {
-                      volume: format.number(row.volume),
-                    })}
-                    {" · "}
-                    {row.best !== null ? (
-                      <span className="text-foreground font-medium">
-                        {ui("planMessage.demand.rank", { rank: row.best })}
-                      </span>
-                    ) : (
-                      ui("planMessage.demand.notRanked")
-                    )}
-                  </span>
-                </div>
-                <div className="bg-background border-border h-1.5 overflow-hidden rounded-full border">
-                  <div
-                    className="bg-chart-4 h-full rounded-full"
-                    style={{ width: `${ratio}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </section>
-  );
 }
 
 /**

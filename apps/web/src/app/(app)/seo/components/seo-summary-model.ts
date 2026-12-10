@@ -2,6 +2,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import {
   keywordGroups,
   keywordSummary,
+  type SeoKeywordGroup,
   workspaceKeywordGroups,
 } from "./seo-keyword-rows-model";
 import {
@@ -164,6 +165,8 @@ export function seoKeywordDemand(
         languageCode: pages[0].lead.languageCode,
         volume: pages.find((group) => group.volume !== null)?.volume ?? 0,
         best: ranks.length ? Math.min(...ranks) : null,
+        // A rank check looks for one page in the top results it reads: how deep it looked, when it missed.
+        checkedDepth: depthOf(pages.flatMap(({ reads }) => reads)),
       };
     })
     .filter((row) => row.volume > 0)
@@ -182,6 +185,16 @@ export function seoKeywordDemand(
           ).size > 1,
       }
     : { rows: [], max: 0, manyMarkets: false };
+}
+
+/** The shallowest result list a missed read looked through, the depth every miss holds for; null when no missed read says its depth. */
+function depthOf(reads: SeoKeywordGroup["reads"]) {
+  const depths = reads.flatMap((row) =>
+    row.positionStatus === "not_in_range" && row.checkedResults !== null
+      ? [row.checkedResults]
+      : [],
+  );
+  return depths.length ? Math.min(...depths) : null;
 }
 
 /** About this many steps on the demand axis. */
