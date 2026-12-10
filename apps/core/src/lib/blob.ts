@@ -69,12 +69,11 @@ export async function createUserFileUploadSession(
     contentType: string;
     size: number;
     maxSizeBytes: number;
-    allowedContentTypes?: readonly string[];
   },
   token: string,
 ): Promise<UserFileUploadSession> {
   const pathname = buildUserUploadPathname(userId, file.filename);
-  const grantInput: Parameters<typeof createBlobUploadGrant>[0] = {
+  const grant = await createBlobUploadGrant({
     pathname,
     contentType: file.contentType,
     maximumSizeInBytes: file.size,
@@ -82,12 +81,7 @@ export async function createUserFileUploadSession(
     access: USER_UPLOAD_ACCESS,
     addRandomSuffix: USER_UPLOAD_ADD_RANDOM_SUFFIX,
     token,
-  };
-  if (file.allowedContentTypes && file.allowedContentTypes.length > 0) {
-    grantInput.allowedContentTypes = file.allowedContentTypes;
-  }
-
-  const grant = await createBlobUploadGrant(grantInput);
+  });
   return { ...grant, access: USER_UPLOAD_ACCESS };
 }
 

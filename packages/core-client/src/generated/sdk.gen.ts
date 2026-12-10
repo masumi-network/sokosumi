@@ -1625,7 +1625,7 @@ export const postChatsRoomsByIdMessagesByMessageIdMentionsByMentionIdRetry = <Th
  *
  * Flow:
  * 1. POST this endpoint with `filename`, `contentType`, and `size`.
- * 2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.
+ * 2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).
  * 3. Insert the public URL into `POST …/messages` content.
  *
  * Max size: 104857600 bytes. MIME allowlist matches user uploads.
@@ -2650,7 +2650,7 @@ export const getDriveFiles = <ThrowOnError extends boolean = false>(options: Opt
  *
  * Agent / REST:
  * 1. POST this endpoint with `filename`, `contentType`, `size`, and `scope` (+ `organizationId` if scope=org).
- * 2. PUT raw bytes to `uploadUrl` with `Content-Type` from `headers`.
+ * 2. PUT raw bytes to `uploadUrl` with the headers in `headers` (`Content-Type` and `x-content-type`).
  * 3. Done — file is immediately available via pathname.
  *
  * Max size: 104857600 bytes. MIME allowlist matches user uploads (including SVG for drive).
@@ -3904,8 +3904,8 @@ export const getUsersByIdFiles = <ThrowOnError extends boolean = false>(options:
  *
  * Agent / REST:
  * 1. POST this endpoint with `filename`, `contentType`, and `size`.
- * 2. PUT the raw file bytes to `data.uploadUrl` with header `Content-Type` from `data.headers`
- * (or the resolved content type).
+ * 2. PUT the raw file bytes to `data.uploadUrl` with the headers in `data.headers`
+ * (`Content-Type` and `x-content-type`, so Blob stores the granted type).
  * 3. Use the final public Blob URL from the PUT response (or product field that stores it).
  * No `@vercel/blob` SDK required.
  *
@@ -4446,7 +4446,7 @@ export const postOrganizationsByIdFilesCleanup = <ThrowOnError extends boolean =
  *
  * Agent / REST:
  * 1. POST this endpoint with `filename`, `contentType`, and `size`.
- * 2. PUT the raw file bytes to `data.uploadUrl` with header `Content-Type` from `data.headers`.
+ * 2. PUT the raw file bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).
  * 3. Store the final public Blob URL on `organization.logo`.
  *
  * Reference: https://vercel.com/docs/vercel-blob/vercel-signed-urls
@@ -9673,7 +9673,7 @@ export const getTasksByIdFiles = <ThrowOnError extends boolean = false>(options:
  *
  * Agent / REST:
  * 1. POST this endpoint with `filename`, `contentType`, and `size`.
- * 2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.
+ * 2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).
  * 3. Done — no register call. TaskFile appears via webhook; refresh the task if you need the row.
  *
  * Max size: 104857600 bytes. MIME allowlist matches user uploads except image/svg+xml.
@@ -9697,7 +9697,7 @@ export const postTasksByIdFiles = <ThrowOnError extends boolean = false>(options
  *
  * Agent / REST:
  * 1. POST this endpoint with `filename`, `contentType`, and `size`.
- * 2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.
+ * 2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).
  * 3. Done — no register call. TaskFile appears via webhook; refresh the task if you need the row.
  *
  * Max size: 104857600 bytes. MIME allowlist matches user uploads except image/svg+xml.
@@ -10014,7 +10014,7 @@ export const postVendorsByIdFilesCleanup = <ThrowOnError extends boolean = false
  *
  * Agent / REST:
  * 1. POST this endpoint with `filename`, `contentType`, and `size`.
- * 2. PUT the raw file bytes to `data.uploadUrl` with header `Content-Type` from `data.headers`.
+ * 2. PUT the raw file bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).
  * 3. Store the final public Blob URL on the vendor logo fields.
  *
  * Reference: https://vercel.com/docs/vercel-blob/vercel-signed-urls

@@ -4480,6 +4480,10 @@ export type ChatRoomFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -5796,6 +5800,10 @@ export type DriveFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -8124,6 +8132,10 @@ export type UserFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -8658,6 +8670,10 @@ export type OrganizationLogoUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -20526,6 +20542,10 @@ export type TaskFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -21285,6 +21305,10 @@ export type VendorLogoUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
