@@ -79,8 +79,8 @@ model CusoEmailMessage {
   direction       CusoEmailDirection
   /// Resend's id: the received email (IN) or the sent email (OUT).
   providerEmailId String                 @unique
-  /// The Message-ID header, angle brackets included. OUT rows store the one Core
-  /// set before sending, so the next reply chains to it. Null if an IN mail had none.
+  /// The Message-ID header, angle brackets included. Null if an IN mail had none,
+  /// and on OUT rows: Resend replaces any Message-ID Core sets with its own.
   messageIdHeader String?
   inReplyTo       String?
   /// The References header, oldest first.

@@ -455,18 +455,48 @@ describe("processing an inbound email", () => {
     });
   });
 
-  it("gives no fixed reply once today's is taken", async () => {
+  it("records a reply the daily cap held back apart from one it never earned", async () => {
     m.user = null;
     m.fixedReply = false;
-    const row = storedMessage();
+    const capped = storedMessage();
 
     await expect(
       processCusoInboundEmail(RECEIVED_EMAIL_ID),
     ).resolves.toMatchObject({
+      reason: "unknown_sender_reply_capped",
+      fixedReply: null,
+    });
+    expect(capped).toMatchObject({
+      status: "DROPPED",
+      reason: "unknown_sender_reply_capped",
+      authVerdict: "PASS",
+    });
+
+    m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+    const untrusted = storedMessage({ providerEmailId: "second" });
+    await expect(processCusoInboundEmail("second")).resolves.toMatchObject({
       reason: "unknown_sender",
       fixedReply: null,
     });
-    expect(row).toMatchObject({ status: "DROPPED", reason: "unknown_sender" });
+    expect(untrusted).toMatchObject({
+      status: "DROPPED",
+      reason: "unknown_sender",
+      authVerdict: "FAIL",
+    });
+    expect(m.claimFixedReply).toHaveBeenCalledOnce();
+  });
+
+  it("names the cause of a capped could-not-verify reply", async () => {
+    m.dkim = { verdict: "FAIL", from: "ada@acme.com", signingDomains: [] };
+    m.fixedReply = false;
+    const row = storedMessage();
+
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+
+    expect(row).toMatchObject({
+      status: "DROPPED",
+      reason: "dkim_fail_reply_capped",
+    });
   });
 
   it("drops mail whose signed From is Cuso's own address", async () => {
@@ -486,15 +516,103 @@ describe("processing an inbound email", () => {
     });
   });
 
-  it("leaves the email for a retry while the rate limiter cannot count", async () => {
+  it("marks the email as waiting for the rate limiter, once per attempt, until it can count", async () => {
     m.limited = "unavailable";
     const row = storedMessage();
-    expectCoreLog("warn", "Could not process an inbound Cuso email");
+    const logs = expectCoreLog(
+      "warn",
+      "An inbound Cuso email waits for the rate limiter",
+      2,
+    );
 
-    await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
-      outcome: "retry",
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual(
+        { outcome: "retry" },
+      );
+    }
+    expect(row).toMatchObject({
+      status: "RECEIVED",
+      threadId: null,
+      reason: "rate_limit_unavailable",
     });
-    expect(row.status).toBe("RECEIVED");
+    expect(logs).toHaveLength(2);
+    expect(logs[0]?.event.cusoEmail).toMatchObject({
+      providerEmailId: RECEIVED_EMAIL_ID,
+      reason: "rate_limit_unavailable",
+    });
+
+    m.limited = null;
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID),
+    ).resolves.toMatchObject({ outcome: "posted" });
+    expect(row).toMatchObject({ threadId: "thread-1", reason: null });
+  });
+
+  it("drops the email as rate_limit_unavailable when the limiter still cannot count on the last attempt", async () => {
+    m.limited = "unavailable";
+    const row = storedMessage();
+    expectCoreLog("error", "Gave up on an inbound Cuso email");
+
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID, { lastAttempt: true }),
+    ).resolves.toEqual({
+      outcome: "dropped",
+      reason: "rate_limit_unavailable",
+      fixedReply: null,
+    });
+    expect(row).toMatchObject({
+      status: "DROPPED",
+      reason: "rate_limit_unavailable",
+    });
+  });
+
+  it("fills a Message-ID the webhook lacked from Resend's copy, so replies thread", async () => {
+    const first = storedMessage({ messageIdHeader: null });
+    m.getReceivedEmail.mockResolvedValue(
+      mapped(
+        receivedEmail({
+          message_id: null,
+          headers: { "Message-ID": "<CAF=h1@mail.gmail.com>" },
+        }),
+      ),
+    );
+
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+    expect(first.messageIdHeader).toBe("<CAF=h1@mail.gmail.com>");
+
+    const second = storedMessage({
+      providerEmailId: "second",
+      messageIdHeader: null,
+    });
+    m.getReceivedEmail.mockResolvedValue(
+      mapped(receivedEmail({ id: "second", message_id: "<CAF=m2@x>" })),
+    );
+    await processCusoInboundEmail("second");
+    expect(second.messageIdHeader).toBe("<CAF=m2@x>");
+
+    // The member's next email answers the first one and lands in its thread.
+    storedMessage({ providerEmailId: "third" });
+    m.getReceivedEmail.mockResolvedValue(
+      mapped(
+        receivedEmail({
+          id: "third",
+          headers: { "in-reply-to": "<CAF=h1@mail.gmail.com>" },
+        }),
+      ),
+    );
+    await expect(processCusoInboundEmail("third")).resolves.toMatchObject({
+      threadId: first.threadId,
+    });
+  });
+
+  it("keeps the webhook's Message-ID", async () => {
+    const row = storedMessage();
+    m.getReceivedEmail.mockResolvedValue(
+      mapped(receivedEmail({ message_id: "<other@x>" })),
+    );
+
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+    expect(row.messageIdHeader).toBe("<CAF=m1@mail.gmail.com>");
   });
 
   it("drops mail over a rate limit", async () => {
@@ -871,8 +989,14 @@ describe("sending fixed replies", () => {
     await processCusoInboundEmail(RECEIVED_EMAIL_ID);
     await processCusoInboundEmail("second");
 
-    expect(first).toMatchObject({ status: "REFUSED" });
-    expect(second).toMatchObject({ status: "DROPPED" });
+    expect(first).toMatchObject({
+      status: "REFUSED",
+      reason: "unknown_sender",
+    });
+    expect(second).toMatchObject({
+      status: "DROPPED",
+      reason: "unknown_sender_reply_capped",
+    });
     expect(m.sendCusoFixedReply).toHaveBeenCalledExactlyOnceWith(
       { kind: "unknown_sender" },
       answering(first),
@@ -984,6 +1108,20 @@ describe("retrying stored emails", () => {
       retryCusoInboundEmails({ shouldContinue: () => true, now: NOW }),
     ).resolves.toMatchObject({ posted: 1 });
     expect(m.postCusoInboundEmail).toHaveBeenCalledOnce();
+  });
+
+  it("picks up an email still waiting for the rate limiter", async () => {
+    m.limited = "unavailable";
+    const row = storedMessage({ createdAt: minutesAgo(30) });
+    expectCoreLog("warn", "An inbound Cuso email waits for the rate limiter");
+    await processCusoInboundEmail(RECEIVED_EMAIL_ID);
+    expect(row.reason).toBe("rate_limit_unavailable");
+
+    m.limited = null;
+    await expect(
+      retryCusoInboundEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toMatchObject({ retry: 0, dropped: 0, posted: 1 });
+    expect(row).toMatchObject({ threadId: "thread-1", reason: null });
   });
 
   it("stops when the cron's time is up and does nothing while email is off", async () => {

@@ -36,14 +36,25 @@ import {
   sendCusoFixedReply,
 } from "@/services/cuso-email-fixed-reply.service";
 
-export type CusoInboundDropReason =
-  | LoopGuardReason
+/** A drop that earns a fixed reply when today's slot is free. */
+type RepliedDropReason =
   | "unknown_sender"
   | "unverified_sender"
   | "dkim_fail"
-  | "not_member"
+  | "not_member";
+
+export type CusoInboundDropReason =
+  | LoopGuardReason
+  | RepliedDropReason
+  /**
+   * It earned a fixed reply, but the daily cap had already spent today's
+   * slot for that kind and address: Core chose not to answer. Kept apart
+   * from a drop that never earned one (no DKIM pass), which ops can't trust.
+   */
+  | `${RepliedDropReason}_reply_capped`
   | `rate_limited_${Exclude<InboundRateLimitScope, "unavailable">}`
   | "empty"
+  | "rate_limit_unavailable"
   | "retry_exhausted"
   /** The member's answer to "which business?": it routed the thread. */
   | "business_chosen";
@@ -241,7 +252,7 @@ export async function processCusoInboundEmail(
   if (!config) return { outcome: "skipped" };
   const row = await prisma.cusoEmailMessage.findUnique({
     where: { providerEmailId },
-    select: { id: true, status: true, threadId: true },
+    select: { id: true, status: true, threadId: true, messageIdHeader: true },
   });
   if (row?.status !== UNSETTLED.status) return { outcome: "skipped" };
 
@@ -253,7 +264,7 @@ export async function processCusoInboundEmail(
   try {
     const result =
       row.threadId === null
-        ? await decide(row.id, providerEmailId, config, lastAttempt)
+        ? await decide(row, providerEmailId, config, lastAttempt)
         : await postRoutedEmail(
             row.id,
             await getReceivedEmail(providerEmailId),
@@ -265,6 +276,28 @@ export async function processCusoInboundEmail(
     return result.outcome;
   } catch (error) {
     const fields = { failure: messageSafeErrorFields(error) };
+    // ADR 0093: the limiter fails closed. Say so on the row and in the log
+    // so a Redis outage shows instead of a silent day of retries.
+    const waitsForLimiter = error instanceof RateLimitUnavailableError;
+    if (waitsForLimiter && !lastAttempt) {
+      await prisma.cusoEmailMessage.updateMany({
+        where: { id: row.id, ...UNDECIDED },
+        data: { reason: "rate_limit_unavailable" },
+      });
+      emitCoreWarning(
+        {
+          ...context,
+          cusoEmail: { ...context.cusoEmail, reason: "rate_limit_unavailable" },
+        },
+        {
+          message: "An inbound Cuso email waits for the rate limiter",
+          why: "Redis did not answer, and inbound email fails closed without a count (ADR 0093)",
+          fix: "Check REDIS_URL and Redis health; the cuso-email-inbound cron retries it for a day.",
+        },
+        fields,
+      );
+      return { outcome: "retry" };
+    }
     if (!lastAttempt) {
       emitCoreWarning(
         context,
@@ -288,7 +321,9 @@ export async function processCusoInboundEmail(
     );
     return recordDrop(
       row.id,
-      { reason: "retry_exhausted" },
+      {
+        reason: waitsForLimiter ? "rate_limit_unavailable" : "retry_exhausted",
+      },
       {},
       null,
       UNSETTLED,
@@ -297,16 +332,24 @@ export async function processCusoInboundEmail(
 }
 
 async function decide(
-  messageId: string,
+  stored: { id: string; messageIdHeader: string | null },
   providerEmailId: string,
   config: CusoEmailConfig,
   lastAttempt: boolean,
 ): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
+  const messageId = stored.id;
   const email = await getReceivedEmail(providerEmailId);
   const headers = lowercaseKeys(email.headers);
   const threading = {
     inReplyTo: messageIds(headers["in-reply-to"])[0] ?? null,
     references: messageIds(headers.references),
+    // Cuso's reply threads on this; the webhook payload may lack it.
+    ...(stored.messageIdHeader
+      ? {}
+      : {
+          messageIdHeader:
+            email.messageId ?? messageIds(headers["message-id"])[0] ?? null,
+        }),
   };
   const ownAddresses = new Set([
     config.fromAddress,
@@ -619,7 +662,8 @@ async function postRoutedEmail(
  * Records a drop unless another attempt already settled this email (where
  * `pending` says what still counts as unsettled). An
  * email that earned a fixed reply and got today's slot is REFUSED (its
- * caller sends the reply); one whose slot was taken is DROPPED.
+ * caller sends the reply); one whose slot was taken is DROPPED with its
+ * reason marked `_reply_capped`.
  */
 async function recordDrop(
   messageId: string,
@@ -628,22 +672,35 @@ async function recordDrop(
   sender: string | null,
   pending: typeof UNDECIDED | typeof UNSETTLED = UNDECIDED,
 ): Promise<Extract<CusoInboundOutcome, { outcome: "dropped" | "skipped" }>> {
-  const fixedReply =
-    drop.fixedReply &&
-    sender &&
-    (await claimFixedReply(drop.fixedReply, sender))
-      ? drop.fixedReply
+  const claimed =
+    drop.fixedReply && sender
+      ? await claimFixedReply(drop.fixedReply, sender)
       : null;
+  const fixedReply = claimed ? (drop.fixedReply ?? null) : null;
+  const reason = claimed === false ? cappedReason(drop.reason) : drop.reason;
   const { count } = await prisma.cusoEmailMessage.updateMany({
     where: { id: messageId, ...pending },
     data: {
       ...fields,
       status: fixedReply ? "REFUSED" : "DROPPED",
-      reason: drop.reason,
+      reason,
     },
   });
   if (count === 0) return { outcome: "skipped" };
-  return { outcome: "dropped", reason: drop.reason, fixedReply };
+  return { outcome: "dropped", reason, fixedReply };
+}
+
+/** The reason for a drop whose fixed reply the daily cap held back. */
+function cappedReason(reason: CusoInboundDropReason): CusoInboundDropReason {
+  switch (reason) {
+    case "unknown_sender":
+    case "unverified_sender":
+    case "dkim_fail":
+    case "not_member":
+      return `${reason}_reply_capped`;
+    default:
+      return reason;
+  }
 }
 
 /** The bare, lowercased address of a header value such as `Name <a@b.c>`. */
