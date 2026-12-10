@@ -12844,6 +12844,16 @@
         "newEvent": "New event",
         "clearSearch": "Clear search"
       },
+      "freeTimes": {
+        "title": "Copy free times",
+        "hint": "First five weekdays with free time in the next two weeks, {from}–{to}. Uses calendars Sokosumi can see.",
+        "length": "{minutes, plural, =60 {1 hour} other {# min}}",
+        "zone": "Times in {zone}",
+        "copied": "Free times copied",
+        "copyFailed": "Couldn't copy your free times",
+        "none": "No free time in the next two weeks.",
+        "readFailed": "Couldn't read your calendar. Try again."
+      },
       "rail": {
         "manageCalendars": "Manage calendars",
         "people": "People",

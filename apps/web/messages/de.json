@@ -12844,6 +12844,16 @@
         "newEvent": "Neuer Termin",
         "clearSearch": "Suche leeren"
       },
+      "freeTimes": {
+        "title": "Freie Zeiten kopieren",
+        "hint": "Erste fünf Werktage mit freier Zeit in den nächsten zwei Wochen, {from}–{to}. Nutzt die Kalender, die Sokosumi sieht.",
+        "length": "{minutes, plural, =60 {1 Stunde} other {# Min.}}",
+        "zone": "Zeiten in {zone}",
+        "copied": "Freie Zeiten kopiert",
+        "copyFailed": "Freie Zeiten konnten nicht kopiert werden",
+        "none": "Keine freie Zeit in den nächsten zwei Wochen.",
+        "readFailed": "Dein Kalender konnte nicht gelesen werden. Versuch es noch einmal."
+      },
       "rail": {
         "manageCalendars": "Kalender verwalten",
         "people": "People",
