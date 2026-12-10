@@ -14776,6 +14776,14 @@ export type ProjectSeoIndexAssessedPage = {
     reason: string;
     suggestedFix: string | null;
     evidence: Array<string>;
+    issue?: {
+        code: string;
+        title: string;
+        action: string;
+        severity: 'critical' | 'major' | 'minor';
+        effort: 'low' | 'medium' | 'high';
+        expectedEffect: string;
+    };
     taskId: string;
     checkedAt: Date;
     googleReturnedUnknown?: true;
@@ -20505,6 +20513,14 @@ export type ProjectSeoIndexAssessment = {
     reason: string;
     suggestedFix: string | null;
     evidence: Array<string>;
+    issue?: {
+        code: string;
+        title: string;
+        action: string;
+        severity: 'critical' | 'major' | 'minor';
+        effort: 'low' | 'medium' | 'high';
+        expectedEffect: string;
+    };
     publicEvidenceAvailable?: boolean;
 };
 
