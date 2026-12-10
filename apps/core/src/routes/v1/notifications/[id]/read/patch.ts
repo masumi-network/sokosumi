@@ -16,6 +16,7 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
+import { hasPreprodAccess } from "@/middleware/network-scope";
 import { notificationItemSchema } from "@/schemas/notification.schema";
 
 const paramsSchema = z.object({
@@ -80,7 +81,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       where: { id },
     });
 
-    if (!notification) {
+    if (
+      !notification ||
+      (notification.network === "preprod" &&
+        !(await hasPreprodAccess(c.var.authContext, c)))
+    ) {
       throw notFound("Notification not found");
     }
 

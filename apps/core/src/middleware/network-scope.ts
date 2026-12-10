@@ -96,8 +96,15 @@ export const requestNetworkMiddleware = createMiddleware(async (c, next) => {
  */
 export async function hasPreprodAccess(
   authContext: AuthenticationContext | undefined,
+  c?: Context,
 ): Promise<boolean> {
-  if (authContext?.actor !== "user") return false;
+  if (!isPreprodOn() || authContext?.actor !== "user") return false;
+  if (
+    c?.get("authContext") === authContext &&
+    requestPreprodScope({ var: { networkScope: c.get("networkScope") } })
+  ) {
+    return true;
+  }
   const { authenticationMethod, oauthClientId } = authContext;
   if (
     authenticationMethod !== "session" &&

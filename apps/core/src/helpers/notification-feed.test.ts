@@ -14,7 +14,9 @@ import {
   TASK_INPUT_REQUIRED_MESSAGE_KEY,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
 } from "@sokosumi/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { getEnv } from "@/config/env";
 
 import {
   excludeResolvedCoworkerAccessNotificationsWhere,
@@ -170,6 +172,27 @@ describe("notificationFeedWhere", () => {
     expect(notificationFeedWhere()).toMatchObject({ inApp: true });
     expect(notificationFeedWhere([NotificationKind.JOB])).toMatchObject({
       inApp: true,
+    });
+  });
+
+  it("includes Preprod rows only when Preprod is on and the caller includes Preprod", () => {
+    onTestFinished(() => {
+      getEnv().NETWORK_PREPROD_ENABLED = false;
+    });
+
+    expect(notificationFeedWhere(undefined, true)).toEqual({
+      inApp: true,
+      OR: FEED_OR,
+    });
+
+    getEnv().NETWORK_PREPROD_ENABLED = true;
+    expect(notificationFeedWhere()).toEqual({
+      inApp: true,
+      OR: FEED_OR,
+    });
+    expect(notificationFeedWhere(undefined, true)).toEqual({
+      inApp: true,
+      OR: FEED_OR.map(({ OR: _visibleNetworks, ...branch }) => branch),
     });
   });
 });

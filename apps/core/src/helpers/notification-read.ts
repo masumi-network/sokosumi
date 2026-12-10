@@ -35,13 +35,14 @@ import { runAsBackgroundWork } from "@/lib/evlog";
 export async function markNotificationsRead(
   userId: string,
   scope: Prisma.NotificationWhereInput = {},
+  includePreprod = false,
 ): Promise<{ count: number; clearedRoomIds: string[] }> {
   const clearedRows = await prisma.notification.updateManyAndReturn({
     where: {
       ...scope,
       userId,
       isRead: false,
-      ...notificationFeedWhere(),
+      ...notificationFeedWhere(undefined, includePreprod),
     },
     data: {
       isRead: true,

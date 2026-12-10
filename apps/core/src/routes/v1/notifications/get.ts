@@ -168,14 +168,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("exceptWorkspaceTasks requires needsAction=true");
     }
 
+    const includePreprod = await hasPreprodAccess(c.var.authContext, c);
     const [where, needsActionIds] = await Promise.all([
-      resolvedNotificationFeedWhere(userContext.userId, queryParams.kind),
+      resolvedNotificationFeedWhere(
+        userContext.userId,
+        queryParams.kind,
+        includePreprod,
+      ),
       queryParams.needsAction
         ? findNeedsActionNotificationIds(
             userContext.userId,
             queryParams.projectId,
             {
-              canReadPreprodJobs: () => hasPreprodAccess(c.var.authContext),
+              includePreprod,
               ...(queryParams.exceptWorkspaceTasks && {
                 exceptTasksIn: activeWorkspaceOf(userContext),
               }),

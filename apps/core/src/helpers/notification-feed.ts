@@ -57,8 +57,10 @@ export const NON_PREPROD_NOTIFICATION_WHERE: Prisma.NotificationWhereInput = {
  */
 export function notificationFeedWhere(
   requestedKinds?: readonly NotificationKind[],
+  includePreprod = false,
 ): Prisma.NotificationWhereInput {
-  const visibleNetworks = isPreprodOn() ? {} : NON_PREPROD_NOTIFICATION_WHERE;
+  const visibleNetworks =
+    includePreprod && isPreprodOn() ? {} : NON_PREPROD_NOTIFICATION_WHERE;
   const feedWhere: Prisma.NotificationWhereInput = {
     inApp: true,
     OR: [
@@ -248,6 +250,7 @@ export function mergeAccessNotificationExclusions(
 export async function resolvedNotificationFeedWhere(
   userId: string,
   requestedKinds?: readonly NotificationKind[],
+  includePreprod = false,
 ): Promise<Prisma.NotificationWhereInput> {
   const [staleVendorGrantReferenceIds, staleCoworkerAccessReferenceIds] =
     await Promise.all([
@@ -257,7 +260,7 @@ export async function resolvedNotificationFeedWhere(
 
   return {
     userId,
-    ...notificationFeedWhere(requestedKinds),
+    ...notificationFeedWhere(requestedKinds, includePreprod),
     ...mergeAccessNotificationExclusions(
       excludeResolvedVendorGrantNotificationsWhere(
         staleVendorGrantReferenceIds,
@@ -349,17 +352,18 @@ export async function findNeedsActionNotificationIds(
   projectId?: string,
   {
     exceptTasksIn,
-    canReadPreprodJobs,
+    includePreprod = false,
   }: {
     exceptTasksIn?: ActiveWorkspace;
-    canReadPreprodJobs?: () => Promise<boolean>;
+    includePreprod?: boolean;
   } = {},
 ): Promise<string[]> {
+  const canReadPreprod = includePreprod && isPreprodOn();
   const asked: NeedsActionCandidate[] = await prisma.notification.findMany({
     where: {
       userId,
       messageKey: { in: [...NEEDS_ACTION_MESSAGE_KEYS] },
-      ...(isPreprodOn() ? {} : NON_PREPROD_NOTIFICATION_WHERE),
+      ...(canReadPreprod ? {} : NON_PREPROD_NOTIFICATION_WHERE),
     },
     select: { id: true, messageKey: true, referenceId: true, network: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -418,7 +422,7 @@ export async function findNeedsActionNotificationIds(
           );
           if (
             jobIds.length === 0 ||
-            (network === "preprod" && !(await canReadPreprodJobs?.()))
+            (network === "preprod" && !canReadPreprod)
           ) {
             return [];
           }

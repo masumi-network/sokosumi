@@ -42,11 +42,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const userContext = requireOwnerUserContext(c.var.authContext);
 
+    const includePreprod = await hasPreprodAccess(c.var.authContext, c);
     const [feedWhere, needsActionIds] = await Promise.all([
-      resolvedNotificationFeedWhere(userContext.userId),
+      resolvedNotificationFeedWhere(
+        userContext.userId,
+        undefined,
+        includePreprod,
+      ),
       findNeedsActionNotificationIds(userContext.userId, undefined, {
         exceptTasksIn: activeWorkspaceOf(userContext),
-        canReadPreprodJobs: () => hasPreprodAccess(c.var.authContext),
+        includePreprod,
       }),
     ]);
 
