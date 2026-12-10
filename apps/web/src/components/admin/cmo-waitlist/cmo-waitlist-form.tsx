@@ -36,7 +36,7 @@ export function CmoWaitlistForm({ defaultInviterName }: CmoWaitlistFormProps) {
   const [invitedBy, setInvitedBy] = useState(
     defaultInviterName || "Patrick Tobler",
   );
-  const [inviterRole, setInviterRole] = useState("Co-founder, CMO.XYZ");
+  const [inviterRole, setInviterRole] = useState("Founder, CMO.XYZ");
   const [inviterAvatar, setInviterAvatar] = useState(
     "/assets/patrick-tobler.webp",
   );
