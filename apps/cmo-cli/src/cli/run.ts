@@ -358,43 +358,37 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       return 0;
     }
 
-    // Subcommands that run the slash command of the same name.
-    const slashCommands = new Set([
-      "status",
-      "brand",
-      "plan",
-      "calendar",
-      "posts",
-      "channels",
-      "connect",
-      "approve",
-      "subscribe",
-      "billing",
-      "seo",
-      "competitors",
-      "trends",
-      "history",
-      "cusos",
-      "use",
-      "tools",
-      "context",
-    ]);
-    const slashAliases: Record<string, string> = {
-      strategy: "plan",
-      drafts: "posts",
-      accounts: "channels",
-      chat: "history",
-      projects: "cusos",
+    const slashMap: Record<string, string> = {
+      status: "/status",
+      brand: "/brand",
+      plan: "/plan",
+      strategy: "/plan",
+      calendar: "/calendar",
+      posts: "/posts",
+      drafts: "/posts",
+      channels: "/channels",
+      accounts: "/channels",
+      connect: "/connect",
+      approve: "/approve",
+      subscribe: "/subscribe",
+      billing: "/billing",
+      seo: "/seo",
+      competitors: "/competitors",
+      trends: "/trends",
+      history: "/history",
+      chat: "/history",
+      cusos: "/cusos",
+      projects: "/cusos",
+      use: "/use",
+      tools: "/tools",
+      context: "/context",
     };
-    const slashName = Object.hasOwn(slashAliases, subLower)
-      ? slashAliases[subLower]
-      : slashCommands.has(subLower)
-        ? subLower
-        : undefined;
 
-    if (slashName) {
+    if (subLower in slashMap) {
       const cmdLine =
-        rest.length > 0 ? `/${slashName} ${rest.join(" ")}` : `/${slashName}`;
+        rest.length > 0
+          ? `${slashMap[subLower]} ${rest.join(" ")}`
+          : slashMap[subLower]!;
       const result = await harness.executeInput(cmdLine, {
         openUrl: parsed.noOpen
           ? undefined

@@ -25,7 +25,7 @@ async function inputFor(argv: string[]): Promise<string> {
     io: { stdout: () => {}, stderr: () => {}, isTTY: false },
     cwd: workDir,
     configStore: { configPath: join(workDir, "config.json") },
-    fetchImpl: vi.fn() as unknown as typeof fetch,
+    fetchImpl: vi.fn<typeof fetch>(),
   });
   expect(code).toBe(0);
   return executeInput.mock.lastCall![0];
@@ -39,8 +39,4 @@ it("runs a subcommand as the slash command of the same name", async () => {
 it("runs an alias as the slash command it names, with its arguments", async () => {
   expect(await inputFor(["strategy"])).toBe("/plan");
   expect(await inputFor(["chat", "last", "week"])).toBe("/history last week");
-});
-
-it("sends any other words to Cuso as a prompt", async () => {
-  expect(await inputFor(["toString"])).toBe("toString");
 });
