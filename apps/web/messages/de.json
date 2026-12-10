@@ -192,7 +192,10 @@
       "organizationSettings": "Einstellungen",
       "membersAndSettings": "Mitglieder",
       "roleAndMemberCount": "{role, select, owner {Eigentümer} admin {Admin} other {Mitglied}} · {count, plural, =1 {1 Mitglied} other {# Mitglieder}}",
-      "justYou": "Nur du"
+      "justYou": "Nur du",
+      "networkHeading": "Netzwerk",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -3859,6 +3862,11 @@
           "stop": "Teilen beenden",
           "stopped": "Teilen beendet. Der Link funktioniert nicht mehr.",
           "stopError": "Teilen konnte nicht beendet werden. Versuche es noch einmal."
+        },
+        "tables": {
+          "title": "Tabellen",
+          "empty": "Noch keine Tabellen in diesem Projekt. Öffne eine Tabelle und wähle Projekt… in ihrem Menü.",
+          "open": "Tabellen öffnen"
         }
       },
       "Newsletter": {
@@ -9288,6 +9296,9 @@
           "updateError": "API-Key konnte nicht aktualisiert werden",
           "deleteSuccess": "API-Key erfolgreich gelöscht",
           "deleteError": "API-Key konnte nicht gelöscht werden",
+          "preprodOff": "Preprod ist ausgeschaltet. Nutze Mainnet.",
+          "preprodAccessRequired": "Du hast in diesem Workspace keinen Preprod-Zugang.",
+          "networkUnknown": "Die Network-Auswahl ist ungültig. Wähle Mainnet oder Preprod.",
           "copySuccess": "In Zwischenablage kopiert",
           "copyError": "Kopieren in Zwischenablage fehlgeschlagen",
           "confirmNameMismatch": "Der Bestätigungsname stimmt nicht überein"
@@ -10055,6 +10066,13 @@
       "banner": "Du handelst als {name} ({email})",
       "exit": "Beenden",
       "stopError": "Impersonierung konnte nicht beendet werden."
+    },
+    "Network": {
+      "Strip": {
+        "message": "Preprod: Testdaten, nichts wird berechnet, kann zurückgesetzt werden",
+        "switchToMainnet": "Zu Mainnet wechseln",
+        "switchError": "Netzwerk konnte nicht gewechselt werden. Versuche es erneut."
+      }
     },
     "DesignMd": {
       "adHocDialogTitle": "Eine andere Marke verwenden",
@@ -12128,6 +12146,18 @@
         "manage": "Verwalten",
         "manageInConnections": "In Verbindungen verwalten"
       },
+      "Meetings": {
+        "title": "Meetings",
+        "description": "Wie Soko Bot dich auf Meetings vorbereitet.",
+        "brief": "Vorbereitung im Daily Brief",
+        "briefDesc": "Das Stand-up um 08:00 an Werktagen enthält einen Vorbereitungsteil für jedes Meeting mit externen Gästen.",
+        "research": "Externe Gäste recherchieren",
+        "researchDesc": "Vor dem Brief recherchiert Soko Bot externe Gäste und legt Kontakte für neue an. Dafür kann er Websuche und kostenpflichtige x402-Dienste nutzen, die Credits verbrauchen.",
+        "budget": "Credits pro Brief",
+        "budgetOption": "Bis zu {credits} Credits pro Brief",
+        "budgetHint": "Höchstens so viel pro Brief. 100 Credits = 1 $.",
+        "error": "Meeting-Einstellungen konnten nicht gespeichert werden"
+      },
       "Schedules": {
         "builtIn": "Eingebaut",
         "title": "Zeitpläne",
@@ -13061,6 +13091,7 @@
         "redid": "Wiederholt",
         "cleared": "Geleert",
         "rowsDeleted": "{count, plural, one {# Zeile gelöscht} other {# Zeilen gelöscht}}",
+        "rowDuplicated": "Zeile am Ende dupliziert",
         "compact": "Kompakt",
         "comfortable": "Normal",
         "tall": "Hoch",
@@ -13097,6 +13128,7 @@
         "leaveView": "Ansicht {name} verlassen",
         "insertAbove": "Zeile oberhalb einfügen",
         "insertBelow": "Zeile unterhalb einfügen",
+        "duplicateRow": "Zeile duplizieren",
         "deleteRows": "Zeilen löschen",
         "rowsWord": "{count, plural, one {Zeile} other {Zeilen}}",
         "colsWord": "{count, plural, one {Sp.} other {Sp.}}",
@@ -13338,6 +13370,16 @@
         "colColumns": "Spalten",
         "colUpdated": "Aktualisiert",
         "empty": "Noch keine Tabellen. Füge aus einer Tabelle ein oder importiere eine Datei."
+      },
+      "project": {
+        "menu": "Projekt…",
+        "title": "Tabelle einem Projekt zuordnen",
+        "description": "Die Tabelle erscheint in der Übersicht des Projekts, damit alle im Projekt sie dort finden.",
+        "open": "{name} öffnen",
+        "chosen": "In {name}",
+        "none": "In keinem Projekt",
+        "clear": "Aus Projekt entfernen",
+        "showAll": "Tabellen aus allen Projekten zeigen"
       }
     },
     "ProjectScope": {

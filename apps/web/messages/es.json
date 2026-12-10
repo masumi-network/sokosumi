@@ -192,7 +192,10 @@
       "organizationSettings": "Ajustes",
       "membersAndSettings": "Miembros",
       "roleAndMemberCount": "{role, select, owner {Propietario} admin {Admin} other {Miembro}} · {count, plural, =1 {1 miembro} other {# miembros}}",
-      "justYou": "Solo tú"
+      "justYou": "Solo tú",
+      "networkHeading": "Red",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -3859,6 +3862,11 @@
           "stop": "Dejar de compartir",
           "stopped": "Se dejó de compartir. El enlace ya no funciona.",
           "stopError": "No se pudo dejar de compartir. Inténtalo de nuevo."
+        },
+        "tables": {
+          "title": "Tablas",
+          "empty": "Este proyecto aún no tiene tablas. Abre una tabla y elige Proyecto… en su menú.",
+          "open": "Abrir tablas"
         }
       },
       "Newsletter": {
@@ -9288,6 +9296,9 @@
           "updateError": "No se pudo actualizar la API Key",
           "deleteSuccess": "API Key eliminada correctamente",
           "deleteError": "No se pudo eliminar la API Key",
+          "preprodOff": "Preprod está desactivado. Usa Mainnet.",
+          "preprodAccessRequired": "No tienes acceso a Preprod en este Workspace.",
+          "networkUnknown": "La selección de Network no es válida. Elige Mainnet o Preprod.",
           "copySuccess": "Copiado al portapapeles",
           "copyError": "Error al copiar al portapapeles",
           "confirmNameMismatch": "El nombre de confirmación no coincide"
@@ -10055,6 +10066,13 @@
       "banner": "Actuando como {name} ({email})",
       "exit": "Salir",
       "stopError": "No se pudo detener la suplantación."
+    },
+    "Network": {
+      "Strip": {
+        "message": "Preprod: datos de prueba, no se cobra nada, puede restablecerse",
+        "switchToMainnet": "Cambiar a Mainnet",
+        "switchError": "No se pudo cambiar de red. Inténtalo de nuevo."
+      }
     },
     "DesignMd": {
       "adHocDialogTitle": "Usar una marca diferente",
@@ -12128,6 +12146,18 @@
         "manage": "Gestionar",
         "manageInConnections": "Gestionar en Conexiones"
       },
+      "Meetings": {
+        "title": "Reuniones",
+        "description": "Cómo te prepara Soko Bot para las reuniones.",
+        "brief": "Preparación en el resumen diario",
+        "briefDesc": "El stand-up de las 08:00 en días laborables incluye una sección de preparación para cada reunión con invitados externos.",
+        "research": "Investigar a invitados externos",
+        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos y crea Contactos para los nuevos. Puede usar búsqueda web y servicios x402 de pago, que consumen créditos.",
+        "budget": "Créditos por resumen",
+        "budgetOption": "Hasta {credits} créditos por resumen",
+        "budgetHint": "Como máximo esto por resumen. 100 créditos = 1 $.",
+        "error": "No se pudo actualizar la configuración de reuniones"
+      },
       "Schedules": {
         "builtIn": "Integrado",
         "title": "Programaciones",
@@ -13061,6 +13091,7 @@
         "redid": "Rehecho",
         "cleared": "Borrado",
         "rowsDeleted": "{count, plural, one {# fila eliminada} other {# filas eliminadas}}",
+        "rowDuplicated": "Fila duplicada al final",
         "compact": "Compacta",
         "comfortable": "Normal",
         "tall": "Alta",
@@ -13097,6 +13128,7 @@
         "leaveView": "Salir de la vista {name}",
         "insertAbove": "Insertar fila arriba",
         "insertBelow": "Insertar fila abajo",
+        "duplicateRow": "Duplicar fila",
         "deleteRows": "Eliminar filas",
         "rowsWord": "{count, plural, one {fila} other {filas}}",
         "colsWord": "{count, plural, one {col.} other {col.}}",
@@ -13338,6 +13370,16 @@
         "colColumns": "Columnas",
         "colUpdated": "Actualizada",
         "empty": "Aún no hay tablas. Pega desde una hoja de cálculo o importa un archivo."
+      },
+      "project": {
+        "menu": "Proyecto…",
+        "title": "Asignar esta tabla a un proyecto",
+        "description": "La tabla aparece en la vista general del proyecto, para que todo el equipo del proyecto la encuentre allí.",
+        "open": "Abrir {name}",
+        "chosen": "En {name}",
+        "none": "Sin proyecto",
+        "clear": "Quitar del proyecto",
+        "showAll": "Mostrar tablas de todos los proyectos"
       }
     },
     "ProjectScope": {

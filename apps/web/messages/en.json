@@ -192,7 +192,10 @@
       "organizationSettings": "Settings",
       "membersAndSettings": "Members",
       "roleAndMemberCount": "{role, select, owner {Owner} admin {Admin} other {Member}} · {count, plural, =1 {1 member} other {# members}}",
-      "justYou": "Just you"
+      "justYou": "Just you",
+      "networkHeading": "Network",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -3859,6 +3862,11 @@
           "stop": "Stop sharing",
           "stopped": "Sharing stopped. The link no longer works.",
           "stopError": "Couldn't stop sharing. Try again."
+        },
+        "tables": {
+          "title": "Tables",
+          "empty": "No tables on this project yet. Open a table and choose Project… in its menu.",
+          "open": "Open tables"
         }
       },
       "Newsletter": {
@@ -6308,6 +6316,13 @@
       "banner": "Acting as {name} ({email})",
       "exit": "Exit",
       "stopError": "Failed to stop impersonation."
+    },
+    "Network": {
+      "Strip": {
+        "message": "Preprod: test data, nothing is charged, may be reset",
+        "switchToMainnet": "Switch to Mainnet",
+        "switchError": "Could not switch network. Try again."
+      }
     },
     "Subscriptions": {
       "statusSuccess": "Subscription updated successfully.",
@@ -9324,6 +9339,9 @@
           "updateError": "Failed to update API key",
           "deleteSuccess": "API key deleted successfully",
           "deleteError": "Failed to delete API key",
+          "preprodOff": "Preprod is switched off. Use Mainnet.",
+          "preprodAccessRequired": "You do not have Preprod access in this Workspace.",
+          "networkUnknown": "The Network choice is invalid. Choose Mainnet or Preprod.",
           "copySuccess": "Copied to clipboard",
           "copyError": "Failed to copy to clipboard",
           "confirmNameMismatch": "The confirmation name does not match"
@@ -12128,6 +12146,18 @@
         "manage": "Manage",
         "manageInConnections": "Manage in connections"
       },
+      "Meetings": {
+        "title": "Meetings",
+        "description": "How Soko Bot prepares you for meetings.",
+        "brief": "Prep in daily brief",
+        "briefDesc": "The 08:00 weekday stand-up adds a prep section for each meeting with outside guests.",
+        "research": "Research outside guests",
+        "researchDesc": "Before the brief, Soko Bot looks up outside guests and creates Contacts for new ones. It can use web research and paid x402 services, which spend credits.",
+        "budget": "Credits per brief",
+        "budgetOption": "Up to {credits} credits per brief",
+        "budgetHint": "At most this much per brief. 100 credits = $1.",
+        "error": "Could not update meeting settings"
+      },
       "Schedules": {
         "builtIn": "Built-in",
         "title": "Schedules",
@@ -13061,6 +13091,7 @@
         "redid": "Redone",
         "cleared": "Cleared",
         "rowsDeleted": "{count, plural, one {# row deleted} other {# rows deleted}}",
+        "rowDuplicated": "Row duplicated at the end",
         "compact": "Compact",
         "comfortable": "Comfortable",
         "tall": "Tall",
@@ -13097,6 +13128,7 @@
         "leaveView": "Leave view {name}",
         "insertAbove": "Insert row above",
         "insertBelow": "Insert row below",
+        "duplicateRow": "Duplicate row",
         "deleteRows": "Delete rows",
         "rowsWord": "{count, plural, one {row} other {rows}}",
         "colsWord": "{count, plural, one {col} other {cols}}",
@@ -13338,6 +13370,16 @@
         "colColumns": "Columns",
         "colUpdated": "Updated",
         "empty": "No tables yet. Paste from a spreadsheet or import a file."
+      },
+      "project": {
+        "menu": "Project…",
+        "title": "Put this table on a project",
+        "description": "The table shows on the project's Overview, so everyone on the project finds it there.",
+        "open": "Open {name}",
+        "chosen": "On {name}",
+        "none": "Not on a project",
+        "clear": "Remove from project",
+        "showAll": "Show tables from every project"
       }
     },
     "ProjectScope": {

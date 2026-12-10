@@ -38,7 +38,11 @@ import { findHireableAgents } from "./agents";
 import { latestEventAt, repeatedPollRefusal } from "./delegated-poll";
 import { type RuntimeOperations } from "./operations";
 import { setTaskParent } from "./task-parent";
-import { callX402ResourceForBot, listX402ResourcesForBot } from "./x402-calls";
+import {
+  callX402ResourceForBot,
+  listX402ResourcesForBot,
+  quoteX402ResourceForBot,
+} from "./x402-calls";
 
 export interface CoworkerFailureTask {
   status: string;
@@ -251,6 +255,9 @@ export async function dispatchTasksTools(
 
     case "list_x402_resources":
       return listX402ResourcesForBot(authorized, input.input);
+
+    case "quote_x402_resource":
+      return quoteX402ResourceForBot(authorized, input.input);
 
     case "call_x402_resource":
       // Not decision-gated (ADR 0043): the listed-resource gate, the input

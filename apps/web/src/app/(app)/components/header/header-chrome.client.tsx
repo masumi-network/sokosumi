@@ -1,5 +1,6 @@
 "use client";
 
+import { PreprodStrip } from "@/components/network/preprod-strip.client";
 import { cn } from "@/lib/utils";
 
 import {
@@ -9,6 +10,7 @@ import {
 
 interface HeaderChromeProps {
   className?: string | undefined;
+  isPreprod?: boolean;
   children: React.ReactNode;
 }
 
@@ -21,7 +23,11 @@ interface HeaderChromeProps {
  * The rule lives on the inner `h-16` row so the header and its rule keep
  * the same height as the desktop offset.
  */
-export function HeaderChrome({ className, children }: HeaderChromeProps) {
+export function HeaderChrome({
+  className,
+  isPreprod = false,
+  children,
+}: HeaderChromeProps) {
   return (
     <header
       className={cn(
@@ -37,6 +43,8 @@ export function HeaderChrome({ className, children }: HeaderChromeProps) {
         data-testid="header-safe-area-underlay"
         className={APP_HEADER_SAFE_AREA_UNDERLAY_CLASS}
       />
+
+      {isPreprod ? <PreprodStrip /> : null}
 
       <div
         className={cn(

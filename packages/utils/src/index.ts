@@ -260,7 +260,11 @@ export {
   isCoworkerImageAllowedContentType,
   isOwnedCoworkerImageUrl,
 } from "./coworker-image-upload.js";
-export { convertCentsToCredits, convertCreditsToCents } from "./credit.js";
+export {
+  convertCentsToCredits,
+  convertCreditsToCents,
+  floorCentsToCreditHundredths,
+} from "./credit.js";
 export {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpLookupKey,

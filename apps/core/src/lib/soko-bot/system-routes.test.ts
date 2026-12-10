@@ -5,7 +5,10 @@ import {
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 
-import { presetClassificationResult } from "@/lib/soko-bot/classifier";
+import {
+  PRESET_VERSION,
+  presetClassificationResult,
+} from "@/lib/soko-bot/classifier";
 import { evaluateSocialWriteAuthority } from "@/lib/soko-bot/owner-authority";
 import {
   failedTurnRoute,
@@ -17,7 +20,9 @@ import {
   PERSON_SCHEDULE_CAPABILITIES,
   SYSTEM_TURN_ROUTES,
   scheduleAuthorityRoute,
+  standupResearchRoute,
   storedMeetingRetrySlot,
+  storedX402Research,
   systemScheduleRoute,
 } from "@/lib/soko-bot/system-routes";
 
@@ -587,5 +592,49 @@ describe("stand-up writes", () => {
       "update_task",
     ])
       expect(capabilities).not.toContain(capability);
+  });
+});
+
+describe("standupResearchRoute", () => {
+  const since = "2026-12-10T07:00:00.000Z";
+  const stored = (classification: unknown, source = "SCHEDULE") => ({
+    source,
+    classifierVersion: PRESET_VERSION,
+    classification: classification as never,
+  });
+
+  it("stores the research budget the paid call reads back", () => {
+    const route = standupResearchRoute({ since, credits: 37 });
+    const { classification } = presetClassificationResult("brief", route);
+    expect(storedX402Research(stored(classification))).toEqual({
+      since: new Date(since),
+      credits: 37,
+    });
+    expect(route.capabilities).toEqual(
+      expect.arrayContaining(["list_x402_resources", "call_x402_resource"]),
+    );
+    // A quote reaches the seller and is not counted per turn.
+    expect(route.capabilities).not.toContain("quote_x402_resource");
+  });
+
+  it("reads no budget off a chat turn, another rhythm or a bad record", () => {
+    const { classification } = presetClassificationResult(
+      "brief",
+      standupResearchRoute({ since, credits: 37 }),
+    );
+    expect(storedX402Research(stored(classification, "CHAT"))).toBeNull();
+    for (const x402Research of [
+      { since, credits: 101 },
+      { since, credits: 0 },
+      { since, credits: 2.5 },
+      { since: "yesterday", credits: 20 },
+    ]) {
+      expect(
+        storedX402Research(stored({ ...classification, x402Research })),
+      ).toBeNull();
+    }
+    expect(
+      storedX402Research(stored({ ...classification, systemKey: "wrap-up" })),
+    ).toBeNull();
   });
 });

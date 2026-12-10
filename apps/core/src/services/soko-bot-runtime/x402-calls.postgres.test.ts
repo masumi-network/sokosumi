@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { PRESET_VERSION } from "@/lib/soko-bot/classifier";
 import {
   CASE_TIMEOUT,
   createHarness,
@@ -133,8 +134,17 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
 
   const { withWorld } = createHarness(() => loaded, outside, background);
 
-  /** A person, a listed x402 Agent with a validated spec, and a bot turn. */
-  async function botWorld(world: World, cap: number, shared = false) {
+  /**
+   * A person, a listed x402 Agent with a validated spec, and a bot turn.
+   * With `research`, the turn is a stored daily brief carrying its guest
+   * research budget, as `startClaimedOccurrence` starts it.
+   */
+  async function botWorld(
+    world: World,
+    cap: number,
+    shared = false,
+    research?: { credits: number; since?: Date },
+  ) {
     const agentId = await world.agent();
     await loaded.mainnet().agentRegistrySpec.create({
       data: {
@@ -158,13 +168,41 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
     const sharedScope = shared
       ? { workspaceId: person.workspaceId, projectId: null, sokoBotId: bot.id }
       : null;
+    const briefTurnId = research
+      ? (
+          await loaded.prisma.sokoBotTurn.create({
+            data: {
+              sokoBotId: bot.id,
+              workspaceId: person.workspaceId,
+              requestedByUserId: person.userId,
+              clientTurnId: `brief-${randomUUID()}`,
+              source: "SCHEDULE",
+              status: "RUNNING",
+              userMessage: "Daily brief",
+              capabilityNames: ["call_x402_resource"],
+              classifierVersion: PRESET_VERSION,
+              classification: {
+                systemKey: "standup",
+                x402Research: {
+                  since: (
+                    research.since ?? new Date(Date.now() - 60_000)
+                  ).toISOString(),
+                  credits: research.credits,
+                },
+              },
+              deadlineAt: new Date(Date.now() + 600_000),
+            },
+            select: { id: true },
+          })
+        ).id
+      : null;
     const turn = (userId = person.userId) =>
       ({
         scope: scopes.createNetworkScope("mainnet"),
         reader: { userId, audience: undefined, sharedScope },
         turn: {
-          id: randomUUID(),
-          source: "CHAT",
+          id: briefTurnId ?? randomUUID(),
+          source: briefTurnId ? "SCHEDULE" : "CHAT",
           chainDepth: 0,
           sokoBotId: bot.id,
           workspaceId: person.workspaceId,
@@ -184,6 +222,13 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
         toolCallId: `tool-${randomUUID()}`,
         sessionId: "session",
       });
+    const quote = (body: unknown) =>
+      calls.quoteX402ResourceForBot(turn(), {
+        agentId,
+        resource: RESOURCE,
+        method: "POST",
+        body,
+      });
     const cleanup = async () => {
       config.SOKO_BOT_X402_DAILY_CREDITS = kept;
       config.SOKO_BOT_X402_WORKSPACE_IDS = enabled;
@@ -193,7 +238,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
         .job.deleteMany({ where: { creatorSokoBotId: bot.id } });
       await loaded.prisma.sokoBot.delete({ where: { id: bot.id } });
     };
-    return { agentId, person, call, cleanup };
+    return { agentId, person, call, quote, cleanup };
   }
 
   it(
@@ -224,6 +269,29 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
           );
           expect(paid).toHaveLength(1);
           expect(await world.debits()).toHaveLength(1);
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "quotes the price a call then charges, and pays nothing for the quote",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500);
+        try {
+          serveResource(outside.resource, () => demandOf());
+          outside.payX402.mockClear();
+          const quote = await bot.quote({ prompt: "price" });
+          expect(quote.quotedCredits).toBeGreaterThan(0);
+          expect(quote.dailyBudgetLeftCredits).toBe(500);
+          expect(quote.affordable).toBe(true);
+          expect(outside.payX402).not.toHaveBeenCalled();
+          expect(await world.debits()).toHaveLength(0);
+          const paid = await bot.call({ prompt: "price" });
+          expect(paid.chargedCredits).toBe(quote.quotedCredits);
         } finally {
           await bot.cleanup();
         }
@@ -335,6 +403,64 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
           release();
           expect((await first).jobId).toBe(retry.jobId);
           expect(await world.debits()).toHaveLength(1);
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+  it(
+    "lets a brief's guest research pay one call, also when two run at once",
+    () =>
+      withWorld(async (world) => {
+        const bot = await botWorld(world, 500, false, { credits: 5 });
+        try {
+          serveResource(outside.resource, () => demandOf());
+          const results = await Promise.allSettled([
+            bot.call({ prompt: "Ada Lovelace, Acme, CTO" }),
+            bot.call({ prompt: "Alan Turing, Acme, CEO" }),
+          ]);
+          expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(
+            1,
+          );
+          expect(await world.debits()).toHaveLength(1);
+          await expect(
+            bot.call({ prompt: "Grace Hopper, Acme, COO" }),
+          ).rejects.toThrow("already paid its one guest research call");
+          expect(await world.debits()).toHaveLength(1);
+          // A quote sends the request too: it stops with the paid call.
+          await expect(
+            bot.quote({ prompt: "Grace Hopper, Acme, COO" }),
+          ).rejects.toThrow("already paid its one guest research call");
+        } finally {
+          await bot.cleanup();
+        }
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses guest research over the brief's credits or with a long request, charging nothing",
+    () =>
+      withWorld(async (world) => {
+        // Each call is charged 2: a brief with 1 credit left cannot pay it.
+        const bot = await botWorld(world, 500, false, { credits: 1 });
+        try {
+          serveResource(outside.resource, () => demandOf());
+          await expect(bot.call({ prompt: "Ada, Acme, CTO" })).rejects.toThrow(
+            "set maxCredits to at most 1",
+          );
+          // maxCredits within the brief's credits binds the price too.
+          await expect(
+            bot.call({ prompt: "Ada, Acme, CTO" }, { maxCredits: 1 }),
+          ).rejects.toThrow("This 402 prices at 2 credits");
+          await expect(
+            bot.call({ prompt: "x".repeat(600) }, { maxCredits: 1 }),
+          ).rejects.toThrow("Shorten the request");
+          await expect(bot.quote({ prompt: "x".repeat(600) })).rejects.toThrow(
+            "Shorten the request",
+          );
+          expect(await world.debits()).toHaveLength(0);
         } finally {
           await bot.cleanup();
         }

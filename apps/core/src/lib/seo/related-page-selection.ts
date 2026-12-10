@@ -298,6 +298,7 @@ export function validateSeoSiteEvidence(
 /** Request metadata written alongside the original Task packet that freeze preserves across related-page selection. */
 export const SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS = {
   searchConsoleAccess: z.json().optional(),
+  analyticsAccess: z.json().optional(),
   fullAuditBillingContext: z.json().optional(),
   fullAuditRecovery: z.json().optional(),
   fullAuditCostDetail: z.json().optional(),

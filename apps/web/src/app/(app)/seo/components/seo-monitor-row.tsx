@@ -23,6 +23,7 @@ import { seoMonitorPagesDiffer, seoMonitorRunsLeft } from "./seo-monitor-model";
 import { useSeoMonitorPlanText } from "./seo-monitor-text";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoDate, SeoState } from "./seo-shared";
+import { savedSeoStatistics } from "./seo-statistics-model";
 import { useSeoMonitor } from "./use-seo-monitor";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -132,9 +133,20 @@ export function SeoMonitorRow({
             },
           }}
           onClose={row.cancelRun}
-          onRetry={(id) =>
-            void row.runNow(id ? { searchConsolePropertyId: id } : undefined)
-          }
+          onRetry={(id) => {
+            const analyticsPropertyId = savedSeoStatistics(
+              model.data.metrics,
+              "ga4",
+            )?.propertyId;
+            void row.runNow(
+              id
+                ? {
+                    searchConsolePropertyId: id,
+                    ...(analyticsPropertyId && { analyticsPropertyId }),
+                  }
+                : undefined,
+            );
+          }}
           onLimited={() => void row.runNow({ allowLimitedAudit: true })}
         />
       ) : null}

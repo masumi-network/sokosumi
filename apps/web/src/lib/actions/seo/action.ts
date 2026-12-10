@@ -65,6 +65,7 @@ const monitorCommandSchema = z.discriminatedUnion("kind", [
       expectedRevision: scheduleRevision,
       allowLimitedAudit: z.literal(true).optional(),
       searchConsolePropertyId: z.string().min(1).max(500).optional(),
+      analyticsPropertyId: z.string().min(1).max(500).optional(),
     })
     .strict(),
   z
@@ -164,6 +165,9 @@ export const mutateSeo = withSession<
           ...(command.allowLimitedAudit && { allowLimitedAudit: true }),
           ...(command.searchConsolePropertyId && {
             searchConsolePropertyId: command.searchConsolePropertyId,
+          }),
+          ...(command.analyticsPropertyId && {
+            analyticsPropertyId: command.analyticsPropertyId,
           }),
         });
         break;

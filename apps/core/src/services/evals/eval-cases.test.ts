@@ -46,6 +46,7 @@ const NOT_YET_COVERED = new Set([
   // Off for every workspace (SOKO_BOT_X402_WORKSPACE_IDS) until their
   // ownerbench journey lands.
   "list_x402_resources",
+  "quote_x402_resource",
   "call_x402_resource",
   "create_project",
   "enrich_contact",

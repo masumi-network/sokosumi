@@ -164,7 +164,7 @@ async function JobLayoutInner({
          */}
         <div data-jobs-panes className="w-full md:@container/jobs-panes">
           <div className="flex w-full flex-col gap-4 @4xl/jobs-panes:flex-row @4xl/jobs-panes:items-start">
-            <div className="w-full px-4 @4xl/jobs-panes:sticky @4xl/jobs-panes:top-16 @4xl/jobs-panes:h-[calc(100dvh-4rem)] @4xl/jobs-panes:w-72 @4xl/jobs-panes:flex-none">
+            <div className="w-full px-4 @4xl/jobs-panes:sticky @4xl/jobs-panes:top-[calc(4rem+var(--app-strip-height,0px))] @4xl/jobs-panes:h-[calc(100dvh-4rem-var(--app-strip-height,0px))] @4xl/jobs-panes:w-72 @4xl/jobs-panes:flex-none">
               <JobsList
                 key={agentId}
                 jobs={agentJobsPage.jobs}

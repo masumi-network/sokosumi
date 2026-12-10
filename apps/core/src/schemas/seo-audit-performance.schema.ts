@@ -4,7 +4,12 @@ import {
   seoPositionedSearchBreakdownSchema,
   seoSearchQueryRowSchema,
 } from "./project-seo-traffic.schema";
-import { SEO_MAX_PAGES, seoIdSchema, seoUrlSchema } from "./seo-page.schema";
+import {
+  ga4PropertyIdSchema,
+  SEO_MAX_PAGES,
+  seoIdSchema,
+  seoUrlSchema,
+} from "./seo-page.schema";
 import { seoPageDiscoverySchema } from "./seo-page-discovery.schema";
 
 import {
@@ -25,6 +30,10 @@ export const auditSearchConsoleInputFields = {
   includeSitemaps: z.literal(true).optional(),
   includePropertyTotals: z.literal(true).optional(),
   includePageDiscovery: z.literal(true).optional(),
+  analyticsPropertyId: ga4PropertyIdSchema.optional().openapi({
+    description:
+      "The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.",
+  }),
 };
 
 export function validPrivateAuditScope(input: {
