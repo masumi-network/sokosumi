@@ -92,11 +92,13 @@ export async function sendCusoEmailReply(input: {
   const env = getEnv();
   const config = cusoEmailConfig(env);
   if (!config) return { status: "suppressed", reason: "CHANNEL_OFF" };
-  const messageIdHeader = `<cuso-reply.${input.deliveryId}@${config.replyDomain}>`;
-
-  // Written only after Resend accepted it: this delivery already went out.
+  // Written only after Resend accepted it: this answer already went out.
   const sent = await prisma.cusoEmailMessage.findFirst({
-    where: { threadId: input.threadId, direction: "OUT", messageIdHeader },
+    where: {
+      threadId: input.threadId,
+      direction: "OUT",
+      chatMessageId: input.answerMessageId,
+    },
     select: { id: true },
   });
   if (sent) return { status: "sent" };
@@ -179,7 +181,6 @@ export async function sendCusoEmailReply(input: {
       html: rendered.html,
       text: rendered.text,
       headers: {
-        "Message-ID": messageIdHeader,
         ...(inReplyTo ? { "In-Reply-To": inReplyTo } : {}),
         ...(references.length ? { References: references.join(" ") } : {}),
         "Auto-Submitted": "auto-replied",
@@ -199,7 +200,10 @@ export async function sendCusoEmailReply(input: {
       threadId: input.threadId,
       direction: "OUT",
       providerEmailId: id,
-      messageIdHeader,
+      // Resend replaces any Message-ID Core sets with its own, which the send
+      // response does not return. Replies find their thread by the signed
+      // Reply-To, or by the member's own ids in References.
+      messageIdHeader: null,
       inReplyTo,
       references,
       fromAddress: config.fromAddress,
