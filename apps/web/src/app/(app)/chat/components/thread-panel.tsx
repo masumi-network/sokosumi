@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import type { MentionRecordEntry } from "@/components/ui/mention-textarea-utils";
 import { useQuietHoverWhileScrolling } from "@/hooks/effects/use-quiet-hover-while-scrolling";
 import { cn } from "@/lib/utils";
+import type { DriveWorkspaceStore } from "@/lib/utils/drive-file-list.client";
 import type { ChatRoomMessageLink } from "@/lib/utils/notification-href";
 import { RoomFileDropZone } from "./room-file-drop-zone";
 import {
@@ -49,6 +50,7 @@ import {
 } from "./room-session-composer";
 import { RoomStatusRow } from "./room-status-row";
 import { ThreadMuteButton } from "./thread-mute-button";
+import { ThreadSaveDocumentButton } from "./thread-save-document-button";
 
 function buildThreadTranscriptRows(
   parentMessage: ChatRoomMessage,
@@ -136,6 +138,7 @@ export function ThreadPanel({
   showMentionShortcut = true,
   allowAttachments = true,
   roomId,
+  saveDocumentStore = null,
   onMuteChanged,
   holdOffBottom = false,
   composerDisabledMessage,
@@ -201,6 +204,8 @@ export function ThreadPanel({
   showMentionShortcut?: boolean;
   allowAttachments?: boolean;
   roomId: string;
+  /** Where Save as document may write; null hides it (`threadDocumentStore`). */
+  saveDocumentStore?: DriveWorkspaceStore | null;
   /** Runs after the reader mutes or unmutes this thread. */
   onMuteChanged?: () => void;
   holdOffBottom?: boolean;
@@ -361,6 +366,15 @@ export function ThreadPanel({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {saveDocumentStore && replies.length > 0 ? (
+              <ThreadSaveDocumentButton
+                roomId={roomId}
+                parentMessage={parentMessage}
+                usersById={usersById}
+                coworkersById={coworkersById}
+                sokoBotsById={sokoBotsById}
+              />
+            ) : null}
             <ThreadMuteButton
               roomId={roomId}
               parentMessageId={parentMessage.id}

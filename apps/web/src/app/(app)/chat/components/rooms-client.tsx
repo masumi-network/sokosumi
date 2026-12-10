@@ -128,6 +128,7 @@ import {
   withTranscriptRowNeighbors,
 } from "@/app/chat/utils/room-transcript-ranges";
 import { shouldShowRoomRosterControl } from "@/app/chat/utils/should-show-room-roster-control";
+import { threadDocumentStore } from "@/app/chat/utils/thread-document";
 import { isThreadUnreadEvent } from "@/app/chat/utils/thread-unread-event";
 import {
   type UnreadDividerPlace,
@@ -3026,6 +3027,10 @@ function RoomView({
             threadParentMessage ? (
               <ThreadPanel
                 composerDisabledMessage={readOnlyNotice ?? undefined}
+                saveDocumentStore={threadDocumentStore(
+                  selectedRoom,
+                  activeOrganization?.id ?? null,
+                )}
                 parentMessage={
                   displayThreadParentMessage ?? threadParentMessage
                 }
