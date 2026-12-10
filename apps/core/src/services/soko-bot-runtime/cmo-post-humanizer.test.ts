@@ -287,4 +287,52 @@ describe("cmo-post-humanizer", () => {
     expect(prompt).toContain("product page reference");
     expect(prompt).toContain("/features: Jev checks every draft");
   });
+
+  it("validates draft and script independently, normalizes en-dashes, and returns skipped: true on error", async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Tightened caption; shortened script too aggressively.",
+            draft: "Ship in 15\u201330 seconds without waiting on support.",
+            script: "Too short.",
+          },
+        ],
+      },
+    });
+    const orig = piece({
+      id: "p1",
+      draft: "Original caption.",
+      script: "A ".repeat(110).trim(),
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [orig],
+      contexts: [ctx({ id: "p1", channel: "instagram", format: "reel" })],
+      businessName: "Acme",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    expect(result.humanizedCount).toBe(1);
+    expect(result.pieces[0]?.draft).toBe(
+      "Ship in 15-30 seconds without waiting on support.",
+    );
+    // Original valid spoken script stays intact even while the clean draft applies.
+    expect(result.pieces[0]?.script).toBe(orig.script);
+
+    expectCoreLog(
+      "warn",
+      "Skipped post humanizer pass and kept original writer drafts",
+    );
+    const failed = await humanizeCmoWrittenPieces({
+      pieces: [orig],
+      contexts: [ctx({ id: "p1" })],
+      businessName: "Acme",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: vi.fn().mockRejectedValue(new Error("boom")) as never,
+    });
+    expect(failed.skipped).toBe(true);
+  });
 });

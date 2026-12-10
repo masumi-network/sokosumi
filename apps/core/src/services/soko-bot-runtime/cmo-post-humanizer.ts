@@ -17,13 +17,17 @@ import {
   stackedCaveatsProblem,
 } from "@/lib/social-post-writing";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import {
+  type CmoPostFormatBlueprint,
+  formatBlueprintDirective,
+} from "@/services/cmo-post-formats";
 
-/** Model used for the bounded post-humanizer editorial pass. */
+/** Model used for the bounded Editorial Gate / post-humanizer pass. */
 export const CMO_POST_HUMANIZER_MODEL = "deepseek/deepseek-v4.1-flash";
-/** Skip humanizer pass when less than 45s remains in the writer's wall-clock budget. */
-export const CMO_POST_HUMANIZER_MIN_REMAINING_MS = 45_000;
+/** Skip humanizer pass when less than 25s remains in the writer's wall-clock budget. */
+export const CMO_POST_HUMANIZER_MIN_REMAINING_MS = 25_000;
 /** Hard timeout for a single chunk humanizer call. */
-export const CMO_POST_HUMANIZER_TIMEOUT_MS = 45_000;
+export const CMO_POST_HUMANIZER_TIMEOUT_MS = 40_000;
 
 const DASH_RE = /[\u2014\u2013]/;
 const URL_RE = /https?:\/\/\S+/i;
@@ -65,36 +69,45 @@ export interface HumanizerPieceContext {
   format: string;
   title: string;
   brief: string;
+  /** Content approach (educational, product-led, social-proof, promotional). */
+  approach?: string;
   /** Compact excerpt from the crawled site page this piece covers, when available. */
   productContext?: string;
+  /** Assigned format blueprint whose visual shape and length target must be preserved. */
+  formatBlueprint?: CmoPostFormatBlueprint;
+  /** Hook tournament winning line from Step 5A so the gate preserves its tension. */
+  winningHook?: string;
   angle?: CmoCalendarEntry["angle"];
   isOffer: boolean;
   isTalkingVideo: boolean;
+  subscriptionType?: string | null;
 }
 
 /**
- * Faithful, compact distillation of `Aboudjem/humanizer-skill` tailored for
- * CMO social post batches: 55-pattern anti-slop cleanup, burstiness,
- * position engine, strict no-fabrication, and Step 5 self-audit.
+ * Editorial Gate & anti-slop polish pass modeled on the `social-media-editor`
+ * workflow (Sections 4 & 5): removes AI tells, enforces natural LinkedIn
+ * paragraphs, preserves assigned format shapes & winning hook tension, keeps
+ * educational posts pitch-free, and enforces strict no-fabrication.
  */
 export const CMO_POST_HUMANIZER_SYSTEM = [
-  "You are a ruthless human editor who removes AI writing tells from finished social posts while preserving every verified fact verbatim.",
-  "North star: LLMs regress to the statistical mean. Humans are concrete, varied, and opinionated. If the reader cannot picture a real founder or operator writing the post, tighten it.",
-  "Strict NO FABRICATION: never invent numbers, customer names, features, dates, quotes, or URLs that are not already in the input draft or brief. Keep every exact price, metric, brand name, and product term accurate.",
-  "Kill AI patterns:",
-  "- Cut AI vocabulary (delve, leverage, tapestry, testament, underscore, multifaceted, realm, seamless, robust, pivotal, crucial, foster, showcase, 'it is worth noting', 'in today's landscape').",
-  "- Cut negative parallelisms ('not just X, it is Y'), reflexive rule-of-three lists, false ranges ('from X to Y'), fake-profound aphorisms ('X is the new Y'), infomercial hooks ('The catch?', 'Here is the thing.'), and filler ('when it comes to', 'in order to').",
-  "- Cut leftover hedge debris ('We'd...', 'could potentially', 'to some extent', 'arguably') and agentless passive voice. Name the actor and state the point plainly.",
-  "- Cut redundant recap or wrap-up sentences that merely explain what the numbers or concrete moment already showed. End cleanly without wrapping up.",
-  "- Zero em dashes, zero en dashes, zero Markdown (**bold**, bullet symbols), zero sparkles.",
-  "Rewrite craft:",
-  "- Burstiness: mix short 3-8 word punches with longer thoughts; fragments work; never write 3+ uniform-length sentences in a row.",
-  "- Position engine: keep one clear defensible stance. On news or competitor mentions, keep the brand's buyer POV rather than praising a competitor's features.",
-  "- Obvious point: use plain everyday words so the reader gets the exact takeaway in two seconds.",
-  "- Voice profiles: use `blunt` on X (shortest sentences, active voice, zero hedging) and `casual` on LinkedIn, Instagram, Facebook, YouTube, and TikTok (contractions, first person, natural spoken rhythm).",
-  "- Respect hard channel limits: X drafts must stay under 270 characters; YouTube drafts must keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
-  "- If `offer: yes`, keep the offer and call to action intact (do not drop the signup/link reference).",
-  "Step 5 self-audit: for every piece, write one honest line in `selfAudit` answering 'What still made this read as AI?', then apply that exact fix to the returned `draft` (and `script` when present).",
+  "You are a ruthless human social-media editor running the final Editorial Gate over finished posts while preserving every verified fact verbatim.",
+  "Mission: A post is not good because it sounds polished. It is good because it communicates something worth knowing in a memorable, natural way. Read every draft aloud mentally: would a knowledgeable founder or operator actually say this, and defend every claim?",
+  "Strict NO FABRICATION: never invent numbers, derived arithmetic, customer names, features, dates, quotes, times of day, or URLs not already in the input draft or brief. Keep every exact price, metric, brand name, and product term accurate.",
+  "Remove AI slop & theatrics:",
+  "- Cut AI vocabulary ('Excited to announce', 'In today's fast-paced world', 'game-changer', 'revolutionize', 'unlock', 'elevate', 'seamless', 'robust', 'tapestry', 'pivotal', 'delve', 'leverage').",
+  "- Cut negative parallelisms ('It is not just X, it is Y', 'X is not Y. Z is.'), reflexive rule-of-three lists, fake contrarian takes, fake vulnerability, invented suspense ('The catch?', 'Here is the thing', 'Let that sink in', 'Read that again'), and generic inspirational endings.",
+  "- DO NOT make a simple thought sound profound, and DO NOT chop normal sentences into staccato 3-word LinkedIn-broetry fragment trios ('Posts written. Visuals matched. Video scripts drafted.').",
+  "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably') and agentless passive voice. Cut throat-clearing, repetition, and redundant wrap-up sentences.",
+  "- Zero em dashes, zero en dashes, zero Markdown (**bold**, # headings), zero sparkles.",
+  "Platform, approach & shape rules:",
+  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`) or `winningHook`, preserve that exact visual structure, length target, and opening tension instead of flattening it into plain prose.",
+  "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
+  "- X: concise, blunt, active voice. Respect `micro` length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts under 270 characters. NEVER write 'first comment' on X — use 'in the reply' or 'reply below' ONLY when `offer: yes` or `firstComment` has a URL; otherwise mention NO link at all.",
+  "- Educational purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch.",
+  "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
+  "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
+  "- If `offer: yes`, keep the offer and call to action intact (do not drop the signup/link/bio reference).",
+  "Editorial Gate check (`selfAudit`): for every piece, write one honest line answering 'Is line 1 the strongest honest entry point, is every claim supported, and what can be deleted?', then apply that exact tightening to the returned `draft` (and `script` when present).",
 ].join("\n");
 
 /** Selects the Humanizer voice profile for a channel (`blunt` for X, `casual` elsewhere). */
@@ -115,58 +128,84 @@ function asProvider(channel: string): SocialPostProvider | null {
  * Returns null when valid, or a short reason string so the caller falls back
  * cleanly to the original piece.
  */
+function validateHumanizedDraft(input: {
+  original: HumanizablePiece;
+  draft: string | null;
+  context: HumanizerPieceContext;
+}): string | null {
+  const { original, draft, context } = input;
+  if (!original.draft?.trim()) return null;
+  const provider = asProvider(context.channel);
+  const nextDraft = draft?.trim() ?? "";
+  if (!nextDraft) return "empty_draft";
+  if (DASH_RE.test(nextDraft)) return "dash_in_draft";
+  if (bannedCopyProblems(nextDraft).length > 0) return "banned_copy";
+  if (stackedCaveatsProblem(nextDraft)) return "stacked_caveats";
+  if (!URL_RE.test(original.draft) && URL_RE.test(nextDraft)) {
+    return "injected_url_in_body";
+  }
+  if (provider) {
+    const limit = socialPostTextLimit(
+      provider,
+      context.subscriptionType ?? null,
+    );
+    if (socialPostTextLength(provider, nextDraft) > limit) {
+      return "over_channel_limit";
+    }
+    const fmtErr = socialPostFormattingError(provider, {
+      texts: [nextDraft],
+      body: nextDraft,
+      firstComment: original.firstComment,
+      format: context.format,
+    });
+    if (fmtErr) return `formatting:${fmtErr}`;
+  }
+  return null;
+}
+
+function validateHumanizedScript(input: {
+  original: HumanizablePiece;
+  script: string | null;
+  context: HumanizerPieceContext;
+}): string | null {
+  const { original, script, context } = input;
+  if (!original.script?.trim() || script === null) return null;
+  const origScript = original.script.trim();
+  const nextScript = script.trim();
+  if (!nextScript) return "empty_script";
+  if (DASH_RE.test(nextScript)) return "dash_in_script";
+  if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
+  const enforcesSpokenBounds =
+    context.isTalkingVideo ||
+    (origScript.length >= TALKING_VIDEO_SCRIPT_MIN_LENGTH &&
+      origScript.length <= TALKING_VIDEO_SCRIPT_MAX_LENGTH);
+  if (
+    enforcesSpokenBounds &&
+    (nextScript.length < TALKING_VIDEO_SCRIPT_MIN_LENGTH ||
+      nextScript.length > TALKING_VIDEO_SCRIPT_MAX_LENGTH)
+  ) {
+    return "talking_script_length";
+  }
+  return null;
+}
+
 export function validateHumanizedPiece(input: {
   original: HumanizablePiece;
   rewritten: { draft: string | null; script: string | null };
   context: HumanizerPieceContext;
 }): string | null {
-  const { original, rewritten, context } = input;
-  const provider = asProvider(context.channel);
-
-  if (original.draft?.trim()) {
-    const nextDraft = rewritten.draft?.trim() ?? "";
-    if (!nextDraft) return "empty_draft";
-    if (DASH_RE.test(nextDraft)) return "dash_in_draft";
-    if (bannedCopyProblems(nextDraft).length > 0) return "banned_copy";
-    if (stackedCaveatsProblem(nextDraft)) return "stacked_caveats";
-    if (!URL_RE.test(original.draft) && URL_RE.test(nextDraft)) {
-      return "injected_url_in_body";
-    }
-    if (provider) {
-      const limit = socialPostTextLimit(provider, null);
-      if (socialPostTextLength(provider, nextDraft) > limit) {
-        return "over_channel_limit";
-      }
-      const fmtErr = socialPostFormattingError(provider, {
-        texts: [nextDraft],
-        body: nextDraft,
-        firstComment: original.firstComment,
-        format: context.format,
-      });
-      if (fmtErr) return `formatting:${fmtErr}`;
-    }
-  }
-
-  if (original.script?.trim() && rewritten.script !== null) {
-    const origScript = original.script.trim();
-    const nextScript = rewritten.script.trim();
-    if (!nextScript) return "empty_script";
-    if (DASH_RE.test(nextScript)) return "dash_in_script";
-    if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
-    const enforcesSpokenBounds =
-      context.isTalkingVideo ||
-      (origScript.length >= TALKING_VIDEO_SCRIPT_MIN_LENGTH &&
-        origScript.length <= TALKING_VIDEO_SCRIPT_MAX_LENGTH);
-    if (
-      enforcesSpokenBounds &&
-      (nextScript.length < TALKING_VIDEO_SCRIPT_MIN_LENGTH ||
-        nextScript.length > TALKING_VIDEO_SCRIPT_MAX_LENGTH)
-    ) {
-      return "talking_script_length";
-    }
-  }
-
-  return null;
+  return (
+    validateHumanizedDraft({
+      original: input.original,
+      draft: input.rewritten.draft,
+      context: input.context,
+    }) ??
+    validateHumanizedScript({
+      original: input.original,
+      script: input.rewritten.script,
+      context: input.context,
+    })
+  );
 }
 
 export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
@@ -217,9 +256,27 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
   const promptBlocks = targets.map((piece) => {
     const ctx = contextById.get(piece.id)!;
     const voiceProfile = cmoHumanizerVoiceForChannel(ctx.channel);
+    const hasOfferLink = ctx.isOffer || Boolean(piece.firstComment?.trim());
     const lines = [
       `id: ${piece.id}`,
-      `channel: ${ctx.channel} | format: ${ctx.format} | voice: ${voiceProfile} | offer: ${ctx.isOffer ? "yes" : "no"}${ctx.angle ? ` | angle: ${ctx.angle}` : ""}`,
+      `channel: ${ctx.channel} | format: ${ctx.format}${ctx.approach ? ` | approach: ${ctx.approach}` : ""} | voice: ${voiceProfile} | offer: ${ctx.isOffer ? "yes" : "no"}${ctx.angle ? ` | angle: ${ctx.angle}` : ""}`,
+      ...(ctx.formatBlueprint
+        ? [
+            `assigned format blueprint (preserve its shape, length, and ending): ${formatBlueprintDirective(
+              ctx.formatBlueprint,
+              {
+                channel: ctx.channel,
+                approach: ctx.approach,
+                hasOfferLink,
+              },
+            )}`,
+          ]
+        : []),
+      ...(ctx.winningHook
+        ? [
+            `winning hook from tournament (preserve its concrete opening tension): ${ctx.winningHook}`,
+          ]
+        : []),
       `source brief (facts only, no fabrication): ${ctx.brief}`,
       ...(ctx.productContext
         ? [
@@ -270,7 +327,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
         promptBlocks.join("\n\n---\n\n"),
       ].join("\n"),
       output: Output.object({ schema: cmoHumanizedBatchSchema }),
-      maxOutputTokens: 8_000,
+      maxOutputTokens: 12_000,
       abortSignal: AbortSignal.timeout(timeoutMs),
     }).catch(rethrowAiGatewayFailure);
 
@@ -287,21 +344,37 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       const ctx = contextById.get(piece.id);
       if (!candidate || !ctx) return piece;
 
-      const problem = validateHumanizedPiece({
-        original: piece,
-        rewritten: {
-          draft: piece.draft?.trim() ? candidate.draft : null,
-          script: piece.script?.trim() ? candidate.script : null,
-        },
-        context: ctx,
-      });
-      if (problem) return piece;
+      // Normalize benign numeric en-dashes (e.g. "15–30") to hyphens while
+      // still rejecting prose em-dashes and spaced en-dashes.
+      const candidateDraft = piece.draft?.trim()
+        ? (candidate.draft?.replace(/(\d)\u2013(\d)/g, "$1-$2") ?? null)
+        : null;
+      const candidateScript = piece.script?.trim()
+        ? (candidate.script?.replace(/(\d)\u2013(\d)/g, "$1-$2") ?? null)
+        : null;
 
-      const nextDraft = piece.draft?.trim()
-        ? (candidate.draft?.trim() ?? piece.draft)
+      // Validate draft and script independently so a script length miss never
+      // discards an otherwise clean humanized draft.
+      const draftOk =
+        candidateDraft !== null &&
+        validateHumanizedDraft({
+          original: piece,
+          draft: candidateDraft,
+          context: ctx,
+        }) === null;
+      const scriptOk =
+        candidateScript !== null &&
+        validateHumanizedScript({
+          original: piece,
+          script: candidateScript,
+          context: ctx,
+        }) === null;
+
+      const nextDraft = draftOk
+        ? (candidateDraft?.trim() ?? piece.draft)
         : piece.draft;
-      const nextScript = piece.script?.trim()
-        ? (candidate.script?.trim() ?? piece.script)
+      const nextScript = scriptOk
+        ? (candidateScript?.trim() ?? piece.script)
         : piece.script;
       if (nextDraft !== piece.draft || nextScript !== piece.script) {
         humanizedCount += 1;
@@ -327,6 +400,6 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       },
       { failure: messageSafeErrorFields(error) },
     );
-    return { pieces: original, humanizedCount: 0, skipped: false };
+    return { pieces: original, humanizedCount: 0, skipped: true };
   }
 }

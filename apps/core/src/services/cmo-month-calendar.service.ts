@@ -71,6 +71,8 @@ import {
 import {
   type AssignedCmoStory,
   assignStoryBankToSlots,
+  filterRejectedCmoIndustryItems,
+  findRejectedCmoIndustryIds,
   formatChunkStoryThemes,
   gatherCmoStoryBankExternalSources,
   type PersistedSlotAssignment,
@@ -427,7 +429,8 @@ export function cmoMonthCalendarSystem(input: {
     input.hasStoryThemes
       ? "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds) or verified assigned story theme facts. Product facts (features, prices, plans, customers) come only from the Brand Brain or verified assigned story theme facts and site pages."
       : "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds). Product facts (features, prices, plans, customers) come only from the Brand Brain.",
-    "- The pillar decides what the post is about, the approach how it helps (educational helps buyers with their own work; product-led shows the product doing one job; social-proof tells a customer's result; promotional sends people to the offer's action), the stage what it does for the business (awareness: the right people find out it exists; interest: they look at what it does; desire: they want it from proof; action: they take the offer).",
+    "- The pillar decides what the post is about, the approach how it helps (educational = pure standalone insight, teardown, or opinion for the buyer with ZERO product, brand, pricing, or waitlist pitch; product-led shows the product doing one job; social-proof tells a customer's result; promotional sends people to the offer's action), the stage what it does for the business (awareness: the right people find out it exists; interest: they look at what it does; desire: they want it from proof; action: they take the offer).",
+    "- Vary topics and evidence across the month: never recycle the same survey stat or headline number across more than 2-3 posts, never invent derived arithmetic or unverified totals, and give every promotional slot a distinct angle (never repeat near-identical titles).",
     "- Editorial angle (every slot names `angle:`; commit fully to that framing instead of generic 'check X before you launch' advice): contrarian = open with a crisp, unhedged stance against a common bad default (never weak hedging like 'isn't necessarily'); teardown = dissect one concrete pricing math trap, failure mode, or workflow step-by-step with real numbers; myth_buster = name the exact wrong assumption buyers make in line 1 and flip it with grounded reality; receipt = open cold on one raw number, live screen, or side-by-side comparison and let the evidence carry it; founder_pov = first-person operator observation from building/running the product ('Every launch week we see...', never third-person textbook tips); relatable_hook = open on the exact uncomfortable buyer message, Slack ping, or Tuesday-afternoon frustration ('I paid. Where is my order?') before naming the fix; walkthrough = show the product doing one real job or offer step cleanly; trend_adapted = apply the slot's named `live trend format` hook, pacing, and visual mechanic to this brand's real facts without copying anyone's phrasing.",
     '- A post named "Build on" in its line rests on that material.',
     "- A short video (tiktok video, instagram reel, youtube short) shows something that moves: a product in use, a before and after, a screen changing, one step of a how-to. A talking video is a person explaining one idea to camera.",
@@ -534,16 +537,16 @@ export function cmoSlotEntry(
   written: Written | undefined,
   assignedStory?: AssignedCmoStory,
 ): CmoCalendarEntry | null {
-  const hasTheme = Boolean(assignedStory);
-  const title = clean(stripStoryIds(written?.title ?? "", hasTheme), 120);
+  // Always strip internal theme-N labels even on fallback slots inside mixed chunks.
+  const title = clean(stripStoryIds(written?.title ?? "", true), 120);
   const rawBrief = written?.brief ?? "";
-  const brief = clean(stripStoryIds(rawBrief, hasTheme), 1_200);
+  const brief = clean(stripStoryIds(rawBrief, true), 1_200);
   if (!title || !brief) return null;
-  const why = clean(stripStoryIds(written?.why ?? "", hasTheme), 300);
-  const claim = clean(stripStoryIds(written?.claim ?? "", hasTheme), 300);
+  const why = clean(stripStoryIds(written?.why ?? "", true), 300);
+  const claim = clean(stripStoryIds(written?.claim ?? "", true), 300);
   const story =
     slot.approach === "social-proof"
-      ? clean(stripStoryIds(written?.story ?? "", hasTheme), 300)
+      ? clean(stripStoryIds(written?.story ?? "", true), 300)
       : "";
   const sourceIdSet = new Set<string>();
   const addId = (candidate: string | null | undefined) => {
@@ -967,21 +970,53 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       : Promise.resolve({ bank: null, costUsd: 0 }),
   ]);
 
+  const storyBankResult = storyBankOutcome.bank;
+  const keptStorySourceIds = new Set<string>(
+    (storyBankResult?.bigIdeas ?? []).flatMap((idea) => idea.sourceIds),
+  );
+  const rejectedIndustryIds = [
+    ...new Set([
+      ...(storyBankResult?.rejectedSourceIds ?? []),
+      ...(industry && storyBankResult?.rejectedTrivia.length
+        ? findRejectedCmoIndustryIds(
+            industry.items,
+            storyBankResult.rejectedTrivia,
+            keptStorySourceIds,
+          )
+        : []),
+    ]),
+  ];
+  const filteredIndustry =
+    industry && rejectedIndustryIds.length > 0
+      ? {
+          ...industry,
+          items: filterRejectedCmoIndustryItems(
+            industry.items,
+            rejectedIndustryIds,
+          ),
+        }
+      : industry;
+  const filteredIndustryPool =
+    rejectedIndustryIds.length > 0
+      ? cmoIndustrySeedPool(plan, filteredIndustry)
+      : industryPool;
+
   const slots =
-    praise.points.length > 0
+    praise.points.length > 0 || rejectedIndustryIds.length > 0
       ? cmoPlanMonthSlots({
           plan,
           level: context.level,
           start: context.start,
-          seeds: cmoPillarSeeds(plan, industry),
-          ...(industryPool.length > 0 ? { industryPool } : {}),
-          proof: praise.points,
+          seeds: cmoPillarSeeds(plan, filteredIndustry),
+          ...(filteredIndustryPool.length > 0
+            ? { industryPool: filteredIndustryPool }
+            : {}),
+          ...(praise.points.length > 0 ? { proof: praise.points } : {}),
           voice: brain?.voice,
           ...(trendFormats.length > 0 ? { trendFormats } : {}),
         })
       : preSlots;
 
-  const storyBankResult = storyBankOutcome.bank;
   const storyAssignments = storyBankResult
     ? assignStoryBankToSlots(
         slots,
@@ -1013,6 +1048,9 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       createdAt: storyBankResult.createdAt,
       bigIdeas: storyBankResult.bigIdeas,
       slotAssignments: mergedSlotAssignments,
+      ...(rejectedIndustryIds.length > 0
+        ? { rejectedSourceIds: rejectedIndustryIds }
+        : {}),
     });
   }
 
@@ -1022,7 +1060,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     plan,
     brain,
     proof: praise.points,
-    industry: industry?.items.map(cmoIndustryLine) ?? [],
+    industry: filteredIndustry?.items.map(cmoIndustryLine) ?? [],
     hasStoryThemes: (storyAssignments?.size ?? 0) > 0,
   });
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");
@@ -1060,8 +1098,12 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     if (rawAgain.length === 0 || Date.now() >= deadlineAtMs) break;
     const kept = month.filter((entry) => !found.ids.has(entry.id));
     const repairDistributor =
-      industryPool.length > 0
-        ? createCmoIndustrySeedDistributor(industryPool, context.start, kept)
+      filteredIndustryPool.length > 0
+        ? createCmoIndustrySeedDistributor(
+            filteredIndustryPool,
+            context.start,
+            kept,
+          )
         : null;
     const again = rawAgain.map((slot) => {
       if (!repairDistributor || !CMO_INDUSTRY_APPROACHES.has(slot.approach)) {
@@ -1088,6 +1130,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       {
         gtmModel: brain?.gtmModel,
         deadlineAtMs,
+        storyAssignments,
         repair: (chunk) => {
           const pillars = new Set(chunk.map((slot) => slot.pillar));
           return {
@@ -1106,7 +1149,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     const month = [...examples, ...order(written.values())];
     const spreadFacts = [
       ...cmoPointFacts(brain, praise.points),
-      ...(industry?.items.map(cmoIndustryLine) ?? []),
+      ...(filteredIndustry?.items.map(cmoIndustryLine) ?? []),
     ];
     if (spreadFacts.length > 0) {
       const spreadFn = context.spreadPoints ?? cmoSpreadPoints;

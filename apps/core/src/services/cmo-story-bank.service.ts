@@ -171,6 +171,8 @@ export {
 export interface CmoStoryBank {
   createdAt: string;
   rejectedTrivia: string[];
+  /** Industry item IDs matched from `rejectedTrivia` (persisted without raw trivia text). */
+  rejectedSourceIds?: string[];
   bigIdeas: CmoStoryIdea[];
   slotAssignments: Record<string, PersistedSlotAssignment>;
   costUsd: number;
@@ -192,6 +194,7 @@ export interface CmoStoryBankExternalSources {
     createdAt: string;
     bigIdeas: CmoStoryIdea[];
     slotAssignments: Record<string, PersistedSlotAssignment>;
+    rejectedSourceIds?: string[];
   } | null;
 }
 
@@ -576,6 +579,7 @@ export async function gatherCmoStoryBankExternalSources(
         createdAt: cachedRecord.data.createdAt,
         bigIdeas: liveIdeas,
         slotAssignments: cachedRecord.data.slotAssignments ?? {},
+        rejectedSourceIds: cachedRecord.data.rejectedSourceIds ?? [],
       };
     }
   }
@@ -1144,6 +1148,7 @@ export async function persistCmoStoryBank(input: {
   createdAt?: string;
   bigIdeas: readonly CmoStoryIdea[];
   slotAssignments: Record<string, PersistedSlotAssignment>;
+  rejectedSourceIds?: readonly string[];
 }): Promise<void> {
   const storage = storyBankStoragePath(input.versionId);
   await Promise.resolve()
@@ -1157,6 +1162,9 @@ export async function persistCmoStoryBank(input: {
             createdAt: input.createdAt ?? new Date().toISOString(),
             bigIdeas: input.bigIdeas,
             slotAssignments: input.slotAssignments,
+            ...(input.rejectedSourceIds && input.rejectedSourceIds.length > 0
+              ? { rejectedSourceIds: [...new Set(input.rejectedSourceIds)] }
+              : {}),
           },
           null,
           2,
@@ -1201,6 +1209,9 @@ export async function resolveCmoStoryBank(input: {
       bank: {
         createdAt: input.sources.cachedBank.createdAt,
         rejectedTrivia: [],
+        ...(input.sources.cachedBank.rejectedSourceIds?.length
+          ? { rejectedSourceIds: input.sources.cachedBank.rejectedSourceIds }
+          : {}),
         bigIdeas: input.sources.cachedBank.bigIdeas,
         slotAssignments: input.sources.cachedBank.slotAssignments,
         costUsd: 0,
@@ -1527,6 +1538,146 @@ export function assignStoryBankToSlots(
   }
 
   return assignments;
+}
+
+const REJECTED_EXPLICIT_ID_RE =
+  /(?:[([\s]|^)(?:item\s+|id\s+)?(i\d{1,4})(?=[)\]\s.,;:]|$)/gi;
+const REJECTED_MODEL_PREFIX_RE =
+  /\b(?:core|intel|bmw|iphone|ipad|gen|tier|phase)\s+i\d{1,4}$/i;
+const REJECTED_SPECIFIC_CODE_RE =
+  /(?:\b[a-z]{1,3}\d[\d,._-]{2,}\b|\b\d+[- ]bytes?\b|\butm_[a-z0-9_]+\b)/gi;
+
+function distinctiveTokens(text: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const match of text.toLowerCase().matchAll(/[a-z0-9][a-z0-9_-]{3,}/g)) {
+    const token = match[0];
+    if (!NEWS_STOP_WORDS.has(token) && !/^\d{4}$/.test(token)) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Matches Industry Research item IDs rejected by Pass A Story Bank — either by
+ * explicit `(i5)` ID mention (excluding product names like "Core i5"), rare
+ * code/currency token (`R2,574`, `utm_campaign`, `64-byte`) with >= 2 shared
+ * tokens, or >= 4 distinctive word overlaps including at least one rare/proper
+ * or numeric token (so broad category words alone never drop valid items).
+ * Never rejects items explicitly kept in any `bigIdeas[].sourceIds`.
+ */
+export function findRejectedCmoIndustryIds<
+  T extends { id: string; point: string; sourceTitle?: string | null },
+>(
+  items: readonly T[],
+  rejectedTrivia: readonly string[],
+  keptSourceIds?: ReadonlySet<string>,
+): string[] {
+  if (items.length === 0 || rejectedTrivia.length === 0) return [];
+  const rejected = new Set<string>();
+  const explicitIds = new Set<string>();
+  const rejectedLineMeta: { tokens: Set<string>; properOrNum: Set<string> }[] =
+    [];
+  const rejectedCodes = new Set<string>();
+
+  for (const line of rejectedTrivia) {
+    for (const match of line.matchAll(REJECTED_EXPLICIT_ID_RE)) {
+      const idx = match.index ?? 0;
+      const prefixSlice = line.slice(
+        Math.max(0, idx - 16),
+        idx + match[0].length,
+      );
+      if (REJECTED_MODEL_PREFIX_RE.test(prefixSlice.trim())) continue;
+      explicitIds.add(match[1]!.toLowerCase());
+    }
+    for (const match of line.matchAll(REJECTED_SPECIFIC_CODE_RE)) {
+      rejectedCodes.add(match[0].toLowerCase().replace(/\s+/g, "-"));
+    }
+    const tokens = distinctiveTokens(line);
+    const properOrNum = new Set<string>();
+    for (const m of line.matchAll(
+      /\b(?:[A-Z]{2,}|[A-Z][a-z]{3,}|\d[\d,._]*)\b/g,
+    )) {
+      const tok = m[0].toLowerCase();
+      if (tokens.has(tok)) properOrNum.add(tok);
+    }
+    if (tokens.size >= 2) rejectedLineMeta.push({ tokens, properOrNum });
+  }
+
+  for (const item of items) {
+    const idLower = item.id.toLowerCase();
+    if (keptSourceIds?.has(item.id) || keptSourceIds?.has(idLower)) continue;
+    if (explicitIds.has(idLower)) {
+      rejected.add(item.id);
+      continue;
+    }
+    const hay = `${item.point} ${item.sourceTitle ?? ""}`;
+    const itemTokens = distinctiveTokens(hay);
+    let matchedCode = false;
+    if (rejectedCodes.size > 0) {
+      for (const match of hay.matchAll(REJECTED_SPECIFIC_CODE_RE)) {
+        const code = match[0].toLowerCase().replace(/\s+/g, "-");
+        if (rejectedCodes.has(code)) {
+          matchedCode = true;
+          break;
+        }
+      }
+    }
+    if (matchedCode) {
+      rejected.add(item.id);
+      continue;
+    }
+    if (itemTokens.size < 4) continue;
+    for (const rMeta of rejectedLineMeta) {
+      let overlap = 0;
+      let specificOverlap = 0;
+      for (const token of itemTokens) {
+        if (rMeta.tokens.has(token)) {
+          overlap += 1;
+          if (rMeta.properOrNum.has(token)) specificOverlap += 1;
+        }
+      }
+      if (overlap >= 4 && specificOverlap >= 1) {
+        rejected.add(item.id);
+        break;
+      }
+    }
+  }
+  return [...rejected];
+}
+
+/** Filters out Industry Research items whose IDs were rejected by Pass A Story Bank. */
+export function filterRejectedCmoIndustryItems<T extends { id: string }>(
+  items: readonly T[],
+  rejectedIds: readonly string[] | ReadonlySet<string>,
+): T[] {
+  const set =
+    rejectedIds instanceof Set
+      ? rejectedIds
+      : new Set([...rejectedIds].map((id) => id.toLowerCase()));
+  if (set.size === 0) return [...items];
+  return items.filter(
+    (item) => !set.has(item.id) && !set.has(item.id.toLowerCase()),
+  );
+}
+
+/**
+ * Reads only the persisted `rejectedSourceIds` from a strategy version's Story
+ * Bank file (used when `loadCmoProductContextForBatch` did not read the bank).
+ */
+export async function readCmoStoryBankRejectedSourceIds(
+  projectId: string,
+  versionId: string,
+): Promise<ReadonlySet<string>> {
+  const storage = storyBankStoragePath(versionId);
+  const record = await readCmoResearchJson(
+    projectId,
+    storage.relativePath,
+    persistedStoryBankSchema,
+  ).catch(() => null);
+  return new Set(
+    (record?.data.rejectedSourceIds ?? []).map((id) => id.toLowerCase()),
+  );
 }
 
 /**

@@ -154,6 +154,8 @@ function written(id: string, extra: Record<string, unknown> = {}) {
   return {
     id,
     onlyUs: "NMKR Studio",
+    ideaTension: null,
+    hookCandidates: null,
     draft: `Words of ${id}`,
     firstComment: null,
     visual: null,
@@ -2336,7 +2338,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       costUsd: 0,
     });
     m.generateText.mockImplementationOnce(async () => {
-      now += 45_000;
+      now += 70_000;
       return { output: { pieces: [written("p1")] } };
     });
     try {
@@ -2352,7 +2354,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       clock.mockRestore();
     }
 
-    // Checks ran (55 s > 15 s reserve), but repair was skipped (55 s <= 60 s).
+    // Checks ran (30 s > 15 s reserve), but repair was skipped (30 s <= 35 s).
     expect(m.draftProblems).toHaveBeenCalledTimes(1);
     expect(m.generateText).toHaveBeenCalledTimes(1);
   });
