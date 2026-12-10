@@ -14116,6 +14116,22 @@ export const AgentRatingRequestSchema = {
     ]
 } as const;
 
+export const AgentInferableInputsSchema = {
+    type: 'object',
+    properties: {
+        inputIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Ids of the agent\'s inputs a Coworker can work out from the Task, so a brief need not ask for them'
+        }
+    },
+    required: [
+        'inputIds'
+    ]
+} as const;
+
 export const X402JobHireSchema = {
     type: 'object',
     properties: {

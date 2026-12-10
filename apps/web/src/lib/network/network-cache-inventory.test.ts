@@ -362,6 +362,9 @@ src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|qu
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
 src/app/(app)/components/use-history-search-corpus.ts#useHistorySearchCorpus|query|useQuery|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|2
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|3
 src/app/(app)/tasks/components/similar-tasks-hint.tsx#SimilarTasksHint|query|useQuery|1
 src/components/jobs/job-details/download-button.tsx#exportMarkdownFile|fetch|fetch|1
 src/components/jobs/job-details/download-button.tsx#fetchSvgAsPngDataUrl|fetch|fetch|1
