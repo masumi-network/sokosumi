@@ -74,5 +74,7 @@ export function withPageTurn(main: HTMLElement | null, update: () => void) {
     { opacity: [0, 1], translate: ["0 6px", "0 0"] },
     { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" },
   );
+  // A later turn cancels this rise, which rejects `finished`.
+  rise.finished.catch(() => {});
   rising.set(main, rise);
 }
