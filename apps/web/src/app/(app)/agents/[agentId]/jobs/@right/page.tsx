@@ -2,7 +2,10 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { getCachedMyJobs } from "@/app/agents/[agentId]/jobs/_lib/get-cached-my-jobs";
+import { NetworkNotFoundOffer } from "@/components/network/network-not-found-offer.client";
 import { getCoreAgentById } from "@/lib/agents/core-loaders";
+import { getSession } from "@/lib/auth/auth.server";
+import { getNotFoundOfferNetwork } from "@/lib/network/request-network.server";
 
 import JobDetailRedirect from "./components/job-detail-redirect";
 
@@ -24,7 +27,9 @@ export default async function RightSectionPage({
     getCachedMyJobs(agentId),
   ]);
   if (!agent && agentJobsPage.jobs.length === 0) {
-    notFound();
+    const offer = await getNotFoundOfferNetwork(await getSession());
+    if (!offer) notFound();
+    return <NetworkNotFoundOffer kind="agent" network={offer} />;
   }
 
   if (agentJobsPage.jobs.length > 0) {

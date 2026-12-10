@@ -10097,6 +10097,13 @@
         "description": "Este enlace se abre en {network}. ¿Cambiar de red para continuar?",
         "confirm": "Cambiar a {network}",
         "cancel": "Quedarse aquí"
+      },
+      "NotFound": {
+        "agentTitle": "Agente no disponible en {network}",
+        "agentDescription": "Este agente no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "jobTitle": "Job no disponible en {network}",
+        "jobDescription": "Este job no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "openOn": "Abrir en {network}"
       }
     },
     "DesignMd": {

@@ -9,4 +9,6 @@ If the message does not send, it leaves the thread, goes back to the box and "Yo
 
 **Expected:** the owner never wonders whether the message went: something changes the moment they press Enter. Any member of the business may ask, and Cuso answers them as the person he works for (`cmo-v33`): he does what they ask in this chat and never tells them to ask their owner or to use another chat.
 
+If the owner sends while Chat is refreshing, the new message stays on screen and Chat retries the interrupted refresh.
+
 **Missing today:** Cuso's reply arrives with the app's 4-second read, not streamed.
