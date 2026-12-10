@@ -13,6 +13,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFillScrollParent } from "@/hooks/effects/use-fill-scroll-parent";
 import { useSeoChatThreadScroll } from "@/hooks/effects/use-seo-chat-thread-scroll";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,8 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const SEO_CHAT_SHEET_INPUT_ID = "seo-chat-question";
 export const SEO_INLINE_CHAT_INPUT_ID = "seo-inline-chat-question";
+/** 24rem, the window's `min-h-96`. */
+const SEO_INLINE_CHAT_MIN_HEIGHT_PX = 384;
 
 type Chat = ReturnType<typeof useSeoChat>;
 
@@ -121,13 +124,8 @@ function SeoChatThread({
   const after = Number.isNaN(headerTime)
     ? chat.turns
     : chat.turns.filter((turn) => asked(turn) >= headerTime);
-  // When the report is the newest message, the thread opens at its first line.
-  const headerLast = Boolean(header) && after.length === 0 && !chat.pending;
-  const startAt = landed
-    ? "article:last-of-type"
-    : headerLast
-      ? `#${threadId(inputId)}-brief`
-      : null;
+  // The thread opens at its newest message; a reply that lands opens at its question.
+  const startAt = landed ? "article:last-of-type" : null;
   const follow = `${newest?.id}:${newest?.status}:${chat.pending !== null}:${headerTime}`;
   const hasConversation =
     chat.turns.length > 0 || Boolean(chat.pending) || Boolean(header);
@@ -193,11 +191,7 @@ function SeoChatThread({
         )}
       >
         {before.map(turn)}
-        {header ? (
-          <div id={`${threadId(inputId)}-brief`} className="space-y-5">
-            {header}
-          </div>
-        ) : null}
+        {header ? <div className="space-y-5">{header}</div> : null}
         {chat.history.isPending ? (
           <div role="status" className="space-y-4">
             <span className="sr-only">{t("chat.loadingHistory")}</span>
@@ -316,18 +310,23 @@ function SeoInlineChatBody({
   headerAt?: Date;
 }) {
   const chat = useSeoChat(model, { enabled: true, defaultPlan: plan });
+  // A chat window as tall as the rest of the page: older messages scroll out
+  // above, the composer stays in view.
+  const box = useRef<HTMLDivElement>(null);
+  useFillScrollParent(box, SEO_INLINE_CHAT_MIN_HEIGHT_PX);
   return (
-    <SeoChatThread
-      model={model}
-      chat={chat}
-      inputId={SEO_INLINE_CHAT_INPUT_ID}
-      inline
-      hasPlan
-      header={header}
-      headerAt={headerAt}
-      // A chat window: older messages scroll out above, the composer stays in view.
-      className="h-[min(56rem,calc(100dvh-9rem))] min-h-96"
-    />
+    <div ref={box} className="flex min-h-96 flex-col">
+      <SeoChatThread
+        model={model}
+        chat={chat}
+        inputId={SEO_INLINE_CHAT_INPUT_ID}
+        inline
+        hasPlan
+        header={header}
+        headerAt={headerAt}
+        className="flex-1"
+      />
+    </div>
   );
 }
 

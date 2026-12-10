@@ -8,7 +8,7 @@ const LANDED_INSET_PX = 16;
 /**
  * Scrolls the SEO chat thread container to its end while following a new
  * question, or to the top of the element `startAt` selects (the latest
- * `<article>` when a sent reply lands, or a newest report).
+ * `<article>` when a sent reply lands).
  */
 export function useSeoChatThreadScroll(
   thread: RefObject<HTMLDivElement | null>,
