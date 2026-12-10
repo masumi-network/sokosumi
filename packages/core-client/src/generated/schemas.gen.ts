@@ -16842,10 +16842,16 @@ export const ChatRoomFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -21558,10 +21564,16 @@ export const DriveFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -29937,10 +29949,16 @@ export const UserFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -31474,10 +31492,16 @@ export const OrganizationLogoUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -85705,10 +85729,16 @@ export const TaskFileUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },
@@ -87806,10 +87836,16 @@ export const VendorLogoUploadSessionSchema = {
                 'Content-Type': {
                     type: 'string',
                     example: 'application/pdf'
+                },
+                'x-content-type': {
+                    type: 'string',
+                    example: 'application/pdf',
+                    description: 'Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension'
                 }
             },
             required: [
-                'Content-Type'
+                'Content-Type',
+                'x-content-type'
             ],
             description: 'Headers the client must send on the PUT'
         },

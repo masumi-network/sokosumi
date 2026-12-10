@@ -17,6 +17,11 @@ describe("normalizeUserUploadContentType", () => {
     expect(normalizeUserUploadContentType("audio/x-wav")).toBe("audio/wav");
     expect(normalizeUserUploadContentType("audio/mp3")).toBe("audio/mpeg");
   });
+
+  it("ignores prototype keys in alias lookup", () => {
+    expect(normalizeUserUploadContentType("constructor")).toBe("constructor");
+    expect(normalizeUserUploadContentType("toString")).toBe("tostring");
+  });
 });
 
 describe("resolveUserUploadContentType", () => {
@@ -66,6 +71,44 @@ describe("resolveUserUploadContentType", () => {
     expect(
       resolveUserUploadContentType("x.exe", "application/x-msdownload"),
     ).toBeNull();
+  });
+
+  it.each([
+    "file.constructor",
+    "file.toString",
+    "file.__proto__",
+    "file.valueOf",
+  ])("returns null for prototype-key extension %s", (filename) => {
+    expect(resolveUserUploadContentType(filename, "")).toBeNull();
+    expect(
+      resolveUserUploadContentType(filename, "application/octet-stream"),
+    ).toBeNull();
+  });
+
+  it.each([
+    "text/html",
+    "text/xml",
+    "application/xml",
+    "application/x-msdownload",
+    "text/javascript",
+    "text/x-unknown",
+  ])(
+    "does not infer image/svg+xml from unsupported declared type %s",
+    (declared) => {
+      expect(resolveUserUploadContentType("diagram.svg", declared)).toBeNull();
+    },
+  );
+
+  it("still resolves image/svg+xml for explicit or empty/generic declared types", () => {
+    expect(resolveUserUploadContentType("diagram.svg", "image/svg+xml")).toBe(
+      "image/svg+xml",
+    );
+    expect(resolveUserUploadContentType("diagram.svg", "")).toBe(
+      "image/svg+xml",
+    );
+    expect(
+      resolveUserUploadContentType("diagram.svg", "application/octet-stream"),
+    ).toBe("image/svg+xml");
   });
 });
 
@@ -146,9 +189,13 @@ describe("active content is stored as plain text", () => {
       "application/xml",
       "application/rss+xml",
       "text/javascript",
+      "text/javascript1.5",
+      "text/livescript",
+      "text/vbscript",
       "application/javascript",
       "application/x-javascript",
       "application/ecmascript",
+      "application/x-ecmascript",
       "text/css",
     ]) {
       expect(isActiveContentType(type)).toBe(true);

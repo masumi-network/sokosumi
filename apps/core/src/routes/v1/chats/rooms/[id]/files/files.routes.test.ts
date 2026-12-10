@@ -57,7 +57,10 @@ const UPLOAD_SESSION = {
   pathname: `users/${USER_ID}/chats/${ROOM_ID}/report.pdf`,
   access: "public" as const,
   method: "PUT" as const,
-  headers: { "Content-Type": "application/pdf" },
+  headers: {
+    "Content-Type": "application/pdf",
+    "x-content-type": "application/pdf",
+  },
   expiresAt: "2026-07-30T12:15:00.000Z",
   maxSizeBytes: CHAT_ROOM_FILE_MAX_SIZE_BYTES,
   addRandomSuffix: true,
@@ -176,7 +179,10 @@ describe("POST /chats/rooms/{id}/files", () => {
     createChatRoomFileUploadSessionMock.mockResolvedValueOnce({
       ...UPLOAD_SESSION,
       pathname: `coworkers/${COWORKER_ID}/chats/${ROOM_ID}/notes.txt`,
-      headers: { "Content-Type": "text/plain" },
+      headers: {
+        "Content-Type": "text/plain",
+        "x-content-type": "text/plain",
+      },
     });
 
     const app = createCoworkerApp();
@@ -299,7 +305,10 @@ describe("POST /chats/rooms/{id}/files", () => {
     createChatRoomFileUploadSessionMock.mockResolvedValueOnce({
       ...UPLOAD_SESSION,
       pathname: `soko-bots/${SOKO_BOT_ID}/chats/${ROOM_ID}/notes.txt`,
-      headers: { "Content-Type": "text/plain" },
+      headers: {
+        "Content-Type": "text/plain",
+        "x-content-type": "text/plain",
+      },
     });
 
     const response = await createSokoBotApp().request(

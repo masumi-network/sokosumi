@@ -35,42 +35,48 @@ const USER_UPLOAD_ALLOWED_CONTENT_TYPE_SET = new Set<string>(
 );
 
 /** Extension → MIME, only for entries in {@link USER_UPLOAD_ALLOWED_CONTENT_TYPES}. */
-const EXTENSION_TO_CONTENT_TYPE: Record<string, string> = {
-  csv: "text/csv",
-  doc: "application/msword",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  gif: "image/gif",
-  gz: "application/gzip",
-  heic: "image/heic",
-  heif: "image/heic",
-  jpe: "image/jpeg",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  json: "application/json",
-  m4a: "audio/m4a",
-  markdown: "text/markdown",
-  md: "text/markdown",
-  mov: "video/quicktime",
-  mp3: "audio/mpeg",
-  mp4: "video/mp4",
-  mpga: "audio/mpeg",
-  mpeg: "audio/mpeg",
-  pdf: "application/pdf",
-  png: "image/png",
-  ppt: "application/vnd.ms-powerpoint",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  qt: "video/quicktime",
-  svg: "image/svg+xml",
-  tar: "application/x-tar",
-  txt: "text/plain",
-  wav: "audio/wav",
-  weba: "audio/webm",
-  webm: "video/webm",
-  webp: "image/webp",
-  xls: "application/vnd.ms-excel",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  zip: "application/zip",
-};
+const EXTENSION_TO_CONTENT_TYPE = new Map<string, string>([
+  ["csv", "text/csv"],
+  ["doc", "application/msword"],
+  [
+    "docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ],
+  ["gif", "image/gif"],
+  ["gz", "application/gzip"],
+  ["heic", "image/heic"],
+  ["heif", "image/heic"],
+  ["jpe", "image/jpeg"],
+  ["jpeg", "image/jpeg"],
+  ["jpg", "image/jpeg"],
+  ["json", "application/json"],
+  ["m4a", "audio/m4a"],
+  ["markdown", "text/markdown"],
+  ["md", "text/markdown"],
+  ["mov", "video/quicktime"],
+  ["mp3", "audio/mpeg"],
+  ["mp4", "video/mp4"],
+  ["mpga", "audio/mpeg"],
+  ["mpeg", "audio/mpeg"],
+  ["pdf", "application/pdf"],
+  ["png", "image/png"],
+  ["ppt", "application/vnd.ms-powerpoint"],
+  [
+    "pptx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ],
+  ["qt", "video/quicktime"],
+  ["svg", "image/svg+xml"],
+  ["tar", "application/x-tar"],
+  ["txt", "text/plain"],
+  ["wav", "audio/wav"],
+  ["weba", "audio/webm"],
+  ["webm", "video/webm"],
+  ["webp", "image/webp"],
+  ["xls", "application/vnd.ms-excel"],
+  ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  ["zip", "application/zip"],
+]);
 
 /**
  * Text formats kept as `text/plain`, whatever type the client declares.
@@ -136,13 +142,13 @@ const PLAIN_SOURCE_EXTENSIONS = new Set([
 ]);
 
 /** Non-standard names browsers report for allowed types (Chrome on macOS: `.m4a` is `audio/x-m4a`). */
-const CONTENT_TYPE_ALIASES: Record<string, string> = {
-  "image/jpg": "image/jpeg",
-  "audio/x-m4a": "audio/m4a",
-  "audio/x-wav": "audio/wav",
-  "audio/wave": "audio/wav",
-  "audio/mp3": "audio/mpeg",
-};
+const CONTENT_TYPE_ALIASES = new Map<string, string>([
+  ["image/jpg", "image/jpeg"],
+  ["audio/x-m4a", "audio/m4a"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/wave", "audio/wav"],
+  ["audio/mp3", "audio/mpeg"],
+]);
 
 /**
  * Lowercases, strips parameters, and maps legacy or vendor names (`image/jpg`,
@@ -151,7 +157,7 @@ const CONTENT_TYPE_ALIASES: Record<string, string> = {
  */
 export function normalizeUserUploadContentType(contentType: string): string {
   const base = contentType.trim().split(";")[0]!.trim().toLowerCase();
-  return CONTENT_TYPE_ALIASES[base] ?? base;
+  return CONTENT_TYPE_ALIASES.get(base) ?? base;
 }
 
 function extensionOf(filename: string): string {
@@ -172,7 +178,9 @@ export function isActiveContentType(contentType: string): boolean {
     type === "text/xml" ||
     type === "application/xml" ||
     type.endsWith("+xml") ||
-    /^(text|application)\/(x-)?(java|ecma|j)script$/.test(type)
+    /^(text|application)\/(x-)?(java|ecma|j|live|vb)script(\d+(\.\d+)*)?$/.test(
+      type,
+    )
   );
 }
 
@@ -203,5 +211,15 @@ export function resolveUserUploadContentType(
   if (USER_UPLOAD_ALLOWED_CONTENT_TYPE_SET.has(normalized)) {
     return normalized;
   }
-  return EXTENSION_TO_CONTENT_TYPE[extension] ?? null;
+  const inferred = EXTENSION_TO_CONTENT_TYPE.get(extension) ?? null;
+  // Never infer an active type (image/svg+xml) from an unsupported declared type.
+  if (
+    inferred &&
+    isActiveContentType(inferred) &&
+    normalized !== "" &&
+    normalized !== "application/octet-stream"
+  ) {
+    return null;
+  }
+  return inferred;
 }

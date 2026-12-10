@@ -72,6 +72,8 @@ public enum AttachmentUpload {
     var request = URLRequest(url: url)
     request.httpMethod = "PUT"
     request.setValue(grant.headers.contentType, forHTTPHeaderField: "Content-Type")
+    // Vercel Blob reads x-content-type; without it, demoted active files (.svg) are re-inferred and rejected.
+    request.setValue(grant.headers.contentType, forHTTPHeaderField: "x-content-type")
     return request
   }
 

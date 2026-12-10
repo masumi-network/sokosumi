@@ -687,6 +687,7 @@ export { hasAdminRole } from "./user-role.js";
 export {
   isActiveContentType,
   isPlainSourceFilename,
+  normalizeUserUploadContentType,
   resolveUserUploadContentType,
   USER_UPLOAD_ALLOWED_CONTENT_TYPES,
 } from "./user-upload-content-type.js";

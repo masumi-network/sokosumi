@@ -3,7 +3,9 @@ import {
   buildOrganizationDriveFolderPrefix,
   CHAT_ROOM_FILE_MAX_SIZE_BYTES,
   isActiveContentType,
+  isPlainSourceFilename,
   isVercelBlobPublicHost,
+  normalizeUserUploadContentType,
   parseChatRoomFileUrl,
   resolveUserUploadContentType,
   socialPostMediaKindForMime,
@@ -50,6 +52,43 @@ import {
   SVG_MIME_TYPE,
 } from "./drive-reading";
 import { type RuntimeOperations } from "./operations";
+
+const SAFE_INLINE_TEXT_MIME_TYPES = new Set([
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+]);
+
+function resolveInlineTextContentType(
+  filename: string,
+  content: string,
+  declaredContentType?: string,
+): string {
+  const declared = normalizeUserUploadContentType(
+    declaredContentType ?? "text/markdown",
+  );
+  // Text only: this tool writes what the model composed, never binary. An
+  // SVG is text too: a graphic the bot drew, checked to be markup only.
+  if (declared === SVG_MIME_TYPE && !isPlainSourceFilename(filename)) {
+    const unsafe = unsafeSvgReason(content);
+    if (unsafe) throw new SokoBotRefusedUnsentError(unsafe);
+    return SVG_MIME_TYPE;
+  }
+  if (
+    declared !== SVG_MIME_TYPE &&
+    !isTextMimeType(declared) &&
+    !isActiveContentType(declared)
+  ) {
+    throw new SokoBotRefusedUnsentError(
+      "Only text files and SVG graphics can be written with upload_file",
+    );
+  }
+  return !isPlainSourceFilename(filename) &&
+    SAFE_INLINE_TEXT_MIME_TYPES.has(declared)
+    ? declared
+    : "text/plain";
+}
 
 async function requiresTaintedCreateOnlyUpload(
   authorized: AuthorizedSokoBotRuntime,
@@ -124,17 +163,11 @@ export async function uploadFile(
   const pathname = folder
     ? drive.pathnameIn(folder, input.filename)
     : drive.pathname(input.filename);
-  const contentType = input.contentType ?? "text/markdown";
-  // Text only: this tool writes what the model composed, never binary. An
-  // SVG is text too: a graphic the bot drew, checked to be markup only.
-  if (contentType === SVG_MIME_TYPE) {
-    const unsafe = unsafeSvgReason(input.content);
-    if (unsafe) throw new SokoBotRefusedUnsentError(unsafe);
-  } else if (!isTextMimeType(contentType)) {
-    throw new SokoBotRefusedUnsentError(
-      "Only text files and SVG graphics can be written with upload_file",
-    );
-  }
+  const contentType = resolveInlineTextContentType(
+    input.filename,
+    input.content,
+    input.contentType,
+  );
   // A reused name must not silently replace an owner's file: replacing one
   // takes an explicit `overwrite`, and only a text file can be replaced.
   // A web-tainted unattended schedule turn is strictly create-only: it may
@@ -526,11 +559,18 @@ export async function saveFileBytes(
     read: () => Promise<Buffer>;
   },
 ) {
-  // Files sit on a public Blob URL: markup off the upload list (an emailed
-  // HTML attachment) is kept as its source text.
+  // Files sit on a public Blob URL: never store active or unrecognized types raw.
+  const resolved = resolveUserUploadContentType(
+    input.filename,
+    input.contentType,
+  );
+  const normalized = normalizeUserUploadContentType(input.contentType);
   const contentType =
-    resolveUserUploadContentType(input.filename, input.contentType) ??
-    (isActiveContentType(input.contentType) ? "text/plain" : input.contentType);
+    resolved && !isActiveContentType(resolved)
+      ? resolved
+      : isTextMimeType(normalized) || isActiveContentType(normalized)
+        ? "text/plain"
+        : "application/octet-stream";
   const drive = await runtime.ownerDrive(authorized);
   const pathname = input.folder
     ? drive.pathnameIn(input.folder, input.filename)
