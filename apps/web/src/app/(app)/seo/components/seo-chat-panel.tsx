@@ -14,7 +14,10 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFillScrollParent } from "@/hooks/effects/use-fill-scroll-parent";
-import { useSeoChatThreadScroll } from "@/hooks/effects/use-seo-chat-thread-scroll";
+import {
+  SEO_CHAT_LAST_TURN_SELECTOR,
+  useSeoChatThreadScroll,
+} from "@/hooks/effects/use-seo-chat-thread-scroll";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import { devicePrefersHover } from "@/lib/utils/device-prefers-hover";
@@ -158,7 +161,7 @@ function SeoChatThread({
   // The thread opens at its newest message; a reply that lands opens at its
   // question, and a picked older report opens at that report.
   const startAt = landed
-    ? "article:last-of-type"
+    ? SEO_CHAT_LAST_TURN_SELECTOR
     : selectedMessage &&
         selectedMessage.key !== timeline.findLast((item) => !item.turn)?.key
       ? `[data-seo-thread-message="${selectedMessage.key}"]`

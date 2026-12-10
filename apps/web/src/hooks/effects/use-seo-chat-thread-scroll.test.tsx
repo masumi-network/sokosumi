@@ -2,7 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { Activity, StrictMode, useRef } from "react";
 import { describe, expect, it } from "vitest";
 
-import { useSeoChatThreadScroll } from "./use-seo-chat-thread-scroll";
+import {
+  SEO_CHAT_LAST_TURN_SELECTOR,
+  useSeoChatThreadScroll,
+} from "./use-seo-chat-thread-scroll";
 
 function ThreadHarness({
   follow,
@@ -25,7 +28,7 @@ function ThreadHarness({
   useSeoChatThreadScroll(
     thread,
     follow,
-    landed ? "article:last-of-type" : null,
+    landed ? SEO_CHAT_LAST_TURN_SELECTOR : null,
   );
   return (
     <div
@@ -51,6 +54,21 @@ function ThreadHarness({
       }}
       data-testid="thread"
     >
+      {/* A report message above the reply, holding an article of its own. */}
+      <div>
+        <article
+          ref={(node) => {
+            if (node) {
+              Object.defineProperty(node, "offsetTop", {
+                configurable: true,
+                value: 40,
+              });
+            }
+          }}
+        >
+          Report card
+        </article>
+      </div>
       {withArticle ? (
         <article
           ref={(node) => {
