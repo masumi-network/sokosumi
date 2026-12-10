@@ -625,9 +625,9 @@ const synthesisSchema = z.object({
   ),
 });
 
-/** Model used for CMO industry research synthesis (owner, 2026-12-09). */
-const RESEARCH_MODEL = "deepseek/deepseek-v4.1-flash";
-const RESEARCH_PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
+/** Strong model for once-a-month CMO industry research feeding strategy pillars. */
+const RESEARCH_MODEL = "openai/gpt-6.2-sol";
+const RESEARCH_PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
 const SEARCHES = 20;
 const GAP_SEARCHES = 4;
 const RESULTS_PER_SEARCH = 8;
