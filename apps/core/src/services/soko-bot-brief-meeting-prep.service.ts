@@ -23,7 +23,10 @@ import {
   upsertContact,
 } from "@/services/contacts.service";
 import { meetingContactMailboxes } from "@/services/contacts-context.service";
-import { guestFamiliarity } from "@/services/soko-bot-guest-familiarity.service";
+import {
+  calendarRegulars,
+  guestFamiliarity,
+} from "@/services/soko-bot-guest-familiarity.service";
 import {
   meetingEvidence,
   meetingGuests,
@@ -64,8 +67,9 @@ export async function briefMeetingPrep(
     select: { meetingPrepInBrief: true },
   });
   if (!settings?.meetingPrepInBrief) return null;
-  const meetings = await meetingsInWindow(bot, now, until, PREP_EVENT_LIMIT);
-  if (!meetings) return null;
+  const window = await meetingsInWindow(bot, now, until, PREP_EVENT_LIMIT);
+  if (!window) return null;
+  const meetings = { ...window, regulars: await calendarRegulars(bot.id, now) };
   const render = async () => {
     const { lines } = await meetingEvidence(bot, meetings, now);
     if (lines.length === 0) return [];
@@ -167,10 +171,11 @@ async function rankedGuests(
   meetings: WindowMeetings,
   now: Date,
 ) {
-  const guests: { contactId: string }[] = [];
+  const guests: { contactId: string; email: string }[] = [];
   for (const guest of researchGuests(meetings)) {
     try {
-      guests.push({ contactId: await guestContactId(actor, guest) });
+      const contactId = await guestContactId(actor, guest);
+      guests.push({ contactId, email: guest.email });
     } catch (error) {
       warnSkippedGuest(botId, error);
     }
@@ -183,9 +188,12 @@ async function rankedGuests(
   });
   const order = { new: 0, met: 1, known: 2 } as const;
   return guests
-    .map(({ contactId }) => ({
+    .map(({ contactId, email }) => ({
       contactId,
-      tier: familiarity.get(contactId)?.tier ?? "new",
+      // On the owner's calendar lately: known, whatever Contacts captured.
+      tier: meetings.regulars?.has(email)
+        ? ("known" as const)
+        : (familiarity.get(contactId)?.tier ?? "new"),
     }))
     .sort((a, b) => order[a.tier] - order[b.tier]);
 }

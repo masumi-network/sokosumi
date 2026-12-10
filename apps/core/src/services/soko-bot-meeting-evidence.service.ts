@@ -297,6 +297,8 @@ interface MeetingPeople {
 export interface WindowMeetings {
   events: MeetingCalendarEvent[];
   people: MeetingPeople;
+  /** Guests (lowercased) met in the last 30 days; set by the brief. */
+  regulars?: ReadonlySet<string>;
 }
 
 /**
@@ -472,6 +474,13 @@ export async function meetingEvidence(
       unresolved,
     } = meetingGuests(meetings, event);
     if (allExternalGuests.length === 0) continue;
+    // A daily or weekly with people the owner sees anyway needs no prep.
+    const { regulars } = meetings;
+    if (
+      regulars &&
+      allExternalGuests.every(({ email }) => regulars.has(email.toLowerCase()))
+    )
+      continue;
 
     const externalGuests = allExternalGuests.slice(
       0,
@@ -534,6 +543,7 @@ export async function meetingEvidence(
           ownerUserId,
           guests: externalGuests,
           contactIdByEmail,
+          regulars: meetings.regulars ?? new Set(),
           now: mailBefore,
           timeZone: bot.ingestTimezone,
         }).catch(() => [])),

@@ -1,4 +1,5 @@
 import prisma from "@/lib/db/prisma";
+import { meetingCalendarEvents } from "@/services/soko-bot-meeting-calendar.service";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 /** How far back earlier meetings count. */
@@ -82,6 +83,36 @@ export async function guestFamiliarity(input: {
   return result;
 }
 
+/** A guest on the owner's calendar this recently is someone the owner knows. */
+const CALENDAR_LOOKBACK_DAYS = 30;
+const CALENDAR_LOOKBACK_EVENTS = 250;
+/** Sitting in the same webinar is not knowing someone. */
+const CALENDAR_MAX_ATTENDEES = 10;
+
+/**
+ * Addresses (lowercased) the owner met in the last 30 days, read straight
+ * from the calendar: a daily or weekly meeting counts even when Contacts
+ * never captured it. Empty when the calendar can't be read.
+ */
+export async function calendarRegulars(
+  botId: string,
+  now: Date,
+): Promise<Set<string>> {
+  const past = await meetingCalendarEvents(
+    botId,
+    new Date(now.getTime() - CALENDAR_LOOKBACK_DAYS * DAY_MS),
+    now,
+    CALENDAR_LOOKBACK_EVENTS,
+  ).catch(() => []);
+  const regulars = new Set<string>();
+  for (const event of past) {
+    if (event.allDay || Date.parse(event.startsAt) >= now.getTime()) continue;
+    if (event.guests.length > CALENDAR_MAX_ATTENDEES) continue;
+    for (const { email } of event.guests) regulars.add(email.toLowerCase());
+  }
+  return regulars;
+}
+
 const BACKGROUND_CHARS = 600;
 
 async function contactProfiles(contactIds: readonly string[]) {
@@ -114,6 +145,8 @@ export async function guestHistoryLines(input: {
   ownerUserId: string;
   guests: readonly { email: string; name: string | null }[];
   contactIdByEmail: ReadonlyMap<string, string>;
+  /** Addresses the owner met lately, from `calendarRegulars`. */
+  regulars: ReadonlySet<string>;
   now: Date;
   timeZone: string;
 }): Promise<string[]> {
@@ -133,6 +166,12 @@ export async function guestHistoryLines(input: {
     const contactId = input.contactIdByEmail.get(guest.email.toLowerCase());
     const profile = contactId ? profileById.get(contactId) : undefined;
     const label = guest.name?.trim() || profile?.name || guest.email;
+    if (input.regulars.has(guest.email.toLowerCase())) {
+      history.push(
+        `  - ${label}: met in the last ${CALENDAR_LOOKBACK_DAYS} days, a regular; the owner knows them, skip their background`,
+      );
+      continue;
+    }
     const known = contactId ? familiarity.get(contactId) : undefined;
     if (!known || known.tier === "new" || !known.lastMetAt) {
       history.push(`  - ${label}: first meeting, no earlier meeting on record`);
