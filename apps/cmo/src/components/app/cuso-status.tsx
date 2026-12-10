@@ -8,6 +8,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 
 import { AGENT_NAME } from "../../lib/agent";
 import { dayName, nextWeeklyReview } from "../../lib/page-lead";
+import { pointAtNeeds } from "../../lib/point-at-needs";
 import { type CusoPose, cusoPose, cusoStatus } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { View } from "../../lib/views";
@@ -211,7 +212,17 @@ export function CusoStatus({
   return (
     // A pointer coming onto his stage makes him hop.
     <div className="cuso-status" data-pose={pose} onPointerEnter={hop}>
-      {view === "today" ? (
+      {view === "today" && mood.needs > 0 ? (
+        // On Today his pill points at what needs the owner.
+        <button
+          type="button"
+          className="cuso-says"
+          aria-label={`${AGENT_NAME}: ${line}. Show it`}
+          onClick={() => pointAtNeeds()}
+        >
+          {words}
+        </button>
+      ) : view === "today" ? (
         <p className="cuso-says" role="status">
           <span className="sr-only">{AGENT_NAME}: </span>
           {words}
@@ -219,7 +230,10 @@ export function CusoStatus({
       ) : (
         <ViewLink
           view="today"
-          open={onOpen}
+          open={(next) => {
+            onOpen(next);
+            if (mood.needs > 0) pointAtNeeds();
+          }}
           className="cuso-says"
           aria-label={`${AGENT_NAME}: ${line}. Open Today`}
         >

@@ -113,9 +113,19 @@ const { markdownRenders } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/markdown", () => ({
-  default: ({ children }: { children: ReactNode }) => {
+  default: ({
+    children,
+    embedImageLinks,
+  }: {
+    children: ReactNode;
+    embedImageLinks?: boolean;
+  }) => {
     markdownRenders.count += 1;
-    return <span>{children}</span>;
+    return (
+      <span data-embed-image-links={embedImageLinks ? "true" : undefined}>
+        {children}
+      </span>
+    );
   },
 }));
 
@@ -4363,5 +4373,51 @@ describe("ChatMessageRow signal tags", () => {
 
     const bar = screen.getByTestId("message-signal-bar");
     expect(bar.parentElement?.querySelector(":scope > time")).toBeNull();
+  });
+});
+
+describe("ChatMessageRow bare image links", () => {
+  // Markdown is mocked here; room-mention-markdown.test.tsx covers what the
+  // flag renders. This suite pins which rows turn it on.
+  const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+  const row = (message: ChatRoomMessage) => (
+    <ChatMessageRow
+      message={message}
+      coworkersById={new Map()}
+      coworkersBySlug={new Map()}
+      onToggleReaction={vi.fn()}
+    />
+  );
+  const embeds = () =>
+    screen.getByText(gifUrl).getAttribute("data-embed-image-links") === "true";
+
+  it("embeds image links in a settled message", () => {
+    renderRow({ message: userMessage({ content: gifUrl }) });
+
+    expect(embeds()).toBe(true);
+  });
+
+  it("embeds nothing while a reply streams, then embeds once it settles", () => {
+    const { rerender } = render(
+      row(coworkerMessage({ id: "stream:turn-1", content: gifUrl })),
+    );
+    expect(embeds()).toBe(false);
+
+    rerender(row(coworkerMessage({ id: "message-9", content: gifUrl })));
+    expect(embeds()).toBe(true);
+  });
+
+  it("keeps embedding after an edit", () => {
+    const { rerender } = render(row(userMessage({ content: "see below" })));
+
+    rerender(
+      row(
+        userMessage({
+          content: gifUrl,
+          editedAt: new Date("2026-07-01T15:00:00.000Z"),
+        }),
+      ),
+    );
+    expect(embeds()).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { useApiKeysList } from "@/hooks/effects/use-api-keys-list";
 import { authClient } from "@/lib/auth/auth.client";
+import { getNetworkAuthErrorMessageKey } from "@/lib/auth/network-auth-error";
 
 import type {
   CreateApiKeyRequest,
@@ -42,8 +43,10 @@ export function useApiKeys(): UseApiKeysReturn {
             },
           };
         } else {
-          const errorMessage =
-            result.error?.message ?? t("Messages.createError");
+          const mappedKey = getNetworkAuthErrorMessageKey(result.error);
+          const errorMessage = mappedKey
+            ? t(mappedKey)
+            : (result.error?.message ?? t("Messages.createError"));
           toast.error(errorMessage);
           return {
             ok: false,
@@ -93,7 +96,12 @@ export function useApiKeys(): UseApiKeysReturn {
           return true;
         } else {
           setEnabled(!data.enabled);
-          toast.error(result.error?.message ?? t("Messages.updateError"));
+          const mappedKey = getNetworkAuthErrorMessageKey(result.error);
+          toast.error(
+            mappedKey
+              ? t(mappedKey)
+              : (result.error?.message ?? t("Messages.updateError")),
+          );
           return false;
         }
       } catch {
@@ -119,7 +127,12 @@ export function useApiKeys(): UseApiKeysReturn {
           await refresh();
           return true;
         } else {
-          toast.error(result.error?.message ?? t("Messages.deleteError"));
+          const mappedKey = getNetworkAuthErrorMessageKey(result.error);
+          toast.error(
+            mappedKey
+              ? t(mappedKey)
+              : (result.error?.message ?? t("Messages.deleteError")),
+          );
           return false;
         }
       } catch {

@@ -128,6 +128,9 @@ const PROPER_WORDS = new Set([
   "DataForSEO",
   // Task status, quoted as the board column's name ("Reopen to Ready").
   "Ready",
+  // Sokosumi networks.
+  "Mainnet",
+  "Preprod",
 ]);
 
 const MINOR_WORDS = new Set(

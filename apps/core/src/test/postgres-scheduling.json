@@ -61,6 +61,7 @@
     "src/routes/v1/tasks/[id]/events/post-refusal-refund.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.boundaries.postgres.test.ts",
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/integrations/google-analytics/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-corrections/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-indexing/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-plan-history/post.postgres.test.ts",
