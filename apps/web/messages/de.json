@@ -12177,10 +12177,8 @@
         "brief": "Vorbereitung im Daily Brief",
         "briefDesc": "Das Stand-up um 08:00 an Werktagen enthält einen Vorbereitungsteil für jedes Meeting mit externen Gästen.",
         "research": "Externe Gäste recherchieren",
-        "researchDesc": "Vor dem Brief recherchiert Soko Bot externe Gäste und legt Kontakte für neue an. Dafür kann er Websuche und kostenpflichtige x402-Dienste nutzen, die Credits verbrauchen.",
+        "researchDesc": "Vor dem Brief recherchiert Soko Bot externe Gäste, die du länger nicht getroffen hast, und legt Kontakte für neue an. Personen, die du oft triffst, werden übersprungen. Dafür nutzt er Webrecherche und kostenpflichtige x402-Dienste, die Credits verbrauchen.",
         "budget": "Credits pro Brief",
-        "budgetOption": "Bis zu {credits} Credits pro Brief",
-        "budgetHint": "Höchstens so viel pro Brief. 100 Credits = 1 $.",
         "error": "Meeting-Einstellungen konnten nicht gespeichert werden"
       },
       "Schedules": {
