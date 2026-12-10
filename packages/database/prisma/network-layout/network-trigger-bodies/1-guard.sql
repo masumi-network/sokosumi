@@ -33,10 +33,12 @@
 -- `shared."history"`. The one place a body compares it with a Network's name
 -- is the Task refresh in `3-history.sql`.
 --
--- Not a migration. Today's layout keeps the migrations' bodies. Only
--- `scripts/split-network-layout.sh` applies these files, to CI's split test
--- database, once per Network. The move script of the maintenance window
--- applies the same text.
+-- Not a migration. Today's layout keeps the migrations' bodies.
+-- `scripts/split-network-layout.sh` applies these files, once per Network, to
+-- the reference database that the Network baselines are generated from; CI
+-- builds its split test database from those committed baselines
+-- (`prisma:apply-baselines`). The move script of the maintenance window applies
+-- the same text.
 --
 -- Contract: apply each copy once, in one transaction that stops at the first
 -- error (`psql --single-transaction -v ON_ERROR_STOP=1`), after the Network's
