@@ -30,7 +30,7 @@ import net from "node:net";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { coreLogEvents, takeCoreLogFailures } from "@/test/core-log";
+import { takeCoreLogFailures } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
@@ -274,10 +274,6 @@ interface Answer {
 const rawBodies = new WeakMap<Answer, unknown>();
 /** The response headers as received. */
 const rawHeaders = new WeakMap<Answer, Headers>();
-/** The path each answer was asked for. */
-const sentPaths = new WeakMap<Answer, string>();
-/** Answers whose server log names Prisma's P2021: a table the client's schema does not have. */
-const missingTableAnswers = new WeakSet<Answer>();
 
 /**
  * The replacements for one answer of one state, and only for what the run
@@ -926,7 +922,6 @@ async function runState(
         });
       }
       outside.current = `${credential.name} ${method} ${path}`;
-      const loggedBefore = coreLogEvents().length;
       const response = await app.fetch(request);
       const text = await response.text();
       await drain();
@@ -951,19 +946,6 @@ async function runState(
             : jsonOrText(text, normalizer),
       };
       rawHeaders.set(answer, response.headers);
-      sentPaths.set(answer, path);
-      if (
-        response.status === 500 &&
-        coreLogEvents()
-          .slice(loggedBefore)
-          .some(
-            (event) =>
-              (event as { failure?: { code?: string } }).failure?.code ===
-              "P2021",
-          )
-      ) {
-        missingTableAnswers.add(answer);
-      }
       try {
         rawBodies.set(answer, JSON.parse(text));
       } catch {
@@ -1172,11 +1154,26 @@ async function runState(
         a.path.localeCompare(b.path) ||
         a.method.localeCompare(b.method),
     );
+    // Valid bodies for write routes whose handler only runs past body validation.
+    const SWEEP_BODIES: Record<string, unknown> = {
+      "PUT /jobs/:id/share": { allowSearchIndexing: true },
+      "PUT /tasks/:id/share": { allowSearchIndexing: true },
+    };
     for (const credential of CREDENTIAL_LIST) {
       for (const operation of ordered) {
         const path = `/v1${fill(operation.path, run.unknownParameters)}`;
-        const key = `${credential.name} ${operation.method} ${operation.path}`;
-        run.answers.set(key, await send(credential, operation.method, path));
+        const operationKey = `${operation.method} ${operation.path}`;
+        const key = `${credential.name} ${operationKey}`;
+        const body = SWEEP_BODIES[operationKey];
+        run.answers.set(
+          key,
+          await send(
+            credential,
+            operation.method,
+            path,
+            body === undefined ? undefined : { body },
+          ),
+        );
       }
     }
     // The preflight of the public routes, from the Web's origin.
@@ -1324,135 +1321,21 @@ interface KnownDifference {
   /** Every request that differs, in full: no other request of the family may, and each must. */
   requests: string[];
 }
-const ALL_CREDENTIALS = CREDENTIAL_LIST.map((c) => c.name);
-const withJobAccess = [
-  "session",
-  "key-without-prefix",
-  "key-with-prefix",
-  "first-party-oauth",
-  "mcp",
-  "apple",
-];
-const sweep = (credentials: string[], operation: string) =>
-  credentials.map((name) => `${name} ${operation}`);
-const KNOWN_DIFFERENCES: KnownDifference[] = [
-  {
-    family: "public Job share read",
-    owner: "33",
-    since: "2026-12-01",
-    requests: [
-      ...sweep(ALL_CREDENTIALS, "GET /share/:token"),
-      "none journey 8 share",
-    ],
-  },
-  {
-    family: "Job share delete",
-    owner: "33",
-    since: "2026-12-01",
-    requests: [
-      ...sweep([...withJobAccess, "cli-user"], "DELETE /jobs/:id/share"),
-      // Downstream: the share stays on the Job the session's delete did not delete.
-      ...sweep(
-        withJobAccess.filter((name) => name !== "session"),
-        "GET /jobs/:id",
-      ),
-    ],
-  },
-];
+const KNOWN_DIFFERENCES: KnownDifference[] = [];
 
 /**
- * The whole answer the split layout gives to a request of a known difference,
- * and nothing but that delta from state A's answer:
- * - a read or delete that reaches the missing table: 500, the error body, the
- *   CORS headers A set, and a log that names P2021;
- * - a Job read after the failed delete: A's answer with the share the state
- *   itself showed before the delete (its policy included).
- */
-function expectedAnswer(
-  family: string,
-  request: string,
-  base: Answer,
-  other: StateRun,
-): Answer {
-  if (family === "Job share delete" && / GET \/jobs\/:id$/.test(request)) {
-    const before = other.answers.get("session GET /jobs/:id")?.body as
-      | { data?: { share?: unknown } }
-      | undefined;
-    const body = structuredClone(base.body) as { data: { share: unknown } };
-    body.data.share = before?.data?.share ?? null;
-    return { status: base.status, headers: base.headers, body };
-  }
-  const method = / (GET|DELETE) /.exec(request)?.[1] ?? "GET";
-  return {
-    status: 500,
-    // The CORS middleware's headers are A's own; the rest of a success is gone.
-    headers: [
-      ...base.headers.filter(
-        ([name]) => name.startsWith("access-control-") || name === "vary",
-      ),
-      ["content-type", "application/json"],
-    ].sort(
-      (a, b) =>
-        (a[0] as string).localeCompare(b[0] as string) ||
-        (a[1] as string).localeCompare(b[1] as string),
-    ) as [string, string][],
-    body: {
-      error: "InternalServerError",
-      message: "An unexpected error occurred",
-      meta: {
-        timestamp: "<timestamp +0h>",
-        path: sentPaths.get(base) ?? "",
-        method,
-      },
-    },
-  };
-}
-
-/**
- * The differences of `other` from `base`:
- * - `unexplained`: a request that differs and is not a known one, or a known
- *   one that differs in anything but its recorded delta;
- * - `gone`: a known request that no longer differs.
+ * The differences of `other` from `base`. With `KNOWN_DIFFERENCES` empty, no
+ * difference is accepted:
+ * - `unexplained`: every request whose answer differs between `base` and `other`;
+ * - `gone`: every request listed in `KNOWN_DIFFERENCES` (none while the list is empty).
  */
 function explainDifferences(base: StateRun, other: StateRun) {
-  const known = new Map<string, string>();
-  for (const difference of KNOWN_DIFFERENCES) {
-    for (const request of difference.requests) {
-      known.set(request, difference.family);
-    }
-  }
-  const unexplained: { request: string; field: string; answers: unknown }[] =
-    [];
-  const differing = new Map(
-    answersThatDiffer(base, other).map((found) => [found.request, found]),
-  );
-  for (const found of differing.values()) {
-    if (!known.has(found.request)) unexplained.push(found);
-  }
-  const gone: string[] = [];
-  for (const [request, family] of known) {
-    const baseAnswer = base.answers.get(request);
-    const answered = other.answers.get(request);
-    const found = differing.get(request);
-    if (!found || !baseAnswer || !answered) {
-      gone.push(`${family}: ${request}`);
-      continue;
-    }
-    const expected = expectedAnswer(family, request, baseAnswer, other);
-    const field = firstDifference(expected, answered);
-    const logged =
-      !/ (GET \/share\/:token|DELETE \/jobs\/:id\/share|GET \/history)$| journey (8 share|5 history)$/.test(
-        request,
-      ) || missingTableAnswers.has(answered);
-    if (field || !logged) {
-      unexplained.push({
-        request,
-        field: field ?? "(no P2021 in the log)",
-        answers: found.answers,
-      });
-    }
-  }
-  return { unexplained, gone };
+  return {
+    unexplained: answersThatDiffer(base, other),
+    gone: KNOWN_DIFFERENCES.flatMap((difference) =>
+      difference.requests.map((request) => `${difference.family}: ${request}`),
+    ),
+  };
 }
 
 function rowsThatDiffer(base: StateRun, other: StateRun) {
@@ -1682,18 +1565,12 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       }
     });
 
-    it("names exactly the known differences, each with its owner (the exception list)", () => {
-      expect(KNOWN_DIFFERENCES.map((known) => known.family)).toEqual([
-        "public Job share read",
-        "Job share delete",
-      ]);
-      for (const known of KNOWN_DIFFERENCES) {
-        expect(known.since).toBe("2026-12-01");
-      }
+    it("names no remaining known differences (the exception list is empty)", () => {
+      expect(KNOWN_DIFFERENCES).toEqual([]);
     });
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "gives a caller without Preprod access the answers of state A in state %s, but for the known differences",
+      "gives a caller without Preprod access the answers of state A in state %s",
       (name) => {
         const { unexplained } = explainDifferences(
           stateRun("A"),
@@ -1704,7 +1581,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     );
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "still has every known difference in state %s: the pull request that fixes one removes its exception",
+      "reports no stale difference exception in state %s",
       (name) => {
         expect(explainDifferences(stateRun("A"), stateRun(name)).gone).toEqual(
           [],
@@ -1725,22 +1602,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       states()
         .slice(1)
         .map(({ name }) => name),
-    )(
-      "leaves the rows of state A in state %s, but for the share the failed delete leaves",
-      (name) => {
-        const base = stateRun("A");
-        const other = stateRun(name);
-        const differing = rowsThatDiffer(base, other);
-        // Known: the delete of a Job share fails on the split layout, so its row stays.
-        const known = differing.filter(
-          (row) =>
-            row.table === "jobShare" &&
-            (other.rows.jobShare ?? 0) - (base.rows.jobShare ?? 0) === 1,
-        );
-        expect(differing.filter((row) => !known.includes(row))).toEqual([]);
-        expect(known).toHaveLength(onSplitLayout ? 1 : 0);
-      },
-    );
+    )("leaves the rows of state A in state %s", (name) => {
+      expect(rowsThatDiffer(stateRun("A"), stateRun(name))).toEqual([]);
+    });
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
       "writes nothing to Preprod in state %s (row 10)",

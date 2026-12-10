@@ -18,7 +18,7 @@ export const createX402JobRequestSchema = z.object({
   resource: z.string().url().max(2048).openapi({
     example: "https://agent.example.com/api/research",
     description:
-      "The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.",
+      "The paid https resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources, or, for an agent with a source for all its resources, be on the origin of the agent's discovery URL.",
   }),
   method: z.enum(["GET", "POST"]).default("POST").openapi({
     example: "POST",

@@ -53,18 +53,10 @@ const EXCLUDED: Record<string, string> = {
     "moves the tables out of public by name, for the test layout only",
   "packages/database/prisma/tests/task-schedule-cutover-report.sql":
     "a psql report for one finished cutover; it cannot read the configuration",
-  "packages/database/src/repositories/curated-vocabulary-migration.test.ts":
-    "quotes migration text",
-  "packages/database/src/types/__tests__/calendar-collaboration-migration.test.ts":
-    "quotes migration text",
-  "packages/database/src/types/__tests__/soko-bot-control-plane-migration.test.ts":
-    "quotes migration text",
   "packages/database/src/types/__tests__/x402-migration-convergence.test.ts":
     "quotes migration text",
   "packages/database/src/types/__tests__/newsletter-sending-domain-migration.test.ts":
     "runs a migration on temporary tables, which have no schema to name",
-  "packages/database/src/helpers/remap-pa-shadow-coworkers.db.test.ts":
-    "replays the migrations into a database of its own",
   "apps/core/src/lib/db/__tests__/unqualified-raw-sql.test.ts":
     "this file's examples",
 };
@@ -234,7 +226,7 @@ describe("unqualified table names in raw SQL", () => {
 
   it("leaves out an excluded file, not every path that starts like it", () => {
     const excluded =
-      "packages/database/src/repositories/curated-vocabulary-migration.test.ts";
+      "packages/database/src/types/__tests__/x402-migration-convergence.test.ts";
     const included = `${excluded}.ts`;
     expect(withoutExcluded([excluded, included])).toEqual([included]);
 

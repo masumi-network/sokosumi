@@ -36,7 +36,11 @@ From cmo-v29, direct owner chat and month copywriting run on `openai/gpt-6.2-sol
 
 From cmo-v30, Cuso adds buyer-aware GTM channel weighting (`gtmChannelWeighting`), weekly metrics adaptation (`weeklyMetricsAdaptation`), default-on Trend Radar (`trendRadar`), upgraded launch video craft (`launchVideoStorytelling`: `STOP -> STAY -> FEEL -> FINISH -> SEND`), progressive-disclosure Marketing Council advisor debates across 12 named advisors and a 3-lens monthly review stress-test (`marketingCouncil`), `selectiveOwnerWakes` routing non-rewrite `cmo:production:` background runs and complex follow-ups/schedules onto `openai/gpt-6.1-terra`, typed tool error recovery hints (`typedToolErrors`), and deterministic runner stall protection (`stallDetector`).
 
-From cmo-v31 (the live hire default), Cuso adds chat-driven Trend Radar watchlist management (`trendWatchlistChat` + `manage_trend_watchlist` + `cmo-trend-watchlist`, protecting Cuso-added sources from auto-sync pruning) and Meta Ads campaign planning (`cmo-meta-ads` paired with `meta-ads`) that saves `meta_ads` pieces to Calendar for paused Meta campaign creation.
+From cmo-v31, Cuso adds chat-driven Trend Radar watchlist management (`trendWatchlistChat` + `manage_trend_watchlist` + `cmo-trend-watchlist`, protecting Cuso-added sources from auto-sync pruning) and Meta Ads campaign planning (`cmo-meta-ads` paired with `meta-ads`) that saves `meta_ads` pieces to Calendar for paused Meta campaign creation.
+
+From cmo-v32 (the live hire default), Cuso adds non-contradictory editorial post craft (`editorialCraft`: revised X/LinkedIn/Brand Voice writing skills, anti-checklist endings, tighter offer-CTA and fact-recycling caps, and broader scroll-stopping LinkedIn hooks) plus pre-fetched, untainted daily industry news reactions (`cmo-daily-news.service.ts` + `cmo-daily-watch-v32`) that feed both the daily check-in and post-writer factual grounding so Cuso can queue 2 to 4 timely reactive posts per week with verified source links.
+
+From cmo-v33 (opt-in, moved onto a Cuso by an admin), Cuso treats the member asking in his shared room as the person he works for: his prompt's teammate rule, written for a personal bot, no longer sends that member to "your owner" or to a chat that does not exist, so any member's request to change posts or the calendar is done in the room (ADR 0061).
 
 ## How to judge what Cuso makes
 

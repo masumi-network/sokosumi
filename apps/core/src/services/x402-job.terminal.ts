@@ -27,6 +27,14 @@ const X402_JOB_TERMINAL_WRITE_BOUND_MS = 10_000;
 if (X402_JOB_TERMINAL_WRITE_BOUND_MS >= X402_JOB_RESULT_MARGIN_MS) {
   throw new Error("The terminal write bound must be less than the margin");
 }
+/**
+ * How long after the hire starts the paid call may run, retry included: a
+ * result that lands later than this cannot be written before the deadline.
+ */
+export const X402_JOB_REPLAY_BUDGET_MS =
+  X402_JOB_STALE_MS -
+  X402_JOB_RESULT_MARGIN_MS -
+  X402_JOB_TERMINAL_WRITE_BOUND_MS;
 /** SQLSTATEs of a statement or lock wait that ran past the bound. */
 const BOUND_SQL_STATES = new Set(["57014", "55P03"]);
 

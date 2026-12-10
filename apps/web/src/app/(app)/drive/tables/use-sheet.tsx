@@ -66,6 +66,7 @@ const TYPES_TO_REPLACE = new Set<TableColumn["type"]>([
 export function useSheet({
   rows,
   columns,
+  storedColumnIds,
   readOnly,
   canMoveRows,
   hasMore,
@@ -79,6 +80,8 @@ export function useSheet({
 }: {
   rows: TableRow[];
   columns: TableColumn[];
+  /** Every column that stores a value, also those a view hides: a copy keeps them. */
+  storedColumnIds: string[];
   readOnly: boolean;
   /** Rows have their own order (no sort or filter), so they can be moved. */
   canMoveRows: boolean;
@@ -413,8 +416,15 @@ export function useSheet({
       });
     }, "sheet-move");
   }
-  /** A blank row above or below the cursor row, or at the end. */
-  function insertRow(where: "above" | "below" | "end") {
+  /**
+   * A row above or below the cursor row, or at the end: blank, or holding
+   * `values`. A `label` toasts with Undo.
+   */
+  function insertRow(
+    where: "above" | "below" | "end",
+    values: Record<string, Value> = {},
+    label?: string,
+  ) {
     if (readOnly) return;
     const at = sel?.focus.row ?? rows.length - 1;
     const id = crypto.randomUUID();
@@ -425,10 +435,7 @@ export function useSheet({
           ? rows[at - 1]
           : rows[at];
     void run(async () => {
-      const [row] = await send(
-        { insert: [{ id, values: {} }] },
-        "sheet-insert",
-      );
+      const [row] = await send({ insert: [{ id, values }] }, "sheet-insert");
       // The new row lands last; a second write puts it where it was asked.
       const placed =
         where !== "end" && row
@@ -445,13 +452,39 @@ export function useSheet({
               "sheet-insert-move",
             )
           : [row];
-      applied(placed.filter(Boolean));
-      undo.push([{ rowId: id, columnId: null, before: true, after: false }]);
+      // Remembered, so Undo finds the row before the refetch lists it. Only
+      // a row added last is shown at once; a placed one waits for the read.
+      const saved = remember(placed.filter(Boolean));
+      if (where === "end") applied(saved);
+      const step = [{ rowId: id, columnId: null, before: true, after: false }];
+      undo.push(step);
       bump();
       const index =
         where === "end" ? rows.length : where === "above" ? at : at + 1;
-      setSel(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      select(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      // The toast undoes this row only while it is still the newest step.
+      if (label)
+        toast(label, {
+          action: {
+            label: t("undo"),
+            onClick: () => undo.last() === step && revert("undo"),
+          },
+        });
     }, "sheet-insert");
+  }
+  /**
+   * A copy of the cursor row as the table's last row, hidden columns
+   * included. One write: an append cannot be left half placed.
+   */
+  function duplicateRow() {
+    const row = sel && rows[sel.focus.row];
+    if (readOnly || !row || row.archivedAt) return;
+    const values = Object.fromEntries(
+      storedColumnIds.flatMap((id) =>
+        id in row.values ? [[id, row.values[id]]] : [],
+      ),
+    );
+    insertRow("end", values, t("rowDuplicated"));
   }
 
   function startEdit(initial?: string) {
@@ -557,6 +590,9 @@ export function useSheet({
     } else if (mod && lower === "y") {
       handled();
       revert("redo");
+    } else if (event.altKey && event.shiftKey && event.code === "KeyD") {
+      handled();
+      duplicateRow();
     } else if (mod && (lower === "d" || lower === "r")) {
       handled();
       fillAxis(lower === "d" ? "down" : "right");
@@ -705,6 +741,7 @@ export function useSheet({
       redo: () => revert("redo"),
       deleteRows,
       insertRow,
+      duplicateRow,
       moveRows,
     },
     /** Spread on the focusable grid root. */
@@ -787,8 +824,12 @@ export function useSheet({
             setSel(selectRow(row, size));
           return;
         }
-        // Off the cells the browser's own menu stays.
-        if (!el) return event.stopPropagation();
+        // The menu key on the focused grid opens the menu for the cursor
+        // cell; off the cells otherwise the browser's own menu stays.
+        if (!el) {
+          if (event.target !== event.currentTarget) event.stopPropagation();
+          return;
+        }
         const cell = { row: +(el.dataset.r ?? 0), col: +(el.dataset.c ?? 0) };
         if (!(sel && contains(sel, cell.row, cell.col)))
           setSel(cellSelection(cell));

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getEnv } from "@/config/env";
 import { requireTaskWorkerContext } from "@/helpers/task-worker-context";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { requireSeoTaskStartBalance } from "@/lib/seo/analysis-price";
 import {
@@ -21,6 +22,8 @@ import {
 } from "./project-seo-monitor.service";
 import { requestProjectSeoAnalysis } from "./project-seo-operations.service";
 import { closeTaskScheduleForProject } from "./task-schedule-runs.service";
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -84,7 +87,7 @@ describe.skipIf(!enabled)("SEO work owed before Project closure", () => {
     env.SEO_ANALYSIS_EXECUTOR = previousExecutor;
     env.SEO_ANALYSIS_DISPATCH_ENABLED = previousDispatch;
     vi.unstubAllGlobals();
-    await prisma.creditBucket.deleteMany({ where: { userId } });
+    await mainnetDb.creditBucket.deleteMany({ where: { userId } });
     await prisma.task.deleteMany({ where: { workspaceId } });
     await prisma.taskSchedule.deleteMany({ where: { workspaceId } });
     await prisma.workspace.delete({ where: { id: workspaceId } });
@@ -132,10 +135,10 @@ describe.skipIf(!enabled)("SEO work owed before Project closure", () => {
     });
     if (paid) {
       const amount = 500n * 10n ** 10n;
-      const topUp = await prisma.transaction.create({
+      const topUp = await mainnetDb.transaction.create({
         data: { amount, userId },
       });
-      await prisma.creditBucket.create({
+      await mainnetDb.creditBucket.create({
         data: { amount, userId, sourceTransactionId: topUp.id },
       });
     }
@@ -154,7 +157,7 @@ describe.skipIf(!enabled)("SEO work owed before Project closure", () => {
       orderBy: { effectiveScheduledAt: "asc" },
     });
     expect(runs).toHaveLength(2);
-    if (paid) await prisma.creditBucket.deleteMany({ where: { userId } });
+    if (paid) await mainnetDb.creditBucket.deleteMany({ where: { userId } });
     const cutoffAt = runs[1].effectiveScheduledAt;
     await prisma.project.update({
       where: { id: project.id },

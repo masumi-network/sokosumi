@@ -74,8 +74,8 @@ import {
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useFormatToolbarOpenPreference } from "@/hooks/effects/use-format-toolbar-open-preference";
-import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
+import { useIsMobileMedia } from "@/hooks/use-mobile";
 import { transcribeVoiceRecording } from "@/lib/services/voice-transcription.browser";
 import { cn } from "@/lib/utils";
 import { uploadComposeAttachments } from "@/lib/utils/compose-upload.client";
@@ -983,7 +983,12 @@ export function RoomComposer({
           placeholder={placeholder}
           onSubmitShortcut={() => {
             // Enter while the mic is open would send without the recording.
-            if (!isRecordingVoice && !isTranscribing)
+            // Enter mid-upload would send without the files.
+            if (
+              !isRecordingVoice &&
+              !isTranscribing &&
+              !isUploadingFilesRef.current
+            )
               formRef.current?.requestSubmit();
           }}
           onLinkShortcut={openLinkDialog}

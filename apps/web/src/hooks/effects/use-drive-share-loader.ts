@@ -1,7 +1,7 @@
 "use client";
 
 import type { DriveShare } from "@sokosumi/core-client";
-import { type RefObject, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "sonner";
 import type { DriveShareItem } from "@/app/drive/components/drive-share-dialog";
 import {
@@ -16,10 +16,13 @@ import {
 export function useDriveShareLoader(
   item: DriveShareItem | null,
   store: FileStore,
-  loadFailedMessage: RefObject<string>,
+  loadFailedMessage: string,
 ) {
   const [share, setShare] = useState<DriveShare | null | undefined>(undefined);
   const [password, setPassword] = useState("");
+  const onLoadFailed = useEffectEvent(() => {
+    toast.error(loadFailedMessage);
+  });
 
   useEffect(() => {
     if (!item) return;
@@ -37,7 +40,7 @@ export function useDriveShareLoader(
       .catch(() => {
         if (controller.signal.aborted) return;
         setShare(null);
-        toast.error(loadFailedMessage.current);
+        onLoadFailed();
       });
     return () => {
       controller.abort();

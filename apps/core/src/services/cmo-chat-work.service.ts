@@ -18,7 +18,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { publicDriveUrl } from "@/lib/drive-blob";
-import type { CmoSeoSuggestion } from "@/schemas/cmo-seo.schema";
+import type { CmoChatSeoSuggestion } from "@/schemas/cmo.schema";
 import {
   type CmoChatPerson,
   type CmoChatRecord,
@@ -104,8 +104,8 @@ export interface CmoChatWorkItem {
   steps: CmoChatStep[];
   /** A background run's own turn: its report in the room is this card. */
   turnId: string | null;
-  /** seo_saved: what Cuso saved to the SEO page. */
-  suggestions?: CmoSeoSuggestion[];
+  /** seo_saved: compact summary of what Cuso saved to the SEO page. */
+  suggestions?: CmoChatSeoSuggestion[];
 }
 
 /** How many of the newest items the chat shows. */
@@ -381,28 +381,35 @@ const NOT_HANDED = {
  */
 export async function listCmoChatWork(
   input: CusoTarget,
+  slim = false,
 ): Promise<CmoChatWorkItem[]> {
   const cuso = await requireCuso(input);
-  const calls: WorkCall[] = await prisma.sokoBotToolCall.findMany({
-    where: {
-      status: "COMPLETED",
-      capability: { in: CAPABILITIES },
-      turn: {
-        sokoBotId: cuso.sokoBotId,
-        createdAt: {
-          gte: new Date(Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000),
+  const [calls, chatRecords, seoWork] = await Promise.all([
+    prisma.sokoBotToolCall.findMany({
+      where: {
+        status: "COMPLETED",
+        capability: { in: CAPABILITIES },
+        turn: {
+          sokoBotId: cuso.sokoBotId,
+          createdAt: {
+            gte: new Date(
+              Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000,
+            ),
+          },
         },
       },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: CMO_CHAT_WORK_SHOWN,
-    select: CALL_SELECT,
-  });
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: CMO_CHAT_WORK_SHOWN,
+      select: CALL_SELECT,
+    }) as Promise<WorkCall[]>,
+    listCmoChatRecords(cuso),
+    listCmoChatSeoWork(cuso, undefined, slim),
+  ]);
   const records = [
-    ...(await listCmoChatRecords(cuso)).map(
+    ...chatRecords.map(
       (record): CmoChatWorkItem => ({ ...record, url: null, files: [] }),
     ),
-    ...(await listCmoChatSeoWork(cuso)).map(
+    ...seoWork.map(
       (work): CmoChatWorkItem => ({
         ...work,
         ...NO_RECORD,
@@ -466,7 +473,7 @@ export async function listCmoChatWork(
         call.capability === HIRED_AGENT ? (hiredJobId(call) ?? []) : [],
       ),
     ),
-    liveFiles(drive, fileIds),
+    fileIds.length ? liveFiles(drive, fileIds) : [],
   ]);
 
   // A Task made and then assigned, or a file written twice, shows once:

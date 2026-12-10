@@ -1,8 +1,13 @@
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoBrandMedia,
+  CmoOverview,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 
 import type { BrandSectionKey } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { AdActions } from "../ads";
+import type { WatchActions } from "../competitor-watch";
 import type { StartTopUp } from "../top-up";
 import type { Answer } from "./questions";
 
@@ -29,6 +34,8 @@ export interface OnboardingResearchActions {
 /** Confirm and correct the Brand Brain. */
 export interface OnboardingBrandActions {
   approveBrandBrain: () => Promise<CmoOverview>;
+  /** On-demand brand research gallery when revisiting Brand after confirmation. */
+  loadBrandMedia?: () => Promise<CmoBrandMedia | null>;
   answerBrandQuestion: (answer: AnswerInput) => Promise<CmoOverview>;
   skipBrandQuestions: () => Promise<CmoOverview>;
   saveBrandBrain: (
@@ -39,6 +46,8 @@ export interface OnboardingBrandActions {
     section: BrandSectionKey,
     note: string,
   ) => Promise<string | null>;
+  /** Who Cuso watches: the owner adds and removes competitors on the Brand step. */
+  competitors: WatchActions;
 }
 
 /** Ask for, check, and approve the plan. */
@@ -56,6 +65,11 @@ export interface OnboardingPlanActions {
   answerPlanQuestion: (answer: AnswerInput) => Promise<CmoOverview>;
   applyPlanAnswers: () => Promise<{
     overview: CmoOverview | null;
+    error: string | null;
+  }>;
+  /** Returns a public read-only link for sharing the current strategy. */
+  shareStrategy?: () => Promise<{
+    shareUrl: string | null;
     error: string | null;
   }>;
 }
@@ -138,6 +152,7 @@ export function inertOnboardingActions(
     approveStrategy: same,
     setAdBudget: result,
     approveBrandBrain: same,
+    loadBrandMedia: async () => null,
     answerBrandQuestion: same,
     skipBrandQuestions: same,
     saveBrandBrain: same,
@@ -155,5 +170,11 @@ export function inertOnboardingActions(
     startTopUp: unavailable,
     skipSubscription: async () => ({ error: null }),
     signOut: async () => {},
+    competitors: {
+      loadCompetitors: async () => null,
+      addCompetitor: async () => ({ competitors: null, error: null }),
+      updateCompetitor: async () => ({ competitors: null, error: null }),
+      removeCompetitor: async () => ({ competitors: null, error: null }),
+    },
   };
 }

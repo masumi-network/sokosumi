@@ -9,7 +9,12 @@ import {
   type RefundedCharge,
   refund,
 } from "@/lib/credits/refund";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  type MainnetScope,
+  type NetworkDb,
+  networkUsesSharedSchema,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type {
   RefundAdminTaskX402PaymentBody,
@@ -19,6 +24,16 @@ import {
   TASK_X402_MAX_SIGN_RISK_MS,
   TASK_X402_SIGN_LEASE_MS,
 } from "@/services/task-x402-payment.replay";
+
+function refundTransaction<T>(
+  scope: MainnetScope,
+  work: (tx: NetworkDb) => Promise<T>,
+): Promise<T> {
+  if (networkUsesSharedSchema()) {
+    return prisma.$transaction((tx) => work(sharedTxAsNetworkDb(scope, tx)!));
+  }
+  return scope.netTransactionOnce(work, { timeout: 5_000 });
+}
 
 /**
  * The CODED reasons a refused x402 payment may be marked FAILED with.
@@ -135,7 +150,7 @@ type OperatorActionPayment = Prisma.TaskX402PaymentGetPayload<{
  * already NOT NULL during a rolling migration.
  */
 async function writePaymentOutcomeAudit(
-  tx: Prisma.TransactionClient,
+  tx: NetworkDb,
   input: {
     payment: OperatorActionPayment;
     /** The vocabulary reserved by the schema doc comment. */
@@ -212,7 +227,8 @@ async function writePaymentOutcomeAudit(
  * goodwill refund falsely ranks a healthy agent as quality-bleeding.
  */
 async function attachCompensatingRefund(
-  tx: Prisma.TransactionClient,
+  scope: MainnetScope,
+  tx: NetworkDb,
   payment: RefundablePayment,
   kind: TaskX402PaymentRefundKind,
 ): Promise<string> {
@@ -222,10 +238,10 @@ async function attachCompensatingRefund(
   }
 
   const refundId = await refund({
-    // shortcut: the legacy transaction writes this deployment's own ledger;
-    // ticket 29 passes the payment's Network.
-    scope: createNetworkScope("mainnet"),
-    tx,
+    // Use the payment's transaction so the ledger refund and its row link commit together.
+    scope,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
+    tx: tx as unknown as Prisma.TransactionClient,
     charge: payment.transaction,
     referenceId: `task-x402-payment:${payment.id}`,
     record: `Task x402 payment ${payment.id}`,
@@ -260,10 +276,11 @@ async function attachCompensatingRefund(
  * grows its operator refund next to this seam, not inside the pay service.
  */
 export async function refundRefusedTaskX402Payment(
+  scope: MainnetScope,
   paymentId: string,
   failureReason: TaskX402FailureReason,
 ): Promise<boolean> {
-  return await prisma.$transaction(async (tx) => {
+  return await refundTransaction(scope, async (tx) => {
     const claimed = await tx.taskX402Payment.updateMany({
       // `refundTransactionId: null` for the same reason both operator levers
       // carry it: an occupied optional one-to-one does not make the
@@ -330,6 +347,7 @@ export async function refundRefusedTaskX402Payment(
     }
 
     const refundTransactionId = await attachCompensatingRefund(
+      scope,
       tx,
       payment,
       TaskX402PaymentRefundKind.NODE_REFUSAL,
@@ -383,11 +401,12 @@ export type AdminRefundTaskX402PaymentResult =
  * `validBefore` expiry.
  */
 export async function refundVerifiedTaskX402Payment(
+  scope: MainnetScope,
   input: AdminRefundTaskX402PaymentInput,
 ): Promise<AdminRefundTaskX402PaymentResult> {
   const { paymentId, operatorId, reason } = input;
 
-  return await prisma.$transaction(async (tx) => {
+  return await refundTransaction(scope, async (tx) => {
     // Claim VERIFIED → REFUNDED atomically so a concurrent admin refund or a
     // reconciler transition can only win once.
     //
@@ -450,6 +469,7 @@ export async function refundVerifiedTaskX402Payment(
     }
 
     const refundTransactionId = await attachCompensatingRefund(
+      scope,
       tx,
       payment,
       TaskX402PaymentRefundKind.OPERATOR_GOODWILL,
@@ -545,11 +565,12 @@ export type AdminResolveTaskX402PaymentResult =
  *   - FAILED / REFUNDED      → already compensated → already_resolved.
  */
 export async function resolvePendingTaskX402Payment(
+  scope: MainnetScope,
   input: AdminResolveTaskX402PaymentInput,
 ): Promise<AdminResolveTaskX402PaymentResult> {
   const { paymentId, operatorId, reason } = input;
 
-  return await prisma.$transaction(async (tx) => {
+  return await refundTransaction(scope, async (tx) => {
     // Claim PENDING → REFUNDED atomically so a concurrent resolve, goodwill
     // refund, refusal refund, or sign finalize can only win once. The lease is
     // part of the predicate rather than a read-then-check, so a sign that
@@ -679,6 +700,7 @@ export async function resolvePendingTaskX402Payment(
     }
 
     const refundTransactionId = await attachCompensatingRefund(
+      scope,
       tx,
       payment,
       TaskX402PaymentRefundKind.OPERATOR_RESOLVE,

@@ -14,8 +14,10 @@ describe("t", () => {
   });
 
   it("fills named values and leaves unknown ones as written", () => {
-    expect(t("hello.title", { name: "Ada" })).toBe("Hello, Ada");
-    expect(t("hello.title")).toBe("Hello, {name}");
+    expect(t("tasksBoard.showing", { shown: 3, total: 9 })).toBe(
+      "Showing 3 of 9 Tasks",
+    );
+    expect(t("tasksBoard.showing")).toBe("Showing {shown} of {total} Tasks");
   });
 });
 

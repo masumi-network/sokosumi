@@ -1,5 +1,4 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
-
 import {
   uploadOrganizationLogoBytes,
   uploadProjectLogoBytes,
@@ -9,6 +8,7 @@ import {
   declaredWebsiteLogoUrls,
   prepareWebsiteLogo,
 } from "@/lib/image-studio/website-logo";
+import { decodeEntities } from "@/lib/open-graph-html";
 
 /** Why the page itself could not be read: its status, or the fetch error. */
 interface PageFailure {
@@ -69,20 +69,6 @@ interface IconCandidate {
   size: number;
   /** Higher = preferred source when sizes tie. */
   priority: number;
-}
-
-/** Decode the handful of entities that actually show up inside href/content. */
-function decodeEntities(value: string): string {
-  return value
-    .replace(/&#(\d+);/g, (_match, code) => String.fromCharCode(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_match, code) =>
-      String.fromCharCode(Number.parseInt(code, 16)),
-    )
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&");
 }
 
 /**

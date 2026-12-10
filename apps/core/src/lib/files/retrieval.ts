@@ -453,138 +453,6 @@ export async function retrieveFileCandidates(input: {
   const likePrefix = `${escapeLike(normalizedQuery)}%`;
   const likeAnywhere = `%${escapeLike(normalizedQuery)}%`;
 
-  const nameRows = await prisma.$queryRaw<
-    (RawResourceRow & { exact: boolean })[]
-  >(PrismaRaw.sql`
-    SELECT ${resourceColumns()},
-      (fr."normalizedName" = ${normalizedQuery}) AS exact
-    FROM ${sharedTable("file_resource")} fr
-    ${currentVersionJoin()}
-    WHERE ${authorized} AND ${filters}
-      AND (
-        fr."normalizedName" = ${normalizedQuery}
-        OR fr."normalizedName" LIKE ${likePrefix} ESCAPE '\\'
-        OR fr."normalizedName" LIKE ${likeAnywhere} ESCAPE '\\'
-      )
-    ORDER BY (fr."normalizedName" = ${normalizedQuery}) DESC,
-             length(fr."normalizedName") ASC,
-             fr."updatedAt" DESC
-    LIMIT ${CANDIDATE_BUDGET_EXACT_NAME}
-  `);
-
-  const ftsRows = await prisma.$queryRaw<
-    (RawResourceRow & {
-      rank: number;
-      chunkId: string | null;
-      chunkText: string | null;
-      chunkAnchor: unknown;
-    })[]
-  >(PrismaRaw.sql`
-    WITH q AS (SELECT websearch_to_tsquery('simple', ${normalizedQuery}) AS tsq),
-    ranked AS (
-      -- Every matching chunk, with its rank within its own document.
-      --
-      -- Deliberately unbounded: the reduction to one row per document
-      -- happens below, before the cut, which is the whole fix. A bound
-      -- here cuts the chunk stream, and cutting the chunk stream is what
-      -- dropped whole documents.
-      --
-      -- What that costs, measured on PostgreSQL 18.6, five runs each,
-      -- median:
-      --
-      --   matching chunks   this CTE   whole retrieval leg
-      --   150,000             126 ms     402 ms
-      --   600,000             492 ms   1,306 ms
-      --
-      -- EXPLAIN (ANALYZE, BUFFERS) shows the WindowAgg spilling to disk
-      -- at the top of that range: temp read=625 written=627. 600,000
-      -- chunks is roughly 1,500 large PDFs at FILE_CHUNK_MAX_PER_VERSION,
-      -- so it is a real corpus rather than a hypothetical one.
-      --
-      -- It grows with the corpus and nothing stops it. RANK_DEADLINE_MS
-      -- does not: it lives in jev-scheduler.ts, is consumed in
-      -- jev-ranking.ts, and bounds the model ranking wave only. So the
-      -- cheap, controllable half of ranking is bounded at 600 ms and the
-      -- half that scales with how much a workspace has uploaded is not.
-      -- A statement timeout is the right answer and is filed; do not
-      -- assume the deadline protects this.
-      SELECT
-        fr.id AS resource_id,
-        fc.id AS chunk_id,
-        fc.text AS chunk_text,
-        fc.anchor AS chunk_anchor,
-        ts_rank(fc.search_vector, q.tsq) AS rank,
-        ROW_NUMBER() OVER (
-          PARTITION BY fr.id ORDER BY ts_rank(fc.search_vector, q.tsq) DESC, fc.ordinal ASC
-        ) AS chunk_rank
-      FROM ${sharedTable("file_resource")} fr
-      JOIN ${sharedTable("file_version")} fv
-        ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
-      JOIN ${sharedTable("file_chunk")} fc ON fc."versionId" = fv.id
-      JOIN ${sharedTable("file_evidence_scope")} fes
-        ON fes.id = fc."evidenceScopeId" AND fes."scopeVersion" = fc."scopeVersion"
-      CROSS JOIN q
-      WHERE ${authorized} AND ${filters}
-        AND fc.search_vector @@ q.tsq
-    ),
-    best AS (
-      -- One row per document, ordered by rank, and only then cut. The
-      -- previous shape cut the chunk stream first and reduced afterwards,
-      -- so the budget was spent on extra chunks of documents it had
-      -- already seen while later documents never entered the result at
-      -- all.
-      --
-      -- The tiebreak is recency, and it is not decoration: for most
-      -- queries it decides the entire cut. ts_rank is called without a
-      -- normalization flag, so it does not divide by document length, and
-      -- a one-occurrence single-term match scores the same constant in
-      -- every document. Measured on 130 documents of deliberately varied
-      -- prose: one distinct rank value across all of them. Ordering by
-      -- rank then sorts nothing and the tiebreak sorts everything.
-      --
-      -- It used to be resource_id ASC. FileResource.id is uuid(7), which
-      -- is time-ordered, so that is oldest-first and the documents the
-      -- cut dropped were always the newest — "I uploaded it this morning
-      -- and search cannot find it", silently, with truncated saying only
-      -- that something was cut.
-      --
-      -- The id and not updatedAt, although updatedAt is the other
-      -- candidate and the browse leg uses it. Two reasons. It is mutable:
-      -- accepting a tag suggestion touches it, so a metadata edit would
-      -- quietly move a document across the cut of an unrelated search.
-      -- And uuid(7) is monotonic creation time, which is exactly the
-      -- thing the reader means by the file they uploaded this morning.
-      SELECT * FROM ranked
-      WHERE chunk_rank = 1
-      ORDER BY rank DESC, resource_id DESC
-      LIMIT ${CANDIDATE_BUDGET_FTS_DOCUMENTS + 1}
-    )
-    SELECT ${resourceColumns()},
-      best.rank AS "rank",
-      best.chunk_id AS "chunkId",
-      best.chunk_text AS "chunkText",
-      best.chunk_anchor AS "chunkAnchor"
-    FROM best
-    JOIN ${sharedTable("file_resource")} fr ON fr.id = best.resource_id
-    ${currentVersionJoin()}
-    -- The same clause as the cut above, because this order is the one the
-    -- fusion below consumes. RRF scores by position, so every candidate
-    -- gets a distinct fused score and the recency tiebreak in
-    -- orderFusedCandidates can never fire — which makes the fused order
-    -- this order, and the page the reader sees this order. It was the
-    -- oldest twenty matching documents in ascending upload order, under a
-    -- heading that said relevance.
-    ORDER BY best.rank DESC, best.resource_id DESC
-  `);
-
-  /**
-   * One over the budget was asked for, so more-exist is observed rather
-   * than inferred from hitting a ceiling. Same shape as the browse leg
-   * above, which is the honest precedent already in this file.
-   */
-  const ftsTruncated = ftsRows.length > CANDIDATE_BUDGET_FTS_DOCUMENTS;
-  const ftsPage = ftsRows.slice(0, CANDIDATE_BUDGET_FTS_DOCUMENTS);
-
   /**
    * A label whose name matches, in any state a reader may find a document by.
    *
@@ -616,22 +484,152 @@ export async function retrieveFileCandidates(input: {
       AND lower(p.name) LIKE ${likeAnywhere} ESCAPE '\\'
   )`;
 
-  const metadataRows = await prisma.$queryRaw<RawResourceRow[]>(PrismaRaw.sql`
-    SELECT DISTINCT ${resourceColumns()},
-      (
-        ${labelNameMatch(PrismaRaw.sql`fl.state = ${FileMetadataState.CONFIRMED}::${sharedType("FileMetadataState")}`)}
-        OR ${projectNameMatch}
-      ) AS "metadataConfirmed"
-    FROM ${sharedTable("file_resource")} fr
-    ${currentVersionJoin()}
-    WHERE ${authorized} AND ${filters}
-      AND (
-        ${labelNameMatch(findableLabelState(PrismaRaw.sql`fl.state`))}
-        OR ${projectNameMatch}
+  const [nameRows, ftsRows, metadataRows] = await Promise.all([
+    prisma.$queryRaw<(RawResourceRow & { exact: boolean })[]>(PrismaRaw.sql`
+      SELECT ${resourceColumns()},
+        (fr."normalizedName" = ${normalizedQuery}) AS exact
+      FROM ${sharedTable("file_resource")} fr
+      ${currentVersionJoin()}
+      WHERE ${authorized} AND ${filters}
+        AND (
+          fr."normalizedName" = ${normalizedQuery}
+          OR fr."normalizedName" LIKE ${likePrefix} ESCAPE '\\'
+          OR fr."normalizedName" LIKE ${likeAnywhere} ESCAPE '\\'
+        )
+      ORDER BY (fr."normalizedName" = ${normalizedQuery}) DESC,
+               length(fr."normalizedName") ASC,
+               fr."updatedAt" DESC
+      LIMIT ${CANDIDATE_BUDGET_EXACT_NAME}
+    `),
+    prisma.$queryRaw<
+      (RawResourceRow & {
+        rank: number;
+        chunkId: string | null;
+        chunkText: string | null;
+        chunkAnchor: unknown;
+      })[]
+    >(PrismaRaw.sql`
+      WITH q AS (SELECT websearch_to_tsquery('simple', ${normalizedQuery}) AS tsq),
+      ranked AS (
+        -- Every matching chunk, with its rank within its own document.
+        --
+        -- Deliberately unbounded: the reduction to one row per document
+        -- happens below, before the cut, which is the whole fix. A bound
+        -- here cuts the chunk stream, and cutting the chunk stream is what
+        -- dropped whole documents.
+        --
+        -- What that costs, measured on PostgreSQL 18.6, five runs each,
+        -- median:
+        --
+        --   matching chunks   this CTE   whole retrieval leg
+        --   150,000             126 ms     402 ms
+        --   600,000             492 ms   1,306 ms
+        --
+        -- EXPLAIN (ANALYZE, BUFFERS) shows the WindowAgg spilling to disk
+        -- at the top of that range: temp read=625 written=627. 600,000
+        -- chunks is roughly 1,500 large PDFs at FILE_CHUNK_MAX_PER_VERSION,
+        -- so it is a real corpus rather than a hypothetical one.
+        --
+        -- It grows with the corpus and nothing stops it. RANK_DEADLINE_MS
+        -- does not: it lives in jev-scheduler.ts, is consumed in
+        -- jev-ranking.ts, and bounds the model ranking wave only. So the
+        -- cheap, controllable half of ranking is bounded at 600 ms and the
+        -- half that scales with how much a workspace has uploaded is not.
+        -- A statement timeout is the right answer and is filed; do not
+        -- assume the deadline protects this.
+        SELECT
+          fr.id AS resource_id,
+          fc.id AS chunk_id,
+          fc.text AS chunk_text,
+          fc.anchor AS chunk_anchor,
+          ts_rank(fc.search_vector, q.tsq) AS rank,
+          ROW_NUMBER() OVER (
+            PARTITION BY fr.id ORDER BY ts_rank(fc.search_vector, q.tsq) DESC, fc.ordinal ASC
+          ) AS chunk_rank
+        FROM ${sharedTable("file_resource")} fr
+        JOIN ${sharedTable("file_version")} fv
+          ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
+        JOIN ${sharedTable("file_chunk")} fc ON fc."versionId" = fv.id
+        JOIN ${sharedTable("file_evidence_scope")} fes
+          ON fes.id = fc."evidenceScopeId" AND fes."scopeVersion" = fc."scopeVersion"
+        CROSS JOIN q
+        WHERE ${authorized} AND ${filters}
+          AND fc.search_vector @@ q.tsq
+      ),
+      best AS (
+        -- One row per document, ordered by rank, and only then cut. The
+        -- previous shape cut the chunk stream first and reduced afterwards,
+        -- so the budget was spent on extra chunks of documents it had
+        -- already seen while later documents never entered the result at
+        -- all.
+        --
+        -- The tiebreak is recency, and it is not decoration: for most
+        -- queries it decides the entire cut. ts_rank is called without a
+        -- normalization flag, so it does not divide by document length, and
+        -- a one-occurrence single-term match scores the same constant in
+        -- every document. Measured on 130 documents of deliberately varied
+        -- prose: one distinct rank value across all of them. Ordering by
+        -- rank then sorts nothing and the tiebreak sorts everything.
+        --
+        -- It used to be resource_id ASC. FileResource.id is uuid(7), which
+        -- is time-ordered, so that is oldest-first and the documents the
+        -- cut dropped were always the newest — "I uploaded it this morning
+        -- and search cannot find it", silently, with truncated saying only
+        -- that something was cut.
+        --
+        -- The id and not updatedAt, although updatedAt is the other
+        -- candidate and the browse leg uses it. Two reasons. It is mutable:
+        -- accepting a tag suggestion touches it, so a metadata edit would
+        -- quietly move a document across the cut of an unrelated search.
+        -- And uuid(7) is monotonic creation time, which is exactly the
+        -- thing the reader means by the file they uploaded this morning.
+        SELECT * FROM ranked
+        WHERE chunk_rank = 1
+        ORDER BY rank DESC, resource_id DESC
+        LIMIT ${CANDIDATE_BUDGET_FTS_DOCUMENTS + 1}
       )
-    ORDER BY fr."updatedAt" DESC
-    LIMIT ${CANDIDATE_BUDGET_METADATA}
-  `);
+      SELECT ${resourceColumns()},
+        best.rank AS "rank",
+        best.chunk_id AS "chunkId",
+        best.chunk_text AS "chunkText",
+        best.chunk_anchor AS "chunkAnchor"
+      FROM best
+      JOIN ${sharedTable("file_resource")} fr ON fr.id = best.resource_id
+      ${currentVersionJoin()}
+      -- The same clause as the cut above, because this order is the one the
+      -- fusion below consumes. RRF scores by position, so every candidate
+      -- gets a distinct fused score and the recency tiebreak in
+      -- orderFusedCandidates can never fire — which makes the fused order
+      -- this order, and the page the reader sees this order. It was the
+      -- oldest twenty matching documents in ascending upload order, under a
+      -- heading that said relevance.
+      ORDER BY best.rank DESC, best.resource_id DESC
+    `),
+    prisma.$queryRaw<RawResourceRow[]>(PrismaRaw.sql`
+      SELECT DISTINCT ${resourceColumns()},
+        (
+          ${labelNameMatch(PrismaRaw.sql`fl.state = ${FileMetadataState.CONFIRMED}::${sharedType("FileMetadataState")}`)}
+          OR ${projectNameMatch}
+        ) AS "metadataConfirmed"
+      FROM ${sharedTable("file_resource")} fr
+      ${currentVersionJoin()}
+      WHERE ${authorized} AND ${filters}
+        AND (
+          ${labelNameMatch(findableLabelState(PrismaRaw.sql`fl.state`))}
+          OR ${projectNameMatch}
+        )
+      ORDER BY fr."updatedAt" DESC
+      LIMIT ${CANDIDATE_BUDGET_METADATA}
+    `),
+  ]);
+
+  /**
+   * One over the budget was asked for, so more-exist is observed rather
+   * than inferred from hitting a ceiling. Same shape as the browse leg
+   * above, which is the honest precedent already in this file.
+   */
+  const ftsTruncated = ftsRows.length > CANDIDATE_BUDGET_FTS_DOCUMENTS;
+  const ftsPage = ftsRows.slice(0, CANDIDATE_BUDGET_FTS_DOCUMENTS);
 
   const byId = new Map<string, FileCandidate>();
 

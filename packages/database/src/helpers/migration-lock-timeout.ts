@@ -1,15 +1,22 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MIGRATION_PREFIX } from "./migration-prefix-uniqueness.js";
+import {
+  MIGRATION_PREFIX,
+  sortUniqueMigrationRoots,
+} from "./migration-prefix-uniqueness.js";
 
 // Last migration on main when the check was introduced. Applied SQL is fixed.
-const LOCK_TIMEOUT_CUTOFF = "20261126114236";
+export const LOCK_TIMEOUT_CUTOFF = "20261126114236";
+const VIOLATION_SUFFIX = " needs a lock timeout.\n";
 
-export function findLockTimeoutViolations(migrationsDir: string): string[] {
+export function findLockTimeoutViolations(
+  migrationsDir: string,
+  cutoff = LOCK_TIMEOUT_CUTOFF,
+): string[] {
   const violations: string[] = [];
   for (const entry of readdirSync(migrationsDir, { withFileTypes: true })) {
     const stamp = MIGRATION_PREFIX.exec(entry.name)?.[1];
-    if (!entry.isDirectory() || !stamp || stamp <= LOCK_TIMEOUT_CUTOFF) {
+    if (!entry.isDirectory() || !stamp || stamp <= cutoff) {
       continue;
     }
 
@@ -30,8 +37,7 @@ export function findLockTimeoutViolations(migrationsDir: string): string[] {
       !localTimeout &&
       !/^[ \t]*-- lock-timeout: not needed,[ \t]*\S/m.test(sql)
     ) {
-      violations.push(`${file} needs a lock timeout.
-A waiting ACCESS EXCLUSIVE lock queues later reads and writes on the table.
+      violations.push(`${file}${VIOLATION_SUFFIX}A waiting ACCESS EXCLUSIVE lock queues later reads and writes on the table.
 Set the timeout before those statements and reset it afterward.
 Prisma does not write these lines: add them by hand.
 SET lock_timeout = '5s';
@@ -41,4 +47,29 @@ See docs/agents/migrations.md#lock-timeouts.`);
     }
   }
   return violations;
+}
+
+export interface MigrationLockTimeoutRoot {
+  root: string;
+  migrationsDir: string;
+  cutoff?: string;
+}
+
+export interface MultiRootLockTimeoutViolation {
+  root: string;
+  file: string;
+  message: string;
+}
+
+export function findMultiRootLockTimeoutViolations(
+  roots: readonly MigrationLockTimeoutRoot[],
+): MultiRootLockTimeoutViolation[] {
+  return sortUniqueMigrationRoots(roots).flatMap(
+    ({ root, migrationsDir, cutoff }) =>
+      findLockTimeoutViolations(migrationsDir, cutoff ?? "").map((message) => ({
+        root,
+        file: message.slice(0, message.indexOf(VIOLATION_SUFFIX)),
+        message,
+      })),
+  );
 }

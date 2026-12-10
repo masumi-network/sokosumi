@@ -63,7 +63,7 @@ vi.mock("@/lib/clients/core.notifications.browser.client", () => ({
   },
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
   useIsMobile: () => isMobileMock(),
   useIsMobileMedia: () => isMobileMock(),
@@ -1004,9 +1004,10 @@ describe("Notification Center view filter", () => {
         await Promise.resolve();
       });
 
+      // Core refuses a read row as an Unread cursor, and every loaded row is
+      // read, so the next page is the first unread one.
       expect(getNotificationsMock).toHaveBeenLastCalledWith({
         limit: 20,
-        cursor: "first",
         isRead: "false",
       });
       expect(screen.getByText("older")).toBeTruthy();
@@ -1170,6 +1171,46 @@ describe("Notification Center view filter", () => {
       });
       expect(screen.getByText("emptyUnreadState")).toBeTruthy();
       expect(screen.queryByText("emptyState")).toBeNull();
+    },
+  );
+
+  it.each([false, true])(
+    "departs at the end of the fold or during setup when reduced motion is %s",
+    async (reduceMotion) => {
+      if (reduceMotion) {
+        vi.stubGlobal("matchMedia", (query: string) => ({
+          matches: query === "(prefers-reduced-motion: reduce)",
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }));
+      }
+      const unread = row("mine", { isRead: false, readAt: null });
+      getNotificationsMock.mockResolvedValue(page([unread]));
+      getNotificationsCountsMock.mockResolvedValue({
+        data: { unread: 1, needsAction: 0, mentions: 0 },
+      });
+      patchNotificationsReadAllMock.mockResolvedValue({ data: { count: 1 } });
+      await renderPage();
+      await userEvent
+        .setup()
+        .click(screen.getByRole("tab", { name: /^filterUnread/ }));
+      await settle();
+
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByRole("button", { name: "markAllRead" }));
+      await settle();
+      if (reduceMotion) {
+        expect(screen.queryByText("mine")).toBeNull();
+      } else {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(199);
+        });
+        expect(screen.getByText("mine")).toBeVisible();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(screen.queryByText("mine")).toBeNull();
+      }
     },
   );
 

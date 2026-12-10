@@ -21,9 +21,9 @@
       "mcp": "agents_hire"
     },
     "POST /agents/{id}/x402-jobs": {
-      "cli": false,
+      "cli": "agents x402-hire",
       "mcp": false,
-      "reason": "Payments: signs a USDC payment on Base and debits credits that are not refunded; a person's own API key calls it."
+      "reason": "Payments: signs a USDC payment on Base and debits credits that are not refunded; a person runs it from the CLI with a required --max-credits cap."
     },
     "GET /agents/{id}/reviews": {
       "cli": "agents reviews",

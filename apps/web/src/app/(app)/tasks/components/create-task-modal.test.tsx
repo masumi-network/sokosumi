@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -14,15 +15,17 @@ const {
   routerReplaceMock,
   routerRefreshMock,
   loadCreateTaskModalDataMock,
+  pathnameRef,
 } = vi.hoisted(() => ({
   taskFormPropsSpy: vi.fn(),
   routerRefreshMock: vi.fn(),
   routerReplaceMock: vi.fn(),
   loadCreateTaskModalDataMock: vi.fn(),
+  pathnameRef: { current: "/calendar" },
 }));
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/calendar",
+  usePathname: () => pathnameRef.current,
   useRouter: () => ({
     push: vi.fn(),
     replace: routerReplaceMock,
@@ -48,9 +51,13 @@ vi.mock("@/app/tasks/actions", () => ({
 }));
 
 vi.mock("./task-form-modal", () => ({
-  TaskFormModal: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  TaskFormModal: ({
+    children,
+    cancelLabel,
+  }: {
+    children: React.ReactNode;
+    cancelLabel: string;
+  }) => <div data-cancel-label={cancelLabel}>{children}</div>,
 }));
 
 vi.mock("./task-form", () => ({
@@ -79,6 +86,18 @@ function CalendarSlotButton({
     >
       open
     </button>
+  );
+}
+
+function OpenState() {
+  const { open, handleOpen } = useCreateTaskModal();
+  return (
+    <>
+      <span data-testid="open-state">{open ? "open" : "closed"}</span>
+      <button type="button" onClick={handleOpen}>
+        reopen
+      </button>
+    </>
   );
 }
 
@@ -115,6 +134,8 @@ describe("CreateTaskModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
+    pathnameRef.current = "/calendar";
+    window.history.replaceState(null, "", "/calendar");
     loadCreateTaskModalDataMock.mockResolvedValue({
       agentNameById: { "agent-1": "Agent One" },
       designMdAttachment: null,
@@ -364,5 +385,96 @@ describe("CreateTaskModal", () => {
       screen.getByRole("status", { name: "Actions.loading" }),
     ).toBeInTheDocument();
     expect(taskFormPropsSpy).not.toHaveBeenCalled();
+  });
+
+  it("closes when back navigation changes the path under an open modal", () => {
+    const onClose = vi.fn();
+    const tree = () => (
+      <CreateTaskModalProvider initialOpen onClose={onClose}>
+        <OpenState />
+      </CreateTaskModalProvider>
+    );
+    const { rerender } = render(tree());
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+
+    pathnameRef.current = "/agents";
+    rerender(tree());
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("closed");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is closed when a page kept in Activity is shown again after back", () => {
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CreateTaskModalProvider initialOpen>
+          <OpenState />
+        </CreateTaskModalProvider>
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+
+    window.history.replaceState(null, "", "/chat");
+    act(() => rerender(tree("hidden")));
+    window.history.replaceState(null, "", "/calendar");
+    act(() => rerender(tree("visible")));
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("closed");
+  });
+
+  it("stays open when hidden and shown without leaving the page", () => {
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CreateTaskModalProvider initialOpen>
+          <OpenState />
+        </CreateTaskModalProvider>
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    act(() => rerender(tree("hidden")));
+    act(() => rerender(tree("visible")));
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+  });
+
+  it("stays open under StrictMode when the address bar differs from the router path", () => {
+    window.history.replaceState(null, "", "/tasks/SOK-12-canonical-slug");
+    render(
+      <StrictMode>
+        <CreateTaskModalProvider initialOpen>
+          <OpenState />
+        </CreateTaskModalProvider>
+      </StrictMode>,
+    );
+
+    expect(screen.getByTestId("open-state")).toHaveTextContent("open");
+  });
+
+  it("starts a fresh form after a route close that followed a created task", async () => {
+    const user = userEvent.setup();
+    const tree = () => (
+      <CreateTaskModalProvider initialOpen>
+        <OpenState />
+        <CreateTaskModal coworkerOptions={[]} projectOptions={[]} />
+      </CreateTaskModalProvider>
+    );
+    const { container, rerender } = render(tree());
+    const cancelLabel = () =>
+      container
+        .querySelector("[data-cancel-label]")
+        ?.getAttribute("data-cancel-label");
+    const { onCreatedChange } = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      onCreatedChange: (created: boolean) => void;
+    };
+    act(() => onCreatedChange(true));
+    expect(cancelLabel()).toBe("close");
+
+    pathnameRef.current = "/agents";
+    rerender(tree());
+    expect(screen.getByTestId("open-state")).toHaveTextContent("closed");
+
+    await user.click(screen.getByRole("button", { name: "reopen" }));
+    expect(cancelLabel()).toBe("cancel");
   });
 });

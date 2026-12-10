@@ -227,14 +227,12 @@ function launchCelebrationCopy(
     return {
       art: "thinking",
       alt: `${AGENT_NAME} thinking`,
-      heading: givenUp
-        ? "Month planning stopped."
-        : `${AGENT_NAME} paused for now.`,
+      heading: givenUp ? "Month planning stopped." : "Your month is delayed.",
       intro: givenUp
         ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
         : `${AGENT_NAME} hit a snag before finishing your month. Open Today to check status; he will try again automatically.`,
       statusBox: {
-        title: givenUp ? "Month planning stopped" : "Month generation paused",
+        title: givenUp ? "Month planning stopped" : "Month delayed",
         detail,
       },
       thisMonthValue: formatMonth(
@@ -335,16 +333,15 @@ export function LaunchStep({
   // Undefined until the founder acts: then the return notice no longer shows.
   const [error, setError] = useState<string | null | undefined>(undefined);
   const shownError = error === undefined ? notice : error;
-  // The reason shows below the networks, often off screen from the row the
-  // founder pressed: bring it into view when a connection fails.
-  const alertRef = useRef<HTMLParagraphElement>(null);
-  useScrollIntoViewWhen(alertRef, Boolean(error), {
-    block: "nearest",
-    resetKey: error,
-  });
   const [celebrating, setCelebrating] = useState(false);
   const [openingToday, setOpeningToday] = useState(false);
   const [openTodayError, setOpenTodayError] = useState<string | null>(null);
+  // Bring any connection error (inline or returning from OAuth) into view.
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useScrollIntoViewWhen(alertRef, Boolean(shownError || openTodayError), {
+    block: "nearest",
+    resetKey: shownError ?? openTodayError,
+  });
   const [, startTransition] = useTransition();
   const updateCelebrating = (next: boolean) => {
     if (next && (pending !== null || openingToday)) return;
@@ -433,7 +430,7 @@ export function LaunchStep({
         term: "Parked for later",
         value:
           parkedCount > 0
-            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (0 credits until connected)`
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (no credits spent until connected)`
             : "",
       },
       {
@@ -576,10 +573,10 @@ export function LaunchStep({
                               ? `At least ${plannedCount} posts a month · generates right away`
                               : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
                           : plannedCount === 0
-                            ? "Parked until connected (0 credits)"
+                            ? "Paused until connected (no credits spent)"
                             : floor
-                              ? `At least ${plannedCount} posts parked until connected (0 credits)`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} parked until connected (0 credits)`}
+                              ? `At least ${plannedCount} posts paused until connected (no credits spent)`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
                     </p>
                   </div>
                   {key === "seo" ? (
@@ -618,6 +615,16 @@ export function LaunchStep({
             })}
           </ul>
         </div>
+      ) : null}
+
+      {shownError || openTodayError ? (
+        <p ref={alertRef} className="alert" role="alert">
+          {shownError
+            ? /configured|unavailable|set up/i.test(shownError)
+              ? "Connecting accounts isn't available here yet."
+              : shownError
+            : openTodayError}
+        </p>
       ) : null}
 
       {talkingVideos ? (
@@ -681,16 +688,6 @@ export function LaunchStep({
             ))}
           </div>
         </div>
-      ) : null}
-
-      {shownError || openTodayError ? (
-        <p ref={alertRef} className="alert" role="alert">
-          {shownError
-            ? /configured|unavailable|set up/i.test(shownError)
-              ? "Connecting accounts isn't available here yet."
-              : shownError
-            : openTodayError}
-        </p>
       ) : null}
 
       <button

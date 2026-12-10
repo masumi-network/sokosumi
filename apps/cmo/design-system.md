@@ -26,7 +26,8 @@ The visual system for app.cmo.xyz: **neobrutalism** on the Masumi palette, unifi
 | `--foreground`          | text                                               | `#171717`        | `#FAFAFA`         |
 | `--muted`               | secondary text                                     | `#525252`        | `#A3A3A3`         |
 | `--line`                | outline, a 1px line on every box                   | `#0C0C0C`        | white at 45%      |
-| `--border`              | hairline; a button's press tint                    | `#E5E5E5`        | `#262626`         |
+| `--border`              | hairline                                           | `black at 14%`   | `white at 18%`    |
+| `--press`               | opaque press tint on buttons and pickers           | `#E5E5E5`        | `#262626`         |
 | `--control-line-strong` | hover, the picked one, a field in use              | `#0C0C0C`        | white at 70%      |
 | `--field-line`          | what you type in or tick; strong on hover, focus   | black at 50%     | white at 50%      |
 | `--here`                | the colour of the where-you-are shadow             | `#0C0C0C`        | `#FAFAFA`         |
@@ -83,7 +84,7 @@ Inputs use 16px text so iOS does not zoom. Sizes are rem in code.
 
 - Hard shadows are the only elevation, and only on what you can act on. Every action button stands on the 3px Iris shadow. One size: 3px down and right, no blur. Inputs, the composer and cards cast none; a post card on the Calendar you can open shows the light tint (`--surface`) on hover instead, and the post that is open on the Calendar, which is a button, takes the ink shadow (`--shadow`, white in dark): it marks where you are. Pickers (nav rows, tabs, filters, chips, paces, plans) are flat, picked or not. Every card that is not itself a button is flat, whatever it holds: the question card, the Launch accounts list, an approval waiting, a source or network not connected. Tags, badges, labels, pictures, Cuso's stage, sheets, report cards and info cards are flat too.
 - An inset 1px hairline (`inset 0 0 0 1px`) is a line, not a shadow, and is allowed where a border would shift layout.
-- **Pressed:** an action button moves 3px right and down into its shadow, drops it and takes the press tint (`--border`). A picker moves 1px and takes the press tint.
+- **Pressed:** an action button moves 3px right and down into its shadow, drops it and takes the opaque press tint (`--press`). A picker moves 1px and takes the opaque press tint (`--press`). Never use the semi-transparent hairline (`--border`) as a press fill: coloured or inverted surfaces (`.needs`, `.banner`) bleed through and wipe out label contrast.
 - Buttons and pickers change in 80ms (background, edge, shadow, transform); everything else in 150ms on colour and transform only. All off under `prefers-reduced-motion`. Onboarding adds three entrances, transform and opacity only: each piece of a step settles in after the one above it (450ms), a sheet rises from the bottom (400ms), and Cuso pops in.
 
 ## Components
@@ -105,11 +106,11 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 
 **Buttons.** The brand guide's action buttons: at least 40px high, 0 16px, 6px radius, a 1px edge (`--line`), the card fill, body text, and the 3px Iris shadow (`--shadow-button`).
 
-- Primary: 700, trailing arrow. One per screen; its label is the screen's question ("Start reading", "Looks like us", "Approve plan", "Launch {agent}"). PP Mori draws 700 with its SemiBold cut, so the arrow and its place set it apart.
+- Primary: 700, trailing arrow. One per screen; its label is the screen's question ("Start reading", "Looks like us", "Approve plan", "Launch {agent}").
 - Secondary: the same button at 600.
 - Small: 32px high, 0 12px, 12px text, 600, the same edge and shadow, for dense rows ("Edit text", the "Needs you" rows after the first). An answer already given ("Yes" on a question) stays pressed in: 3px right and down, no shadow, the press tint, so it reads on a white row and on a grey one.
 - Icon: 40 by 40 (the side panel's close).
-- Hover: the hover tint (`--surface`) and the strong edge (`--control-line-strong`). Pressed: 3px right and down, no shadow, the press tint (`--border`). Focus: 2px `--foreground` outline, 3px off. Disabled: 35% opacity, no shadow, no press.
+- Hover: the hover tint (`--surface`) and the strong edge (`--control-line-strong`), guarded by `:not(:disabled)`. Pressed: 3px right and down, no shadow, the opaque press tint (`--press`). Focus: 2px `--foreground` outline, 3px off (on fixed-colour surfaces like yellow `.needs` or `.week-today`, use `--primary-foreground`; on `.banner`, use `--strip-foreground`). Disabled: 35% opacity, no shadow, no press, no hover.
 - Text: underlined muted 12px, 32px tap height ("Skip, decide on the plan"); no edge, no shadow.
 - On a strip: the same buttons, card fill and Iris shadow, so they stand out on the band in both themes.
 
@@ -159,7 +160,7 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 
 **Strip.** A black band with white text that inverts in dark (`--strip`, `--strip-foreground`): the banner that says Cuso is paused or out of credits.
 
-**Month strip.** While the month is not made yet, every page but Today opens with one slim row on the page colour over a hairline (`MonthProgressStrip`): the live dot, what Cuso is making and how far ("Making visuals and videos · 332 of 882 ready"), a thin progress bar and See calendar (left out on the Calendar). A stopped month keeps the row with a still yellow dot, a muted bar and when it runs again ("Month paused · tries again at 17:03"; Cuso's pill and Today's bar say how far it got). It is a status, not a banner: no fill, no line of its own, no shadow.
+**Month strip.** While the month is not made yet, every page but Today opens with one slim row on the page colour over a hairline (`MonthProgressStrip`): the live dot, what Cuso is making and how far ("Making visuals and videos · 332 of 882 ready"), a thin progress bar and See calendar (left out on the Calendar). A stopped or not yet started month leaves the row out: the owner can do nothing about it, so Today's bar ("Month delayed", why, and when it runs again), the chat's progress card and Cuso's pill say it instead of every page. It is a status, not a banner: no fill, no line of its own, no shadow.
 
 **Working and "How I got here" (chat).** The owner's message shows in the thread the moment they send it, its words muted with "Sending…" (small, muted) under them until Core has it; from then his working row shows until he is seen working or answering, a minute at most. While Cuso works, his row shows the step he is on (body 500, beside the three working dots) and the model's latest reasoning under it (small, muted, two lines at most). Under a reply, "How I got here" is a fold: a muted small row with a chevron, opening to the steps and the reasoning behind a hairline on the left. Both are flat with no ink line: nothing here is pressed but the fold's row. On a phone the suggestion chips over the composer keep to one row that scrolls sideways, so the thread keeps its room.
 
@@ -190,7 +191,6 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 - None on lines, shadows and corners: they follow the guide's thin line system (UI guide, approved 2026-12-01), and buttons and pickers follow its buttons board.
 - Dark Iris fills at `#D141D1`.
 - Dark page and card stay `#0C0C0C` where the buttons board uses `#000` and `#0E0E0E`, and the dark hairline stays `#262626` where it uses white at 20%.
-- PP Mori, not Inter, on buttons; it has no 700 cut, so the primary button draws as SemiBold like a secondary.
 
 Raise these with the guide owner rather than drifting further.
 

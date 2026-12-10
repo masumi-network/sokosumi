@@ -254,6 +254,30 @@ describe("EU model write policy", () => {
       }),
     ).toBe(false);
   });
+
+  it("validates postWriterModel against the model policy", () => {
+    expect(
+      isApprovedVersion({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        postWriterModel: "deepseek/deepseek-v4.1-flash",
+      }),
+    ).toBe(true);
+    expect(
+      isApprovedVersion({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        postWriterModel: "mistral/mistral-large-4",
+      }),
+    ).toBe(false);
+    expect(
+      isApprovedVersion({
+        model: "google/gemini-3.6-flash",
+        postWriterModel: "deepseek/deepseek-v4.1-flash",
+        inferenceRegion: "eu",
+      }),
+    ).toBe(false);
+  });
 });
 
 it("blocks an existing incompatible pin with owner guidance without rewriting it", async () => {

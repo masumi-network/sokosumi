@@ -9,7 +9,6 @@ import {
   type FilterDropdownMenuSection,
   type FilterDropdownMenuSectionPagination,
 } from "@/components/common/filter-dropdown-menu";
-import { useDriveTasksFilterCoworkers } from "@/hooks/effects/use-drive-tasks-filter-coworkers";
 import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
 import {
   type DriveTasksSelectedEntity,
@@ -17,6 +16,7 @@ import {
 } from "@/lib/utils/drive-tasks-list.client";
 import { driveQueryKeys, splitDriveQueryKey } from "@/queries/drive";
 import { useScopedInfiniteQuery } from "@/queries/scoped-queries";
+import { useDriveTasksFilterCoworkers } from "./use-drive-tasks-filter-coworkers";
 
 interface DriveTasksProjectFilterOption {
   id: string;

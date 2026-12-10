@@ -198,6 +198,19 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                 message: "Email codes only sign in",
               });
             }
+            if (!emailCode.options?.disableSignUp) {
+              // Better Auth sends to the same normalized address whether or
+              // not it finds an account when code sign-up is enabled.
+              return {
+                context: {
+                  context: {
+                    internalAdapter: {
+                      findUserByEmail: async () => null,
+                    },
+                  },
+                },
+              };
+            }
           }),
         },
         {

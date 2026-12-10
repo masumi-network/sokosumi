@@ -194,8 +194,12 @@ export function TasksBoard({
   const filtered = filtersByStatus(context.input);
   const workspaceName = tasks[0]?.workspace?.organization?.name;
   const total = data.pagination?.total;
-  const warn = (what: string) => (error: unknown) =>
-    app.sendLog({ level: "warning", data: `${what} failed: ${String(error)}` });
+  const warn = (what: string) => (error: unknown) => {
+    // Host logging is best effort, including when the host has disconnected.
+    app
+      .sendLog({ level: "warning", data: `${what} failed: ${String(error)}` })
+      .catch(() => {});
+  };
 
   const select = (task: BoardTask) => {
     setSelectedId(task.id);

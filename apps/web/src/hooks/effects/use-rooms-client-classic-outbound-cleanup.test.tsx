@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { Activity, StrictMode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   ClassicOutboundJob,
@@ -39,6 +39,8 @@ describe("useRoomsClientClassicOutboundCleanup", () => {
   it("clears both queues on mount, room change, Activity hide/reveal, and unmount", () => {
     const channelRefs = makeQueueRefs();
     const threadRefs = makeQueueRefs();
+    const clearChannelJobs = vi.spyOn(channelRefs.jobsRef.current, "clear");
+    const clearThreadJobs = vi.spyOn(threadRefs.jobsRef.current, "clear");
 
     function Probe({ roomId }: { roomId: string | null }) {
       useRoomsClientClassicOutboundCleanup(roomId, channelRefs, threadRefs);
@@ -56,10 +58,21 @@ describe("useRoomsClientClassicOutboundCleanup", () => {
     expect(threadRefs.queueRef.current).toEqual([]);
     expect(threadRefs.jobsRef.current.size).toBe(0);
     expect(threadRefs.runningRef.current).toBe(false);
+    expect(clearChannelJobs).toHaveBeenCalledOnce();
+    expect(clearThreadJobs).toHaveBeenCalledOnce();
 
     // Enqueue in room-1, then switch rooms: cleanup clears both queues.
     seed(channelRefs, "ch-2");
     seed(threadRefs, "th-2");
+    rerender(
+      <Activity mode="visible">
+        <Probe roomId="room-1" />
+      </Activity>,
+    );
+    expect(channelRefs.queueRef.current).toEqual(["ch-2"]);
+    expect(threadRefs.queueRef.current).toEqual(["th-2"]);
+    expect(clearChannelJobs).toHaveBeenCalledOnce();
+    expect(clearThreadJobs).toHaveBeenCalledOnce();
     rerender(
       <Activity mode="visible">
         <Probe roomId="room-2" />
@@ -67,6 +80,8 @@ describe("useRoomsClientClassicOutboundCleanup", () => {
     );
     expect(channelRefs.queueRef.current).toEqual([]);
     expect(threadRefs.queueRef.current).toEqual([]);
+    expect(clearChannelJobs).toHaveBeenCalledTimes(3);
+    expect(clearThreadJobs).toHaveBeenCalledTimes(3);
 
     // Enqueue, then hide under Activity: cleanup clears both queues.
     seed(channelRefs, "ch-3");

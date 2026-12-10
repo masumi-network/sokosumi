@@ -44,6 +44,7 @@ export interface BlobUploadGrant {
   method: "PUT";
   headers: {
     "Content-Type": string;
+    "x-content-type": string;
   };
   expiresAt: string;
   maxSizeBytes: number;
@@ -105,8 +106,10 @@ export async function createBlobUploadGrant(
     pathname: input.pathname,
     access: input.access,
     method: "PUT",
+    // Vercel Blob reads x-content-type (not Content-Type) and otherwise re-infers from the extension.
     headers: {
       "Content-Type": input.contentType,
+      "x-content-type": input.contentType,
     },
     expiresAt: new Date(urlValidUntil).toISOString(),
     maxSizeBytes: input.maxSizeBytes,

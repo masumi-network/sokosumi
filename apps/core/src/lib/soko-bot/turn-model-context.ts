@@ -47,12 +47,8 @@ const latestTurnSchema = z.object({
 /** Posts the bot made on its own since the owner last wrote, oldest first. */
 const MAX_OWN_POSTS = 5;
 
-export function latestExchange(packet: unknown, now: number): string[] {
-  return latestExchangeParts(packet, now).lines;
-}
-
 /** The latest exchange's lines, and the turns they repeat from the packet. */
-function latestExchangeParts(
+export function latestExchangeParts(
   packet: unknown,
   now: number,
 ): { lines: string[]; turnIds: string[] } {

@@ -14,6 +14,8 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import enMessages from "../../../../../messages/en.json";
+import { SeoActions } from "./seo-actions";
+import { SeoCompetitorsTab } from "./seo-competitors-tab";
 import { SeoEditDialog } from "./seo-edit-dialog";
 import { SeoRankings } from "./seo-rankings";
 import { SeoSearchQueries } from "./seo-search-queries";
@@ -164,7 +166,7 @@ function savedKeywordWorkspace() {
   return { workspace, pricingPage };
 }
 
-it("opens Rankings on Ideas when seasonal research is the only result", () => {
+it("opens Keywords on Ideas with a handoff strip when seasonal research is the only result, and shows the brief in Actions", () => {
   const workspace = seoTestWorkspace();
   workspace.seasonalIdeas = [
     {
@@ -179,17 +181,57 @@ it("opens Rankings on Ideas when seasonal research is the only result", () => {
       limitations: ["demand_unverified"],
       event: null,
       comparison: null,
-      windows: [],
+      windows: [
+        {
+          targetPeriod: "2027-12",
+          historicalPeriod: "2026-12",
+          historicalVolume: 80,
+          baselineMedian: 15,
+        },
+      ],
     },
   ];
-  renderWorkspace(workspace);
+  const view = renderWorkspace(workspace);
   expect(screen.getByRole("button", { name: "Ideas" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  expect(screen.getByTestId("seo-ideas-moves-strip")).toHaveTextContent(
+    "1 content or seasonal move ready to brief",
+  );
   expect(
-    screen.getByRole("heading", { name: "winter sail cover" }),
-  ).toBeVisible();
+    screen.queryByRole("heading", { name: "winter sail cover" }),
+  ).toBeNull();
+  view.unmount();
+  // Full seasonal brief now lives inside Actions' Content & seasonal moves section.
+  function ActionsHarness() {
+    const model = useSeoWorkspace(workspace);
+    return <SeoActions model={model} openPage={vi.fn()} />;
+  }
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  render(
+    <QueryClientProvider client={client}>
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        now={new Date("2026-11-19T12:00:00Z")}
+        formats={createFormats()}
+        messages={messages}
+      >
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams="?tab=actions&actions=content"
+        >
+          <ActionsHarness />
+        </NuqsTestingAdapter>
+      </NextIntlClientProvider>
+    </QueryClientProvider>,
+  );
+  const contentRows = screen.getByRole("list", { name: "Actions" });
+  expect(within(contentRows).getByText("winter sail cover")).toBeVisible();
 });
 
 it("opens a shared link to sorted ideas on Ideas, though checked keywords exist", () => {
@@ -204,7 +246,10 @@ it("opens a shared link to sorted ideas on Ideas, though checked keywords exist"
       positionStatus: "unavailable",
     }),
   );
-  renderWorkspace(workspace, "?rankings=ideas&ideaSort=volume:desc");
+  renderWorkspace(
+    workspace,
+    "?tab=rankings&rankings=ideas&ideaSort=volume:desc",
+  );
   expect(screen.getByRole("button", { name: "Ideas" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -293,7 +338,7 @@ it("leads from a difficult keyword topic to the audit's article ideas, open unde
       focus.call(this, options);
     });
   renderWorkspace(workspace);
-  const lists = screen.getByRole("group", { name: "Rankings" });
+  const lists = screen.getByRole("group", { name: "Keywords" });
   expect(within(lists).getByRole("button", { name: "Ideas" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -302,7 +347,7 @@ it("leads from a difficult keyword topic to the audit's article ideas, open unde
     screen.getByRole("button", { name: "Show the article ideas" }),
   );
   expect(
-    within(lists).getByRole("button", { name: "Keywords" }),
+    within(lists).getByRole("button", { name: "Tracked" }),
   ).toHaveAttribute("aria-pressed", "true");
   // The fold and the strategy fold around it open; the focus is on its title.
   const fold = screen.getByTestId("seo-article-ideas") as HTMLDetailsElement;
@@ -494,7 +539,7 @@ describe("Saved keyword edits", () => {
     },
   );
 
-  it("names a keyword's page as the Pages card does: its own name, else the address after the site", () => {
+  it("names a keyword's page by its own name, else the address after the site", () => {
     const { workspace, pricingPage } = savedKeywordWorkspace();
     workspace.scope.pageIds = workspace.pages.map((page) => page.id);
     // An Audit saves no site: its primary page stands for it.
@@ -515,7 +560,7 @@ describe("Saved keyword edits", () => {
       },
     );
     renderWorkspace(workspace);
-    // The page is text under the keyword, by the name the Pages card gives it: one page, one name on a tab.
+    // The page is text under the keyword, by its own name: one page, one name on a tab.
     expect(screen.getByText("Pricing")).toBeVisible();
     expect(screen.getByText("Home")).toBeVisible();
     expect(screen.queryByText("/pricing")).toBeNull();
@@ -1162,7 +1207,7 @@ describe("Keywords after a check", () => {
       .map((name) => name.closest("td")?.textContent);
     // Two rows with one name: the page tells them apart, the primary page too.
     expect(cells).toHaveLength(2);
-    // Each page by the name the Pages card gives it ("Home", "Guides"), not by its path.
+    // Each page by its own name ("Home", "Guides"), not by its path.
     expect(cells.filter((text) => text?.includes("Home"))).toHaveLength(1);
     expect(cells.filter((text) => text?.includes("Guides"))).toHaveLength(1);
     expect(cells.filter((text) => text?.includes("/guides"))).toHaveLength(0);
@@ -1219,9 +1264,7 @@ describe("Keywords after a check", () => {
       ),
     ];
     renderWorkspace(workspace);
-    expect(
-      screen.getByText("In Google's top results for 0 of 1 checked keyword"),
-    ).toBeVisible();
+    expect(screen.getByText("0 of 1 keyword ranking")).toBeVisible();
     expect(screen.getAllByText("battery app")).toHaveLength(1);
     // No keyword shows a page: the result line says so once.
     // A Position column of "Not found" in every row would add nothing.
@@ -1429,7 +1472,7 @@ describe("Keywords after a check", () => {
     };
     renderWorkspace(workspace);
     const header = screen.getByRole("columnheader", {
-      name: "Conversion",
+      name: "Chance to convert",
     });
     const table = header.closest("table");
     if (!table) throw new Error("no Keywords table");
@@ -1639,9 +1682,7 @@ describe("Keywords after a check", () => {
     if (!search) throw new Error("Keyword search missing");
     await user.type(search, "read 10");
     expect(screen.queryByText("read 9")).toBeNull();
-    expect(
-      screen.getByText("In Google's top results for 21 of 21 checked keywords"),
-    ).toBeVisible();
+    expect(screen.getByText("21 of 21 keywords ranking")).toBeVisible();
     // A search without a match says so; it does not ask for a first check.
     await user.clear(search);
     await user.type(search, "nothing");
@@ -1718,6 +1759,8 @@ describe("Search Console queries", () => {
       },
     );
     renderWorkspace(workspace);
+    // When a subset of keywords ranks, Ranked is focused by default; switch to All to inspect unranked tracked rows.
+    await user.click(screen.getByRole("button", { name: /^All\b/ }));
     expect(
       screen.queryByText("No Search Console impressions in any country"),
     ).toBeNull();
@@ -1733,7 +1776,8 @@ describe("Search Console queries", () => {
     ).toBeVisible();
   });
 
-  it("says once that a tracked keyword had no impressions in the daily read", () => {
+  it("says once that a tracked keyword had no impressions in the daily read", async () => {
+    const user = userEvent.setup();
     const workspace = searchQueryWorkspace();
     if (!workspace.searchQueries) throw new Error("fixture");
     workspace.searchQueries.keywordSeries = {
@@ -1759,6 +1803,7 @@ describe("Search Console queries", () => {
     });
     // Not among the listed queries, so the daily read is the only word on it.
     renderWorkspace(workspace);
+    await user.click(screen.getByRole("button", { name: /^All\b/ }));
     const table = screen
       .getByRole("columnheader", { name: "Keyword" })
       .closest("table");
@@ -1926,9 +1971,7 @@ describe("Search Console queries", () => {
     renderWorkspace(workspace);
     expect(screen.queryByRole("columnheader", { name: "Position" })).toBeNull();
     expect(screen.queryByText(/the check read the first/)).toBeNull();
-    expect(
-      screen.getByText("In Google's top results for 0 of 1 checked keyword"),
-    ).toBeVisible();
+    expect(screen.getByText("0 of 1 keyword ranking")).toBeVisible();
     cleanup();
     // The tracking sentence stands over rows with a Track button: without a row it has no place.
     workspace.keywords = [];
@@ -2063,8 +2106,32 @@ describe("Search Console queries", () => {
         },
       ],
     };
-    renderWorkspace(workspace);
-    await userEvent.click(screen.getByRole("button", { name: "Competitors" }));
+    function CompetitorsHarness() {
+      const model = useSeoWorkspace(workspace);
+      return <SeoCompetitorsTab model={model} />;
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <CompetitorsHarness />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
     const card = screen
       .getByRole("heading", { name: "Estimated share of search clicks" })
       .closest("section");
@@ -2181,6 +2248,102 @@ describe("Search Console queries", () => {
     ).toEqual([]);
     errors.mockRestore();
   });
+
+  it("focuses Ranked by default when a subset ranks, scans all keywords on search, and opens single-check history snapshots", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const checkedAt = new Date("2026-11-28T08:00:00Z");
+    workspace.keywords.push(
+      seoTestKeyword({
+        id: "ranked-mobile",
+        keyword: "battery health app",
+        device: "mobile",
+        position: 11,
+        positionStatus: "ranked",
+        observedAt: checkedAt,
+        positionHistory: [
+          {
+            observedAt: checkedAt,
+            observationId: "obs-1",
+            position: 11,
+            positionStatus: "ranked",
+            device: "mobile",
+            checkedResults: 20,
+          },
+        ],
+      }),
+      seoTestKeyword({
+        id: "ranked-desktop",
+        keyword: "battery health app",
+        device: "desktop",
+        position: 12,
+        positionStatus: "ranked",
+        observedAt: checkedAt,
+        positionHistory: [
+          {
+            observedAt: checkedAt,
+            observationId: "obs-1",
+            position: 12,
+            positionStatus: "ranked",
+            device: "desktop",
+            checkedResults: 20,
+          },
+        ],
+      }),
+      seoTestKeyword({
+        id: "unranked-one",
+        keyword: "macbook charger guide",
+        device: "mobile",
+        position: null,
+        positionStatus: "not_in_range",
+        checkedResults: 20,
+        observedAt: checkedAt,
+      }),
+      ...Array.from({ length: 20 }, (_, index) =>
+        seoTestKeyword({
+          id: `unranked-extra-${index}`,
+          keyword: `extra keyword ${index + 1}`,
+          device: "mobile",
+          position: null,
+          positionStatus: "not_in_range",
+          checkedResults: 20,
+          observedAt: checkedAt,
+        }),
+      ),
+    );
+    renderWorkspace(workspace);
+    expect(screen.getByText("1 of 22 keywords ranking")).toBeVisible();
+    // Ranked is selected by default so the ranking keyword leads without 197 Not-found rows.
+    expect(screen.getByRole("button", { name: /^Ranked\b/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText("battery health app")).toBeVisible();
+    expect(screen.queryByText("macbook charger guide")).toBeNull();
+
+    // Even a single-check ranked keyword opens a clean history snapshot panel.
+    await user.click(screen.getByRole("button", { name: "History" }));
+    expect(
+      screen.getByText(
+        "1 check recorded so far. Future checks will plot position movement over time.",
+      ),
+    ).toBeVisible();
+
+    // Active search scans across all tracked keywords, including unranked ones, and hides status pills.
+    const search = document.getElementById("seo-keyword-search");
+    if (!search) throw new Error("Keyword search missing");
+    await user.type(search, "macbook charger");
+    expect(screen.getByText("macbook charger guide")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Ranked\b/ })).toBeNull();
+
+    // Clearing search restores the Ranked focus and status pills.
+    await user.clear(search);
+    expect(screen.getByRole("button", { name: /^Ranked\b/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("macbook charger guide")).toBeNull();
+  });
 });
 
 describe("Keyword exports", () => {
@@ -2246,14 +2409,14 @@ describe("Keyword exports", () => {
     );
     const user = userEvent.setup();
     renderWorkspace(bothLists());
-    await screen.findByRole("button", { name: "Keywords", pressed: true });
+    await screen.findByRole("button", { name: "Tracked", pressed: true });
     const menu = shownMenus("Export: Keywords")[0];
     await user.click(menu);
     await user.click(
       await screen.findByRole("menuitem", { name: "Copy to a table" }),
     );
     await user.click(screen.getByRole("button", { name: "Ideas" }));
-    await user.click(screen.getByRole("button", { name: "Keywords" }));
+    await user.click(screen.getByRole("button", { name: "Tracked" }));
     expect(menu).toHaveAttribute("aria-busy", "true");
     await user.click(menu);
     expect(
@@ -2268,7 +2431,7 @@ describe("Keyword exports", () => {
     const workspace = bothLists();
     const user = userEvent.setup();
     const view = renderWorkspace(workspace);
-    await screen.findByRole("button", { name: "Keywords", pressed: true });
+    await screen.findByRole("button", { name: "Tracked", pressed: true });
     expect(shownMenus("Export: Keyword ideas")).toHaveLength(0);
     const keywords = await copyFrom(user, shownMenus("Export: Keywords")[0]);
     expect(keywords).not.toContain("battery saver");

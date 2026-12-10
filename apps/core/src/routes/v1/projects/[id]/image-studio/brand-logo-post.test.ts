@@ -8,11 +8,18 @@ import type { EnvVariables } from "@/lib/hono";
 
 const mocks = vi.hoisted(() => ({
   requireProjectAccess: vi.fn(),
+  referenceFiles: vi.fn(),
+  driveRead: vi.fn(),
   uploadProjectLogoBytes: vi.fn(),
   updateProject: vi.fn(),
   findProject: vi.fn(),
   fetch: vi.fn(),
 }));
+
+vi.mock("@/lib/image-studio/reference-files", () => ({
+  requireStudioReferenceFiles: mocks.referenceFiles,
+}));
+vi.mock("@/lib/drive-blob", () => ({ driveRead: mocks.driveRead }));
 
 vi.mock("@sokosumi/net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/net")>()),
@@ -109,6 +116,49 @@ describe("Studio project logo upload", () => {
       projectId,
       { logo },
     );
+  });
+
+  it("copies an authorized Files image into project logo storage", async () => {
+    const bytes = await png();
+    const resourceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const pathname = "drive/users/user-a/brand.png";
+    mocks.referenceFiles.mockResolvedValue([pathname]);
+    mocks.driveRead.mockResolvedValue({
+      stream: new Response(new Uint8Array(bytes)).body,
+      size: bytes.length,
+      access: "public",
+    });
+    const body = new FormData();
+    body.append("resourceId", resourceId);
+    expect(
+      (await createApp().request(path, { method: "POST", body })).status,
+    ).toBe(200);
+    expect(mocks.referenceFiles).toHaveBeenCalledWith({
+      workspaceId: scope.workspaceId,
+      actor: {
+        kind: "interactive",
+        userId: scope.userId,
+        organizationId: null,
+      },
+      resourceIds: [resourceId],
+      brandImage: true,
+    });
+    expect(mocks.uploadProjectLogoBytes).toHaveBeenCalledExactlyOnceWith({
+      projectId,
+      bytes,
+      contentType: "image/png",
+    });
+  });
+
+  it("leaves the logo alone if the selected file is inaccessible", async () => {
+    mocks.referenceFiles.mockRejectedValue(new HTTPException(404));
+    const body = new FormData();
+    body.append("resourceId", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+    expect(
+      (await createApp().request(path, { method: "POST", body })).status,
+    ).toBe(404);
+    expect(mocks.driveRead).not.toHaveBeenCalled();
+    expect(mocks.updateProject).not.toHaveBeenCalled();
   });
 
   it("rejects fake, unreadable, and oversized images before storage", async () => {

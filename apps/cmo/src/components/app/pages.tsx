@@ -15,7 +15,6 @@ import {
   formatDay,
   SOCIAL_PROVIDERS,
 } from "../../lib/calendar";
-import { channelInfo, SOON_CHANNELS } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
@@ -23,10 +22,11 @@ import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
 import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
-import type { View } from "../../lib/views";
+import { cusoPath, type View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
+import type { WatchActions } from "../competitor-watch";
 import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
@@ -34,9 +34,9 @@ import { SiteDisclosures } from "../site-disclosures";
 import { StartOver } from "../start-over";
 import { StatusDisc, StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
-import { SubmitButton } from "../submit-button";
-import { type StartTopUp, TopUpButton } from "../top-up";
+import type { StartTopUp } from "../top-up";
 import { ConnectAgentCard } from "./connect-agent-card";
+import { CreditsCard, monthSpendSummary } from "./credits-card";
 import { ResultsRoiCard } from "./results-roi-card";
 import {
   type ChangePlan,
@@ -96,6 +96,7 @@ export function ResultsPage({
   const month = monthEntries(overview);
   const waitsLine = waitingLine(overview);
   const review = nextWeeklyReview(overview);
+  const spend = monthSpendSummary(overview.billing.usage);
   const askWorked = (
     <button
       type="button"
@@ -137,6 +138,26 @@ export function ResultsPage({
               />
               <h3>By network</h3>
               <NetworkBars entries={month} />
+              {spend ? (
+                <div className="li results-credits">
+                  <span className="grow">
+                    <span className="num">{spend.headline}</span>
+                    {spend.detail ? (
+                      <>
+                        <br />
+                        <span className="note">{spend.detail}</span>
+                      </>
+                    ) : null}
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => openView("settings")}
+                  >
+                    See breakdown
+                  </button>
+                </div>
+              ) : null}
             </>
           )}
         </section>
@@ -315,6 +336,7 @@ interface BrandBrainPageProps {
   messages: CusoMessage[];
   onSave: (brain: BrandBrain) => Promise<void>;
   onAsk: (text: string) => Promise<void>;
+  competitors: WatchActions;
 }
 
 /** The hiring review's Brand Brain, without the approval: edit and tell Cuso what's off. */
@@ -323,6 +345,7 @@ export function BrandBrainPage({
   messages,
   onSave,
   onAsk,
+  competitors,
 }: BrandBrainPageProps) {
   if (!overview.brandBrain) {
     return <Empty>{AGENT_NAME} is still learning your business.</Empty>;
@@ -335,6 +358,7 @@ export function BrandBrainPage({
         onCorrect={onAsk}
         onSave={onSave}
         withLead={false}
+        competitors={competitors}
       />
     </div>
   );
@@ -364,7 +388,6 @@ export function ChannelsPage({
   overview,
   connect,
   connectAds,
-  addMailingList,
   onChange,
   connectError = null,
   adsError = null,
@@ -377,7 +400,6 @@ export function ChannelsPage({
   measureError = null,
 }: PageProps & {
   connect: ConnectChannel;
-  addMailingList: AddMailingList;
   onChange: (overview: CmoOverview) => void;
   connectAds: AdActions["connectAds"];
   /** Why the connection that sent the founder back did not finish. */
@@ -396,7 +418,7 @@ export function ChannelsPage({
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
   /** Opens the Newsletter tab, where list, sender and issues live. */
-  openNewsletter?: () => void;
+  openNewsletter: () => void;
   connectMeasurement: ConnectMeasurement;
   /** Why the measurement connection that sent the founder back did not finish. */
   measureError?: string | null;
@@ -693,19 +715,6 @@ export function ChannelsPage({
               </li>
             );
           })}
-          {SOON_CHANNELS.filter(
-            ({ key }) => channelInfo(key)?.group === "social",
-          ).map(({ key, name }) => (
-            <li key={key} className="crow">
-              <ChannelIcon channel={key} size={20} />
-              <span className="grow">
-                <b>{name}</b>
-                <br />
-                <span className="note">Not open yet.</span>
-              </span>
-              <span className="tag">Soon</span>
-            </li>
-          ))}
         </ul>
       </section>
       <section className="card">
@@ -738,8 +747,6 @@ export function ChannelsPage({
         <h3>Newsletter</h3>
         <MailingList
           size={overview.mailingListSize}
-          add={addMailingList}
-          onChange={onChange}
           openNewsletter={openNewsletter}
         />
       </section>
@@ -770,27 +777,13 @@ export function ChannelsPage({
   );
 }
 
-export type AddMailingList = (
-  text: string,
-) => Promise<{ overview: CmoOverview | null; error: string | null }>;
-
 interface MailingListProps {
   size: number;
-  add: AddMailingList;
-  onChange: (overview: CmoOverview) => void;
-  openNewsletter?: () => void;
+  openNewsletter: () => void;
 }
 
 /** The addresses Cuso writes the newsletter for; the owner sends each issue from CMO. */
-function MailingList({
-  size,
-  add,
-  onChange,
-  openNewsletter,
-}: MailingListProps) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
+function MailingList({ size, openNewsletter }: MailingListProps) {
   const count = new Intl.NumberFormat("en-GB").format(size);
   return (
     <>
@@ -809,7 +802,7 @@ function MailingList({
         </span>
         <ViewLink
           view="newsletter"
-          open={() => openNewsletter?.()}
+          open={openNewsletter}
           className="button button-secondary button-small"
         >
           Open Newsletter
@@ -825,66 +818,7 @@ function MailingList({
             <span className="muted">No list yet</span>
           )}
         </span>
-        {openNewsletter ? null : open ? null : (
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={() => setOpen(true)}
-          >
-            {size > 0 ? "Add more" : "Add your list"}
-          </button>
-        )}
       </div>
-      {open ? (
-        <form
-          className="stack-sm"
-          action={async () => {
-            const value = text.trim();
-            if (!value) return;
-            setError(null);
-            try {
-              const result = await add(value);
-              if (result.error || !result.overview) {
-                setError(result.error ?? "Could not add the list.");
-                return;
-              }
-              onChange(result.overview);
-              setText("");
-              setOpen(false);
-            } catch {
-              setError("That didn't go through. Try again.");
-            }
-          }}
-        >
-          <label className="label" htmlFor="mailing-list">
-            Paste email addresses, one per line or separated by commas
-          </label>
-          <textarea
-            id="mailing-list"
-            rows={5}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            required
-          />
-          {error ? (
-            <p className="note" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="acts">
-            <SubmitButton className="button button-secondary button-small">
-              Add
-            </SubmitButton>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : null}
     </>
   );
 }
@@ -936,25 +870,7 @@ export function SettingsPage({
         openPortal={openPortal}
         subscribe={subscribe}
       />
-      <section className="card">
-        <h3>Credits</h3>
-        <div className="li">
-          <span className="grow">
-            <span className="v num">
-              {Math.floor(overview.billing.availableCredits).toLocaleString(
-                "en",
-              )}
-            </span>{" "}
-            <span className="note">credits available</span>
-          </span>
-          {topUp ? (
-            <TopUpButton
-              startTopUp={topUp}
-              className="button button-secondary button-small"
-            />
-          ) : null}
-        </div>
-      </section>
+      <CreditsCard billing={overview.billing} topUp={topUp} />
       {openPictures ? (
         <section className="card">
           <h3>Pictures</h3>
@@ -965,7 +881,7 @@ export function SettingsPage({
             </span>
             <a
               className="button button-secondary button-small"
-              href="/pictures"
+              href={cusoPath("pictures", overview.projectId)}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();

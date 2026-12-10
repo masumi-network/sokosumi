@@ -2,6 +2,7 @@ import {
   type ChatResultReference,
   SOKO_BOT_SEND_MESSAGE_MAX_WAIT_SECONDS,
 } from "@sokosumi/soko-bot";
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -231,16 +232,6 @@ function searchWords(to: string): string {
     .replace(/^#/, "")
     .replace(/(?:'s|’s)? (?:assistant|soko bot|bot)$/i, "")
     .trim();
-}
-
-/** "Juno", "@mira", "Hannah's assistant", "hannah@…", "#Launch team". */
-export async function resolveRecipient(
-  runtime: RuntimeOperations,
-  authorized: AuthorizedSokoBotRuntime,
-  to: string,
-): Promise<SokoBotRecipient> {
-  const matches = await matchDirectoryRecipients(runtime, authorized, to);
-  return unwrapMatchedRecipient(runtime, authorized, to, matches);
 }
 
 async function matchDirectoryRecipients(
@@ -673,12 +664,7 @@ async function recordReply(
       data: { result: persistedToolResult({ ...base, ...extra }) },
     });
   } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "P2025"
-    ) {
+    if (isPrismaRecordNotFoundError(error)) {
       return;
     }
     throw error;

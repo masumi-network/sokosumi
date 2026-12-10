@@ -72,7 +72,7 @@ export function JobInputsGroupedForm({
   const handleGroupSubmit = useCallback(
     (lastGroupValues: JobInputsFormSchemaType) => {
       const allValues = { ...collectedGroupValues, ...lastGroupValues };
-      customOnSubmit(allValues);
+      return customOnSubmit(allValues);
     },
     [collectedGroupValues, customOnSubmit],
   );

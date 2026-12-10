@@ -289,11 +289,31 @@ export type AdminAgentListItem = {
     hasOverride: boolean;
     displayName: string;
     displayImage: string | null;
+    type: AgentEntryType;
+    paymentType: PaymentType;
     status: AgentStatus;
     isShown: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
+
+export const AgentEntryType = {
+    STANDARD: 'STANDARD',
+    OPEN_API: 'OPEN_API',
+    X402: 'X402',
+    UNKNOWN: 'UNKNOWN'
+} as const;
+
+export type AgentEntryType = typeof AgentEntryType[keyof typeof AgentEntryType];
+
+export const PaymentType = {
+    WEB3_CARDANO_V1: 'WEB3_CARDANO_V1',
+    WEB3_CARDANO_V2: 'WEB3_CARDANO_V2',
+    NONE: 'NONE',
+    UNKNOWN: 'UNKNOWN'
+} as const;
+
+export type PaymentType = typeof PaymentType[keyof typeof PaymentType];
 
 export const AgentStatus = {
     ONLINE: 'ONLINE',
@@ -357,24 +377,6 @@ export type AdminAgentRegistry = {
     updatedAt: Date;
 };
 
-export const AgentEntryType = {
-    STANDARD: 'STANDARD',
-    OPEN_API: 'OPEN_API',
-    X402: 'X402',
-    UNKNOWN: 'UNKNOWN'
-} as const;
-
-export type AgentEntryType = typeof AgentEntryType[keyof typeof AgentEntryType];
-
-export const PaymentType = {
-    WEB3_CARDANO_V1: 'WEB3_CARDANO_V1',
-    WEB3_CARDANO_V2: 'WEB3_CARDANO_V2',
-    NONE: 'NONE',
-    UNKNOWN: 'UNKNOWN'
-} as const;
-
-export type PaymentType = typeof PaymentType[keyof typeof PaymentType];
-
 export type AdminAgentMetadataOverride = {
     name: string | null;
     description: string | null;
@@ -399,6 +401,13 @@ export type AdminAgentMetadataOverrideExample = {
     name: string;
     mimeType: string;
     url: string;
+};
+
+export type PatchAdminAgentBody = {
+    /**
+     * Whether the catalog may list the agent. Sync sets it to false again when the agent's endpoint or discovery URL changes.
+     */
+    isShown: boolean;
 };
 
 export type PatchAdminAgentMetadataOverrideBody = {
@@ -1572,6 +1581,15 @@ export type SokoBot = {
     ingestTimezone?: string;
     proactivePaused?: boolean;
     proactiveDailyLimit?: number;
+    dailyCreditCap?: number | null;
+    /**
+     * Meeting prep in the morning brief, and the guest research budget per brief in credits.
+     */
+    meetingPrep?: {
+        inBrief: boolean;
+        guestResearch: boolean;
+        researchCredits: number;
+    };
     createdAt: Date;
     updatedAt: Date;
 };
@@ -3645,7 +3663,7 @@ export type X402JobHire = {
      */
     quotedCredits: number;
     /**
-     * The credits this hire charged. 0 where no credits apply.
+     * The credits this hire charged. 0 where no credits apply. On a repeat: 0 once the charge was refunded.
      */
     chargedCredits: number;
     /**
@@ -4383,7 +4401,7 @@ export type ChatRoomMessageResults = {
 
 export type CreateChatRoomMessageRequest = {
     /**
-     * Message body. May be empty only when `quote` is set: a quote can be the whole message.
+     * Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images. May be empty only when `quote` is set: a quote can be the whole message.
      */
     content: string;
     mentionedCoworkerIds?: Array<string>;
@@ -4420,6 +4438,9 @@ export type CreateChatRoomMessageRequest = {
 };
 
 export type UpdateChatRoomMessageRequest = {
+    /**
+     * Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images.
+     */
     content: string;
 };
 
@@ -4460,6 +4481,10 @@ export type ChatRoomFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -5776,6 +5801,10 @@ export type DriveFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -5897,6 +5926,14 @@ export type DriveFolder = {
 };
 
 export type DriveFileItem = DriveFile & {
+    /**
+     * Catalog media type when requested and available.
+     */
+    mimeType?: string | null;
+    /**
+     * Catalog identity when requested and available.
+     */
+    resourceId?: string;
     /**
      * Item type discriminator
      */
@@ -8096,6 +8133,10 @@ export type UserFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -8630,6 +8671,10 @@ export type OrganizationLogoUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -10158,7 +10203,7 @@ export type ProjectTrendBreakout = {
     primaryMultiple: number | null;
     breakoutScore: number | null;
     isBreakout: boolean;
-    sourceScope: 'watchlist' | 'niche_peer';
+    sourceScope: 'watchlist' | 'niche_peer' | 'global_platform';
     account: ProjectTrendBreakoutAccount;
     pattern: ProjectTrendPattern | null;
 };
@@ -10520,6 +10565,9 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -10718,6 +10766,9 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                trendFormat?: string;
+                sourceIds?: Array<string>;
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
@@ -10998,6 +11049,9 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
@@ -11196,6 +11250,9 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                trendFormat?: string;
+                sourceIds?: Array<string>;
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
@@ -13710,6 +13767,7 @@ export type ProjectSeoWorkspace = {
     };
     keywords: Array<ProjectSeoKeyword>;
     competitors: Array<ProjectSeoCompetitor>;
+    productCompetitors?: Array<ProjectSeoProductCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
     reviewDismissals?: Array<ProjectSeoReviewDismissal>;
@@ -13718,6 +13776,7 @@ export type ProjectSeoWorkspace = {
     searchQueries: ProjectSeoSearchQueries | null;
     searchBreakdown?: ProjectSeoWorkspaceSearchBreakdown | null;
     brandTerms?: Array<string>;
+    brandTermsSource?: 'saved' | 'detected';
     landingPages?: ProjectSeoLandingPages | null;
     aiAssistantPages?: ProjectSeoLandingPages | null;
     indexStatus?: ProjectSeoIndexStatus | null;
@@ -14248,6 +14307,7 @@ export type SeoAuditPlan = {
         nextCheck: string;
         order?: string;
         queries?: Array<string>;
+        keywords?: Array<string>;
         ideas?: Array<string>;
         wording?: string;
         window?: string;
@@ -14446,6 +14506,26 @@ export type ProjectSeoCompetitor = {
     version: number;
     canConfirm: boolean;
     exclusionReason: string | null;
+    keywords?: Array<{
+        keyword: string;
+        position: number | null;
+    }>;
+    scopePageUrls?: Array<string>;
+};
+
+export type ProjectSeoProductCompetitor = {
+    id: string;
+    name: string;
+    host: string | null;
+    websiteUrl: string | null;
+    pricingUrl: string | null;
+    source: 'audit' | 'project' | 'both';
+    priceModel?: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown' | null;
+    priceQuote?: string | null;
+    estimatedMonthlyVisits?: number | null;
+    keywordCount?: number | null;
+    trackedCompetitorId?: string | null;
+    auditStatus: 'product' | 'not_product' | 'unchecked';
 };
 
 export type ProjectSeoFinding = {
@@ -14774,6 +14854,23 @@ export type ProjectSeoStrategy = {
         }>;
     };
     marketNote?: 'local_business' | 'missing_baseline' | 'time_limit' | 'budget_limit' | 'read_error' | 'unverified_competitors' | 'strategy_unavailable' | 'unavailable';
+    business?: {
+        site: {
+            model: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown';
+            quote: string | null;
+        };
+        competitors: Array<{
+            host: string;
+            product: boolean;
+            name?: string | null;
+            model: 'free' | 'freemium' | 'subscription' | 'one-time' | 'unknown';
+            quote: string | null;
+            url?: string;
+            pricingUrl?: string | null;
+            source?: 'owner' | 'discovered';
+        }>;
+        conflict: string | null;
+    };
     verdict: string;
     why: string;
     purpose?: 'sales' | 'traffic';
@@ -15073,6 +15170,10 @@ export type ProjectSeoRunDiff = {
         severity: 'critical' | 'major' | 'minor';
     }>;
     stillOpenCount: number;
+    actions?: {
+        newCount: number;
+        solvedCount: number;
+    };
     notCheckedAgain: number;
     notCheckedBefore: number;
     numbers: {
@@ -15287,6 +15388,10 @@ export type RequestProjectSeoAnalysisRequest = {
     includeSitemaps?: true;
     includePropertyTotals?: true;
     includePageDiscovery?: true;
+    /**
+     * The GA4 property a full audit may also read. Optional: without a GA4 connection, with a property the owner cannot read, or when one test read fails, the audit runs without Google Analytics.
+     */
+    analyticsPropertyId?: string;
     publicSitemapUrl?: string;
     sitemapPageHints?: Array<string>;
     /**
@@ -16309,6 +16414,500 @@ export type AskDataRoomQuestionRequest = {
     body: string;
 };
 
+export type SharedCmoStrategy = {
+    businessName: string;
+    websiteUrl: string;
+    brandSummary: string | null;
+    gtmModel: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media' | null;
+    alternatives: Array<{
+        name: string;
+        url?: string;
+        note?: string;
+    }>;
+    approved: boolean;
+    createdAt: Date;
+    strategy: CmoPlan;
+};
+
+export type CmoPlan = {
+    month: string;
+    summary: string;
+    why?: string;
+    goals: Array<string>;
+    audience?: string;
+    contentLanguage?: string;
+    positioning?: string;
+    pillars: Array<{
+        name: string;
+        share: number;
+        why?: string;
+    }>;
+    channels: Array<{
+        channel: string;
+        cadence: string;
+        why?: string;
+        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
+        buyer?: string;
+        setByOwner?: boolean;
+    }>;
+    idea?: {
+        who: string;
+        position: string;
+        attract: string;
+        offer: string;
+        sentence: string;
+    };
+    alternatives?: Array<{
+        sentence: string;
+        why: string;
+    }>;
+    ladder?: {
+        entry?: {
+            what: string;
+            why?: string;
+        };
+        core: {
+            what: string;
+            why?: string;
+        };
+        next?: {
+            what: string;
+            why?: string;
+        };
+    };
+    pace?: {
+        level: 'steady' | 'active' | 'all_in';
+        why: string;
+        perWeek: number;
+        setByOwner?: boolean;
+    };
+    ads?: {
+        monthly: number;
+        currency: string;
+        expect: string;
+        without: string;
+        setByOwner?: boolean;
+        suggest?: {
+            channel: string;
+            monthly: number;
+        };
+    };
+    beforeAfter?: Array<{
+        channel: string;
+        before: string;
+        after: string;
+    }>;
+    improvements?: Array<{
+        area: 'landing' | 'pricing' | 'checkout' | 'site' | 'seo' | 'product';
+        now?: string;
+        idea: string;
+        why: string;
+        url?: string;
+    }>;
+    start?: {
+        working?: Array<{
+            text: string;
+            basis?: 'fact' | 'assumption';
+        }>;
+        gaps?: Array<{
+            text: string;
+            basis?: 'fact' | 'assumption';
+        }>;
+        resources?: Array<{
+            text: string;
+            basis?: 'fact' | 'assumption';
+        }>;
+    };
+    objective?: {
+        outcome?: string;
+        metric?: string;
+        baseline?: string;
+        baselineBasis?: 'fact' | 'assumption';
+        target?: string;
+        why?: string;
+    };
+    barrier?: {
+        kind: 'awareness' | 'understanding' | 'trust' | 'switching';
+        text: string;
+    };
+    mix?: Array<{
+        approach: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        share: number;
+        why: string;
+    }>;
+    focus?: {
+        segment: string;
+        problem: string;
+        trigger?: string;
+        objections?: Array<string>;
+        where?: Array<string>;
+    };
+    offer?: {
+        what: string;
+        why: string;
+        proof?: Array<string>;
+        action: string;
+    };
+    campaigns?: Array<{
+        id: string;
+        name: string;
+        message: string;
+        audience?: string;
+        offer?: string;
+        channels?: Array<string>;
+        assets?: Array<string>;
+        start: string;
+        end: string;
+        budget?: string;
+        metric: string;
+    }>;
+    funnel?: Array<{
+        stage: 'awareness' | 'interest' | 'desire' | 'action' | 'consideration' | 'conversion' | 'loyalty';
+        name?: string;
+        goal: string;
+        cusoDoes?: string;
+        youDo?: string;
+        channels?: Array<string>;
+        metric: string;
+        target?: string;
+        owner?: 'cuso' | 'you' | 'shared';
+        plays?: Array<{
+            channel: string;
+            what: string;
+            cadence?: string;
+        }>;
+        measure?: {
+            value?: string;
+            basis: 'measured' | 'estimated' | 'unknown';
+            source?: string;
+        };
+    }>;
+    leftOut?: Array<{
+        channel: string;
+        why: string;
+    }>;
+    proposals?: Array<{
+        channel: string;
+        why: string;
+        what: string;
+        perMonth: number;
+    }>;
+    journey?: Array<{
+        step: string;
+        fix?: string;
+    }>;
+    weeks?: Array<{
+        focus: string;
+        tasks?: Array<{
+            task: string;
+            owner: 'cuso' | 'you';
+            due?: string;
+            approval?: boolean;
+        }>;
+    }>;
+    budget?: {
+        total: string;
+        basis?: 'fact' | 'assumption';
+        lines?: Array<{
+            item: string;
+            amount: string;
+        }>;
+    };
+    measurement?: {
+        primary: string;
+        supporting?: Array<string>;
+        tracking?: Array<string>;
+        rules?: Array<{
+            when: string;
+            then: string;
+        }>;
+        sourceOfTruth?: string;
+        experiment?: {
+            change: string;
+            expect: string;
+            judge: string;
+        };
+        experiments?: Array<{
+            change: string;
+            expect: string;
+            judge: string;
+        }>;
+    };
+    openQuestions?: Array<string>;
+    questions?: Array<{
+        id: string;
+        question: string;
+        statement: string;
+        answer?: 'yes' | 'no' | 'unsure';
+        note?: string;
+    }>;
+    calendar: Array<{
+        id: string;
+        date: string;
+        time?: string;
+        channel: string;
+        title: string;
+        format: string;
+        status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
+        hook?: string;
+        brief?: string;
+        draft?: string;
+        why?: string;
+        socialPostId?: string;
+        notSent?: string;
+        visual?: string;
+        visualFileIds?: Array<string>;
+        styleReferenceId?: string;
+        pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        headline?: string;
+        slides?: Array<string>;
+        slideHeadlines?: Array<string>;
+        script?: string;
+        presenter?: string;
+        voice?: string;
+        shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
+        hookLine?: string;
+        languageCode?: string;
+        alsoOn?: Array<string>;
+        videoOf?: string;
+        videoOfTalking?: boolean;
+        story?: string;
+        claim?: string;
+        imageFileId?: string;
+        slideFileIds?: Array<string>;
+        fileId?: string;
+        searchAd?: {
+            keywords: Array<string>;
+            headlines: Array<string>;
+            descriptions: Array<string>;
+            negativeKeywords?: Array<string>;
+            maxCpc?: number;
+            finalUrl: string;
+            path1?: string;
+            path2?: string;
+            location?: string;
+            language?: string;
+            callouts?: Array<string>;
+        };
+        adCampaign?: {
+            accountId: string;
+            campaignId: string;
+        };
+        taskId?: string;
+        campaignId?: string;
+        approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+        trendFormat?: string;
+        sourceIds?: Array<string>;
+        pillar?: string;
+        stage?: 'awareness' | 'interest' | 'desire' | 'action';
+        mediaRegenVersion?: number;
+        mediaRegenNote?: string;
+    }>;
+    previews?: Array<{
+        kind: 'post' | 'ad' | 'seo' | 'newsletter';
+        channel: string;
+        title: string;
+        body: string;
+    }>;
+    changes?: Array<string>;
+    fitted?: Array<string>;
+    monthWriter?: {
+        state: 'examples' | 'writing' | 'written' | 'stopped';
+        level?: 'steady' | 'active' | 'all_in';
+        start?: string;
+        attempts?: number;
+        startedAt?: string;
+        endedAt?: string;
+        error?: string;
+        costUsd?: number;
+        floorAlertAt?: string;
+    };
+    applyLog?: {
+        baseVersionId: string;
+        baseUpdatedAt: string;
+        candidateDigest?: string;
+        actorUserId?: string;
+        state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
+        startedAt: string;
+        updatedAt: string;
+        endedAt?: string;
+        ops?: Array<{
+            opId: string;
+            entryId: string;
+            kind: 'move' | 'update' | 'cancel' | 'create' | 'swap';
+            postId: string | null;
+            prior: {
+                status: string;
+                scheduledAt: string | null;
+                timezone?: string | null;
+                text: string;
+                media?: string;
+                planning: string | null;
+                socialConnectionId: string | null;
+                scheduledByUserId?: string | null;
+                scheduledByCoworkerId?: string | null;
+                nextAttemptAt?: string | null;
+                revision: number;
+            } | null;
+            targetScheduledAt?: string | null;
+            copyPriors?: Array<{
+                postId: string;
+                status: string;
+                media: string;
+                planning: string | null;
+                scheduledByUserId: string | null;
+                scheduledByCoworkerId: string | null;
+                nextAttemptAt: string | null;
+                lastError?: string | null;
+                needsAttentionReason?: string | null;
+                revision: number;
+            }>;
+            quotePriors?: Array<{
+                postId: string;
+                scheduledAt: string | null;
+                targetScheduledAt: string;
+                nextAttemptAt: string | null;
+                revision: number;
+            }>;
+            flaggedQuotePriors?: Array<{
+                postId: string;
+                status: string;
+                nextAttemptAt: string | null;
+                lastError: string | null;
+                needsAttentionReason: string | null;
+                revision: number;
+            }>;
+            state: 'intent' | 'done' | 'refused';
+            reason?: string;
+            after?: {
+                revision: number | null;
+                postId: string | null;
+                createdRevision?: number | null;
+                copies?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        media: string;
+                        planning: string | null;
+                        scheduledByUserId: string | null;
+                        scheduledByCoworkerId: string | null;
+                        nextAttemptAt: string | null;
+                        lastError?: string | null;
+                        needsAttentionReason?: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    prior: {
+                        scheduledAt: string | null;
+                        targetScheduledAt: string;
+                        nextAttemptAt: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        nextAttemptAt: string | null;
+                        lastError: string | null;
+                        needsAttentionReason: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+            };
+            undone?: {
+                revision: number | null;
+                copies?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+            };
+        }>;
+    };
+    manualChannels?: Array<string>;
+    dismissedChannels?: Array<string>;
+    patched?: Array<{
+        id: string;
+        was: {
+            id: string;
+            date: string;
+            time?: string;
+            channel: string;
+            title: string;
+            format: string;
+            status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
+            hook?: string;
+            brief?: string;
+            draft?: string;
+            why?: string;
+            socialPostId?: string;
+            notSent?: string;
+            visual?: string;
+            visualFileIds?: Array<string>;
+            styleReferenceId?: string;
+            pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            headline?: string;
+            slides?: Array<string>;
+            slideHeadlines?: Array<string>;
+            script?: string;
+            presenter?: string;
+            voice?: string;
+            shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
+            hookLine?: string;
+            languageCode?: string;
+            alsoOn?: Array<string>;
+            videoOf?: string;
+            videoOfTalking?: boolean;
+            story?: string;
+            claim?: string;
+            imageFileId?: string;
+            slideFileIds?: Array<string>;
+            fileId?: string;
+            searchAd?: {
+                keywords: Array<string>;
+                headlines: Array<string>;
+                descriptions: Array<string>;
+                negativeKeywords?: Array<string>;
+                maxCpc?: number;
+                finalUrl: string;
+                path1?: string;
+                path2?: string;
+                location?: string;
+                language?: string;
+                callouts?: Array<string>;
+            };
+            adCampaign?: {
+                accountId: string;
+                campaignId: string;
+            };
+            taskId?: string;
+            campaignId?: string;
+            approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            trendFormat?: string;
+            sourceIds?: Array<string>;
+            pillar?: string;
+            stage?: 'awareness' | 'interest' | 'desire' | 'action';
+            mediaRegenVersion?: number;
+            mediaRegenNote?: string;
+        } | null;
+    }>;
+};
+
 export type PublicSharedResourceResponse = ({
     kind: 'job';
 } & PublicSharedJobResource) | ({
@@ -17016,6 +17615,7 @@ export type CmoOverview = {
          * The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.
          */
         vipFreeMonth?: boolean;
+        usage?: CmoCreditUsage;
     };
     posts: {
         draft: number;
@@ -17023,6 +17623,14 @@ export type CmoOverview = {
         published: number;
         failed: number;
     };
+    /**
+     * Server-computed revision token for strategy, calendar, media, post revisions, and production state.
+     */
+    calendarRevision?: string;
+    /**
+     * Server-computed revision token for Cuso's report updates.
+     */
+    updatesRevision?: string;
     createdAt: Date;
 };
 
@@ -17174,479 +17782,6 @@ export type CmoBrandMedia = {
         }>;
         complete: boolean;
     };
-};
-
-export type CmoPlan = {
-    month: string;
-    summary: string;
-    why?: string;
-    goals: Array<string>;
-    audience?: string;
-    contentLanguage?: string;
-    positioning?: string;
-    pillars: Array<{
-        name: string;
-        share: number;
-        why?: string;
-    }>;
-    channels: Array<{
-        channel: string;
-        cadence: string;
-        why?: string;
-        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
-        buyer?: string;
-        setByOwner?: boolean;
-    }>;
-    idea?: {
-        who: string;
-        position: string;
-        attract: string;
-        offer: string;
-        sentence: string;
-    };
-    alternatives?: Array<{
-        sentence: string;
-        why: string;
-    }>;
-    ladder?: {
-        entry?: {
-            what: string;
-            why?: string;
-        };
-        core: {
-            what: string;
-            why?: string;
-        };
-        next?: {
-            what: string;
-            why?: string;
-        };
-    };
-    pace?: {
-        level: 'steady' | 'active' | 'all_in';
-        why: string;
-        perWeek: number;
-        setByOwner?: boolean;
-    };
-    ads?: {
-        monthly: number;
-        currency: string;
-        expect: string;
-        without: string;
-        setByOwner?: boolean;
-        suggest?: {
-            channel: string;
-            monthly: number;
-        };
-    };
-    beforeAfter?: Array<{
-        channel: string;
-        before: string;
-        after: string;
-    }>;
-    improvements?: Array<{
-        area: 'landing' | 'pricing' | 'checkout' | 'site' | 'seo' | 'product';
-        now?: string;
-        idea: string;
-        why: string;
-        url?: string;
-    }>;
-    start?: {
-        working?: Array<{
-            text: string;
-            basis?: 'fact' | 'assumption';
-        }>;
-        gaps?: Array<{
-            text: string;
-            basis?: 'fact' | 'assumption';
-        }>;
-        resources?: Array<{
-            text: string;
-            basis?: 'fact' | 'assumption';
-        }>;
-    };
-    objective?: {
-        outcome?: string;
-        metric?: string;
-        baseline?: string;
-        baselineBasis?: 'fact' | 'assumption';
-        target?: string;
-        why?: string;
-    };
-    barrier?: {
-        kind: 'awareness' | 'understanding' | 'trust' | 'switching';
-        text: string;
-    };
-    mix?: Array<{
-        approach: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        share: number;
-        why: string;
-    }>;
-    focus?: {
-        segment: string;
-        problem: string;
-        trigger?: string;
-        objections?: Array<string>;
-        where?: Array<string>;
-    };
-    offer?: {
-        what: string;
-        why: string;
-        proof?: Array<string>;
-        action: string;
-    };
-    campaigns?: Array<{
-        id: string;
-        name: string;
-        message: string;
-        audience?: string;
-        offer?: string;
-        channels?: Array<string>;
-        assets?: Array<string>;
-        start: string;
-        end: string;
-        budget?: string;
-        metric: string;
-    }>;
-    funnel?: Array<{
-        stage: 'awareness' | 'interest' | 'desire' | 'action' | 'consideration' | 'conversion' | 'loyalty';
-        name?: string;
-        goal: string;
-        cusoDoes?: string;
-        youDo?: string;
-        channels?: Array<string>;
-        metric: string;
-        target?: string;
-        owner?: 'cuso' | 'you' | 'shared';
-        plays?: Array<{
-            channel: string;
-            what: string;
-            cadence?: string;
-        }>;
-        measure?: {
-            value?: string;
-            basis: 'measured' | 'estimated' | 'unknown';
-            source?: string;
-        };
-    }>;
-    leftOut?: Array<{
-        channel: string;
-        why: string;
-    }>;
-    proposals?: Array<{
-        channel: string;
-        why: string;
-        what: string;
-        perMonth: number;
-    }>;
-    journey?: Array<{
-        step: string;
-        fix?: string;
-    }>;
-    weeks?: Array<{
-        focus: string;
-        tasks?: Array<{
-            task: string;
-            owner: 'cuso' | 'you';
-            due?: string;
-            approval?: boolean;
-        }>;
-    }>;
-    budget?: {
-        total: string;
-        basis?: 'fact' | 'assumption';
-        lines?: Array<{
-            item: string;
-            amount: string;
-        }>;
-    };
-    measurement?: {
-        primary: string;
-        supporting?: Array<string>;
-        tracking?: Array<string>;
-        rules?: Array<{
-            when: string;
-            then: string;
-        }>;
-        sourceOfTruth?: string;
-        experiment?: {
-            change: string;
-            expect: string;
-            judge: string;
-        };
-        experiments?: Array<{
-            change: string;
-            expect: string;
-            judge: string;
-        }>;
-    };
-    openQuestions?: Array<string>;
-    questions?: Array<{
-        id: string;
-        question: string;
-        statement: string;
-        answer?: 'yes' | 'no' | 'unsure';
-        note?: string;
-    }>;
-    calendar: Array<{
-        id: string;
-        date: string;
-        time?: string;
-        channel: string;
-        title: string;
-        format: string;
-        status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
-        hook?: string;
-        brief?: string;
-        draft?: string;
-        why?: string;
-        socialPostId?: string;
-        notSent?: string;
-        visual?: string;
-        visualFileIds?: Array<string>;
-        styleReferenceId?: string;
-        pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
-        headline?: string;
-        slides?: Array<string>;
-        slideHeadlines?: Array<string>;
-        script?: string;
-        presenter?: string;
-        voice?: string;
-        shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
-        hookLine?: string;
-        languageCode?: string;
-        alsoOn?: Array<string>;
-        videoOf?: string;
-        videoOfTalking?: boolean;
-        story?: string;
-        claim?: string;
-        imageFileId?: string;
-        slideFileIds?: Array<string>;
-        fileId?: string;
-        searchAd?: {
-            keywords: Array<string>;
-            headlines: Array<string>;
-            descriptions: Array<string>;
-            negativeKeywords?: Array<string>;
-            maxCpc?: number;
-            finalUrl: string;
-            path1?: string;
-            path2?: string;
-            location?: string;
-            language?: string;
-            callouts?: Array<string>;
-        };
-        adCampaign?: {
-            accountId: string;
-            campaignId: string;
-        };
-        taskId?: string;
-        campaignId?: string;
-        approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        pillar?: string;
-        stage?: 'awareness' | 'interest' | 'desire' | 'action';
-        mediaRegenVersion?: number;
-        mediaRegenNote?: string;
-    }>;
-    previews?: Array<{
-        kind: 'post' | 'ad' | 'seo' | 'newsletter';
-        channel: string;
-        title: string;
-        body: string;
-    }>;
-    changes?: Array<string>;
-    fitted?: Array<string>;
-    monthWriter?: {
-        state: 'examples' | 'writing' | 'written' | 'stopped';
-        level?: 'steady' | 'active' | 'all_in';
-        start?: string;
-        attempts?: number;
-        startedAt?: string;
-        endedAt?: string;
-        error?: string;
-        costUsd?: number;
-        floorAlertAt?: string;
-    };
-    applyLog?: {
-        baseVersionId: string;
-        baseUpdatedAt: string;
-        candidateDigest?: string;
-        actorUserId?: string;
-        state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
-        startedAt: string;
-        updatedAt: string;
-        endedAt?: string;
-        ops?: Array<{
-            opId: string;
-            entryId: string;
-            kind: 'move' | 'update' | 'cancel' | 'create' | 'swap';
-            postId: string | null;
-            prior: {
-                status: string;
-                scheduledAt: string | null;
-                timezone?: string | null;
-                text: string;
-                media?: string;
-                planning: string | null;
-                socialConnectionId: string | null;
-                scheduledByUserId?: string | null;
-                scheduledByCoworkerId?: string | null;
-                nextAttemptAt?: string | null;
-                revision: number;
-            } | null;
-            targetScheduledAt?: string | null;
-            copyPriors?: Array<{
-                postId: string;
-                status: string;
-                media: string;
-                planning: string | null;
-                scheduledByUserId: string | null;
-                scheduledByCoworkerId: string | null;
-                nextAttemptAt: string | null;
-                lastError?: string | null;
-                needsAttentionReason?: string | null;
-                revision: number;
-            }>;
-            quotePriors?: Array<{
-                postId: string;
-                scheduledAt: string | null;
-                targetScheduledAt: string;
-                nextAttemptAt: string | null;
-                revision: number;
-            }>;
-            flaggedQuotePriors?: Array<{
-                postId: string;
-                status: string;
-                nextAttemptAt: string | null;
-                lastError: string | null;
-                needsAttentionReason: string | null;
-                revision: number;
-            }>;
-            state: 'intent' | 'done' | 'refused';
-            reason?: string;
-            after?: {
-                revision: number | null;
-                postId: string | null;
-                createdRevision?: number | null;
-                copies?: Array<{
-                    postId: string;
-                    prior: {
-                        status: string;
-                        media: string;
-                        planning: string | null;
-                        scheduledByUserId: string | null;
-                        scheduledByCoworkerId: string | null;
-                        nextAttemptAt: string | null;
-                        lastError?: string | null;
-                        needsAttentionReason?: string | null;
-                        revision: number;
-                    };
-                    revision: number;
-                }>;
-                quotes?: Array<{
-                    postId: string;
-                    prior: {
-                        scheduledAt: string | null;
-                        targetScheduledAt: string;
-                        nextAttemptAt: string | null;
-                        revision: number;
-                    };
-                    revision: number;
-                }>;
-                flaggedQuotes?: Array<{
-                    postId: string;
-                    prior: {
-                        status: string;
-                        nextAttemptAt: string | null;
-                        lastError: string | null;
-                        needsAttentionReason: string | null;
-                        revision: number;
-                    };
-                    revision: number;
-                }>;
-            };
-            undone?: {
-                revision: number | null;
-                copies?: Array<{
-                    postId: string;
-                    revision: number;
-                }>;
-                quotes?: Array<{
-                    postId: string;
-                    revision: number;
-                }>;
-                flaggedQuotes?: Array<{
-                    postId: string;
-                    revision: number;
-                }>;
-            };
-        }>;
-    };
-    manualChannels?: Array<string>;
-    dismissedChannels?: Array<string>;
-    patched?: Array<{
-        id: string;
-        was: {
-            id: string;
-            date: string;
-            time?: string;
-            channel: string;
-            title: string;
-            format: string;
-            status: 'idea' | 'draft' | 'scheduled' | 'published' | 'skipped';
-            hook?: string;
-            brief?: string;
-            draft?: string;
-            why?: string;
-            socialPostId?: string;
-            notSent?: string;
-            visual?: string;
-            visualFileIds?: Array<string>;
-            styleReferenceId?: string;
-            pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
-            headline?: string;
-            slides?: Array<string>;
-            slideHeadlines?: Array<string>;
-            script?: string;
-            presenter?: string;
-            voice?: string;
-            shortFormat?: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow';
-            hookLine?: string;
-            languageCode?: string;
-            alsoOn?: Array<string>;
-            videoOf?: string;
-            videoOfTalking?: boolean;
-            story?: string;
-            claim?: string;
-            imageFileId?: string;
-            slideFileIds?: Array<string>;
-            fileId?: string;
-            searchAd?: {
-                keywords: Array<string>;
-                headlines: Array<string>;
-                descriptions: Array<string>;
-                negativeKeywords?: Array<string>;
-                maxCpc?: number;
-                finalUrl: string;
-                path1?: string;
-                path2?: string;
-                location?: string;
-                language?: string;
-                callouts?: Array<string>;
-            };
-            adCampaign?: {
-                accountId: string;
-                campaignId: string;
-            };
-            taskId?: string;
-            campaignId?: string;
-            approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            pillar?: string;
-            stage?: 'awareness' | 'interest' | 'desire' | 'action';
-            mediaRegenVersion?: number;
-            mediaRegenNote?: string;
-        } | null;
-    }>;
 };
 
 export type CmoUpdate = {
@@ -17802,6 +17937,68 @@ export type CmoProduction = {
     } | null;
 };
 
+/**
+ * Credit spend on this Cuso's Project during the current billing period or last 30 days, split by category.
+ */
+export type CmoCreditUsage = {
+    /**
+     * Start of the usage window: the active subscription's current period start, or 30 days ago.
+     */
+    since: Date;
+    /**
+     * Whether usage covers the active billing period or the last 30 days.
+     */
+    period: 'billing_period' | 'last_30_days';
+    /**
+     * Monthly credits included in the active CMO plan, or null when there is no active plan.
+     */
+    allowanceCredits: number | null;
+    /**
+     * Total credits charged on this Cuso's Project during the window.
+     */
+    usedCredits: number;
+    /**
+     * Credits charged for Cuso's turns: strategy, writing, reviews, and chat.
+     */
+    writingCredits: number;
+    /**
+     * Credits charged for generated or edited pictures.
+     */
+    picturesCredits: number;
+    /**
+     * Charged pictures made during the window.
+     */
+    picturesCount: number;
+    /**
+     * Credits charged for short videos.
+     */
+    shortVideosCredits: number;
+    /**
+     * Charged short videos made during the window.
+     */
+    shortVideosCount: number;
+    /**
+     * Credits charged for talking presenter videos.
+     */
+    talkingVideosCredits: number;
+    /**
+     * Charged talking videos made during the window.
+     */
+    talkingVideosCount: number;
+    /**
+     * Credits charged for completed SEO audits and search checks.
+     */
+    seoCredits: number;
+    /**
+     * Charged SEO audits and checks during the window.
+     */
+    seoCount: number;
+    /**
+     * Credits charged for other helper tasks or agents on this Project.
+     */
+    otherCredits: number;
+};
+
 export type CmoOnboardingConflictError = {
     error: string;
     message: string;
@@ -17918,6 +18115,215 @@ export type CmoChannelModeRequest = {
     mode: 'manual' | 'dismissed' | 'parked';
 };
 
+export type CmoOverviewShell = {
+    businessName: string;
+    websiteUrl: string;
+    organizationSlug: string | null;
+    projectName: string;
+    workspaceId: string;
+    sokoBotId: string;
+    projectId: string;
+    roomId: string;
+    botStatus: string;
+    /**
+     * Cuso's first look at the business: still running, failed or stuck (offer a retry), or done.
+     */
+    learning: 'running' | 'failed' | 'done';
+    /**
+     * Whether Cuso may work: his Project has an active CMO subscription (a scheduled cancel counts until the period ends), he is still in free hiring, or he holds Tester credits that are not used up. False means paused, even when the Organization credit pool has credits; `billing.status` says whether a payment failed.
+     */
+    subscriptionActive: boolean;
+    /**
+     * Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.
+     */
+    viewerCanApprove: boolean;
+    work: CmoWork | null;
+    /**
+     * What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month's production); null while he rests.
+     */
+    activity: CmoActivity | null;
+    brandVisual: CmoBrandVisual | null;
+    projectLogo: string | null;
+    presenterSet: boolean;
+    videoSettings?: {
+        music?: boolean;
+        broll?: boolean;
+        defaultPresenter?: string | null;
+        defaultVoice?: string | null;
+    };
+    /**
+     * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
+     */
+    upgrade: {
+        versionId: string;
+        lines: Array<string>;
+    } | null;
+    /**
+     * Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.
+     */
+    onboardingStep: 'brandBrain' | 'strategy' | 'checkout' | 'accounts' | 'done';
+    routines: Array<CmoRoutine>;
+    /**
+     * The time zone Cuso's routines run in, as the owner set it.
+     */
+    timeZone: string;
+    brandBrainUpdatedAt: Date | null;
+    brandBrainConfirmedAt: Date | null;
+    /**
+     * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
+     */
+    strategyVersion: MarketingStrategyVersion | null;
+    /**
+     * When a plan was first approved, so hiring ended. Unlike the approved version's approvedAt, a later approval does not move it.
+     */
+    hiredAt: Date | null;
+    /**
+     * Social posts Cuso made that wait for the owner's approval, newest first.
+     */
+    drafts: Array<CmoDraft>;
+    channels: Array<CmoChannel>;
+    connectChannelUrl: string;
+    /**
+     * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
+     */
+    tiktokEnabled: boolean;
+    adProviders: Array<string>;
+    /**
+     * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
+     */
+    measurement: Array<CmoMeasurement>;
+    mailingListSize: number;
+    /**
+     * Comments on the brand's posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.
+     */
+    comments: Array<{
+        id: string;
+        network: string;
+        status: 'replied' | 'owner';
+        author: string | null;
+        text: string;
+        reply: string | null;
+        note: string | null;
+        handledAt: string;
+        postUrl: string | null;
+    }>;
+    /**
+     * Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.
+     */
+    billing: {
+        /**
+         * The CMO plan's tier, as its Polar product names it.
+         */
+        tier: string | null;
+        interval: 'month' | 'year' | null;
+        /**
+         * Polar's subscription status, as sent.
+         */
+        status: string | null;
+        periodEnd: Date | null;
+        cancelAtPeriodEnd: boolean;
+        /**
+         * The tier a scheduled downgrade moves to at period end.
+         */
+        pendingTier: string | null;
+        availableCredits: number;
+        /**
+         * Whether this member may change the plan and open the customer portal: the organization's owners and admins only.
+         */
+        viewerCanManage: boolean;
+        /**
+         * This Cuso was granted Tester credits (by a tester, or at a hire before CMO plans), spent or not, so his hiring ends without a checkout.
+         */
+        hasTesterCredits: boolean;
+        /**
+         * The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.
+         */
+        maySkipSubscription: boolean;
+        /**
+         * The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.
+         */
+        vipFreeMonth?: boolean;
+        usage?: CmoCreditUsage;
+    };
+    posts: {
+        draft: number;
+        scheduled: number;
+        published: number;
+        failed: number;
+    };
+    /**
+     * Server-computed revision token for strategy, calendar, media, post revisions, and production state.
+     */
+    calendarRevision: string;
+    /**
+     * Server-computed revision token for Cuso's report updates.
+     */
+    updatesRevision: string;
+    createdAt: Date;
+};
+
+export type CmoCalendar = {
+    strategy: CmoPlan | null;
+    /**
+     * The approved version as Cuso carries it out, with the pieces he made: the month the Calendar shows. Differs from strategy while a change waits for approval.
+     */
+    approvedStrategy: CmoPlan | null;
+    /**
+     * Set while the newest draft does not hold what it promises: fewer pieces than its own pace and cadences, or no video where its funnel or a video network promises one (after Cuso's finish turns). Approving it is refused (409); the owner asks for a new strategy instead. `promised` equals `planned` when only a video is missing.
+     */
+    strategyShort: {
+        /**
+         * Pieces the calendar plans.
+         */
+        planned: number;
+        /**
+         * About how many its pace and cadences promise.
+         */
+        promised: number;
+    } | null;
+    /**
+     * True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).
+     */
+    strategyCalendarIncomplete?: boolean;
+    /**
+     * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
+     */
+    strategyVersion: MarketingStrategyVersion | null;
+    /**
+     * Every version, newest first. At most one is approved; approving an older one reverts to it.
+     */
+    strategyVersions: Array<MarketingStrategyVersion>;
+    /**
+     * The image or video Cuso attached to each calendar piece, by entry id.
+     */
+    media: Array<{
+        entryId: string;
+        kind: 'image' | 'video';
+        url: string;
+        slides?: Array<string>;
+    }>;
+    /**
+     * The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).
+     */
+    postRevisions: {
+        [key: string]: number;
+    };
+    production: CmoProduction;
+    upNext: Array<CmoUpNextItem>;
+    calendarRevision: string;
+};
+
+export type CmoUpdates = {
+    updates: Array<CmoUpdate>;
+    nextCursor: Date | null;
+    nextCursorId?: string | null;
+    updatesRevision: string;
+};
+
+export type CmoBrandMediaResponse = {
+    brandMedia: CmoBrandMedia | null;
+};
+
 export type CmoChatWork = {
     items: Array<CmoChatWorkItem>;
 };
@@ -17993,9 +18399,9 @@ export type CmoChatWorkItem = {
      */
     turnId: string | null;
     /**
-     * seo_saved: what Cuso saved to the SEO page, as the page shows it.
+     * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */
-    suggestions?: Array<CmoSeoSuggestion>;
+    suggestions?: Array<CmoChatSeoSuggestion>;
 };
 
 export type CmoChatTable = {
@@ -18007,29 +18413,33 @@ export type CmoChatTable = {
     total: number;
 };
 
-export type CmoSeoSuggestion = {
+export type CmoChatSeoSuggestion = {
     id: string;
     kind: 'article' | 'page_change' | 'landing_page';
-    source: 'audit' | 'cuso';
+    source?: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
     pageUrl: string | null;
     why: string;
-    body: string;
+    body?: string;
     newText: string | null;
     currentText: string | null;
     element: 'title' | 'description' | 'heading' | 'text' | null;
-    draft: string | null;
-    sources: Array<{
+    draft?: string | null;
+    sources?: Array<{
         text: string;
         sourceUrl: string;
         quote: string;
     }>;
-    evidence: Array<CmoSeoEvidence>;
-    status: 'open' | 'done' | 'verified' | 'dismissed';
-    createdAt: Date;
-    doneAt: Date | null;
-    verifiedAt: Date | null;
+    evidence?: Array<CmoSeoEvidence>;
+    status?: 'open' | 'done' | 'verified' | 'dismissed';
+    createdAt?: Date;
+    doneAt?: Date | null;
+    verifiedAt?: Date | null;
+    /**
+     * Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.
+     */
+    hasDraft?: boolean;
 };
 
 export type CmoSeoEvidence = {
@@ -18157,6 +18567,20 @@ export type CmoCompetitors = {
      * The Brand Brain market map's players that are still watched, in the map's spelling.
      */
     mapPlayers: Array<string>;
+};
+
+export type ProjectTrendDiscoverResponse = {
+    added: number;
+    sources: Array<ProjectTrendSource>;
+    maxSources: number;
+    remainingSlots: number;
+};
+
+export type ProjectTrendDiscoverRequest = {
+    /**
+     * When true, only discovers accounts if this project has never had any watched account (active or removed).
+     */
+    onlyIfNeverSeeded?: boolean;
 };
 
 export type CmoCheckout = {
@@ -18455,6 +18879,31 @@ export type CmoSearchConsole = {
     }>;
 };
 
+export type CmoSeoSuggestion = {
+    id: string;
+    kind: 'article' | 'page_change' | 'landing_page';
+    source: 'audit' | 'cuso';
+    title: string;
+    keyword: string | null;
+    pageUrl: string | null;
+    why: string;
+    body: string;
+    newText: string | null;
+    currentText: string | null;
+    element: 'title' | 'description' | 'heading' | 'text' | null;
+    draft: string | null;
+    sources: Array<{
+        text: string;
+        sourceUrl: string;
+        quote: string;
+    }>;
+    evidence: Array<CmoSeoEvidence>;
+    status: 'open' | 'done' | 'verified' | 'dismissed';
+    createdAt: Date;
+    doneAt: Date | null;
+    verifiedAt: Date | null;
+};
+
 export type CmoKeywordSearch = {
     topic: string;
     countryCode: string;
@@ -18544,6 +18993,11 @@ export type CmoAdBudgetRequest = {
 
 export type CmoStrategyRequest = {
     note?: string;
+};
+
+export type CmoStrategyShare = {
+    token: string;
+    shareUrl: string;
 };
 
 export type CmoTopUpCheckout = {
@@ -18666,6 +19120,15 @@ export type SokoBotState = {
         ingestTimezone?: string;
         proactivePaused?: boolean;
         proactiveDailyLimit?: number;
+        dailyCreditCap?: number | null;
+        /**
+         * Meeting prep in the morning brief, and the guest research budget per brief in credits.
+         */
+        meetingPrep?: {
+            inBrief: boolean;
+            guestResearch: boolean;
+            researchCredits: number;
+        };
         createdAt: Date;
         updatedAt: Date;
     } | null;
@@ -18855,8 +19318,12 @@ export type SokoBotVersion = {
 export type UpdateSokoBotProactiveRequest = {
     paused?: boolean;
     dailyLimit?: number;
+    dailyCreditCap?: number | null;
     timezone?: string;
     mailAutoRead?: boolean;
+    meetingPrepInBrief?: boolean;
+    meetingGuestResearch?: boolean;
+    meetingResearchCredits?: 20 | 50 | 100;
 };
 
 export type SokoBotTurnFeedbackRequest = {
@@ -19833,6 +20300,10 @@ export type CreateTaskScheduleRunRequest = {
     expectedRevision: number;
     searchConsolePropertyId?: string;
     allowLimitedAudit?: true;
+    /**
+     * The GA4 property this full-audit Run may also read. Optional: the Run never waits for Google Analytics.
+     */
+    analyticsPropertyId?: string;
 };
 
 export type UpdateTaskScheduleRunRequest = {
@@ -20132,6 +20603,101 @@ export type SeoTaskSearchAnalyticsQuery = {
     startRow: number;
 };
 
+export type SeoTaskGoogleAnalyticsStatus = {
+    provider: 'google-analytics';
+    status: 'NOT_CONNECTED' | 'PENDING' | 'CONNECTED' | 'UNAVAILABLE';
+    reason?: 'not_connected' | 'reconnect' | 'property' | 'unavailable';
+    authenticationUrl: string;
+    expiresAt: string | null;
+    /**
+     * The GA4 property frozen when the audit was approved. Null unless the status is CONNECTED. A read names exactly this property.
+     */
+    propertyId: string | null;
+    /**
+     * True when the owner approved reports beyond the audit's pages. False means every report filters on an audit page path and names no other page dimension.
+     */
+    includePropertyTotals: boolean;
+};
+
+export type SeoTaskGoogleAnalyticsReply = {
+    status: number;
+    /**
+     * GA4's native runReport JSON: dimensionHeaders, metricHeaders, rows, rowCount and metadata
+     */
+    body: {
+        [key: string]: unknown;
+    };
+};
+
+export type SeoTaskGoogleAnalyticsRead = {
+    operation: 'runReport';
+    propertyId: string;
+    report: SeoTaskGoogleAnalyticsReport;
+    expectedOwnerId: string;
+    expectedOrganizationId: string | null;
+};
+
+export type SeoTaskGoogleAnalyticsReport = {
+    dateRanges: Array<{
+        startDate: string;
+        endDate: string;
+    }>;
+    dimensions: Array<{
+        name: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+    }>;
+    metrics: Array<{
+        name: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
+    }>;
+    dimensionFilter?: {
+        andGroup: {
+            expressions: Array<{
+                filter: {
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    stringFilter: {
+                        matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
+                        value: string;
+                        caseSensitive?: boolean;
+                    };
+                } | {
+                    fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+                    inListFilter: {
+                        values: Array<string>;
+                        caseSensitive?: boolean;
+                    };
+                };
+            }>;
+        };
+    } | {
+        filter: {
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            stringFilter: {
+                matchType: 'EXACT' | 'BEGINS_WITH' | 'CONTAINS';
+                value: string;
+                caseSensitive?: boolean;
+            };
+        } | {
+            fieldName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+            inListFilter: {
+                values: Array<string>;
+                caseSensitive?: boolean;
+            };
+        };
+    };
+    orderBys?: Array<{
+        metric: {
+            metricName: 'sessions' | 'engagedSessions' | 'engagementRate' | 'averageSessionDuration' | 'bounceRate' | 'totalUsers' | 'newUsers' | 'screenPageViews' | 'keyEvents' | 'sessionKeyEventRate' | 'eventCount';
+        };
+        desc?: boolean;
+    } | {
+        dimension: {
+            dimensionName: 'date' | 'yearMonth' | 'landingPage' | 'landingPagePlusQueryString' | 'pagePath' | 'sessionDefaultChannelGroup' | 'sessionSourceMedium' | 'deviceCategory' | 'country';
+        };
+        desc?: boolean;
+    }>;
+    limit: number;
+    offset: number;
+};
+
 export type SendTaskToChatRequest = {
     roomId: string;
     note?: string;
@@ -20227,6 +20793,10 @@ export type TaskFileUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -20986,6 +21556,10 @@ export type VendorLogoUploadSession = {
      */
     headers: {
         'Content-Type': string;
+        /**
+         * Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension
+         */
+        'x-content-type': string;
     };
     /**
      * When the presigned upload URL expires (ISO-8601)
@@ -22044,6 +22618,99 @@ export type GetAdminAgentResponses = {
 };
 
 export type GetAdminAgentResponse = GetAdminAgentResponses[keyof GetAdminAgentResponses];
+
+export type PatchAdminAgentData = {
+    body?: PatchAdminAgentBody;
+    path: {
+        /**
+         * Agent ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/admin/agents/{id}';
+};
+
+export type PatchAdminAgentErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchAdminAgentError = PatchAdminAgentErrors[keyof PatchAdminAgentErrors];
+
+export type PatchAdminAgentResponses = {
+    /**
+     * Updated agent detail with the new catalog visibility
+     */
+    200: {
+        data: AdminAgentDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchAdminAgentResponse = PatchAdminAgentResponses[keyof PatchAdminAgentResponses];
 
 export type DeleteAdminAgentMetadataOverrideData = {
     body?: never;
@@ -23990,7 +24657,7 @@ export type DeleteAdminSokoBotErrors = {
         };
     };
     /**
-     * Conflict
+     * Conflict, or Cuso is managed by CMO
      */
     409: {
         error: string;
@@ -24977,7 +25644,7 @@ export type SetAdminSokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or Cuso is managed by CMO
      */
     409: {
         error: string;
@@ -32336,7 +33003,7 @@ export type PostAgentsByIdJobsResponse = PostAgentsByIdJobsResponses[keyof PostA
 export type PostAgentsByIdX402JobsData = {
     body: {
         /**
-         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         * The paid https resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources, or, for an agent with a source for all its resources, be on the origin of the agent's discovery URL.
          */
         resource: string;
         /**
@@ -32551,7 +33218,7 @@ export type PostAgentsByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;
@@ -50133,6 +50800,10 @@ export type GetDriveFilesData = {
          */
         organizationId?: string;
         /**
+         * Include the catalog resource ID and media type for indexed Drive uploads.
+         */
+        includeCatalogMetadata?: 'true';
+        /**
          * Folder path relative to scope root (empty/omit for root, nested with slashes)
          */
         folder?: string;
@@ -54944,6 +55615,10 @@ export type PatchDriveTablesByIdData = {
             width?: number | null;
             wrap?: boolean | null;
         }>;
+        /**
+         * Puts the table on an open Project of this workspace; null takes it off. A person only: Coworkers and Soko Bots get 403. A CMO Project, as either end, gets 409 cmo_project_read_only.
+         */
+        projectId?: string | null;
     };
     headers?: {
         /**
@@ -55032,7 +55707,7 @@ export type PatchDriveTablesByIdErrors = {
         };
     };
     /**
-     * Conflict
+     * Conflict, or cmo_project_read_only when projectId moves the table onto or off a CMO Project
      */
     409: {
         error: string;
@@ -71872,6 +72547,7 @@ export type ListProjectTrendBreakoutsData = {
         platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
         hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
         formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        scope?: 'all' | 'global' | 'market';
         windowDays?: number;
         limit?: number;
         includeNichePeers?: 'true' | 'false';
@@ -86361,6 +87037,8 @@ export type SaveStudioBrandLookResponse = SaveStudioBrandLookResponses[keyof Sav
 export type UploadStudioProjectLogoData = {
     body: {
         file?: Blob | File;
+    } | {
+        resourceId: string;
     };
     headers?: {
         /**
@@ -100239,6 +100917,51 @@ export type PostShareRoomsByTokenQuestionsResponses = {
 
 export type PostShareRoomsByTokenQuestionsResponse = PostShareRoomsByTokenQuestionsResponses[keyof PostShareRoomsByTokenQuestionsResponses];
 
+export type GetSharedCmoStrategyData = {
+    body?: never;
+    path: {
+        token: string;
+    };
+    query?: never;
+    url: '/share/cmo-strategy/{token}';
+};
+
+export type GetSharedCmoStrategyErrors = {
+    /**
+     * Shared strategy not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetSharedCmoStrategyError = GetSharedCmoStrategyErrors[keyof GetSharedCmoStrategyErrors];
+
+export type GetSharedCmoStrategyResponses = {
+    /**
+     * Publicly shared CMO marketing strategy
+     */
+    200: {
+        data: SharedCmoStrategy;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetSharedCmoStrategyResponse = GetSharedCmoStrategyResponses[keyof GetSharedCmoStrategyResponses];
+
 export type GetShareByTokenData = {
     body?: never;
     path: {
@@ -102228,12 +102951,327 @@ export type GetCmoOverviewForProjectResponses = {
 
 export type GetCmoOverviewForProjectResponse = GetCmoOverviewForProjectResponses[keyof GetCmoOverviewForProjectResponses];
 
-export type GetCmoChatWorkForProjectData = {
+export type GetCmoOverviewShellForProjectData = {
     body?: never;
     path: {
         projectId: string;
     };
     query?: never;
+    url: '/cmo/projects/{projectId}/shell';
+};
+
+export type GetCmoOverviewShellForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoOverviewShellForProjectError = GetCmoOverviewShellForProjectErrors[keyof GetCmoOverviewShellForProjectErrors];
+
+export type GetCmoOverviewShellForProjectResponses = {
+    /**
+     * The lightweight overview shell of the Project's Cuso
+     */
+    200: {
+        data: CmoOverviewShell;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoOverviewShellForProjectResponse = GetCmoOverviewShellForProjectResponses[keyof GetCmoOverviewShellForProjectResponses];
+
+export type GetCmoCalendarForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        /**
+         * YYYY-MM-DD inclusive start date for calendar entries.
+         */
+        from?: string;
+        /**
+         * YYYY-MM-DD inclusive end date for calendar entries.
+         */
+        to?: string;
+    };
+    url: '/cmo/projects/{projectId}/calendar';
+};
+
+export type GetCmoCalendarForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoCalendarForProjectError = GetCmoCalendarForProjectErrors[keyof GetCmoCalendarForProjectErrors];
+
+export type GetCmoCalendarForProjectResponses = {
+    /**
+     * The calendar and strategy state of the Project's Cuso
+     */
+    200: {
+        data: CmoCalendar;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoCalendarForProjectResponse = GetCmoCalendarForProjectResponses[keyof GetCmoCalendarForProjectResponses];
+
+export type GetCmoUpdatesForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        limit?: number;
+        before?: Date;
+        beforeId?: string;
+    };
+    url: '/cmo/projects/{projectId}/updates';
+};
+
+export type GetCmoUpdatesForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoUpdatesForProjectError = GetCmoUpdatesForProjectErrors[keyof GetCmoUpdatesForProjectErrors];
+
+export type GetCmoUpdatesForProjectResponses = {
+    /**
+     * Paginated report updates from the Project's Cuso
+     */
+    200: {
+        data: CmoUpdates;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoUpdatesForProjectResponse = GetCmoUpdatesForProjectResponses[keyof GetCmoUpdatesForProjectResponses];
+
+export type GetCmoBrandMediaForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/brand-media';
+};
+
+export type GetCmoBrandMediaForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoBrandMediaForProjectError = GetCmoBrandMediaForProjectErrors[keyof GetCmoBrandMediaForProjectErrors];
+
+export type GetCmoBrandMediaForProjectResponses = {
+    /**
+     * Brand research media for the Project's Cuso
+     */
+    200: {
+        data: CmoBrandMediaResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoBrandMediaForProjectResponse = GetCmoBrandMediaForProjectResponses[keyof GetCmoBrandMediaForProjectResponses];
+
+export type GetCmoChatWorkForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        projection?: 'slim';
+    };
     url: '/cmo/projects/{projectId}/chat-work';
 };
 
@@ -103242,6 +104280,81 @@ export type AddCmoTrendSourceForProjectResponses = {
 
 export type AddCmoTrendSourceForProjectResponse = AddCmoTrendSourceForProjectResponses[keyof AddCmoTrendSourceForProjectResponses];
 
+export type DiscoverCmoTrendWatchlistForProjectData = {
+    body?: ProjectTrendDiscoverRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/trends/watchlist/discover';
+};
+
+export type DiscoverCmoTrendWatchlistForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DiscoverCmoTrendWatchlistForProjectError = DiscoverCmoTrendWatchlistForProjectErrors[keyof DiscoverCmoTrendWatchlistForProjectErrors];
+
+export type DiscoverCmoTrendWatchlistForProjectResponses = {
+    /**
+     * Discovered accounts and updated Trend Radar watchlist
+     */
+    200: {
+        data: ProjectTrendDiscoverResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DiscoverCmoTrendWatchlistForProjectResponse = DiscoverCmoTrendWatchlistForProjectResponses[keyof DiscoverCmoTrendWatchlistForProjectResponses];
+
 export type RemoveCmoTrendSourceForProjectData = {
     body?: never;
     path: {
@@ -103327,6 +104440,7 @@ export type ListCmoTrendBreakoutsForProjectData = {
         platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
         hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
         formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        scope?: 'all' | 'global' | 'market';
         windowDays?: number;
         limit?: number;
         includeNichePeers?: 'true' | 'false';
@@ -107097,6 +108211,81 @@ export type RequestCmoStrategyForProjectResponses = {
 
 export type RequestCmoStrategyForProjectResponse = RequestCmoStrategyForProjectResponses[keyof RequestCmoStrategyForProjectResponses];
 
+export type CreateCmoStrategyShareForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/strategy/share';
+};
+
+export type CreateCmoStrategyShareForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso or strategy not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateCmoStrategyShareForProjectError = CreateCmoStrategyShareForProjectErrors[keyof CreateCmoStrategyShareForProjectErrors];
+
+export type CreateCmoStrategyShareForProjectResponses = {
+    /**
+     * Public strategy share link
+     */
+    200: {
+        data: CmoStrategyShare;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateCmoStrategyShareForProjectResponse = CreateCmoStrategyShareForProjectResponses[keyof CreateCmoStrategyShareForProjectResponses];
+
 export type StartCmoTopUpForProjectData = {
     body?: {
         returnUrl: string;
@@ -109955,6 +111144,21 @@ export type CancelMySokoBotTurnErrors = {
             method: string;
         };
     };
+    /**
+     * CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type CancelMySokoBotTurnError = CancelMySokoBotTurnErrors[keyof CancelMySokoBotTurnErrors];
@@ -110899,7 +112103,7 @@ export type SetMySokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or the CMO project is read-only
      */
     409: {
         error: string;
@@ -113241,7 +114445,7 @@ export type SetSokoBotAvatarCodeErrors = {
         };
     };
     /**
-     * Another bot already has this look
+     * Another bot already has this look, or the CMO project is read-only
      */
     409: {
         error: string;
@@ -113456,6 +114660,21 @@ export type CancelSokoBotTurnErrors = {
      * Not Found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * CMO project is read-only
+     */
+    409: {
         error: string;
         message: string;
         kind?: string;
@@ -121835,6 +123054,276 @@ export type PostTasksByIdIntegrationsSearchConsoleReadsResponses = {
 
 export type PostTasksByIdIntegrationsSearchConsoleReadsResponse = PostTasksByIdIntegrationsSearchConsoleReadsResponses[keyof PostTasksByIdIntegrationsSearchConsoleReadsResponses];
 
+export type GetTasksByIdIntegrationsGoogleAnalyticsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/google-analytics';
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsError = GetTasksByIdIntegrationsGoogleAnalyticsErrors[keyof GetTasksByIdIntegrationsGoogleAnalyticsErrors];
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsResponses = {
+    /**
+     * Google Analytics status for the audit Task
+     */
+    200: {
+        data: SeoTaskGoogleAnalyticsStatus;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetTasksByIdIntegrationsGoogleAnalyticsResponse = GetTasksByIdIntegrationsGoogleAnalyticsResponses[keyof GetTasksByIdIntegrationsGoogleAnalyticsResponses];
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsData = {
+    body: SeoTaskGoogleAnalyticsRead;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/integrations/google-analytics/reads';
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: task_context_changed, seo_ga4_not_connected, seo_ga4_reconnect, seo_ga4_property or seo_ga4_unavailable.
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The Task used its Google Analytics read budget
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. `kind` seo_ga4_response_too_large means Google answered with more than Core forwards.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Google Analytics could not be read. Retry.
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsError = PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsErrors];
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses = {
+    /**
+     * Google's HTTP status and native runReport JSON
+     */
+    200: {
+        data: SeoTaskGoogleAnalyticsReply;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdIntegrationsGoogleAnalyticsReadsResponse = PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses[keyof PostTasksByIdIntegrationsGoogleAnalyticsReadsResponses];
+
 export type DeleteTasksByIdShareData = {
     body?: never;
     path: {
@@ -125170,7 +126659,7 @@ export type PostTasksByIdX402PaymentsResponse = PostTasksByIdX402PaymentsRespons
 export type PostTasksByIdX402JobsData = {
     body: {
         /**
-         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         * The paid https resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources, or, for an agent with a source for all its resources, be on the origin of the agent's discovery URL.
          */
         resource: string;
         /**
@@ -125379,7 +126868,7 @@ export type PostTasksByIdX402JobsResponses = {
         };
     };
     /**
-     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. When the seller never settles the payment, the charge is refunded within about an hour after the payment authorization expires. A Job left INITIATED for 5 minutes reads as FAILED.
      */
     201: {
         data: X402JobHire;

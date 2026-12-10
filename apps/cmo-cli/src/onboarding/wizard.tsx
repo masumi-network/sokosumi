@@ -1,5 +1,11 @@
 import { Box, Text, useApp, useInput } from "ink";
-import { type ReactElement, useCallback, useEffect, useState } from "react";
+import {
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from "react";
 import type { CmoHarness } from "../harness/engine.js";
 import type { CusoProjectSummary } from "../harness/format.js";
 import {
@@ -79,6 +85,10 @@ export function CmoOnboardingWizard({
     [harness, projectId],
   );
 
+  // Hydrate only on sign-in: picking or hiring a Cuso changes projectId and must not sync again.
+  const readProjectId = useEffectEvent(() => projectId);
+  const loadOverview = useEffectEvent((id: string) => refreshOverview(id));
+
   // Initial server state hydration
   useEffect(() => {
     if (!authenticated) {
@@ -86,6 +96,7 @@ export function CmoOnboardingWizard({
       return;
     }
     let cancelled = false;
+    const startProjectId = readProjectId();
     const hydrate = async () => {
       setLoading(true);
       setError(null);
@@ -98,10 +109,11 @@ export function CmoOnboardingWizard({
           setOverview(null);
           return;
         }
-        const activeId = projectId ?? harness.activeProjectId ?? null;
+        // syncProjects() picks the active project when none was saved, so read it after the await.
+        const activeId = startProjectId ?? harness.activeProjectId ?? null;
         if (activeId) {
           setProjectId(activeId);
-          await refreshOverview(activeId);
+          await loadOverview(activeId);
         }
       } catch (err) {
         if (!cancelled) {

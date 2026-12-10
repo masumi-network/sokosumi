@@ -1,7 +1,15 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useResendCodeCooldown } from "@/hooks/effects/use-resend-code-cooldown";
+import { useState } from "react";
+import { useInterval } from "@/hooks/effects/use-interval";
+
+const COOLDOWN_SECONDS = 30;
+
+function secondsLeft(sentAt: number, now: number): number {
+  const left = Math.ceil((sentAt + COOLDOWN_SECONDS * 1000 - now) / 1000);
+  return Math.min(COOLDOWN_SECONDS, Math.max(0, left));
+}
 
 interface ResendCodeButtonProps {
   /** When the current code went out, in epoch milliseconds. */
@@ -21,7 +29,12 @@ export function ResendCodeButton({
   isSending,
 }: ResendCodeButtonProps) {
   const t = useTranslations("Components.EmailCodeForm");
-  const left = useResendCodeCooldown(sentAt);
+  const [now, setNow] = useState(() => Date.now());
+  const left = secondsLeft(sentAt, now);
+  // Synchronizes with the clock until the wait is over.
+  useInterval(() => setNow(Date.now()), left > 0 ? 1_000 : null, {
+    resetKey: sentAt,
+  });
 
   return (
     <button

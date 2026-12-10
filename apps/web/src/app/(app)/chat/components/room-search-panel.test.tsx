@@ -30,7 +30,7 @@ vi.mock("@/hooks/use-is-apple-platform", () => ({
   default: () => platform.isApple,
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => platform.isMobile,
 }));
 

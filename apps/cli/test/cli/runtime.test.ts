@@ -468,13 +468,13 @@ test("unavailable runtime commands reject before credentials or network access",
     };
     await assert.rejects(
       runCli(["runtime", command, "task-1", ...baseArgs], f.dependencies),
-      /Use runtime start, complete, run, or receipt/,
+      /Use runtime start, complete, run, receipt, or x402-hire/,
     );
     assert.equal(f.calls.length, 0);
     assert.equal(f.output.length, 1);
     assert.match(
       JSON.parse(f.output[0]).error,
-      /Use runtime start, complete, run, or receipt/,
+      /Use runtime start, complete, run, receipt, or x402-hire/,
     );
   }
 });

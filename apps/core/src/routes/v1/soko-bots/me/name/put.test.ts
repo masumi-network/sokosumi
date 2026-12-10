@@ -163,6 +163,9 @@ function botState(name: string, userId: string | null) {
     legacyMessages: [],
     pendingDecisions: [],
     schedules: [],
+    meetingPrepInBrief: true,
+    meetingGuestResearch: true,
+    meetingResearchCredits: 50,
     createdAt: NOW,
     updatedAt: NOW,
   };

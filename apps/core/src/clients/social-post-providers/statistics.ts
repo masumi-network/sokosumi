@@ -177,7 +177,8 @@ export async function fetchSocialPostStatistics(
         signal: context.signal,
       });
     const metrics = emptyMetrics();
-    switch (context.provider) {
+    const provider: keyof typeof STATISTICS_TOOLS = context.provider;
+    switch (provider) {
       case "x": {
         const post = await read("TWITTER_POST_LOOKUP_BY_POST_ID", {
           id: context.externalId,
