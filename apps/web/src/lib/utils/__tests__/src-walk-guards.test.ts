@@ -1250,7 +1250,94 @@ function findForbiddenHeaderOffsetHits(files: ScanFile[]): string[] {
   return hits;
 }
 
+/** Below-header height budgets include the optional strip; viewport overlays do not. */
+function missingAppStripOffsets(text: string): string[] {
+  const hits: string[] = [];
+  const dialogs = openingTags(text, /<DialogContent\b/g)
+    .filter(({ tag }) => !tag.endsWith("/>"))
+    .map(({ index, end }) => [index, text.indexOf("</DialogContent>", end)]);
+  for (const match of text.matchAll(/calc\([\s_]*100(?:d|s|l)?vh(?![a-z])/g)) {
+    const formula = balanced(text, match.index + 4, "(", ")");
+    const compact = formula.replace(/[\s_]/g, "");
+    const offsetPx = [...compact.matchAll(/-([\d.]+)(rem|px)\b/g)].reduce(
+      (total, [, value, unit]) =>
+        total + Number(value) * (unit === "rem" ? 16 : 1),
+      0,
+    );
+    if (offsetPx < 64 || compact.includes("-var(--app-strip-height,0px)")) {
+      continue;
+    }
+    const lineStart = text.lastIndexOf("\n", match.index) + 1;
+    const lineEnd = text.indexOf("\n", match.index);
+    const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+    // Rail-aligned chrome starts beside the header, outside the content strip.
+    if (/\b(?:top|mt)-16\b/.test(line) && line.includes("--app-rail-width")) {
+      continue;
+    }
+    // Portaled DialogContent and its children use the entire viewport.
+    if (
+      dialogs.some(([start, end]) => match.index >= start && match.index < end)
+    ) {
+      continue;
+    }
+    if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
+    hits.push(`${text.slice(0, match.index).split("\n").length}: ${formula}`);
+  }
+  return hits;
+}
+
 describe("shell height class guards", () => {
+  it("subtracts the optional strip from every below-header viewport height", () => {
+    const hits = SRC_FILES.filter(
+      (file) =>
+        !file.relSrc.includes(".test.") &&
+        !file.relSrc.includes("/__tests__/") &&
+        (file.relSrc.startsWith("app/(app)/") ||
+          file.relSrc.startsWith("components/")),
+    ).flatMap((file) =>
+      missingAppStripOffsets(file.text).map((hit) => `${file.relSrc}:${hit}`),
+    );
+    expect(hits, hits.join("\n")).toEqual([]);
+  });
+
+  it("checks each calc in classes, constants, styles and CSS independently", () => {
+    for (const formula of [
+      "100dvh-4rem",
+      "100dvh-6rem-env(safe-area-inset-top)",
+      "100dvh-9rem",
+      "100dvh-150px",
+      "100svh - 64px",
+      "100vh_-_4rem",
+    ]) {
+      for (const source of [
+        `className="h-[calc(${formula})]"`,
+        `const HEIGHT = "min-h-[calc(${formula})]";`,
+        `style={{ maxHeight: "calc(${formula})" }}`,
+        `height: calc(${formula});`,
+      ]) {
+        expect(missingAppStripOffsets(source), source).toHaveLength(1);
+      }
+    }
+    expect(
+      missingAppStripOffsets(
+        '"h-[calc(100dvh-4rem-var(--app-strip-height,0px))] md:h-[calc(100dvh-6rem)]"',
+      ),
+    ).toHaveLength(1);
+    for (const source of [
+      '"h-[calc(100dvh-4rem-var(--app-strip-height,0px))]"',
+      '"max-h-[calc(100dvh-2rem)]"',
+      '"md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width)"',
+      '<DialogContent><form className="max-h-[calc(100dvh-5rem)]" /></DialogContent>',
+    ]) {
+      expect(missingAppStripOffsets(source), source).toEqual([]);
+    }
+    expect(
+      missingAppStripOffsets(
+        '<DialogContent /><div className="h-[calc(100dvh-4rem)]" />',
+      ),
+    ).toHaveLength(1);
+  });
+
   it("detects tight, spaced, and underscore calc forms", () => {
     const hits = findForbiddenHeaderOffsetHits([
       { rel: "clean.tsx", text: 'className="h-[calc(100dvh-4rem)]"' },
@@ -2021,6 +2108,148 @@ describe("segmented controls", () => {
     ];
     for (const line of clean) {
       expect(segmentedLookOverrides("app/x.tsx", line), line).toEqual([]);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// sidebar hover
+// ---------------------------------------------------------------------------
+
+/**
+ * Sidebar controls on `--sidebar` (excluding portaled dialogs).
+ * New sidebar files are covered automatically when placed under
+ * `app/(app)/components/sidebar/`, `components/ui/sidebar*`,
+ * `app/(app)/calendar/components/calendar-rail*`, or
+ * `components/chat/{chat-sidebar,sidebar}-*`; otherwise add the path here.
+ */
+const SIDEBAR_HOVER_FILES = (rel: string): boolean =>
+  rel.startsWith("app/(app)/components/sidebar/") ||
+  rel.startsWith("app/(app)/calendar/components/calendar-rail") ||
+  rel.startsWith("components/ui/sidebar") ||
+  /^components\/chat\/(?:chat-(?:archived|elsewhere|external|pinned|room|sidebar|unread)|organization-chat-list|pinned-rooms-dnd|sidebar-)/.test(
+    rel,
+  );
+
+const UNREADS_CHIP_FILE = "components/chat/chat-unread-nav-rows.tsx";
+
+const SIDEBAR_HOVER_CLASS =
+  /(?:^|[\s"'`])((?:[^\s"'`]*:)?(?:(?:group|peer)-)?hover(?:\/[^\s"'`:]+)?(?::[^\s"'`:]+)*:!?bg-(?:quinary|sidebar-accent)!?)(?=$|[\s"'`])/g;
+
+const ACTIVE_OR_OPEN_VARIANT =
+  /(?:^|:)data-\[(?:active=true|state=open)\](?:\/[^:]+)?:/;
+
+/**
+ * On `--sidebar`, `hover:bg-quinary` equals the light selected fill
+ * (`--sidebar-accent`) and the dark sidebar surface, and a non-active
+ * `hover:bg-sidebar-accent` merges hover with the selected row. Only the
+ * active Unreads chip holding its `bg-quinary` mode tint and already-active or
+ * open controls preserving `bg-sidebar-accent` are allowed.
+ */
+function sidebarHoverViolations(relSrc: string, text: string): string[] {
+  if (!SIDEBAR_HOVER_FILES(relSrc)) return [];
+  const violations: string[] = [];
+
+  text.split("\n").forEach((line, index) => {
+    if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return;
+    for (const [, token] of line.matchAll(SIDEBAR_HOVER_CLASS)) {
+      if (token.endsWith("bg-quinary") || token.endsWith("bg-quinary!")) {
+        const isActiveUnreadsChip =
+          relSrc === UNREADS_CHIP_FILE &&
+          /(?:^|[\s"'`])bg-quinary(?=$|[\s"'`])/.test(line);
+        if (!isActiveUnreadsChip) {
+          violations.push(`${relSrc}:${index + 1}: ${token}`);
+        }
+      } else {
+        const preservesSelectedOrOpen =
+          ACTIVE_OR_OPEN_VARIANT.test(token) ||
+          /(?:^|[\s"'`])bg-sidebar-accent(?=$|[\s"'`])/.test(line);
+        if (!preservesSelectedOrOpen) {
+          violations.push(`${relSrc}:${index + 1}: ${token}`);
+        }
+      }
+    }
+  });
+
+  return violations;
+}
+
+describe("sidebar hover", () => {
+  it("uses --sidebar-hover instead of hover:bg-quinary or non-active hover:bg-sidebar-accent in sidebar controls", () => {
+    const violations = SRC_FILES.filter(
+      (file) =>
+        (file.ext === ".ts" || file.ext === ".tsx") &&
+        !file.relSrc.includes(".test."),
+    ).flatMap((file) => sidebarHoverViolations(file.relSrc, file.text));
+
+    expect(violations, violations.join("\n")).toEqual([]);
+  });
+
+  it("catches the hover fills it exists to block and allows legitimate exceptions", () => {
+    const flagged: [string, string][] = [
+      [
+        "app/(app)/calendar/components/calendar-rail.tsx",
+        'className={`rounded-md ${enabled ? "hover:bg-quinary" : ""}`}',
+      ],
+      [
+        "app/(app)/calendar/components/calendar-rail-row.tsx",
+        '<div className="hover:bg-quinary" />',
+      ],
+      [
+        "components/chat/chat-sidebar-pinned-row.tsx",
+        '<div className="hover:bg-quinary" />',
+      ],
+      [
+        UNREADS_CHIP_FILE,
+        'const UNREADS_CHIP_CLASS = "text-muted-foreground hover:bg-quinary";',
+      ],
+      [
+        UNREADS_CHIP_FILE,
+        'const boot = "chat-unreads-boot:bg-quinary hover:bg-quinary";',
+      ],
+      [
+        "app/(app)/calendar/components/calendar-rail.tsx",
+        '<div className="md:hover:bg-sidebar-accent" />',
+      ],
+      [
+        "components/chat/chat-room-sidebar-row.tsx",
+        '<div className="group-hover/row:bg-sidebar-accent" />',
+      ],
+    ];
+    for (const [rel, snippet] of flagged) {
+      expect(
+        sidebarHoverViolations(rel, snippet),
+        `${rel}: ${snippet}`,
+      ).not.toEqual([]);
+    }
+
+    const allowed: [string, string][] = [
+      [
+        "app/(app)/chat/components/browse-channels-dialog.tsx",
+        '<div className="hover:bg-quinary" />',
+      ],
+      [
+        UNREADS_CHIP_FILE,
+        'unreadOnly ? "bg-quinary text-foreground hover:bg-quinary active:bg-quinary" : ""',
+      ],
+      [
+        "components/ui/sidebar.tsx",
+        "`hover:bg-sidebar-hover data-[active=true]:bg-sidebar-accent data-[active=true]:hover:bg-sidebar-accent`",
+      ],
+      [
+        "components/ui/sidebar-classes.ts",
+        '"hover:bg-sidebar-hover data-[state=open]:bg-sidebar-accent data-[state=open]:hover:bg-sidebar-accent"',
+      ],
+      [
+        "app/(app)/components/sidebar/components/global-rail.client.tsx",
+        '"bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent"',
+      ],
+    ];
+    for (const [rel, snippet] of allowed) {
+      expect(
+        sidebarHoverViolations(rel, snippet),
+        `${rel}: ${snippet}`,
+      ).toEqual([]);
     }
   });
 });

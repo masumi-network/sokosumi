@@ -282,35 +282,44 @@ function mailboxKey(email: string): string {
   return `${local.replace(/\+.*/, "").replaceAll(".", "")}@gmail.com`;
 }
 
+/** Who is who on the meetings of one window, for the prep and the research. */
+interface MeetingPeople {
+  ownerEmails: Set<string>;
+  ownerMailboxes: Set<string>;
+  memberMailboxes: Set<string>;
+  memberNamesByMailbox: Map<string, string>;
+  ownDomain: string;
+  possibleAliasLocals: Set<string>;
+}
+
+/** Timed meetings with guests in one window, and who is who on them. */
+export interface WindowMeetings {
+  events: MeetingCalendarEvent[];
+  people: MeetingPeople;
+}
+
 /**
- * External meetings starting 30–60 minutes after this run's half-hour slot.
- * The cron fires every half hour, so the windows tile the day and each
- * meeting is briefed exactly once, retries included.
+ * The timed (not all-day) meetings that start in `[from, to)` and have
+ * guests, or null when there are none.
  */
-export async function meetingPrep(
+export async function meetingsInWindow(
   bot: RhythmBot,
-  slotAt: Date,
-): Promise<RhythmPacket> {
-  const slot = Math.floor(slotAt.getTime() / SLOT_MS) * SLOT_MS;
-  const fetched = await meetingCalendarEvents(
-    bot.id,
-    new Date(slot + SLOT_MS),
-    new Date(slot + 2 * SLOT_MS),
-    10,
-  );
+  from: Date,
+  to: Date,
+  limit: number,
+): Promise<WindowMeetings | null> {
+  const fetched = await meetingCalendarEvents(bot.id, from, to, limit);
   const events = fetched.filter((event) => {
     const start = Date.parse(event.startsAt);
-    return (
-      !event.allDay && start >= slot + SLOT_MS && start < slot + 2 * SLOT_MS
-    );
+    return !event.allDay && start >= from.getTime() && start < to.getTime();
   });
-  if (!events.length) return { lines: [], skip: true };
+  if (!events.length) return null;
   const attendeeEmails = [
     ...new Set(
       events.flatMap((event) => event.guests.map(({ email }) => email)),
     ),
   ];
-  if (!attendeeEmails.length) return { lines: [], skip: true };
+  if (!attendeeEmails.length) return null;
   const exactAttendees = {
     email: { in: attendeeEmails, mode: "insensitive" as const },
   };
@@ -359,6 +368,83 @@ export async function meetingPrep(
       .map((email) => email.split("@")[0])
       .filter((local) => local?.includes(".")),
   );
+  return {
+    events,
+    people: {
+      ownerEmails,
+      ownerMailboxes,
+      memberMailboxes,
+      memberNamesByMailbox,
+      ownDomain,
+      possibleAliasLocals,
+    },
+  };
+}
+
+/**
+ * An event's guests from outside the team (owner aliases left out), the
+ * teammates on it, and addresses that may be the owner's own.
+ */
+export function meetingGuests(
+  { people }: WindowMeetings,
+  event: MeetingCalendarEvent,
+) {
+  const nonOwner = event.guests.filter(
+    ({ email }) => !people.ownerEmails.has(email),
+  );
+  const outside = nonOwner.filter(
+    ({ email }) =>
+      !people.memberMailboxes.has(mailboxKey(email)) &&
+      (emailDomain(email) !== people.ownDomain ||
+        FREEMAIL_DOMAINS.has(people.ownDomain)),
+  );
+  const unresolved = new Set(
+    outside
+      .filter(({ email }) =>
+        people.possibleAliasLocals.has(email.split("@")[0]),
+      )
+      .map(({ email }) => email),
+  );
+  const external = outside.filter(({ email }) => !unresolved.has(email));
+  const externalEmails = new Set(external.map(({ email }) => email));
+  const team = nonOwner.filter(
+    ({ email }) => !externalEmails.has(email) && !unresolved.has(email),
+  );
+  return { external, team, unresolved };
+}
+
+/**
+ * External meetings starting 30–60 minutes after this run's half-hour slot.
+ * The cron fires every half hour, so the windows tile the day and each
+ * meeting is briefed exactly once, retries included.
+ */
+export async function meetingPrep(
+  bot: RhythmBot,
+  slotAt: Date,
+): Promise<RhythmPacket> {
+  const slot = Math.floor(slotAt.getTime() / SLOT_MS) * SLOT_MS;
+  const meetings = await meetingsInWindow(
+    bot,
+    new Date(slot + SLOT_MS),
+    new Date(slot + 2 * SLOT_MS),
+    10,
+  );
+  if (!meetings) return { lines: [], skip: true };
+  return meetingEvidence(bot, meetings, slotAt);
+}
+
+/**
+ * The prep for each meeting with outside guests: who is coming, Contacts
+ * details, earlier mail before `mailBefore`, and related open Tasks.
+ */
+export async function meetingEvidence(
+  bot: RhythmBot,
+  meetings: WindowMeetings,
+  mailBefore: Date,
+): Promise<RhythmPacket> {
+  const { events } = meetings;
+  const { ownerMailboxes, memberNamesByMailbox } = meetings.people;
+  const slotAt = mailBefore;
   const lines: string[] = [];
   const mailByGuest = new Map<string, MeetingMail[]>();
 
@@ -379,29 +465,13 @@ export async function meetingPrep(
   }
 
   for (const event of events) {
-    const nonOwner = event.guests.filter(
-      ({ email }) => !ownerEmails.has(email),
-    );
-    const outside = nonOwner.filter(
-      ({ email }) =>
-        !memberMailboxes.has(mailboxKey(email)) &&
-        (emailDomain(email) !== ownDomain || FREEMAIL_DOMAINS.has(ownDomain)),
-    );
-    const possibleAliases = outside.filter(({ email }) =>
-      possibleAliasLocals.has(email.split("@")[0]),
-    );
-    const unresolved = new Set(possibleAliases.map(({ email }) => email));
-    const allExternalGuests = outside.filter(
-      ({ email }) => !unresolved.has(email),
-    );
+    const {
+      external: allExternalGuests,
+      team: teamGuests,
+      unresolved,
+    } = meetingGuests(meetings, event);
     if (allExternalGuests.length === 0) continue;
 
-    const externalEmailSet = new Set(
-      allExternalGuests.map(({ email }) => email),
-    );
-    const teamGuests = nonOwner.filter(
-      ({ email }) => !externalEmailSet.has(email) && !unresolved.has(email),
-    );
     const externalGuests = allExternalGuests.slice(
       0,
       MEETING_PARTICIPANT_LIMIT,

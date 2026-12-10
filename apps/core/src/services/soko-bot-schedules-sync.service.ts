@@ -47,8 +47,13 @@ import {
 import { nextEffectiveRun } from "@/lib/soko-bot/schedule-run-changes";
 import {
   scheduleAuthorityRoute,
+  standupResearchRoute,
   systemScheduleRoute,
 } from "@/lib/soko-bot/system-routes";
+import {
+  type BriefMeetingPrep,
+  briefWithResearch,
+} from "@/services/soko-bot-brief-meeting-prep.service";
 import {
   SokoBotBusyError,
   SokoBotNoDestinationError,
@@ -1152,6 +1157,12 @@ export class SokoBotSchedulesSyncService {
       if (!turnId) {
         let message = run.prompt ?? schedule.prompt;
         let nudgeKeys: string[] = [];
+        let briefPrep: BriefMeetingPrep | undefined;
+        let briefBot: {
+          id: string;
+          workspaceId: string;
+          userId: string | null;
+        } | null = null;
         if (schedule.systemKey) {
           const bot = await prisma.sokoBot.findUnique({
             where: { id: schedule.sokoBotId },
@@ -1186,6 +1197,8 @@ export class SokoBotSchedulesSyncService {
             }
             message = beat.message;
             nudgeKeys = beat.nudgeKeys;
+            briefPrep = beat.meetingPrep;
+            briefBot = bot;
             // The reservation binds on the run's prompt; keep them equal.
             await (
               sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
@@ -1210,7 +1223,35 @@ export class SokoBotSchedulesSyncService {
           );
         }
         const actingUserId = sokoBotScheduleActingUserId(schedule);
-        const systemRoute = systemScheduleRoute(schedule.systemKey);
+        let systemRoute = systemScheduleRoute(schedule.systemKey);
+        // Guest research spends credits, so only once every gate that can
+        // skip the brief has passed. Spend counts from the occurrence.
+        if (briefPrep && briefBot && schedule.systemKey === "standup") {
+          const researched = await briefWithResearch({
+            message,
+            prep: briefPrep,
+            bot: briefBot,
+            since: scheduledFor,
+            network: provenance.network,
+          });
+          if (researched.message !== message) {
+            const updated = await (
+              sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+            ).sokoBotScheduleRun.updateMany({
+              where: {
+                id: run.id,
+                status: "CLAIMED",
+                attempt: run.attempt,
+                leaseToken: run.leaseToken,
+              },
+              data: { prompt: researched.message },
+            });
+            if (updated.count === 0) return "deferred";
+            message = researched.message;
+          }
+          if (researched.x402)
+            systemRoute = standupResearchRoute(researched.x402);
+        }
         const scheduleRevoked =
           !systemRoute && schedule.authority != null
             ? await isScheduleAuthorityRevoked(schedule)

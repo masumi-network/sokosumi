@@ -55,7 +55,7 @@ export const NAV_GROUPS = [
   { id: "marketing", Icon: PanelsTopLeft },
 ] as const;
 
-type NavGroup = (typeof NAV_GROUPS)[number]["id"];
+export type NavGroup = (typeof NAV_GROUPS)[number]["id"];
 
 /** A page the nav leads to. Each one says which heading it sits under. */
 interface NavDestination extends MenuItemConfig {
@@ -64,6 +64,11 @@ interface NavDestination extends MenuItemConfig {
   exact?: true;
   /** Left off the phone sheet, which reaches the page another way. */
   desktopOnly?: true;
+  /**
+   * Only on the phone sheet. On desktop the rail icon opens the page and the
+   * column holds the page's own controls, so a row would repeat the rail.
+   */
+  mobileOnly?: true;
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
@@ -126,7 +131,9 @@ export const NAV_DESTINATIONS = [
     group: "work",
   },
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
-  // the views are a switch in its toolbar, its filters sit under this row.
+  // the views are a switch in its toolbar, its filters fill the desktop
+  // column. On desktop the rail icon opens it and "Manage" under Calendars
+  // opens the connections, so both rows are the phone sheet's only.
   {
     key: "calendar",
     href: "/calendar",
@@ -134,6 +141,7 @@ export const NAV_DESTINATIONS = [
     Icon: CalendarRange,
     group: "calendar",
     exact: true,
+    mobileOnly: true,
     prefetchContent: true,
   },
   {
@@ -143,6 +151,7 @@ export const NAV_DESTINATIONS = [
     Icon: Link2,
     group: "calendar",
     exact: true,
+    mobileOnly: true,
   },
   // Workspace-wide like Files, so it is not scoped to the reader's project.
   {
@@ -285,6 +294,75 @@ export type SidebarDestination = NavDestination &
   (typeof NAV_DESTINATIONS)[number];
 
 export type SidebarSection = NavGroup | "chats";
+
+export interface SidebarDestinationAccess {
+  newsletterEnabled?: boolean;
+  companyManage?: boolean;
+}
+
+const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
+
+export function visibleSidebarDestinations(
+  { newsletterEnabled, companyManage }: SidebarDestinationAccess,
+  isMobile = false,
+): SidebarDestination[] {
+  return destinations.filter(
+    (destination) =>
+      !(isMobile && destination.desktopOnly) &&
+      (isMobile || !destination.mobileOnly) &&
+      (newsletterEnabled || !destination.requiresNewsletter) &&
+      (companyManage || !destination.requiresCompanyManage),
+  );
+}
+
+/** Whether the page belongs to this destination's row. */
+export function destinationIsActive(
+  { href, exact, query, defaultForHref, alsoActiveOn }: SidebarDestination,
+  pathname: string,
+  searchParams: Pick<URLSearchParams, "get">,
+): boolean {
+  // A query row is one view of its page, so a child path is another row.
+  const onPath =
+    exact || query ? pathname === href : isPathActive(pathname, href);
+  const viaOtherPath =
+    alsoActiveOn?.some((path) => isPathActive(pathname, path)) ?? false;
+  // A row with a query is one view of a shared page: current only for its view.
+  return (
+    viaOtherPath ||
+    (onPath &&
+      (!query ||
+        Object.entries(query).every(
+          ([key, value]) =>
+            searchParams.get(key) === value ||
+            (defaultForHref === true && searchParams.get(key) === null),
+        )))
+  );
+}
+
+export function destinationTarget(
+  { href, query, hash }: SidebarDestination,
+  hrefFor: (href: string) => string,
+): string {
+  const scoped = hrefFor(href);
+  return `${
+    query
+      ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+      : scoped
+  }${hash ? `#${hash}` : ""}`;
+}
+
+export function resolveSidebarDestination(
+  visible: readonly SidebarDestination[],
+  group: NavGroup,
+  remembered: string | null,
+): SidebarDestination | undefined {
+  return (
+    visible.find(
+      (destination) =>
+        destination.group === group && destination.key === remembered,
+    ) ?? visible.find((destination) => destination.group === group)
+  );
+}
 
 /**
  * The section the reader was last in. A Document opens from Files, a project,

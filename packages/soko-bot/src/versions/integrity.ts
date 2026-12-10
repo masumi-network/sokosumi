@@ -239,6 +239,14 @@ export function versionIntegrityProblems(
       problems.push("strongPostWriter requires strongModel");
     }
   }
+  if (version.postWriterModel !== undefined) {
+    if (version.profile !== "cmo") {
+      problems.push("postWriterModel is only supported on CMO versions");
+    }
+    if (!/^[^/\s]+\/[^/\s]+$/.test(version.postWriterModel)) {
+      problems.push("postWriterModel must be a non-empty provider/model id");
+    }
+  }
   if (version.weeklyMetricsAdaptation === true && version.profile !== "cmo") {
     problems.push('weeklyMetricsAdaptation requires profile: "cmo"');
   }

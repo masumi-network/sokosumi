@@ -1,5 +1,6 @@
 import type { Notice } from "@sokosumi/core-client";
 import { hasAdminRole } from "@sokosumi/utils";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -21,6 +22,7 @@ import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-a
 import { getRequestPath, signInRedirectPath } from "@/lib/auth/auth.server";
 import { readRenderRouteSession } from "@/lib/auth/route-session";
 import { coreClient } from "@/lib/clients/core.client";
+import { PREPROD, readNetworkChoice } from "@/lib/network/network-choice";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
@@ -35,12 +37,17 @@ import { AccountNoticeToast } from "./account-notice-toast.client";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import AppShellOverlays from "./app-shell-overlays";
 import {
+  APP_CONTENT_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
+  APP_PREPROD_STRIP_STYLE,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
 import { AuthSessionHydrator } from "./auth-session-hydrator.client";
-import { CoreNetworkHydrator } from "./core-network-hydrator.client";
+import {
+  CoreNetworkHydrator,
+  NetworkSync,
+} from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
@@ -148,6 +155,11 @@ export default async function AuthenticatedAppFrame({
   ]);
 
   const requestNetwork = await getRequestNetwork();
+  const isPreprod = requestNetwork.network === PREPROD;
+  const syncNetwork = activeWorkspace?.canUsePreprod === true;
+  const receivedWorkspaceId = syncNetwork
+    ? (readNetworkChoice((await headers()).get("cookie"))?.workspaceId ?? null)
+    : null;
 
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
@@ -156,6 +168,9 @@ export default async function AuthenticatedAppFrame({
       <AuthSessionHydrator session={session} />
       {requestNetwork.workspaceId ? (
         <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
+      ) : null}
+      {syncNetwork ? (
+        <NetworkSync receivedWorkspaceId={receivedWorkspaceId} />
       ) : null}
       <LiveChatRoomsProvider>
         <OrganizationSeatContext value={hasAssignedSeat}>
@@ -224,7 +239,14 @@ export default async function AuthenticatedAppFrame({
                                 />
                               </Suspense>
                             </SidebarAccountRow>
-                            <GlobalRail />
+                            <GlobalRail
+                              scope={{
+                                userId: session.user.id,
+                                organizationId: activeOrganizationId,
+                              }}
+                              newsletterEnabled={newsletterEnabled}
+                              companyManage={companyManage}
+                            />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
                               activeOrganizationId={activeOrganizationId}
@@ -244,8 +266,14 @@ export default async function AuthenticatedAppFrame({
                               <WarmLikelyPages />
                             </Suspense>
                             <div
-                              className="flex min-w-0 flex-1 overflow-clip md:pt-16"
+                              className={cn(
+                                "flex min-w-0 flex-1 overflow-clip",
+                                APP_CONTENT_MD_PT_CLASS,
+                              )}
                               data-app-content
+                              style={
+                                isPreprod ? APP_PREPROD_STRIP_STYLE : undefined
+                              }
                             >
                               <div
                                 className="flex min-w-0 flex-1 flex-col overflow-clip"
@@ -262,6 +290,7 @@ export default async function AuthenticatedAppFrame({
                                   // Horizontal pad only on md: vertical py would fight the
                                   // shared h-16 hairline with SidebarHeader.
                                   className="px-4 py-3 md:px-4 md:py-0"
+                                  isPreprod={isPreprod}
                                 />
                                 <main
                                   className={cn(

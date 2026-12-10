@@ -1,27 +1,16 @@
-import { GLOBAL_VALUE_OPTIONS, type ValueOptionName } from "./help.js";
-
-/** The option names argv parsing accepts. */
-const BOOLEAN_OPTION_NAMES = [
-  "create-api-key",
-  "details",
-  "personal",
-  "unassign",
-  "clear-project",
-  "include-subtasks",
-  "first",
-  "detach",
-  "wait",
-  "tick",
-  "markdown",
-  "summary-md",
-  "check",
-  "all",
-  "global",
-  "project",
-  "yes",
+/**
+ * The option names argv parsing accepts. Each list is the single source:
+ * `ValueOptionName` and `CliOptions` derive from them.
+ */
+export const GLOBAL_VALUE_OPTIONS = [
+  "api-url",
+  "auth-url",
+  "client-id",
+  "oauth-port",
+  "oauth-timeout-ms",
 ] as const;
 
-export const VALUE_OPTIONS = new Set<ValueOptionName>([
+const VALUE_OPTION_NAMES = [
   ...GLOBAL_VALUE_OPTIONS,
   "search",
   "limit",
@@ -46,7 +35,9 @@ export const VALUE_OPTIONS = new Set<ValueOptionName>([
   "event-id",
   "status",
   "comment",
+  /** `skills install --agent NAME`, repeatable. */
   "agent",
+  /** `skills install --skill NAME`, repeatable. */
   "skill",
   "input-json",
   "input-file",
@@ -87,14 +78,70 @@ export const VALUE_OPTIONS = new Set<ValueOptionName>([
   "query",
   "file",
   "cursor",
-]);
+] as const;
 
-export const REPEATED_VALUE_OPTIONS = new Set<ValueOptionName>([
+export type ValueOptionName = (typeof VALUE_OPTION_NAMES)[number];
+
+/** Value options that collect into an array when given more than once. */
+const REPEATED_VALUE_OPTION_NAMES = [
   "agent",
   "skill",
   "capability",
   "channel",
   "query",
-]);
+] as const satisfies readonly ValueOptionName[];
 
+const BOOLEAN_OPTION_NAMES = [
+  "create-api-key",
+  "details",
+  "personal",
+  "unassign",
+  "clear-project",
+  "include-subtasks",
+  "first",
+  "detach",
+  "wait",
+  "tick",
+  "markdown",
+  "summary-md",
+  "check",
+  /** `help --all`. */
+  "all",
+  "global",
+  "project",
+  "yes",
+] as const;
+
+export const GLOBAL_BOOLEAN_FLAG_BY_TOKEN = {
+  "--preprod": "preprod",
+  "--api-key-stdin": "api-key-stdin",
+  "--json": "json",
+  "-h": "help",
+  "--help": "help",
+  "-v": "version",
+  "--version": "version",
+} as const;
+
+type RepeatedValueOptionName = (typeof REPEATED_VALUE_OPTION_NAMES)[number];
+type BooleanOptionName =
+  | (typeof BOOLEAN_OPTION_NAMES)[number]
+  | (typeof GLOBAL_BOOLEAN_FLAG_BY_TOKEN)[keyof typeof GLOBAL_BOOLEAN_FLAG_BY_TOKEN];
+
+type ValueOptions = {
+  [Name in ValueOptionName]?: Name extends RepeatedValueOptionName
+    ? string | string[]
+    : string;
+};
+type BooleanOptions = { [Name in BooleanOptionName]?: boolean };
+
+export interface CliOptions extends ValueOptions, BooleanOptions {
+  [key: string]: string | string[] | boolean | undefined;
+  /** `update --version X`: the release to install. */
+  "pin-version"?: string;
+}
+
+export const VALUE_OPTIONS = new Set<string>(VALUE_OPTION_NAMES);
+export const REPEATED_VALUE_OPTIONS = new Set<string>(
+  REPEATED_VALUE_OPTION_NAMES,
+);
 export const BOOLEAN_OPTIONS = new Set<string>(BOOLEAN_OPTION_NAMES);

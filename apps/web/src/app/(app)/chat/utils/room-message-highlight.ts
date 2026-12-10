@@ -74,11 +74,11 @@ const activeHighlights = new Map<
 /**
  * The reader's own scrolling, as input rather than as movement. A `scroll`
  * event cannot stand for it: the jump scrolls the list itself, and the
- * virtualizer writes `scrollTop` again as the rows around the landing measure
- * (`keepRowsInPlace` in `components/transcript-viewport.tsx`). Those writes
- * raise the same event the reader's scrolling does, and they carry on after
- * the mark is set, which is why that file waits `LANDING_FRAMES` for a
- * landing to settle. A wheel and a touch drag only ever come from the reader.
+ * virtualizer writes `scrollTop` again as the rows around the landing measure.
+ * Those writes raise the same event the reader's scrolling does, and they
+ * carry on after the mark is set, which is why
+ * `components/transcript-viewport.tsx` waits `LANDING_FRAMES` for a landing to
+ * settle. A wheel and a touch drag only ever come from the reader.
  *
  * Scrolling by keyboard, and moving the scrollbar itself, raise neither, so
  * those leave the mark standing until the hold ends. The hold is short, so

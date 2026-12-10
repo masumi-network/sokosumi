@@ -14,10 +14,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { MutableRefObject } from "react";
 import {
-  type Dispatch,
   type SetStateAction,
   useCallback,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -30,7 +30,6 @@ import {
   listRoomMessagesAction,
   listThreadMessagesAction,
   retryRoomMentionAction,
-  sendRoomMessageAction,
   sendRoomMessageToSelfAction,
 } from "@/app/chat/actions";
 import {
@@ -41,10 +40,7 @@ import { chatMobileHeightShellClass } from "@/app/chat/components/chat-mobile-ta
 import DaySeparator from "@/app/chat/components/day-separator";
 import { PinnedMessagesPanel } from "@/app/chat/components/pinned-messages-panel";
 import { ThreadListPanel } from "@/app/chat/components/thread-list-panel";
-import {
-  TranscriptBoundaryRow,
-  type TranscriptBoundaryStatus,
-} from "@/app/chat/components/transcript-boundary-row";
+import { TranscriptBoundaryRow } from "@/app/chat/components/transcript-boundary-row";
 import {
   TranscriptViewport,
   type TranscriptViewportHandle,
@@ -57,6 +53,7 @@ import {
 } from "@/app/chat/hooks/use-coworker-direct-room-stream";
 import { useOpenRoomUnreadRecheck } from "@/app/chat/hooks/use-open-room-unread-recheck";
 import { useRoomBoundaryLoads } from "@/app/chat/hooks/use-room-boundary-loads";
+import { useRoomClassicOutbound } from "@/app/chat/hooks/use-room-classic-outbound";
 import { useRoomMessageJumps } from "@/app/chat/hooks/use-room-message-jumps";
 import { useRoomMessageMutations } from "@/app/chat/hooks/use-room-message-mutations";
 import { useRoomMessageReactions } from "@/app/chat/hooks/use-room-message-reactions";
@@ -76,14 +73,6 @@ import {
   CHAT_EDIT_CHANNEL_PARAM,
   CHAT_THREAD_LIST_PARAM,
 } from "@/app/chat/utils/chat-route-base";
-import {
-  type ClassicOutboundJob,
-  type ClassicOutboundQueueRefs,
-  type ClassicOutboundSendResult,
-  clearClassicOutboundQueue,
-  drainClassicOutboundQueue,
-  enqueueClassicOutboundJob,
-} from "@/app/chat/utils/classic-outbound-queue";
 import { composeDraftKey } from "@/app/chat/utils/compose-draft-storage";
 import { coworkerFirstPrompts } from "@/app/chat/utils/coworker-first-prompts";
 import {
@@ -99,25 +88,16 @@ import {
   applyThreadUnreadReplyCounts,
   mergeMessagesWithStreamOverlay,
   mergeRoomMessages,
+  updateLoadedRoomMessage,
 } from "@/app/chat/utils/merge-room-messages";
 import {
   authorCanReadSource,
   resolveMessageLinkQuote,
 } from "@/app/chat/utils/message-link-quote";
 import {
-  confirmOutboundMessage,
   createPendingRoomMessage,
-  failOutboundMessage,
   isOutboundLocalMessage,
-  listJustConfirmedOutboundMessageIds,
-  markOutboundMessagePending,
-  OUTBOUND_SENT_TICK_MS,
-  outboundLocalMessageId,
-  readClientTurnId,
-  removeOutboundMessage,
-  shouldFlashOutboundSentCheck,
 } from "@/app/chat/utils/outbound-room-message";
-import { markOutboundSentTick } from "@/app/chat/utils/outbound-sent-tick";
 import { applyReplyToParentThreadPreview } from "@/app/chat/utils/parent-thread-preview";
 import {
   CHAT_PRIVATE_REPLY_PARAM,
@@ -127,6 +107,10 @@ import {
 import { roomMentionNames as buildRoomMentionNames } from "@/app/chat/utils/room-mention-names";
 import { endsWithAttachmentRow } from "@/app/chat/utils/room-message-segments";
 import { isRoomStatusMessage } from "@/app/chat/utils/room-status-message";
+import {
+  CLOSED_ROOM_THREAD,
+  roomThreadReducer,
+} from "@/app/chat/utils/room-thread-reducer";
 import {
   type RoomTranscriptCache,
   type RoomTranscriptEntry,
@@ -171,14 +155,12 @@ import { useQuietHoverWhileScrolling } from "@/hooks/effects/use-quiet-hover-whi
 import { useMarkRoomCacheDirtyOnExit } from "@/hooks/effects/use-room-cache-dirty";
 import { useRoomReadAttention } from "@/hooks/effects/use-room-read-attention";
 import { useRoomUrlAsk } from "@/hooks/effects/use-room-url-ask";
-import { useRoomsClientClassicOutboundCleanup } from "@/hooks/effects/use-rooms-client-classic-outbound-cleanup";
 import { useRoomsClientHeaderParticipantsShown } from "@/hooks/effects/use-rooms-client-header-participants-shown";
 import { useRoomsClientMobileHeaderPortaled } from "@/hooks/effects/use-rooms-client-mobile-header-portaled";
 import { useRoomsClientReopenActiveStreamThread } from "@/hooks/effects/use-rooms-client-reopen-active-stream-thread";
 import { useRoomsClientRoomSurfaceGuard } from "@/hooks/effects/use-rooms-client-room-surface-guard";
 import { useRoomsClientScrollOnHistoryLoaded } from "@/hooks/effects/use-rooms-client-scroll-on-history-loaded";
 import { useRoomsClientTranscriptActive } from "@/hooks/effects/use-rooms-client-transcript-active";
-import { useScheduledTimeoutMap } from "@/hooks/effects/use-scheduled-timeout";
 import { useSelectedRoomChannelHealth } from "@/hooks/effects/use-selected-room-channel-health";
 import { useUnreadThreadReplyCounts } from "@/hooks/effects/use-unread-thread-reply-counts";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
@@ -335,27 +317,24 @@ function RoomMessageRealtimeBridge({
   onSelectedRoomHealthChange: (healthy: boolean) => void;
 }) {
   const router = useRouter();
-  const selectedRoomIdRef = useRef(selectedRoomId);
-  selectedRoomIdRef.current = selectedRoomId;
 
-  const handleMembershipRevoked = useCallback(
-    (event: { roomId: string }) => {
-      applyChatMembershipRevokedUi({
-        roomId: event.roomId,
-        activeRoomId: selectedRoomIdRef.current,
-        replace: (href) => {
-          router.replace(href);
-        },
-        refresh: () => {
-          router.refresh();
-        },
-        notifyRemoved: (roomId) => {
-          notifyOrganizationChatRoomsChanged({ removedRoomId: roomId });
-        },
-      });
-    },
-    [router],
-  );
+  // The hooks below keep their callbacks in refs written on every render, so
+  // a plain closure already reads this render's props.
+  function handleMembershipRevoked(event: { roomId: string }) {
+    applyChatMembershipRevokedUi({
+      roomId: event.roomId,
+      activeRoomId: selectedRoomId,
+      replace: (href) => {
+        router.replace(href);
+      },
+      refresh: () => {
+        router.refresh();
+      },
+      notifyRemoved: (roomId) => {
+        notifyOrganizationChatRoomsChanged({ removedRoomId: roomId });
+      },
+    });
+  }
 
   useChatRoomRealtime({
     roomIds: selectedRoomId ? [selectedRoomId] : [],
@@ -886,20 +865,37 @@ function RoomView({
   }, []);
   const [pinnedOpen, setPinnedOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
-  const [threadOpenedFromList, setThreadOpenedFromList] = useState(false);
-  const [threadParentMessage, setThreadParentMessage] =
-    useState<ChatRoomMessage | null>(null);
-  const threadParentMessageRef = useRef<ChatRoomMessage | null>(null);
-  threadParentMessageRef.current = threadParentMessage;
-  const [threadMessages, setThreadMessages] = useState<ChatRoomMessage[]>([]);
-  const [threadOlderNextCursor, setThreadOlderNextCursor] = useState<
-    string | null
-  >(null);
+  const [
+    {
+      parent: threadParentMessage,
+      replies: threadMessages,
+      olderNextCursor: threadOlderNextCursor,
+      olderLoadStatus: threadOlderLoadStatus,
+      isLoading: isThreadLoading,
+      openedFromList: threadOpenedFromList,
+    },
+    dispatchThread,
+  ] = useReducer(roomThreadReducer, CLOSED_ROOM_THREAD);
+  const setThreadMessages = useCallback(
+    (update: SetStateAction<ChatRoomMessage[]>) =>
+      dispatchThread({ type: "updateReplies", update }),
+    [],
+  );
+  const setThreadParentMessage = useCallback(
+    (update: SetStateAction<ChatRoomMessage | null>) =>
+      dispatchThread({ type: "updateParent", update }),
+    [],
+  );
+  const threadParentMessageIdRef = useRef<string | null>(null);
+  threadParentMessageIdRef.current = threadParentMessage?.id ?? null;
   const threadOlderLoadRef = useRef(false);
-  const [threadOlderLoadStatus, setThreadOlderLoadStatus] =
-    useState<TranscriptBoundaryStatus>("idle");
-  const [pendingThreadQuote, setPendingThreadQuote] =
-    useState<PendingRoomQuote | null>(null);
+  const threadLoadGenerationRef = useRef(0);
+
+  function resetThread() {
+    threadLoadGenerationRef.current += 1;
+    threadOlderLoadRef.current = false;
+    dispatchThread({ type: "close" });
+  }
   const {
     pinnedListGeneration,
     setPinnedListGeneration,
@@ -924,35 +920,24 @@ function RoomView({
     isStillSelectedRoom,
     messagesState: topLevelRoomMessages,
     setMessagesState,
+    threadMessages,
     setThreadMessages,
     threadParentMessage,
     setThreadParentMessage,
   });
   const roomEditSession = editSession?.inThread ? null : editSession;
-  // Explicit flag (not useTransition): open must paint loading before any
-  // await. mark-read used to run first with replies=[] + isLoading false →
-  // "No replies yet" blink. Generation invalidates in-flight opens/closes.
-  const [isThreadLoading, setIsThreadLoading] = useState(false);
-  const threadLoadGenerationRef = useRef(0);
   const composeSurfaceEpoch = selectedRoomId ?? "";
   const [syncedComposeSurfaceEpoch, setSyncedComposeSurfaceEpoch] =
     useState(composeSurfaceEpoch);
   if (composeSurfaceEpoch !== syncedComposeSurfaceEpoch) {
     setSyncedComposeSurfaceEpoch(composeSurfaceEpoch);
     setPendingQuote(null);
-    setThreadParentMessage(null);
-    setThreadMessages([]);
-    setPendingThreadQuote(null);
+    resetThread();
     setThreadListOpen(false);
     setRosterOpen(false);
     setPinnedOpen(false);
     setPinnedListGeneration(0);
-    setThreadOpenedFromList(false);
     setEditSession(null);
-    threadLoadGenerationRef.current += 1;
-    setIsThreadLoading(false);
-    threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
   }
 
   const roomComposerRef = useRef<RoomSessionComposerHandle | null>(null);
@@ -1011,103 +996,25 @@ function RoomView({
   // Stream rooms still pass isCoworkerStreaming into isSending* props below.
   const [_isRetryingMention, startMentionRetryTransition] = useTransition();
   const pendingMentionRetriesRef = useRef<Set<string>>(new Set());
-  // Classic POST: single-flight queue per composer (channel vs thread).
-  const classicChannelRefs = useRef<ClassicOutboundQueueRefs>({
-    queueRef: { current: [] },
-    jobsRef: { current: new Map() },
-    runningRef: { current: false },
-  }).current;
-  const classicThreadRefs = useRef<ClassicOutboundQueueRefs>({
-    queueRef: { current: [] },
-    jobsRef: { current: new Map() },
-    runningRef: { current: false },
-  }).current;
-  // Stable ref handles for enqueue from callbacks (same object every render).
-  const classicChannelQueueRef = classicChannelRefs.queueRef;
-  const classicChannelJobsRef = classicChannelRefs.jobsRef;
-  const classicThreadQueueRef = classicThreadRefs.queueRef;
-  const classicThreadJobsRef = classicThreadRefs.jobsRef;
-  /** Server message ids briefly showing a check in the timestamp slot. */
-  const [outboundSentTickIds, setOutboundSentTickIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const outboundSentTickTimeouts = useScheduledTimeoutMap<string>();
-
-  // Drop classic outbound jobs when leaving a room — shells are wiped and
-  // Retry UI is gone (ADR-0004: no outbox across navigation).
-  useRoomsClientClassicOutboundCleanup(
+  const {
+    outboundSentTickIds,
+    applyMessagesFlashingOutboundConfirms,
+    applyThreadMessagesFlashingOutboundConfirms,
+    enqueueChannelJob: enqueueClassicChannelJob,
+    enqueueThreadJob: enqueueClassicThreadJob,
+    retryOutbound: retryClassicOutbound,
+    removeOutbound: handleRemoveOutbound,
+    clearThreadOutbound,
+  } = useRoomClassicOutbound({
     selectedRoomId,
-    classicChannelRefs,
-    classicThreadRefs,
-  );
-
-  function flashOutboundSentTick(
-    messageId: string,
-    clientTurnId?: string | null,
-  ) {
-    // Sync registry first — first settled paint must see the check even if
-    // the React tick setState commits a frame later (or not at all yet).
-    markOutboundSentTick([messageId, clientTurnId]);
-    setOutboundSentTickIds((prev) => {
-      const next = new Set(prev);
-      next.add(messageId);
-      return next;
-    });
-    outboundSentTickTimeouts.schedule(
-      messageId,
-      () => {
-        setOutboundSentTickIds((prev) => {
-          if (!prev.has(messageId)) {
-            return prev;
-          }
-          const next = new Set(prev);
-          next.delete(messageId);
-          return next;
-        });
-      },
-      OUTBOUND_SENT_TICK_MS,
-    );
-  }
-
-  /**
-   * Apply a message list update and arm sent ticks only for **slow-path**
-   * pending→server swaps (spinner delay already elapsed). Fast confirms
-   * skip spinner and check. Marks the sync registry inside the messages
-   * updater so the first paint after a slow confirm cannot skip the check.
-   */
-  function applyMessagesFlashingOutboundConfirms(
-    setMessages: Dispatch<SetStateAction<ChatRoomMessage[]>>,
-    computeNext: (current: ChatRoomMessage[]) => ChatRoomMessage[],
-  ) {
-    let slowPathConfirmed: { messageId: string; turnId: string | null }[] = [];
-    setMessages((current) => {
-      const next = computeNext(current);
-      const confirmedIds = listJustConfirmedOutboundMessageIds(current, next);
-      slowPathConfirmed = [];
-      for (const messageId of confirmedIds) {
-        const row = next.find((message) => message.id === messageId);
-        const turnId = row != null ? readClientTurnId(row) : null;
-        const pendingShell =
-          turnId != null
-            ? current.find(
-                (message) => message.id === outboundLocalMessageId(turnId),
-              )
-            : null;
-        if (
-          pendingShell == null ||
-          !shouldFlashOutboundSentCheck(pendingShell.createdAt)
-        ) {
-          continue;
-        }
-        markOutboundSentTick([messageId, turnId]);
-        slowPathConfirmed.push({ messageId, turnId });
-      }
-      return next;
-    });
-    for (const { messageId, turnId } of slowPathConfirmed) {
-      flashOutboundSentTick(messageId, turnId);
-    }
-  }
+    isStillSelectedRoom,
+    threadParentMessageIdRef,
+    threadMessages,
+    setMessages: setMessagesState,
+    setThreadMessages,
+    updateParentThreadPreview,
+    failureMessage: t("Outbound.failed"),
+  });
 
   const pageRoom = rooms.find((room) => room.id === selectedRoomId) ?? null;
   const sidebarRoom = sidebarRooms.find((room) => room.id === pageRoom?.id);
@@ -1247,7 +1154,7 @@ function RoomView({
       // Prefer open panel; fall back to sessionStorage so settle still refreshes
       // the thread when the panel was closed mid-stream / after remount.
       const threadParentId =
-        threadParentMessageRef.current?.id ??
+        threadParentMessageIdRef.current ??
         readStoredStreamParentMessageId(roomId);
       const threadGeneration = threadLoadGenerationRef.current;
       let threadRead: ReturnType<typeof listThreadMessagesAction> | undefined;
@@ -1270,7 +1177,7 @@ function RoomView({
         },
         merge: ({ room, thread }) => {
           setTranscript((current) => mergeRoomHeadPage(current, room));
-          const openThreadParentId = threadParentMessageRef.current?.id ?? null;
+          const openThreadParentId = threadParentMessageIdRef.current;
           if (
             thread?.ok &&
             threadParentId &&
@@ -1279,21 +1186,11 @@ function RoomView({
               openThreadParentId === threadParentId) &&
             !historicalThreadRef.current
           ) {
-            setThreadMessages((current) =>
-              mergeRoomMessages(current, thread.value.messages),
-            );
-            setThreadParentMessage((current) => {
-              const fromRoom =
-                room.messages.find(
-                  (message) => message.id === threadParentId,
-                ) ?? null;
-              if (current) {
-                return (
-                  room.messages.find((message) => message.id === current.id) ??
-                  current
-                );
-              }
-              return fromRoom;
+            dispatchThread({
+              type: "refreshAfterStream",
+              parentId: threadParentId,
+              roomMessages: room.messages,
+              replies: thread.value.messages,
             });
           }
         },
@@ -1317,29 +1214,54 @@ function RoomView({
     onStreamSettled: refreshRoomMessagesAfterStream,
   });
 
-  const isCoworkerStreamingRef = useRef(isCoworkerStreaming);
-  isCoworkerStreamingRef.current = isCoworkerStreaming;
-  const skipRealtimeWhileStreamingRef = useRef(isCoworkerStreamRoom);
-  skipRealtimeWhileStreamingRef.current = isCoworkerStreamRoom;
-  const threadParentMessageIdRef = useRef<string | null>(null);
-  threadParentMessageIdRef.current = threadParentMessage?.id ?? null;
+  // The transcript holds still while a coworker streams; the settled stream
+  // reads the room once instead.
+  const transcriptPausedForStream = isCoworkerStreamRoom && isCoworkerStreaming;
   const refreshLatestRef = useRef<() => void>(() => {});
   /** Open room channel attached on a connected client (SOK-986 cadence input). */
   const [selectedRoomHealthy, setSelectedRoomHealthy] = useState(false);
-  const handleContinuityLost = useCallback(() => {
+  function handleContinuityLost() {
     retained?.dirty();
     refreshLatestRef.current();
     // A reattach that missed events missed thread replies too, and the count
     // has no other way back to the truth.
     bumpThreadUnread();
-  }, [bumpThreadUnread, retained]);
+  }
 
   function handlePinnedMessageRealtime(event: ChatRoomPinnedMessageEventData) {
-    if (selectedRoomIdRef.current !== event.roomId) {
+    if (selectedRoomId !== event.roomId) {
       return;
     }
     retained?.invalidateReadsForUnloadedMessage(event.messageId);
     applyPinnedMutation(event.messageId, event.action === "pin");
+  }
+
+  /** A tombstone or field patch: changes a loaded row, never invents one. */
+  function updateLoadedRowFromRealtime(
+    row: { id: string; parentMessageId: string | null },
+    eventType: ChatRoomMessageEventData["eventType"],
+    update: (message: ChatRoomMessage) => ChatRoomMessage,
+  ) {
+    const route = routeRealtimeChatRoomMessage(
+      row,
+      threadParentMessageIdRef.current,
+      eventType,
+    );
+    if (route.mergeIntoRoomTimeline) {
+      retained?.invalidateReadsForUnloadedMessage(row.id);
+      setMessagesState((current) => {
+        const next = updateLoadedRoomMessage(current, row.id, update);
+        return next === current
+          ? current
+          : filterTopLevelChatRoomMessages(next);
+      });
+    }
+    dispatchThread({
+      type: "updateRow",
+      messageId: row.id,
+      update,
+      inReplies: route.mergeIntoOpenThread,
+    });
   }
 
   function handleChatRoomRealtimeMessage(event: ChatRoomMessageEventData) {
@@ -1347,22 +1269,16 @@ function RoomView({
     // moves the unread thread count whatever else this handler does with
     // the event. The guard below keeps the transcript from churning while a
     // coworker streams, and a count is not the transcript.
-    if (isThreadUnreadEvent(event, selectedRoomIdRef.current)) {
+    if (isThreadUnreadEvent(event, selectedRoomId)) {
       bumpThreadUnread();
     }
 
-    if (
-      skipRealtimeWhileStreamingRef.current &&
-      isCoworkerStreamingRef.current
-    ) {
+    if (transcriptPausedForStream) {
       return;
     }
 
     if (isChatRoomMessageIdEnvelope(event)) {
-      const action = chatRoomMessageIdEnvelopeAction(
-        event,
-        selectedRoomIdRef.current,
-      );
+      const action = chatRoomMessageIdEnvelopeAction(event, selectedRoomId);
       if (action.kind === "ignore") {
         return;
       }
@@ -1370,51 +1286,12 @@ function RoomView({
         refreshLatestRef.current();
         return;
       }
-
-      const route = routeRealtimeChatRoomMessage(
-        {
-          id: action.messageId,
-          parentMessageId: action.parentMessageId,
-        },
-        threadParentMessageIdRef.current,
+      const deletedAt = new Date();
+      updateLoadedRowFromRealtime(
+        { id: action.messageId, parentMessageId: action.parentMessageId },
         "delete",
+        (existing) => tombstoneChatRoomMessage(existing, deletedAt),
       );
-
-      if (route.mergeIntoRoomTimeline) {
-        retained?.invalidateReadsForUnloadedMessage(action.messageId);
-        setMessagesState((current) => {
-          const existing = current.find(
-            (message) => message.id === action.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          return filterTopLevelChatRoomMessages(
-            mergeRoomMessages(current, [tombstoneChatRoomMessage(existing)]),
-          );
-        });
-      }
-
-      setThreadParentMessage((current) => {
-        if (current?.id !== action.messageId) {
-          return current;
-        }
-        return tombstoneChatRoomMessage(current);
-      });
-
-      if (route.mergeIntoOpenThread) {
-        setThreadMessages((current) => {
-          const existing = current.find(
-            (message) => message.id === action.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          return mergeRoomMessages(current, [
-            tombstoneChatRoomMessage(existing),
-          ]);
-        });
-      }
       return;
     }
 
@@ -1422,60 +1299,19 @@ function RoomView({
     // Missing local id → no-op (do not invent a row). Patches are not new
     // messages, so skip unread-threads attention (full create path still does).
     if (isChatRoomMessagePatchEvent(event)) {
-      if (event.roomId !== selectedRoomIdRef.current) {
+      if (event.roomId !== selectedRoomId) {
         return;
       }
-
-      const route = routeRealtimeChatRoomMessage(
-        {
-          id: event.messageId,
-          parentMessageId: event.parentMessageId,
-        },
-        threadParentMessageIdRef.current,
+      updateLoadedRowFromRealtime(
+        { id: event.messageId, parentMessageId: event.parentMessageId },
         event.eventType,
+        (existing) => applyChatRoomMessagePatch(existing, event),
       );
-
-      if (route.mergeIntoRoomTimeline) {
-        retained?.invalidateReadsForUnloadedMessage(event.messageId);
-        setMessagesState((current) => {
-          const existing = current.find(
-            (message) => message.id === event.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          const merged = applyChatRoomMessagePatch(existing, event);
-          return filterTopLevelChatRoomMessages(
-            mergeRoomMessages(current, [merged]),
-          );
-        });
-      }
-
-      setThreadParentMessage((current) => {
-        if (current?.id !== event.messageId) {
-          return current;
-        }
-        return applyChatRoomMessagePatch(current, event);
-      });
-
-      if (route.mergeIntoOpenThread) {
-        setThreadMessages((current) => {
-          const existing = current.find(
-            (message) => message.id === event.messageId,
-          );
-          if (!existing) {
-            return current;
-          }
-          return mergeRoomMessages(current, [
-            applyChatRoomMessagePatch(existing, event),
-          ]);
-        });
-      }
       return;
     }
 
     const message = hydrateChatRoomMessageFromRealtime(event.message);
-    if (message.roomId !== selectedRoomIdRef.current) {
+    if (message.roomId !== selectedRoomId) {
       return;
     }
 
@@ -1510,11 +1346,9 @@ function RoomView({
     });
 
     if (route.mergeIntoOpenThread) {
-      applyMessagesFlashingOutboundConfirms(setThreadMessages, (current) => {
-        if (
-          historicalThreadRef.current &&
-          !current.some((row) => row.id === message.id)
-        ) {
+      const historical = historicalThreadRef.current;
+      applyThreadMessagesFlashingOutboundConfirms((current) => {
+        if (historical && !current.some((row) => row.id === message.id)) {
           return current;
         }
         return applyFullChatRoomMessageEvent(current, {
@@ -1656,7 +1490,12 @@ function RoomView({
     activeStreamParentMessageId,
     threadParentMessage,
     topLevelRoomMessages,
-    loadThreadMessages,
+    // A reopened stream thread keeps the way back it had.
+    loadThreadMessages: (parentMessage) =>
+      loadThreadMessages(
+        parentMessage,
+        threadOpenedFromList ? "list" : "message",
+      ),
   });
 
   // Pending draft stays in sessionStorage until stream settles successfully
@@ -1904,58 +1743,54 @@ function RoomView({
       onThreadLooked: handleThreadLooked,
     });
 
-  const refreshFocusedRoomMessages = useCallback(
-    async (isCurrent: () => boolean, signal?: AbortSignal) => {
-      const roomId = selectedRoomIdRef.current;
-      if (!roomId) {
-        return;
-      }
-      if (
-        skipRealtimeWhileStreamingRef.current &&
-        isCoworkerStreamingRef.current
-      ) {
-        return;
-      }
-      const threadParentId = threadParentMessageIdRef.current;
-      const threadGeneration = threadLoadGenerationRef.current;
-      // Background GET reads outside the action queue (SOK-986). Each read is
-      // bounded and null on failure, so a late or failed read never replaces
-      // newer messages and a failed room read never hides thread data.
-      const [result, threadResult] = await Promise.all([
-        retained
-          ? retained.refresh(isCurrent, noteUnreadDivider).then(() => null)
-          : fetchRoomMessages(roomId, null, { signal }),
-        threadParentId
-          ? fetchRoomMessages(roomId, threadParentId, { signal })
-          : Promise.resolve(null),
-      ]);
-      if (!isCurrent() || selectedRoomIdRef.current !== roomId) {
-        return;
-      }
-      if (result) {
-        noteUnreadDivider(result);
-        setTranscript((current) => mergeRoomHeadPage(current, result));
-        setThreadParentMessage((current) =>
-          current
-            ? (result.messages.find((message) => message.id === current.id) ??
-              current)
-            : current,
-        );
-      }
-      if (
-        threadResult &&
-        threadParentId != null &&
-        threadParentMessageIdRef.current === threadParentId &&
-        threadLoadGenerationRef.current === threadGeneration &&
-        !historicalThreadRef.current
-      ) {
-        setThreadMessages((current) =>
-          mergeRoomMessages(current, threadResult.messages),
-        );
-      }
-    },
-    [noteUnreadDivider, retained, setTranscript],
-  );
+  // The scheduler reads this through a ref, so it needs no stable identity.
+  async function refreshFocusedRoomMessages(
+    isCurrent: () => boolean,
+    signal?: AbortSignal,
+  ) {
+    const roomId = selectedRoomIdRef.current;
+    if (!roomId || transcriptPausedForStream) {
+      return;
+    }
+    const threadParentId = threadParentMessageIdRef.current;
+    const threadGeneration = threadLoadGenerationRef.current;
+    // Background GET reads outside the action queue (SOK-986). Each read is
+    // bounded and null on failure, so a late or failed read never replaces
+    // newer messages and a failed room read never hides thread data.
+    const [result, threadResult] = await Promise.all([
+      retained
+        ? retained.refresh(isCurrent, noteUnreadDivider).then(() => null)
+        : fetchRoomMessages(roomId, null, { signal }),
+      threadParentId
+        ? fetchRoomMessages(roomId, threadParentId, { signal })
+        : Promise.resolve(null),
+    ]);
+    if (!isCurrent() || selectedRoomIdRef.current !== roomId) {
+      return;
+    }
+    if (result) {
+      noteUnreadDivider(result);
+      setTranscript((current) => mergeRoomHeadPage(current, result));
+      setThreadParentMessage((current) =>
+        current
+          ? (result.messages.find((message) => message.id === current.id) ??
+            current)
+          : current,
+      );
+    }
+    if (
+      threadResult &&
+      threadParentId != null &&
+      threadParentMessageIdRef.current === threadParentId &&
+      threadLoadGenerationRef.current === threadGeneration &&
+      !historicalThreadRef.current
+    ) {
+      dispatchThread({
+        type: "refreshReplies",
+        messages: threadResult.messages,
+      });
+    }
+  }
   refreshLatestRef.current = useChatRefreshScheduler({
     key: selectedRoom?.id ?? null,
     refresh: refreshFocusedRoomMessages,
@@ -2026,32 +1861,22 @@ function RoomView({
   async function handleOpenThreadFromMessage(
     parentMessage: ChatRoomMessage,
   ): Promise<boolean> {
-    setThreadOpenedFromList(false);
     setThreadListOpen(false);
     setRosterOpen(false);
-    return loadThreadMessages(parentMessage);
+    return loadThreadMessages(parentMessage, "message");
   }
 
   async function handleOpenThreadFromList(
     parentMessage: ChatRoomMessage,
   ): Promise<boolean> {
-    setThreadOpenedFromList(true);
-    return loadThreadMessages(parentMessage);
+    return loadThreadMessages(parentMessage, "list");
   }
 
   function closeThreadSidePanel() {
-    threadLoadGenerationRef.current += 1;
     historicalThreadRef.current = false;
     setSearchHoldOffBottom(false);
-    setIsThreadLoading(false);
-    setThreadParentMessage(null);
-    setThreadMessages([]);
-    setThreadOlderNextCursor(null);
-    threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
-    setPendingThreadQuote(null);
-    setThreadOpenedFromList(false);
-    clearClassicOutboundQueue(classicThreadRefs);
+    resetThread();
+    clearThreadOutbound();
   }
 
   // The close button leaves with the pane, so focus would drop to <body>.
@@ -2222,9 +2047,7 @@ function RoomView({
     // into (or fail on) the list it did not start.
     threadLoadGenerationRef.current += 1;
     threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
-    setThreadMessages(messages);
-    setThreadOlderNextCursor(nextCursor);
+    dispatchThread({ type: "replaceWindow", page: { messages, nextCursor } });
   }
 
   const { handleSearchJump, handleJumpToMessage, invalidateJump } =
@@ -2260,16 +2083,8 @@ function RoomView({
     setRosterOpen(false);
     setPinnedOpen(false);
     if (threadParentMessage) {
-      threadLoadGenerationRef.current += 1;
-      setIsThreadLoading(false);
-      setThreadParentMessage(null);
-      setThreadMessages([]);
-      setThreadOlderNextCursor(null);
-      threadOlderLoadRef.current = false;
-      setThreadOlderLoadStatus("idle");
-      setPendingThreadQuote(null);
-      clearClassicOutboundQueue(classicThreadRefs);
-      setThreadOpenedFromList(false);
+      resetThread();
+      clearThreadOutbound();
       setThreadListOpen(true);
       return;
     }
@@ -2357,6 +2172,7 @@ function RoomView({
 
   async function loadThreadMessages(
     parentMessage: ChatRoomMessage,
+    source: "message" | "list",
   ): Promise<boolean> {
     if (!selectedRoom) {
       return false;
@@ -2365,16 +2181,12 @@ function RoomView({
     const generation = ++threadLoadGenerationRef.current;
     // Reply list is wiped below — drop thread outbound jobs so a switch or
     // reopen cannot keep orphan retries after the shells are gone (ADR: no outbox).
-    clearClassicOutboundQueue(classicThreadRefs);
+    clearThreadOutbound();
     historicalThreadRef.current = false;
-    setThreadParentMessage(parentMessage);
-    setThreadMessages([]);
-    setThreadOlderNextCursor(null);
     threadOlderLoadRef.current = false;
-    setThreadOlderLoadStatus("idle");
     // Loading true in the same tick as clear — before any await — so the
     // panel never paints Thread.empty while mark-read / list are in flight.
-    setIsThreadLoading(true);
+    dispatchThread({ type: "open", parent: parentMessage, source });
     try {
       // Look state first, then room mark-read so dual-baseline unreadCount
       // already excludes this thread when the sidebar event lands.
@@ -2399,14 +2211,11 @@ function RoomView({
       }
       // Merge, not replace: a reply sent while this list loaded is a pending
       // row here, and replacing would drop it until the next refresh.
-      setThreadMessages((current) =>
-        mergeRoomMessages(current, result.value.messages),
-      );
-      setThreadOlderNextCursor(result.value.nextCursor);
+      dispatchThread({ type: "mergePage", page: result.value });
       return markedRead;
     } finally {
       if (generation === threadLoadGenerationRef.current) {
-        setIsThreadLoading(false);
+        dispatchThread({ type: "finishOpen" });
       }
     }
   }
@@ -2430,7 +2239,7 @@ function RoomView({
     const cursor = threadOlderNextCursor;
     const generation = threadLoadGenerationRef.current;
     threadOlderLoadRef.current = true;
-    setThreadOlderLoadStatus("loading");
+    dispatchThread({ type: "loadOlder" });
     void (async () => {
       const isCurrentLoad = () =>
         isStillSelectedRoom(roomId) &&
@@ -2443,17 +2252,13 @@ function RoomView({
           return;
         }
         if (!result.ok) {
-          setThreadOlderLoadStatus("failed");
+          dispatchThread({ type: "failOlder" });
           return;
         }
-        setThreadMessages((current) =>
-          mergeRoomMessages(current, result.value.messages),
-        );
-        setThreadOlderNextCursor(result.value.nextCursor);
-        setThreadOlderLoadStatus("idle");
+        dispatchThread({ type: "mergePage", page: result.value });
       } catch {
         if (isCurrentLoad()) {
-          setThreadOlderLoadStatus("failed");
+          dispatchThread({ type: "failOlder" });
         }
       } finally {
         if (generation === threadLoadGenerationRef.current) {
@@ -2497,10 +2302,6 @@ function RoomView({
     });
   }
 
-  function handleQuoteThreadMessage(message: ChatRoomMessage) {
-    setPendingThreadQuote(pendingQuoteFromMessage(message));
-  }
-
   function resolveCurrentUserParticipant(): ChatRoomUserParticipant | null {
     const fromRoom = selectedRoom?.userMembers.find(
       (user) => user.id === currentUserId,
@@ -2523,170 +2324,15 @@ function RoomView({
     return null;
   }
 
-  function enqueueClassicChannelJob(job: ClassicOutboundJob) {
-    enqueueClassicOutboundJob(classicChannelRefs, job, () => {
-      void drainClassicChannelQueue();
-    });
-  }
-
-  function enqueueClassicThreadJob(job: ClassicOutboundJob) {
-    enqueueClassicOutboundJob(classicThreadRefs, job, () => {
-      void drainClassicThreadQueue();
-    });
-  }
-
-  function handleChannelOutboundFailure(
-    job: ClassicOutboundJob,
-    errorMessage: string,
-  ) {
-    if (isStillSelectedRoom(job.roomId)) {
-      setMessagesState((current) =>
-        failOutboundMessage(current, job.clientMessageId, errorMessage),
-      );
-      return;
-    }
-    toast.error(errorMessage);
-    classicChannelJobsRef.current.delete(job.clientMessageId);
-  }
-
-  function handleThreadOutboundFailure(
-    job: ClassicOutboundJob,
-    errorMessage: string,
-  ) {
-    const shellVisible =
-      isStillSelectedRoom(job.roomId) &&
-      job.parentMessageId != null &&
-      threadParentMessageIdRef.current === job.parentMessageId;
-    if (shellVisible) {
-      setThreadMessages((current) =>
-        failOutboundMessage(current, job.clientMessageId, errorMessage),
-      );
-      return;
-    }
-    toast.error(errorMessage);
-    classicThreadJobsRef.current.delete(job.clientMessageId);
-  }
-
-  async function sendClassicOutboundJob(
-    job: ClassicOutboundJob,
-  ): Promise<ClassicOutboundSendResult> {
-    const result = await sendRoomMessageAction(
-      job.roomId,
-      job.content,
-      job.mentionedCoworkerIds,
-      {
-        mentionedUserIds: job.mentionedUserIds,
-        mentionedSokoBotIds: job.mentionedSokoBotIds,
-        parentMessageId: job.parentMessageId,
-        quote: job.quote,
-        clientMessageId: job.clientMessageId,
-        skillIds: job.skillIds,
-      },
-    );
-    if (!result.ok) {
-      return {
-        ok: false,
-        error: {
-          message: result.error.message ?? t("Outbound.failed"),
-        },
-      };
-    }
-    return { ok: true, value: result.value };
-  }
-
-  async function drainClassicChannelQueue() {
-    await drainClassicOutboundQueue({
-      refs: classicChannelRefs,
-      unknownFailureMessage: t("Outbound.failed"),
-      send: sendClassicOutboundJob,
-      onFailure: handleChannelOutboundFailure,
-      onSuccess: (job, confirmed) => {
-        if (isStillSelectedRoom(job.roomId)) {
-          // Slow-path check only (spinner delay already elapsed); fast path
-          // settles to wall-clock with no check.
-          applyMessagesFlashingOutboundConfirms(setMessagesState, (current) =>
-            confirmOutboundMessage(current, confirmed, job.clientMessageId),
-          );
-        }
-      },
-    });
-  }
-
-  async function drainClassicThreadQueue() {
-    await drainClassicOutboundQueue({
-      refs: classicThreadRefs,
-      unknownFailureMessage: t("Outbound.failed"),
-      send: sendClassicOutboundJob,
-      onFailure: handleThreadOutboundFailure,
-      onSuccess: (job, confirmed) => {
-        if (
-          isStillSelectedRoom(job.roomId) &&
-          job.parentMessageId != null &&
-          threadParentMessageIdRef.current === job.parentMessageId
-        ) {
-          applyMessagesFlashingOutboundConfirms(setThreadMessages, (current) =>
-            confirmOutboundMessage(current, confirmed, job.clientMessageId),
-          );
-          updateParentThreadPreview(job.parentMessageId, confirmed);
-        } else if (
-          isStillSelectedRoom(job.roomId) &&
-          job.parentMessageId != null
-        ) {
-          updateParentThreadPreview(job.parentMessageId, confirmed);
-        }
-      },
-    });
-  }
-
   function handleRetryOutbound(message: ChatRoomMessage) {
     if (isCoworkerStreamRoom) {
       retryFailedStreamMessage();
       return;
     }
-    const clientTurnId = readClientTurnId(message);
-    if (!clientTurnId || !selectedRoom) {
+    if (!selectedRoom) {
       return;
     }
-    const isThread = message.parentMessageId != null;
-    const jobsRef = isThread ? classicThreadJobsRef : classicChannelJobsRef;
-    const job = jobsRef.current.get(clientTurnId);
-    if (!job) {
-      return;
-    }
-    if (isThread) {
-      setThreadMessages((current) =>
-        markOutboundMessagePending(current, clientTurnId),
-      );
-      enqueueClassicThreadJob(job);
-      return;
-    }
-    setMessagesState((current) =>
-      markOutboundMessagePending(current, clientTurnId),
-    );
-    enqueueClassicChannelJob(job);
-  }
-
-  function handleRemoveOutbound(message: ChatRoomMessage) {
-    const clientTurnId = readClientTurnId(message);
-    if (!clientTurnId) {
-      return;
-    }
-    const isThread = message.parentMessageId != null;
-    if (isThread) {
-      classicThreadJobsRef.current.delete(clientTurnId);
-      classicThreadQueueRef.current = classicThreadQueueRef.current.filter(
-        (id) => id !== clientTurnId,
-      );
-      setThreadMessages((current) =>
-        removeOutboundMessage(current, clientTurnId),
-      );
-      return;
-    }
-    classicChannelJobsRef.current.delete(clientTurnId);
-    classicChannelQueueRef.current = classicChannelQueueRef.current.filter(
-      (id) => id !== clientTurnId,
-    );
-    setMessagesState((current) => removeOutboundMessage(current, clientTurnId));
+    retryClassicOutbound(message);
   }
 
   // Transcript rows are memoized. Hand them callbacks whose identity never
@@ -2863,6 +2509,7 @@ function RoomView({
 
   async function handleThreadSend(
     request: RoomSessionSendRequest,
+    pendingQuoteForShell: PendingRoomQuote | null,
   ): Promise<RoomSessionSendResult> {
     if (!selectedRoom || !threadParentMessage) return { ok: false };
     const roomId = selectedRoom.id;
@@ -2897,7 +2544,6 @@ function RoomView({
     const { mentionedCoworkerIds, mentionedSokoBotIds, mentionedUserIds } =
       partitionMentionIds(request.mentionedIds);
 
-    const pendingQuoteForShell = pendingThreadQuote;
     const pending = createPendingRoomMessage({
       clientTurnId: request.clientMessageId,
       roomId,
@@ -3440,9 +3086,7 @@ function RoomView({
                     ? undefined
                     : stableMessageHandlers.onToggleReaction
                 }
-                onQuote={
-                  selectedRoom.isReadOnly ? undefined : handleQuoteThreadMessage
-                }
+                canQuote={!selectedRoom.isReadOnly}
                 currentUserId={currentUserId}
                 canOpenHumanDirect={canOpenHumanDirect}
                 onOpenDirectMessage={stableMessageHandlers.onOpenDirectMessage}
@@ -3457,9 +3101,6 @@ function RoomView({
                 onSaveEdit={stableMessageHandlers.onSaveEdit}
                 isSavingEdit={isSavingEdit}
                 savingMessageIds={savingMessageIds}
-                pendingQuote={pendingThreadQuote}
-                onClearPendingQuote={() => setPendingThreadQuote(null)}
-                onSetPendingQuote={setPendingThreadQuote}
                 onResolveMessageLink={handleResolveMessageLink}
                 requireBody={isCoworkerStreamRoom}
                 allowSkills={shouldAllowRoomSkills(selectedRoom)}

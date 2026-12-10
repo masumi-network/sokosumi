@@ -43,7 +43,8 @@ describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and 
       const enabled =
         version.id === "cmo-v30" ||
         version.id === "cmo-v31" ||
-        version.id === "cmo-v32";
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33";
       expect(version.launchVideoStorytelling, version.id).toBe(
         enabled ? true : undefined,
       );

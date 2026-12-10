@@ -32,11 +32,12 @@ import {
   stoppedNote,
   withoutPictureLine,
 } from "../../lib/production";
+import { withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
-import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
+import { cusoPath, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
@@ -61,11 +62,7 @@ import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
-import type {
-  AddMailingList,
-  ConnectChannel,
-  DisconnectChannel,
-} from "./pages";
+import type { ConnectChannel, DisconnectChannel } from "./pages";
 import { cmoPause, PausedBanner } from "./paused";
 import type { PictureActions } from "./pictures-page";
 import {
@@ -96,6 +93,7 @@ import {
   VIEW_CHUNKS,
   viewReady,
 } from "./view-chunks";
+import { CmoProjectIdContext } from "./view-link";
 
 export interface CmoAppActions
   extends AdActions,
@@ -181,7 +179,6 @@ export interface CmoAppActions
   changeChannel?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
   /** Disconnects a connected social account from this Cuso's Project. */
   disconnectChannel?: DisconnectChannel;
-  addMailingList: AddMailingList;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
     from: "app" | "seo" | "channels",
@@ -390,25 +387,43 @@ export function CmoApp({
       if (wanted.current === next) show();
     });
   }, []);
+  // Another page fades in over the old one inside the main column only, so
+  // the sidebar stays live; staying on the same page changes nothing. Once a
+  // page has turned, pages arrive whole: their own entrance is for the first
+  // load only, or it plays on after the fade.
+  const mainRef = useRef<HTMLElement>(null);
+  const turnPage = useCallback(
+    (next: View, update: () => void) => {
+      if (next === view) return update();
+      mainRef.current?.setAttribute("data-turned", "");
+      withPageTurn(mainRef.current, update);
+    },
+    [view],
+  );
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
   const go = useCallback(
     (next: View, entryId: string | null = null) =>
       whenReady(next, () => {
-        setFocusEntry(entryId);
-        selectView(next);
-        if (window.location.pathname !== VIEW_PATHS[next]) {
-          window.history.pushState(null, "", VIEW_PATHS[next]);
+        turnPage(next, () => {
+          setFocusEntry(entryId);
+          selectView(next);
+        });
+        const target = cusoPath(next, overview.projectId);
+        if (`${window.location.pathname}${window.location.search}` !== target) {
+          window.history.pushState(null, "", target);
         }
       }),
-    [selectView, whenReady],
+    [overview.projectId, selectView, turnPage, whenReady],
   );
   useEventListener("window", "popstate", () => {
     const next = viewFromPath(window.location.pathname) ?? "today";
-    whenReady(next, () => {
-      setFocusEntry(null);
-      selectView(next);
-    });
+    whenReady(next, () =>
+      turnPage(next, () => {
+        setFocusEntry(null);
+        selectView(next);
+      }),
+    );
   });
   const openOnCalendar = useCallback(
     (entryId: string) => go("calendar", entryId),
@@ -420,8 +435,9 @@ export function CmoApp({
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  // A connection redirect lands on /?step=connect; show the page's own address.
-  useCmoAppInitialUrl(initialView);
+  // A connection redirect lands on /?step=connect; show the page's own address
+  // while keeping ?project= pinned for multi-tab isolation.
+  useCmoAppInitialUrl(initialView, overview.projectId);
 
   // The owner's message from the press of Send until Core has it.
   const [pending, setPending] = useState<CusoMessage | null>(null);
@@ -648,430 +664,439 @@ export function CmoApp({
   const month = monthStatus(overview);
 
   return (
-    <div className="app">
-      <Sidebar
-        overview={overview}
-        manyCusos={manyCusos}
-        view={view}
-        onSelect={go}
-        name={name}
-        email={email}
-        image={image}
-        signOut={actions.signOut}
-        onShare={openShare}
-      />
+    <CmoProjectIdContext.Provider value={overview.projectId}>
+      <div className="app">
+        <Sidebar
+          overview={overview}
+          manyCusos={manyCusos}
+          view={view}
+          onSelect={go}
+          name={name}
+          email={email}
+          image={image}
+          signOut={actions.signOut}
+          onShare={openShare}
+        />
 
-      <main className={view === "chat" ? "main main-chat" : "main"}>
-        {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
-        <header className="phonebar">
-          <BrandMenu overview={overview} view={view} onSelect={go} />
-          {openShare ? (
-            <button
-              type="button"
-              className="button button-small phonebar-share"
-              onClick={openShare}
-            >
-              <Gift size={14} aria-hidden="true" />
-              <span>Share</span>
-            </button>
-          ) : null}
-        </header>
-        {month && month.stage !== "paused" && view !== "today" ? (
-          <MonthProgressStrip status={month} view={view} onOpen={go} />
-        ) : null}
-        {pause ? (
-          <PausedBanner
-            pause={pause}
-            billing={overview.billing}
-            subscribe={actions.subscribe}
-            openPortal={actions.openPortal}
-            skip={skip}
-          />
-        ) : outOfCredits ? (
-          <OutOfCreditsBanner topUp={topUp} />
-        ) : null}
-
-        {view === "chat" ? (
-          <>
-            <div className="scroll chat">
-              <div className="thread">
-                {thread.map((item) => (
-                  <ThreadEntry
-                    key={threadKey(item)}
-                    item={item}
-                    overview={overview}
-                    actions={cardActions}
-                    name={name || email}
-                    openCalendar={() => go("calendar")}
-                    openSeo={() => go("seo")}
-                    openSettings={() => go("settings")}
-                    loadText={actions.loadChatWorkText}
-                    loadTable={actions.loadChatWorkTable}
-                  />
-                ))}
-                {cusoWorking ? (
-                  <CusoSays>
-                    <Working activity={overview.activity} />
-                  </CusoSays>
-                ) : null}
-              </div>
-              {/* Outside the thread, so it adds no gap under the last message. */}
-              <div ref={end} />
-            </div>
-            <div className="composer-wrap">
-              <div className="suggest">
-                {suggestions(overview).map((text) => (
-                  <button
-                    key={text}
-                    type="button"
-                    className="chip"
-                    onClick={() => compose(text)}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-              {sendFailed ? (
-                <p className="note" role="alert">
-                  Your message didn't send. Try again.
-                </p>
-              ) : null}
-              <form className="composer" onSubmit={send}>
-                <textarea
-                  ref={input}
-                  rows={2}
-                  value={draft}
-                  aria-label={`Message ${AGENT_NAME}`}
-                  placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) send(event);
-                  }}
-                />
-                <div className="composer-bar">
-                  <button
-                    type="submit"
-                    className="send"
-                    aria-label="Send"
-                    disabled={sending || !draft.trim()}
-                  >
-                    <ArrowUp size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              </form>
-            </div>
-          </>
-        ) : (
-          // A new element per page, so each page opens at its top.
-          <div className="scroll" key={view}>
-            <div className={`page page-${view}`}>
-              {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
-              <ChunkBoundary
-                chunks={VIEW_CHUNKS[view]}
-                loading={<div className="page-loading" aria-busy="true" />}
+        <main
+          ref={mainRef}
+          className={view === "chat" ? "main main-chat" : "main"}
+        >
+          {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
+          <header className="phonebar">
+            <BrandMenu overview={overview} view={view} onSelect={go} />
+            {openShare ? (
+              <button
+                type="button"
+                className="button button-small phonebar-share"
+                onClick={openShare}
               >
-                {lead &&
-                view !== "seo" &&
-                view !== "competitors" &&
-                view !== "trends" &&
-                view !== "pictures" ? (
-                  <PageLead
-                    {...lead}
-                    line={
-                      view === "results" ? (
-                        <ResultsLead overview={overview} />
-                      ) : (
-                        lead.line
-                      )
-                    }
-                  >
-                    {view === "strategy" ? (
-                      <StrategyLeadAside
-                        overview={overview}
-                        approve={async () =>
-                          setOverview(await actions.approveStrategy())
-                        }
-                      />
-                    ) : null}
-                  </PageLead>
+                <Gift size={14} aria-hidden="true" />
+                <span>Share</span>
+              </button>
+            ) : null}
+          </header>
+          {month && month.stage !== "paused" && view !== "today" ? (
+            <MonthProgressStrip status={month} view={view} onOpen={go} />
+          ) : null}
+          {pause ? (
+            <PausedBanner
+              pause={pause}
+              billing={overview.billing}
+              subscribe={actions.subscribe}
+              openPortal={actions.openPortal}
+              skip={skip}
+            />
+          ) : outOfCredits ? (
+            <OutOfCreditsBanner topUp={topUp} />
+          ) : null}
+
+          {view === "chat" ? (
+            <>
+              <div className="scroll chat">
+                <div className="thread">
+                  {thread.map((item) => (
+                    <ThreadEntry
+                      key={threadKey(item)}
+                      item={item}
+                      overview={overview}
+                      actions={cardActions}
+                      name={name || email}
+                      openCalendar={() => go("calendar")}
+                      openSeo={() => go("seo")}
+                      openSettings={() => go("settings")}
+                      loadText={actions.loadChatWorkText}
+                      loadTable={actions.loadChatWorkTable}
+                    />
+                  ))}
+                  {cusoWorking ? (
+                    <CusoSays>
+                      <Working activity={overview.activity} />
+                    </CusoSays>
+                  ) : null}
+                </div>
+                {/* Outside the thread, so it adds no gap under the last message. */}
+                <div ref={end} />
+              </div>
+              <div className="composer-wrap">
+                <div className="suggest">
+                  {suggestions(overview).map((text) => (
+                    <button
+                      key={text}
+                      type="button"
+                      className="chip"
+                      onClick={() => compose(text)}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                {sendFailed ? (
+                  <p className="note" role="alert">
+                    Your message didn't send. Try again.
+                  </p>
                 ) : null}
-                {view === "today" ? (
-                  <TodayPage
-                    overview={overview}
-                    firstName={name.trim().split(/\s+/)[0] ?? ""}
-                    open={go}
-                    openEntry={openOnCalendar}
-                    onConnectChannel={async (channel) => {
-                      const key = channel.toLowerCase();
-                      if (isSocialProvider(key)) {
-                        const result = await actions.connectChannel(key);
-                        if (result.url) {
-                          window.location.assign(result.url);
-                          return null;
-                        }
-                        if (result.error) return result.error;
-                      }
-                      go("channels");
-                      return null;
+                <form className="composer" onSubmit={send}>
+                  <textarea
+                    ref={input}
+                    rows={2}
+                    value={draft}
+                    aria-label={`Message ${AGENT_NAME}`}
+                    placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) send(event);
                     }}
-                    onSetChannelMode={
-                      actions.setChannelMode
-                        ? async (channel, mode) => {
-                            const result = await actions.setChannelMode?.(
-                              channel,
-                              mode,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
                   />
-                ) : view === "calendar" ? (
-                  <CalendarPage
-                    overview={overview}
-                    initialOpenId={focusEntry}
-                    drafts={draftActions}
-                    onConnect={() => go("channels")}
-                    onConnectChannel={async (channel) => {
-                      const key = channel.toLowerCase();
-                      if (isSocialProvider(key)) {
-                        const result = await actions.connectChannel(key);
-                        if (result.url) {
-                          window.location.assign(result.url);
-                          return null;
-                        }
-                        if (result.error) return result.error;
+                  <div className="composer-bar">
+                    <button
+                      type="submit"
+                      className="send"
+                      aria-label="Send"
+                      disabled={sending || !draft.trim()}
+                    >
+                      <ArrowUp size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </>
+          ) : (
+            // A new element per page, so each page opens at its top.
+            <div className="scroll" key={view}>
+              <div className={`page page-${view}`}>
+                {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
+                <ChunkBoundary
+                  chunks={VIEW_CHUNKS[view]}
+                  loading={<div className="page-loading" aria-busy="true" />}
+                >
+                  {lead &&
+                  view !== "seo" &&
+                  view !== "competitors" &&
+                  view !== "trends" &&
+                  view !== "pictures" ? (
+                    <PageLead
+                      {...lead}
+                      line={
+                        view === "results" ? (
+                          <ResultsLead overview={overview} />
+                        ) : (
+                          lead.line
+                        )
                       }
-                      go("channels");
-                      return null;
-                    }}
-                    onSetChannelMode={
-                      actions.setChannelMode
-                        ? async (channel, mode) => {
-                            const result = await actions.setChannelMode?.(
-                              channel,
-                              mode,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
-                    loadText={actions.loadPieceText}
-                    onEditPieceText={
-                      actions.updatePieceText
-                        ? async (entryId, text) => {
-                            const result = await actions.updatePieceText?.(
-                              entryId,
-                              text,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
-                    onRegenerateVisual={
-                      actions.regenerateVisual
-                        ? async (entryId, feedback) => {
-                            const result = await actions.regenerateVisual?.(
-                              entryId,
-                              feedback,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
-                    pieceExtra={(entry) => (
-                      <>
-                        <SearchAdControl
-                          entry={entry}
+                    >
+                      {view === "strategy" ? (
+                        <StrategyLeadAside
                           overview={overview}
-                          actions={actions}
-                          onChange={setOverview}
+                          approve={async () =>
+                            setOverview(await actions.approveStrategy())
+                          }
                         />
-                        <MetaAdControl
-                          entry={entry}
-                          overview={overview}
-                          actions={actions}
-                          onChange={setOverview}
-                        />
-                        {entry.status === "published" ? null : (
-                          <PauseButton
-                            pause={async () =>
-                              setOverview(await actions.pauseEntry(entry.id))
+                      ) : null}
+                    </PageLead>
+                  ) : null}
+                  {view === "today" ? (
+                    <TodayPage
+                      overview={overview}
+                      firstName={name.trim().split(/\s+/)[0] ?? ""}
+                      open={go}
+                      openEntry={openOnCalendar}
+                      loadText={actions.loadPieceText}
+                      onConnectChannel={async (channel) => {
+                        const key = channel.toLowerCase();
+                        if (isSocialProvider(key)) {
+                          const result = await actions.connectChannel(key);
+                          if (result.url) {
+                            window.location.assign(result.url);
+                            return null;
+                          }
+                          if (result.error) return result.error;
+                        }
+                        go("channels");
+                        return null;
+                      }}
+                      onSetChannelMode={
+                        actions.setChannelMode
+                          ? async (channel, mode) => {
+                              const result = await actions.setChannelMode?.(
+                                channel,
+                                mode,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
                             }
+                          : undefined
+                      }
+                    />
+                  ) : view === "calendar" ? (
+                    <CalendarPage
+                      overview={overview}
+                      initialOpenId={focusEntry}
+                      drafts={draftActions}
+                      onConnect={() => go("channels")}
+                      onConnectChannel={async (channel) => {
+                        const key = channel.toLowerCase();
+                        if (isSocialProvider(key)) {
+                          const result = await actions.connectChannel(key);
+                          if (result.url) {
+                            window.location.assign(result.url);
+                            return null;
+                          }
+                          if (result.error) return result.error;
+                        }
+                        go("channels");
+                        return null;
+                      }}
+                      onSetChannelMode={
+                        actions.setChannelMode
+                          ? async (channel, mode) => {
+                              const result = await actions.setChannelMode?.(
+                                channel,
+                                mode,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      loadText={actions.loadPieceText}
+                      onEditPieceText={
+                        actions.updatePieceText
+                          ? async (entryId, text) => {
+                              const result = await actions.updatePieceText?.(
+                                entryId,
+                                text,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      onRegenerateVisual={
+                        actions.regenerateVisual
+                          ? async (entryId, feedback) => {
+                              const result = await actions.regenerateVisual?.(
+                                entryId,
+                                feedback,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      pieceExtra={(entry) => (
+                        <>
+                          <SearchAdControl
+                            entry={entry}
+                            overview={overview}
+                            actions={actions}
+                            onChange={setOverview}
                           />
-                        )}
-                      </>
-                    )}
-                    onAsk={async (text) => {
-                      await actions.sendMessage(text);
-                      await refresh();
-                    }}
-                  />
-                ) : view === "strategy" ? (
-                  <StrategyPage
-                    overview={overview}
-                    onOpenCalendar={() => go("calendar")}
-                    onAskCouncil={
-                      overview.strategy
-                        ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
-                        : undefined
-                    }
-                    onSetAds={async (monthly, currency) => {
-                      const result = await actions.setAdBudget(
-                        monthly,
-                        currency,
-                      );
-                      if (result.overview) setOverview(result.overview);
-                      return result.error;
-                    }}
-                    onApprove={async (versionId) =>
-                      setOverview(await actions.approveStrategy(versionId))
-                    }
-                    onWriteNew={async () => {
-                      const result = await actions.requestStrategy();
-                      if (result.overview) setOverview(result.overview);
-                      return result.error;
-                    }}
-                    onShare={actions.shareStrategy}
-                  />
-                ) : view === "seo" ? (
-                  <SeoPage
-                    timeZone={overview.timeZone}
-                    actions={{
-                      ...actions,
-                      connectSearchConsole: () =>
-                        actions.connectMeasurement(
-                          "google_search_console",
-                          "seo",
-                        ),
-                    }}
-                  />
-                ) : view === "results" ? (
-                  <ResultsPage
-                    overview={overview}
-                    compose={compose}
-                    openUpdate={openUpdate}
-                    loadResults={actions.loadResults}
-                    connectMeasurement={(provider) =>
-                      actions.connectMeasurement(provider, "app")
-                    }
-                    measureError={nav.measureError}
-                    ads={actions}
-                    onChange={setOverview}
-                    openView={go}
-                  />
-                ) : view === "pictures" ? (
-                  <PicturesPage
-                    projectId={overview.projectId}
-                    actions={actions.pictures}
-                    openPost={openOnCalendar}
-                  />
-                ) : view === "competitors" ? (
-                  <CompetitorsPage
-                    overview={overview}
-                    actions={actions.competitors}
-                    compose={compose}
-                  />
-                ) : view === "trends" ? (
-                  <TrendsPage
-                    overview={overview}
-                    actions={actions.trends}
-                    compose={compose}
-                  />
-                ) : view === "newsletter" && actions.newsletter ? (
-                  <NewsletterPage
-                    actions={actions.newsletter}
-                    onListSizeChange={() => void refresh()}
-                  />
-                ) : view === "brain" ? (
-                  <BrandBrainPage
-                    overview={overview}
-                    messages={messages}
-                    onSave={async (brandBrain) =>
-                      setOverview(await actions.saveBrandBrain(brandBrain))
-                    }
-                    onAsk={async (text) => {
-                      await actions.sendMessage(text);
-                      await refresh();
-                    }}
-                    competitors={actions.competitors}
-                  />
-                ) : view === "channels" ? (
-                  <ChannelsPage
-                    overview={overview}
-                    compose={compose}
-                    connect={actions.connectChannel}
-                    connectAds={actions.connectAds}
-                    addMailingList={actions.addMailingList}
-                    onChange={setOverview}
-                    connectError={nav.connectError}
-                    adsError={nav.adsError}
-                    change={actions.changeChannel}
-                    disconnect={actions.disconnectChannel}
-                    setChannelMode={actions.setChannelMode}
-                    openSeo={() => go("seo")}
-                    openNewsletter={() => go("newsletter")}
-                    connectMeasurement={(provider) =>
-                      actions.connectMeasurement(provider, "channels")
-                    }
-                    measureError={nav.measureError}
-                  />
-                ) : (
-                  <SettingsPage
-                    overview={overview}
-                    compose={compose}
-                    name={name}
-                    email={email}
-                    startOver={actions.startOver}
-                    mayHire={mayHire}
-                    setTimeZone={actions.setTimeZone}
-                    signOut={actions.signOut}
-                    topUp={topUp}
-                    plans={plans}
-                    changePlan={changePlan}
-                    openPortal={actions.openPortal}
-                    subscribe={actions.subscribe}
-                    openPictures={() => go("pictures")}
-                    videoSettings={{
-                      setPresenter: actions.setPresenter,
-                      clearPresenter: actions.clearPresenter,
-                      updateVideoSettings: actions.updateVideoSettings,
-                    }}
-                    onChange={setOverview}
-                  />
-                )}
-              </ChunkBoundary>
+                          <MetaAdControl
+                            entry={entry}
+                            overview={overview}
+                            actions={actions}
+                            onChange={setOverview}
+                          />
+                          {entry.status === "published" ? null : (
+                            <PauseButton
+                              pause={async () =>
+                                setOverview(await actions.pauseEntry(entry.id))
+                              }
+                            />
+                          )}
+                        </>
+                      )}
+                      onAsk={async (text) => {
+                        await actions.sendMessage(text);
+                        await refresh();
+                      }}
+                    />
+                  ) : view === "strategy" ? (
+                    <StrategyPage
+                      overview={overview}
+                      onOpenCalendar={() => go("calendar")}
+                      onAskCouncil={
+                        overview.strategy
+                          ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
+                          : undefined
+                      }
+                      onSetAds={async (monthly, currency) => {
+                        const result = await actions.setAdBudget(
+                          monthly,
+                          currency,
+                        );
+                        if (result.overview) setOverview(result.overview);
+                        return result.error;
+                      }}
+                      onApprove={async (versionId) =>
+                        setOverview(await actions.approveStrategy(versionId))
+                      }
+                      onWriteNew={async () => {
+                        const result = await actions.requestStrategy();
+                        if (result.overview) setOverview(result.overview);
+                        return result.error;
+                      }}
+                      onShare={actions.shareStrategy}
+                    />
+                  ) : view === "seo" ? (
+                    <SeoPage
+                      timeZone={overview.timeZone}
+                      actions={{
+                        ...actions,
+                        connectSearchConsole: () =>
+                          actions.connectMeasurement(
+                            "google_search_console",
+                            "seo",
+                          ),
+                      }}
+                    />
+                  ) : view === "results" ? (
+                    <ResultsPage
+                      overview={overview}
+                      compose={compose}
+                      openUpdate={openUpdate}
+                      loadResults={actions.loadResults}
+                      connectMeasurement={(provider) =>
+                        actions.connectMeasurement(provider, "app")
+                      }
+                      measureError={nav.measureError}
+                      ads={actions}
+                      onChange={setOverview}
+                      openView={go}
+                    />
+                  ) : view === "pictures" ? (
+                    <PicturesPage
+                      projectId={overview.projectId}
+                      actions={actions.pictures}
+                      openPost={openOnCalendar}
+                    />
+                  ) : view === "competitors" ? (
+                    <CompetitorsPage
+                      overview={overview}
+                      actions={actions.competitors}
+                      compose={compose}
+                    />
+                  ) : view === "trends" ? (
+                    <TrendsPage
+                      overview={overview}
+                      actions={actions.trends}
+                      compose={compose}
+                    />
+                  ) : view === "newsletter" && actions.newsletter ? (
+                    <NewsletterPage
+                      actions={actions.newsletter}
+                      onListSizeChange={() => void refresh()}
+                    />
+                  ) : view === "brain" ? (
+                    <BrandBrainPage
+                      overview={overview}
+                      messages={messages}
+                      onSave={async (brandBrain) =>
+                        setOverview(await actions.saveBrandBrain(brandBrain))
+                      }
+                      onAsk={async (text) => {
+                        await actions.sendMessage(text);
+                        await refresh();
+                      }}
+                      competitors={actions.competitors}
+                    />
+                  ) : view === "channels" ? (
+                    <ChannelsPage
+                      overview={overview}
+                      compose={compose}
+                      connect={actions.connectChannel}
+                      connectAds={actions.connectAds}
+                      onChange={setOverview}
+                      connectError={nav.connectError}
+                      adsError={nav.adsError}
+                      change={actions.changeChannel}
+                      disconnect={actions.disconnectChannel}
+                      setChannelMode={actions.setChannelMode}
+                      openSeo={() => go("seo")}
+                      openNewsletter={() => go("newsletter")}
+                      connectMeasurement={(provider) =>
+                        actions.connectMeasurement(provider, "channels")
+                      }
+                      measureError={nav.measureError}
+                    />
+                  ) : (
+                    <SettingsPage
+                      overview={overview}
+                      compose={compose}
+                      name={name}
+                      email={email}
+                      startOver={actions.startOver}
+                      mayHire={mayHire}
+                      setTimeZone={actions.setTimeZone}
+                      signOut={actions.signOut}
+                      topUp={topUp}
+                      plans={plans}
+                      changePlan={changePlan}
+                      openPortal={actions.openPortal}
+                      subscribe={actions.subscribe}
+                      openPictures={() => go("pictures")}
+                      videoSettings={{
+                        setPresenter: actions.setPresenter,
+                        clearPresenter: actions.clearPresenter,
+                        updateVideoSettings: actions.updateVideoSettings,
+                      }}
+                      onChange={setOverview}
+                    />
+                  )}
+                </ChunkBoundary>
+              </div>
             </div>
-          </div>
-        )}
-      </main>
-      {shareOpen ? (
-        <ShareDialog
-          referral={referral}
-          loading={referralLoading}
-          error={referralError}
-          onRetry={() => void fetchReferral()}
-          onClose={() => setShareOpen(false)}
+          )}
+        </main>
+        {shareOpen ? (
+          <ShareDialog
+            referral={referral}
+            loading={referralLoading}
+            error={referralError}
+            onRetry={() => void fetchReferral()}
+            onClose={() => setShareOpen(false)}
+          />
+        ) : null}
+        {upgrade ? (
+          <UpgradeNotice
+            upgrade={upgrade}
+            onClose={() => closeUpgrade(upgrade.versionId)}
+          />
+        ) : null}
+        <TabBar
+          view={view}
+          onSelect={go}
+          needs={needsYou(overview).length}
+          manyCusos={manyCusos}
+          signOut={actions.signOut}
         />
-      ) : null}
-      {upgrade ? (
-        <UpgradeNotice
-          upgrade={upgrade}
-          onClose={() => closeUpgrade(upgrade.versionId)}
-        />
-      ) : null}
-      <TabBar
-        view={view}
-        onSelect={go}
-        needs={needsYou(overview).length}
-        manyCusos={manyCusos}
-        signOut={actions.signOut}
-      />
-    </div>
+      </div>
+    </CmoProjectIdContext.Provider>
   );
 }
 

@@ -15,7 +15,7 @@ import { conflict } from "@/helpers/error";
 import { postsAsPerson } from "@/helpers/linkedin-person";
 import prisma from "@/lib/db/prisma";
 import { requireProjectAccessForUser } from "@/lib/image-studio/access";
-import { type PresetRoute } from "@/lib/soko-bot/classifier";
+import type { PresetRoute } from "@/lib/soko-bot/classifier";
 import type { SettledTurnStatus } from "@/services/soko-bot-turn-progress.service";
 
 /**
@@ -184,11 +184,28 @@ export async function requireNotCuso(
     where: { id: sokoBotId, workspaceId, ...CUSO_BOT_WHERE },
     select: { id: true },
   });
-  if (bot) {
-    throw conflict("Cuso is managed by CMO. Change him in CMO.", {
-      kind: CORE_API_ERROR_KINDS.CMO_PROJECT_READ_ONLY,
-    });
-  }
+  if (bot) throw cusoReadOnly();
+}
+
+/**
+ * Refuses an admin's delete or new look for a live Cuso (ADR 0066). Operator
+ * actions stay open, and an archived Cuso is no longer CMO's.
+ */
+export async function requireNotLiveCuso(
+  sokoBotId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<void> {
+  const bot = await client.sokoBot.findFirst({
+    where: { id: sokoBotId, ...LIVE_CUSO_WHERE },
+    select: { id: true },
+  });
+  if (bot) throw cusoReadOnly();
+}
+
+function cusoReadOnly() {
+  return conflict("Cuso is managed by CMO. Change him in CMO.", {
+    kind: CORE_API_ERROR_KINDS.CMO_PROJECT_READ_ONLY,
+  });
 }
 
 /** What a Cuso read selects, for `cusoView`. */
@@ -635,7 +652,13 @@ export const CMO_PAUSED = "Cuso is paused until a CMO plan is paid";
 export async function startCmoTurn(
   cuso: Pick<Cuso, "workspaceId" | "sokoBotId">,
   userId: string,
-  input: { clientTurnId: string; message: string; route: PresetRoute },
+  input: {
+    clientTurnId: string;
+    message: string;
+    route: PresetRoute;
+    /** False for scheduled/automated runs (SEO report, competitor watch, sync finish). */
+    personStarted?: boolean;
+  },
 ): Promise<{ turnId: string }> {
   // The founder pressed the button and sees the refusal there, so the
   // control plane's out-of-credits chat notice would only repeat it.
@@ -667,7 +690,7 @@ export async function startCmoTurn(
     // EVENT delivers the answer to Cuso's shared room.
     source: "EVENT",
     presetRoute: input.route,
-    personStarted: true,
+    personStarted: input.personStarted ?? true,
   });
   return { turnId: started.turnId };
 }

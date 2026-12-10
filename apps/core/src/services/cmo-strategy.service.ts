@@ -32,10 +32,12 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
+import { emitCoreWarning } from "@/lib/evlog";
 import {
   posesAsCustomerTestimonial,
   TALKING_VIDEO_TESTIMONIAL_MESSAGE,
 } from "@/lib/image-studio/talking-video";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type PresetRoute } from "@/lib/soko-bot/classifier";
 import {
   answerBrandBrainQuestion,
@@ -52,6 +54,7 @@ import {
 } from "@/services/cmo-change-apply.service";
 import {
   CmoConflictError,
+  CmoForbiddenError,
   CmoNotFoundError,
   type Cuso,
   type CusoTarget,
@@ -107,6 +110,7 @@ import {
   cusoPostsVideoShapes,
   isMarketingFilePiece,
   listMarketingStrategyPosts,
+  mayApproveMarketingStrategy,
   newestMarketingStrategy,
   parseMarketingPlan,
   parseSocialPostPlanning,
@@ -252,12 +256,6 @@ export async function setCmoAdBudget(
     });
     return { turnId: null, queued: true };
   }
-  if (cuso.pendingAdBudget) {
-    await prisma.project.update({
-      where: { id: cuso.projectId },
-      data: { cmoPendingAdBudget: Prisma.DbNull },
-    });
-  }
   const started = await requestStrategyForCuso(cuso, {
     userId: input.userId,
     patch: true,
@@ -266,6 +264,12 @@ export async function setCmoAdBudget(
         ? `My ad budget is ${currency} ${input.monthly} a month. Plan the ads around exactly that amount and say what it should bring.`
         : "I don't want to spend on ads this month. Leave paid ads out and make the strategy work without them.",
   });
+  if (cuso.pendingAdBudget) {
+    await prisma.project.update({
+      where: { id: cuso.projectId },
+      data: { cmoPendingAdBudget: Prisma.DbNull },
+    });
+  }
   // The owner's budget is the version Cuso's patch completes: his turn's
   // saves update it, so a budget writes one version.
   // shortcut: a turn that saves before this create adds a second version;
@@ -521,6 +525,7 @@ async function requestStrategyForCuso(
  */
 async function reopenUnpaidStrategy(
   cuso: Cuso,
+  userId: string,
 ): Promise<
   { id: string; approvedAt: Date; approvedByUserId: string | null }[]
 > {
@@ -538,6 +543,25 @@ async function reopenUnpaidStrategy(
     !(await isCmoProjectUnpaid(cuso.projectId))
   )
     return [];
+  const project = await prisma.project.findFirst({
+    where: { id: cuso.projectId },
+    select: {
+      workspace: { select: { id: true, userId: true, organizationId: true } },
+    },
+  });
+  if (
+    !project?.workspace ||
+    !(await mayApproveMarketingStrategy(
+      userId,
+      project.workspace,
+      prisma,
+      cuso.projectId,
+    ))
+  ) {
+    throw new CmoForbiddenError(
+      "Only an owner or admin can reopen an approved strategy",
+    );
+  }
   await prisma.marketingStrategy.updateMany({
     where: { projectId: cuso.projectId, approvedAt: { not: null } },
     data: { approvedAt: null, approvedByUserId: null },
@@ -801,7 +825,18 @@ export async function afterCmoTurn(input: {
     (mayPlan ? await startCmoPlanAfterResearch(input, cuso) : null) ??
     (await startCmoMonthFinish(input, cuso)) ??
     (await startNextCmoChange(input, cuso)) ??
-    (await startQueuedAdBudget(cuso));
+    (await startQueuedAdBudget(cuso).catch((error: unknown) => {
+      emitCoreWarning(
+        { operation: "cmo_queued_ad_budget", sokoBot: { id: cuso.sokoBotId } },
+        {
+          message: "Queued ad budget turn did not start after turn settled",
+          why: "Starting the queued ad budget turn threw",
+          fix: "The queued budget stays saved on the project and can be retried.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return null;
+    }));
   if (!next && input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
     await announceCmoStrategyReady(cuso);
   if (
@@ -1016,6 +1051,7 @@ async function startCmoMonthFinish(
     .at(-1);
   return startCmoTurn(cuso, userId, {
     clientTurnId: `${STRATEGY_TURN_PREFIX}${cuso.sokoBotId}:${FINISH_KIND}:${Date.now()}:${round + 1}`,
+    personStarted: input.userId !== null,
     message: (pillars.length > 0
       ? [
           `Fix the pillars of ${cuso.businessName}'s marketing strategy:`,
@@ -1218,7 +1254,7 @@ async function startCmoStrategy(
   if (!change) {
     // An unpaid hire's approved strategy goes back to being a draft first,
     // so the clear below starts the new one on a fresh version over it.
-    reopened = await reopenUnpaidStrategy(cuso);
+    reopened = await reopenUnpaidStrategy(cuso, userId);
     await clearDraftCalendar(cuso);
     // cmo-v21: the plan rests on the buyer's industry, researched first.
     await cmoIndustryBeforePlan(cuso);

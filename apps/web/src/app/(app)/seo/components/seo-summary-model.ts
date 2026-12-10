@@ -1,5 +1,9 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { keywordGroups, keywordSummary } from "./seo-keyword-rows-model";
+import {
+  keywordGroups,
+  keywordSummary,
+  workspaceKeywordGroups,
+} from "./seo-keyword-rows-model";
 import {
   SEO_ISSUE_SEVERITY_NAMES,
   seoOverviewModel,
@@ -62,6 +66,8 @@ export function seoSummary(workspace: ProjectSeoWorkspace) {
   );
   const groups = keywordGroups(workspace.keywords).checked;
   const rankings = keywordSummary(groups);
+  // The Keywords tab title counts every tracked keyword, a failed read too: the Agent figure quotes the same pair.
+  const tracked = workspaceKeywordGroups(workspace).checked;
   const read = groups.filter((group) => group.reads.length > 0);
   // One keyword read for two pages is one search term: its searches count once in the sum.
   // The keyword counts stay per row, as in the keyword figure and the table.
@@ -112,6 +118,10 @@ export function seoSummary(workspace: ProjectSeoWorkspace) {
           read: rankings.read,
           found: rankings.found,
           depth: rankings.depth,
+          tracked: {
+            found: keywordSummary(tracked).found,
+            of: tracked.length,
+          },
         }
       : null,
     // Monthly searches of the keywords with a position read; a keyword without a volume adds nothing.

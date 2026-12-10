@@ -74,6 +74,7 @@ import {
   disconnectProjectSocialConnection,
   initiateProjectSocialConnection,
 } from "@/services/project-social-connections.service";
+import { SokoBotBusyError } from "@/services/soko-bot-control-plane.service";
 import { TrendWatchlistCapError } from "@/services/trend-watchlist.service";
 
 import {
@@ -169,7 +170,8 @@ function errorToolResult(
 export function sanitizeCmoErrorMessage(message: string): string {
   return message
     .replace(/https?:\/\/[^\s]*sokosumi\.com[^\s]*/gi, "CMO.xyz")
-    .replace(/sokosumi/gi, "CMO.xyz");
+    .replace(/sokosumi/gi, "CMO.xyz")
+    .replace(/soko\s*bot/gi, "Cuso");
 }
 
 function mapToolError(error: unknown): CallToolResult {
@@ -192,6 +194,9 @@ function mapToolError(error: unknown): CallToolResult {
     return errorToolResult("not_found", error.message);
   }
   if (error instanceof CmoConflictError) {
+    return errorToolResult("conflict", error.message);
+  }
+  if (error instanceof SokoBotBusyError) {
     return errorToolResult("conflict", error.message);
   }
   if (error instanceof CmoError) {

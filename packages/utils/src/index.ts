@@ -260,7 +260,11 @@ export {
   isCoworkerImageAllowedContentType,
   isOwnedCoworkerImageUrl,
 } from "./coworker-image-upload.js";
-export { convertCentsToCredits, convertCreditsToCents } from "./credit.js";
+export {
+  convertCentsToCredits,
+  convertCreditsToCents,
+  floorCentsToCreditHundredths,
+} from "./credit.js";
 export {
   BASE_CREDIT_TOPUP_LOOKUP_KEY,
   type CreditTopUpLookupKey,
@@ -467,10 +471,6 @@ export {
   OAUTH_SCOPE_OFFLINE_ACCESS,
   OAUTH_SCOPE_OPENID,
 } from "./oauth-scopes.js";
-export {
-  isReactJsonFencePrefixCandidate,
-  parseReactEnvelopeBuffer,
-} from "./openrouter-react-image-envelope.js";
 export {
   FREE_SUBSCRIPTION_MONTHLY_CREDITS,
   type OrganizationBillingPlanName,

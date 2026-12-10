@@ -82,7 +82,7 @@ export interface CmoMcpClientOptions {
 }
 
 /**
- * Stateless Streamable HTTP MCP client for `https://mcp.cmo.xyz`.
+ * Stateless Streamable HTTP MCP client for `https://api.sokosumi.com/mcp/cmo`.
  * Supports both JSON and SSE responses (`notifications/progress` from `cuso_wait`).
  */
 export class CmoMcpClient {
@@ -166,8 +166,13 @@ export class CmoMcpClient {
       return read(await this.send(method, params, token, options));
     } catch (error) {
       // Only an error that carries the token is touched, so an abort stays as thrown.
-      if (token && error instanceof Error && error.message.includes(token))
-        error.message = error.message.replaceAll(token, "[redacted]");
+      if (token && error instanceof Error && error.message.includes(token)) {
+        const message = error.message.replaceAll(token, "[redacted]");
+        // A DOMException's message is a read-only getter: replace that error instead.
+        if (!Object.getOwnPropertyDescriptor(error, "message")?.writable)
+          throw Object.assign(new Error(message), { name: error.name });
+        error.message = message;
+      }
       throw error;
     }
   }

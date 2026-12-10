@@ -1853,9 +1853,10 @@ describe.runIf(enabled && !onSplitLayout)(
         );
         expect(new Set(first.map(({ connection }) => connection)).size).toBe(1);
         // Raw driver texts from the paid refund on origin/main at 0247623d60,
-        // plus the x402IdempotencyKey column in each whole-Job read.
+        // plus the x402IdempotencyKey, x402AttemptId, x402UnsettledAt and
+        // x402SettlementTxHash columns in each whole-Job read.
         expect(sha256(JSON.stringify(first.map(({ text }) => text)))).toBe(
-          "8f9d77e3059b59a7d0eb5e2e7cc98de9d2d9babb121a27bb2855bd8a0d006fe2",
+          "f65040384a820b6ef2af31d584dab9d5dc3e9ade6259a47190104548dff9d3d4",
         );
         expect(await mainnet.jobPurchase.findUnique({ where: { id } })).toEqual(
           {

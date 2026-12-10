@@ -27,11 +27,12 @@ function concrete(path: string): string {
   return path.replace(/\{[^}]+\}/g, SAMPLE_ID);
 }
 
-/** Routes that call `requireNotCmoProject`, `requireNotCuso` or `requireNotCmoDriveFile` themselves. */
+/** Routes that call `requireNotCmoProject`, `requireNotCuso`, `requireNotLiveCuso` or `requireNotCmoDriveFile` themselves. */
 const DIRECT_LOCKED = new Set([
   "POST /seo/audits/{id}/console-exports/{taskId}",
   "POST /seo/audits/{id}/crawl-continuations",
   "PATCH /drive/resources/{id}/metadata",
+  "PATCH /drive/tables/{id}",
   "DELETE /drive/folders/delete",
   "PATCH /drive/folders/rename",
   "PATCH /drive/files/move",
@@ -50,6 +51,8 @@ const DIRECT_LOCKED = new Set([
   "POST /soko-bots/{id}/api-keys",
   "PATCH /soko-bots/{id}/api-keys/{keyId}",
   "DELETE /soko-bots/{id}/api-keys/{keyId}",
+  "DELETE /admin/soko-bots/{sokoBotId}",
+  "PUT /admin/soko-bots/{sokoBotId}/avatar-code",
 ]);
 
 const key = (method: string, path: string) => `${method.toUpperCase()} ${path}`;

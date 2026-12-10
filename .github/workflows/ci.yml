@@ -139,9 +139,9 @@ jobs:
       # CMO rides this leg: a small Next.js app, too small for a job of
       # its own. So does @sokosumi/mcp-ui: its token test compares its
       # fallback tokens with apps/web/src/app/globals.css, and the
-      # `packages` filter skips Web-only changes.
+      # `packages` filter skips Web-only changes. The CMO CLI rides it too.
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
@@ -451,9 +451,13 @@ jobs:
         run: |
           test -f packages/database/scripts/network-deploy/child.postgres.test.ts
           test -f packages/database/scripts/network-deploy/legacy.postgres.test.ts
+          test -f packages/database/scripts/migrate-deploy.postgres.test.ts
           test -f packages/database/scripts/network-deploy/ledger.postgres.test.ts
           test -f packages/database/scripts/network-deploy/supervisor.postgres.test.ts
-          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/recovery.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/bootstrap.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/resolve-move.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/migrate-deploy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts scripts/network-deploy/recovery.postgres.test.ts scripts/network-deploy/bootstrap.postgres.test.ts scripts/network-deploy/resolve-move.postgres.test.ts
 
       # Migration PRs fail this proof when they add a schema feature the baselines cannot reproduce.
       - name: Test Network baselines against PostgreSQL

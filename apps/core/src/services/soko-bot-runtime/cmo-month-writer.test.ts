@@ -67,6 +67,8 @@ vi.mock("@/services/brand-brain.service", () => ({
 }));
 vi.mock("@/services/cmo-brand-media.service", () => ({
   listCmoBrandPictures: async () => [{ fileId: "file-home", alt: "Home" }],
+  readCmoResearchJson: async () => null,
+  readCmoResearchTextsByFileIds: async () => new Map(),
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   startCmoProduction: m.startCmoProduction,
@@ -118,6 +120,8 @@ import {
   cmoWriterModelTimeoutMs,
   cmoWriterSystem,
   cmoWrittenChunkSchema,
+  compactSystemSitePageLines,
+  selectWriterIndustryItems,
   writeCmoMonthPieces,
 } from "./cmo-month-writer";
 import { type RuntimeOperations } from "./operations";
@@ -2964,6 +2968,71 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     }
   });
 
+  it("does not re-save visual/entry metadata during a caption-only repair pass", async () => {
+    const first = piece("p1", {
+      draft: "Stop guessing your prices on every launch.",
+    });
+    const target = piece("p2", { format: "image" });
+    const bad = "Stop guessing your prices before shipping.";
+    const fixed = "Publish fixed pricing before launch day.";
+    const view = (caption: string | null) => ({
+      strategy: {
+        ...strategy,
+        calendar: [first, { ...target, draft: caption }],
+      },
+      pending: caption ? [] : [target],
+      failedMedia: new Set<string>(),
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce(view(null))
+      .mockResolvedValueOnce(view(bad))
+      .mockResolvedValue(view(fixed));
+    m.draftProblems
+      .mockResolvedValueOnce({
+        problems: ["p2 opens like p1; give it its own first line."],
+        costUsd: 0,
+      })
+      .mockResolvedValueOnce({ problems: [], costUsd: 0 });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p2", {
+              draft: bad,
+              visual: "Founder pointing at a clear price card on a clean desk",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p2", {
+              draft: fixed,
+              visual: "Completely different visual that must not overwrite",
+            }),
+          ],
+        },
+      });
+    const tools = runtime(() => null);
+
+    await writeCmoMonthPieces(tools as never, input, authorized);
+
+    const strategyPieceSaves = tools.executeTool.mock.calls.filter(
+      ([call]) =>
+        call.capability === "save_strategy" &&
+        (call.input as { part?: string }).part === "pieces",
+    );
+    // Pass 1 saved the visual once; the caption-only repair pass did NOT overwrite it.
+    expect(strategyPieceSaves).toHaveLength(1);
+    expect(
+      tools.executeTool.mock.calls.some(
+        ([call]) =>
+          call.capability === "update_social_post" && call.input.text === fixed,
+      ),
+    ).toBe(true);
+  });
+
   it.each([
     { alreadyDrafted: false, returnedVisual: null },
     {
@@ -3339,6 +3408,93 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
       );
       expect(m.modelRequest).toHaveBeenCalledWith(
         expect.objectContaining({ role: "agent", model: "openai/gpt-6-luna" }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("prefers postWriterModel across all channel roles and keeps low reasoningEffort for plan stand-ins", async () => {
+    const version = {
+      profile: "cmo" as const,
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true as const,
+      postWriterModel: "deepseek/deepseek-v4.1-flash",
+    };
+
+    for (const role of ["primary", "supporting", "syndicated", "side", null]) {
+      expect(cmoWriterModelConfig(version, role)).toEqual({
+        modelId: "deepseek/deepseek-v4.1-flash",
+        reasoningEffort: "low",
+        chunkTimeoutMs: 85_000,
+      });
+    }
+
+    // Non-CMO versions ignore postWriterModel.
+    expect(
+      cmoWriterModelConfig({
+        model: "openai/gpt-6-luna",
+        postWriterModel: "deepseek/deepseek-v4.1-flash",
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+
+    const sokoBot = await import("@sokosumi/soko-bot");
+    const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");
+    const spy = vi.spyOn(sokoBot, "getSokoBotVersion").mockReturnValue({
+      ...baseVersion,
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+      postWriterModel: "deepseek/deepseek-v4.1-flash",
+    });
+    try {
+      m.referenceFindMany.mockResolvedValue([]);
+      const p1 = piece("ds-1", { claim: "Unique industry angle." });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [p1] },
+          pending: [p1],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...strategy,
+            calendar: [{ ...p1, draft: "DeepSeek draft." }],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: { pieces: [written("ds-1", { draft: "DeepSeek draft." })] },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+
+      await writeCmoMonthPieces(runtime() as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v25",
+        },
+      } as never);
+
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "agent",
+          model: "deepseek/deepseek-v4.1-flash",
+        }),
+      );
+      const chunkCall = m.generateText.mock.calls.at(-1)?.[0];
+      expect(chunkCall?.providerOptions?.openai).toEqual({
+        reasoningEffort: "low",
+      });
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({
+            modelId: "deepseek/deepseek-v4.1-flash",
+          }),
+        }),
       );
     } finally {
       spy.mockRestore();
@@ -3949,5 +4105,98 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(prompt).toContain(
       "Proven formats working right now on tiktok: split_screen + before_after",
     );
+  });
+
+  it("places ChunkExtras.productContext after skill/GTM/trend, preserves shot IDs when compacting sitePages, and keeps cited industry items beyond 30", () => {
+    const prompt = cmoChunkPrompt(
+      [piece("p1", { channel: "linkedin", format: "post" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        skill: "SKILL_BLOCK",
+        gtmGuidance: "GTM_BLOCK",
+        trendGuidance: "TREND_BLOCK",
+        productContext: "PRODUCT_EXCERPT_BLOCK",
+      },
+    );
+    expect(prompt.indexOf("SKILL_BLOCK")).toBeLessThan(
+      prompt.indexOf("TREND_BLOCK"),
+    );
+    expect(prompt.indexOf("TREND_BLOCK")).toBeLessThan(
+      prompt.indexOf("PRODUCT_EXCERPT_BLOCK"),
+    );
+
+    const verboseSitePages = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `/page-${i}: Summary for page ${i}. Facts: ${"detail ".repeat(45)}. (shot shot-file-${i})`,
+    );
+    const compacted = compactSystemSitePageLines(verboseSitePages, 6_000);
+    // Every page keeps its path, summary, and (shot ...) ID; later pages strip Facts: ...
+    expect(compacted).toHaveLength(40);
+    expect(compacted[0]).toContain("Facts:");
+    expect(compacted[0]).toContain("(shot shot-file-0)");
+    expect(compacted[39]).toContain("/page-39: Summary for page 39.");
+    expect(compacted[39]).toContain("(shot shot-file-39)");
+    expect(compacted[39]).not.toContain("Facts:");
+
+    // cmo-v32 (editorial craft) compacts Facts: beyond 6,000 chars while keeping every shot ID.
+    const v32System = cmoWriterSystem({
+      businessName: "CMO.xyz",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain: null,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      versionSkills: getSokoBotVersion("cmo-v32").skills,
+      sitePages: verboseSitePages,
+    });
+    expect(v32System).toContain("(shot shot-file-39)");
+    expect(v32System).toContain("/page-0: Summary for page 0. Facts:");
+    expect(v32System).not.toContain("/page-39: Summary for page 39. Facts:");
+
+    // cmo-v31 (no editorial craft) leaves sitePages lines untouched.
+    const v31System = cmoWriterSystem({
+      businessName: "CMO.xyz",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain: null,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      versionSkills: getSokoBotVersion("cmo-v31").skills,
+      sitePages: verboseSitePages,
+    });
+    expect(v31System).toContain("/page-39: Summary for page 39. Facts:");
+
+    // Industry item i112 beyond index 30 is always kept when cited in batch sourceIds.
+    const industryItems = Array.from({ length: 120 }, (_, i) => ({
+      id: `i${i + 1}`,
+      point: `Finding ${i + 1}`,
+    }));
+    const selected = selectWriterIndustryItems(industryItems, [
+      piece("p1", { sourceIds: ["i112"] }),
+    ]);
+    expect(selected.map((item) => item.id)).toContain("i112");
+    expect(selected.map((item) => item.id)).toContain("i1");
+    expect(selected.map((item) => item.id)).not.toContain("i111");
+    expect(selected).toHaveLength(31);
   });
 });

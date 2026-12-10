@@ -12,6 +12,8 @@ import {
 import { readAuditPlan, scopedAuditPlan } from "./seo-audit-plan";
 import { scopedReportEvidence } from "./seo-report-plan";
 
+/** seo-bot caps the strategy at 700 characters since plan packet v15 (agent/lib/strategy-plan.ts). */
+const SEO_WORKER_STRATEGY_MAX = 700;
 const step = (over: Record<string, unknown> = {}) => ({
   pageUrl: SEO_TEST_PAGE,
   kind: "fix",
@@ -75,6 +77,11 @@ describe("the SEO worker's audit plan", () => {
       undefined,
     ]);
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
+  });
+
+  it("keeps a strategy as long as the longest one the SEO worker writes", () => {
+    const strategy = "s".repeat(SEO_WORKER_STRATEGY_MAX);
+    expect(read(page(workerPlan({ strategy })))?.strategy).toBe(strategy);
   });
 
   it("keeps the plan of a page audit as ordered steps with the action each step cites", () => {

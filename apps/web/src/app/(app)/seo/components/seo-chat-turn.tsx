@@ -9,6 +9,7 @@ import {
   PencilLine,
   Play,
   Plus,
+  RotateCw,
   Settings2,
   User,
 } from "lucide-react";
@@ -70,10 +71,13 @@ const ORB_EASTER_REACTIONS: readonly {
 
 /** Duration (ms) a click reaction stays animated and displays its micro-quip. */
 const ORB_REACTION_MS = 2800;
+/** Calm idle breathing speed at rest; ramps smoothly to lively speed on hover, click, or thinking. */
+const ORB_IDLE_SPEED = 0.35;
+const ORB_ACTIVE_SPEED = 1.2;
 
 /**
- * The SEO agent's face. Stays still at rest to save frames; wakes with an animated
- * face on hover/focus and cycles playful expressions + short quips on click.
+ * The SEO agent's face. Stays still at rest to save frames when non-interactive or reduced-motion;
+ * interactive orbs keep a continuous calm idle loop and smoothly wake with lively expressions + short quips on hover/click.
  */
 export function SeoAgentOrb({
   live = false,
@@ -112,7 +116,8 @@ export function SeoAgentOrb({
         seed={SEO_AGENT_SEED}
         size={ORB_DRAW_PX}
         animate={(live || thinking) && !still}
-        expression={thinking ? "thinking" : live ? "happy" : null}
+        speed={live || thinking ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED}
+        expression={thinking ? "thinking" : live ? "happy" : "idle"}
         className={cn(
           "ring-border size-8 shrink-0 rounded-full ring-1",
           className,
@@ -133,7 +138,8 @@ export function SeoAgentOrb({
   };
 
   const awake = live || thinking || hovered || Boolean(reaction);
-  const expression: OrbExpression | null = thinking
+  const speed = awake ? ORB_ACTIVE_SPEED : ORB_IDLE_SPEED;
+  const expression: OrbExpression = thinking
     ? "thinking"
     : reaction
       ? reaction.event.expr
@@ -141,7 +147,7 @@ export function SeoAgentOrb({
         ? "curious"
         : live
           ? "happy"
-          : null;
+          : "idle";
 
   return (
     <span className={cn("relative inline-flex size-8 shrink-0", className)}>
@@ -154,12 +160,13 @@ export function SeoAgentOrb({
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         onClick={handleClick}
-        className="focus-visible:ring-ring hover:ring-control-border ring-border relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-200 outline-none hover:scale-110 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
+        className="focus-visible:ring-ring hover:ring-control-border ring-border relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-300 ease-out outline-none hover:scale-105 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
       >
         <AssistantOrb
           seed={SEO_AGENT_SEED}
           size={ORB_DRAW_PX}
-          animate={awake && !still}
+          animate={!still}
+          speed={speed}
           expression={expression}
           event={reaction?.event ?? null}
           className="size-full rounded-full"
@@ -483,7 +490,7 @@ export function SeoChatQuestion({
 export function SeoChatWorking() {
   const t = useTranslations("App.Seo");
   return (
-    <div className="flex items-start gap-3.5 sm:pe-12 lg:pe-20">
+    <div className="flex items-start gap-3.5 sm:pe-24">
       <SeoAgentOrb thinking className="mt-1 size-8" />
       <div className="bg-background border-border relative w-fit rounded-3xl rounded-tl-xs border px-5 py-3.5 shadow-xs">
         <span
@@ -501,15 +508,23 @@ export function SeoChatTurn({
   turn,
   model,
   mine,
+  onAskAgain,
+  askAgainBusy = false,
 }: {
   turn: SeoAuditChatTurn;
   model: SeoWorkspaceModel;
   /** The reader asked this question. */
   mine: boolean;
+  /** Sends the question of a failed turn again, as a new turn. */
+  onAskAgain?: () => void;
+  /** A question is on its way: a second one waits. */
+  askAgainBusy?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const running = turn.status === "running";
-  const authorName = turn.author?.name?.trim() || t("chat.member");
+  // A personal chat stores no author: the reader's own turn is theirs.
+  const authorName =
+    turn.author?.name?.trim() || t(mine ? "chat.you" : "chat.member");
   const questionMeta = (
     <>
       {/* No page count when the scope names none: "0 pages" explains nothing. */}
@@ -523,12 +538,15 @@ export function SeoChatTurn({
     <article className="content-rise space-y-5">
       {mine ? (
         <div className="flex flex-col items-end gap-1.5 ps-10 sm:ps-24">
-          <p className="sr-only">{t("chat.you")}</p>
+          {/* The name shows on the reader's own turns too: in a shared audit other members read this thread. */}
+          <p className="text-muted-foreground px-1 text-xs font-medium">
+            {authorName}
+          </p>
           <SeoChatQuestion text={turn.question} mine />
           <p className="text-muted-foreground px-1 text-xs">{questionMeta}</p>
         </div>
       ) : (
-        <div className="space-y-1.5 sm:pe-12 lg:pe-20">
+        <div className="space-y-1.5 sm:pe-24">
           <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <MemberAvatar
               name={turn.author?.name}
@@ -553,7 +571,7 @@ export function SeoChatTurn({
       {running ? (
         <SeoChatWorking />
       ) : (
-        <div className="space-y-1.5 sm:pe-12 lg:pe-20">
+        <div className="space-y-1.5 sm:pe-24">
           <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
             <span>{t("planMessage.authorName")}</span>
@@ -568,9 +586,23 @@ export function SeoChatTurn({
               {turn.status === "failed" ? (
                 // No alert role: an old failed turn must not interrupt on load.
                 // The composer announces a send that fails now.
-                <p className="text-destructive pt-0.5 text-sm">
-                  {t("chat.failed")}
-                </p>
+                // The button carries the action, so the words only say what happened.
+                <div className="space-y-2.5 pt-0.5">
+                  <p className="text-destructive text-sm">{t("chat.failed")}</p>
+                  {/* Only the one who asked: a re-ask in a shared chat would carry another name. */}
+                  {mine && onAskAgain ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={askAgainBusy}
+                      onClick={onAskAgain}
+                    >
+                      <RotateCw aria-hidden />
+                      {t("chat.askAgain")}
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
                 <>
                   <SeoChatReply text={turn.response ?? ""} />

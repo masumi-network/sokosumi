@@ -1,4 +1,8 @@
-import type { MarketingStrategy, SokoBotTurnStatus } from "@sokosumi/database";
+import type {
+  MarketingStrategy,
+  SocialPostStatus,
+  SokoBotTurnStatus,
+} from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
@@ -152,6 +156,8 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 /** A Social post of the approved version: its entry and its media files. */
 export type CmoPiece = CmoCalendarEntry & {
   media: readonly string[];
+  /** Raw SocialPost status when backed by a Social post row. */
+  socialPostStatus?: SocialPostStatus;
   videoSettings?: CmoVideoSettings;
 };
 
@@ -200,6 +206,9 @@ export function cmoPieceReady(
   return (
     !connected.has(piece.channel) ||
     piece.status === "scheduled" ||
+    piece.socialPostStatus === "NEEDS_APPROVAL" ||
+    piece.socialPostStatus === "FAILED" ||
+    piece.socialPostStatus === "MISSED" ||
     isCmoOwnerConfirmedChannel(piece.channel)
   );
 }
@@ -274,6 +283,7 @@ export function cmoProductionPieces(
   return [
     ...posts.map((post) => ({
       ...post.entry,
+      ...(post.status ? { socialPostStatus: post.status } : {}),
       ...(videoSettings ? { videoSettings } : {}),
       media: post.media.map((file) => file.pathname),
     })),
@@ -785,11 +795,13 @@ async function cmoBotVersionFlags(sokoBotId: string) {
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  const { skills } = getSokoBotVersion(bot?.versionId);
+  const versionId = bot?.versionId ?? null;
+  const { skills } = getSokoBotVersion(versionId);
   return {
+    versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
-    picksPictures: cmoPicksPictures(bot?.versionId),
+    picksPictures: cmoPicksPictures(versionId),
   };
 }
 
@@ -913,6 +925,9 @@ export function cmoPieceNeedsProductionRun(
     !cmoPieceNeedsMedia(piece) &&
     context.connected.has(piece.channel) &&
     piece.status !== "scheduled" &&
+    piece.socialPostStatus !== "NEEDS_APPROVAL" &&
+    piece.socialPostStatus !== "FAILED" &&
+    piece.socialPostStatus !== "MISSED" &&
     !isCmoOwnerConfirmedChannel(piece.channel)
   ) {
     return true;
@@ -1061,21 +1076,59 @@ function productionRuns(
   });
 }
 
-/** Pieces ready when a run started: the ready count before any chunk suffix. */
-function readyAtStart(run: ProductionRun): number | null {
+/** Progress counts recorded at the start of a production run. */
+interface RunProgress {
+  ready: number | null;
+  written: number | null;
+}
+
+/** Progress suffix appended to a production run's `clientTurnId`. */
+function runProgressSuffix(ready: number, written: number): string {
+  return `${ready}w${written}`;
+}
+
+/**
+ * Pieces ready (and written, when recorded) when a run started: handles
+ * `<ready>w<written>`, legacy `<ready>`, and chunked `:review:<ready>[:<chunk>]`.
+ */
+function progressAtStart(run: ProductionRun): RunProgress | null {
   const reviewMatch = /:review:(\d+)(?::\d+)?$/.exec(run.clientTurnId);
   if (reviewMatch) {
     const ready = Number(reviewMatch[1]);
-    return Number.isInteger(ready) ? ready : null;
+    return Number.isInteger(ready) ? { ready, written: null } : null;
   }
-  const ready = Number(run.clientTurnId.split(":").at(-1));
-  return Number.isInteger(ready) ? ready : null;
+  const tail = run.clientTurnId.split(":").at(-1) ?? "";
+  const combined = /^(\d+)w(\d+)$/.exec(tail);
+  if (combined) {
+    const ready = Number(combined[1]);
+    const written = Number(combined[2]);
+    return Number.isInteger(ready) && Number.isInteger(written)
+      ? { ready, written }
+      : null;
+  }
+  if (/^\d+$/.test(tail)) {
+    const ready = Number(tail);
+    return Number.isInteger(ready) ? { ready, written: null } : null;
+  }
+  return null;
 }
 
-/** Whether more pieces were ready when the run ended than when it started. */
-function madeProgress(run: ProductionRun, readyAfter: number | null): boolean {
-  const before = readyAtStart(run);
-  return before !== null && readyAfter !== null && readyAfter > before;
+/**
+ * Whether more pieces were ready or written when the run ended than when it
+ * started. Tracking `written` alongside `ready` prevents visual-only batches
+ * (whose media renders asynchronously after the turn ends) from tripping the
+ * three-hour stall backoff.
+ */
+function madeProgress(run: ProductionRun, after: RunProgress | null): boolean {
+  const before = progressAtStart(run);
+  if (!before || !after) return false;
+  const readyGrew =
+    before.ready !== null && after.ready !== null && after.ready > before.ready;
+  const writtenGrew =
+    before.written !== null &&
+    after.written !== null &&
+    after.written > before.written;
+  return readyGrew || writtenGrew;
 }
 
 interface ProductionRead {
@@ -1394,6 +1447,11 @@ export async function readCmoProduction(
         ).length,
       }
     : null;
+  const steps = cmoProductionSteps(pieces);
+  const currentProgress: RunProgress = {
+    ready: ready.size,
+    written: steps.written,
+  };
   /** When a stopped month's next run starts. */
   let retryAt: string | null = null;
   let writerFailed = false;
@@ -1407,7 +1465,7 @@ export async function readCmoProduction(
       state,
       ready: ready.size,
       total: pieces.length,
-      ...cmoProductionSteps(pieces),
+      ...steps,
       finishedAt:
         state === "ready"
           ? (runs
@@ -1458,18 +1516,19 @@ export async function readCmoProduction(
       runsNow.getTime() - run.createdAt.getTime() < DAY_MS &&
       !madeProgress(
         run,
-        index === 0 ? ready.size : readyAtStart(runs[index - 1]!),
+        index === 0 ? currentProgress : progressAtStart(runs[index - 1]!),
       ),
   );
-  // The last run finished without making a single piece ready (images
-  // refused, a tool down): Core waits a few hours and tries again, not a
-  // day. A run that crashed (a model or network error) is tried at once.
+  // The last run finished without making a single piece ready or writing any
+  // new piece (images refused, a tool down): Core waits a few hours and tries
+  // again, not a day. A run that crashed (a model or network error) is tried
+  // at once.
   const last = runs[0];
-  const lastReady = last ? readyAtStart(last) : null;
+  const lastStart = last ? progressAtStart(last) : null;
   const stalled =
     last?.status === "COMPLETED" &&
-    lastReady !== null &&
-    ready.size <= lastReady;
+    lastStart !== null &&
+    !madeProgress(last, currentProgress);
   const capped = idle.length >= CMO_PRODUCTION_RUNS_PER_DAY;
   const ended = last?.completedAt ?? last?.createdAt ?? approvedAt;
   // Four runs that made nothing, or one that ended without making anything:
@@ -1578,16 +1637,19 @@ export async function advanceCmoProduction(
     });
   }
   if (!strategy || !approvedAt || working) return current;
-  let scopedRunPending = scopedPending;
-  if (options.onlyIfPending || scopeIds) {
+  const filterPendingForRun = async () => {
     const schedulesEveryPost = (await loadVersionFlags()).coreWrites;
-    scopedRunPending = scopedPending.filter((piece) =>
+    return scopedPending.filter((piece) =>
       cmoPieceNeedsProductionRun(piece, {
         connected,
         failedMedia,
         schedulesEveryPost,
       }),
     );
+  };
+  let scopedRunPending = scopedPending;
+  if (options.onlyIfPending || scopeIds) {
+    scopedRunPending = await filterPendingForRun();
     if (scopedRunPending.length === 0) return current;
   }
   const turnSnapshot: CmoProductionTurnSnapshot | undefined =
@@ -1615,9 +1677,11 @@ export async function advanceCmoProduction(
             readCmoIndustry(cuso.projectId).catch(() => null),
           ])
         : [null, null];
+    const reviewVersionId = (await loadVersionFlags()).versionId;
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
+      versionId: reviewVersionId,
       businessName: cuso.businessName,
       version,
       strategy,
@@ -1647,6 +1711,10 @@ export async function advanceCmoProduction(
   }
   if (current.state !== "starting" && current.state !== "blocked")
     return current;
+  if (!options.onlyIfPending && !scopeIds) {
+    scopedRunPending = await filterPendingForRun();
+  }
+  if (scopedRunPending.length === 0) return current;
   const attempt = runs.length + 1;
   const runId = `${approvalRunPrefix(cuso.sokoBotId, approvedAt)}${attempt}:`;
   // A run's end and the sync both move production on. NMKR's test copy,
@@ -1678,7 +1746,7 @@ export async function advanceCmoProduction(
     startProductionRun(
       cuso,
       message,
-      `${runId}${current.ready}`,
+      `${runId}${runProgressSuffix(current.ready, current.written)}`,
       undefined,
       turnSnapshot,
     ),
@@ -1688,7 +1756,7 @@ export async function advanceCmoProduction(
       { operation: "cmo_production", sokoBot: { id: cuso.sokoBotId } },
       {
         message: "A CMO month stopped and Core restarted it",
-        why: `The last run made nothing ready; after waiting Core started run ${attempt} with ${current.total - current.ready} of ${current.total} pieces missing`,
+        why: `The last run made nothing ready or written; after waiting Core started run ${attempt} with ${current.total - current.ready} of ${current.total} pieces missing`,
         fix: "Read this Cuso's production turns and project_image_job rows for the approved version: a run that ends without making pieces, or pictures that keep failing their check.",
       },
       {

@@ -367,18 +367,6 @@ export function normalizeX402PaymentRequiredWithSources(
 }
 
 /**
- * Compatibility wrapper for consumers that only need the canonical node
- * payload. Core's replay path uses the source-preserving variant above.
- */
-export function normalizeX402PaymentRequired(
-  input: unknown,
-): Result<X402PaymentRequired, string> {
-  return normalizeX402PaymentRequiredWithSources(input).map(
-    ({ paymentRequired }) => paymentRequired,
-  );
-}
-
-/**
  * Rebuilds the forwarded 402 with a SINGLE `accepts` entry — the one Soko
  * verified against the agent's registered payment sources.
  *

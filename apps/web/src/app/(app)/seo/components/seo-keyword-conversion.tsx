@@ -1,11 +1,19 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { TableCell } from "@/components/ui/table";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
+import { SeoTooltip } from "./seo-tooltip";
+
+const CONVERSION_TOOLTIP_KEY = {
+  high: "tooltips.conversionHigh",
+  medium: "tooltips.conversionMedium",
+  low: "tooltips.conversionLow",
+} as const;
 
 type ConversionProps = Pick<
   SeoKeywordGroup,
@@ -33,6 +41,7 @@ export function SeoConversionCell({
   intentClass,
   fit,
 }: ConversionProps) {
+  const ui = useTranslations("App.Seo");
   const t = useSeoResultTranslations("App.Seo");
   const tooltipParts = conversion
     ? [
@@ -45,7 +54,10 @@ export function SeoConversionCell({
         feature ? `${t("keywords.conversion.featureLabel")}: ${feature}` : null,
       ].filter((part): part is string => part !== null)
     : [];
-  const tooltip = tooltipParts.length ? tooltipParts.join(" · ") : undefined;
+  const hint = tooltipParts.length ? tooltipParts.join(" · ") : undefined;
+  const fallbackHint = conversion
+    ? ui(CONVERSION_TOOLTIP_KEY[conversion])
+    : undefined;
   return (
     <TableCell
       lang="en"
@@ -54,33 +66,38 @@ export function SeoConversionCell({
       className="whitespace-nowrap"
     >
       {conversion ? (
-        <span title={tooltip} className="inline-flex items-center">
-          <span className="max-sm:hidden">
-            {conversion === "low" ? (
-              <span className="text-muted-foreground text-xs">
-                {t(`keywords.conversion.${conversion}`)}
-              </span>
-            ) : (
-              <Badge
-                variant={conversion === "high" ? "secondary" : "outline"}
-                className={cn(
-                  "text-xs font-medium",
-                  conversion === "high" && "text-foreground",
-                )}
-              >
-                {t(`keywords.conversion.${conversion}`)}
-              </Badge>
-            )}
+        <SeoTooltip
+          content={hint ?? fallbackHint}
+          lang={hint ? "en" : undefined}
+        >
+          <span className="inline-flex cursor-default items-center">
+            <span className="max-sm:hidden">
+              {conversion === "low" ? (
+                <span className="text-muted-foreground text-xs">
+                  {t(`keywords.conversion.${conversion}`)}
+                </span>
+              ) : (
+                <Badge
+                  variant={conversion === "high" ? "secondary" : "outline"}
+                  className={cn(
+                    "text-xs font-medium",
+                    conversion === "high" && "text-foreground",
+                  )}
+                >
+                  {t(`keywords.conversion.${conversion}`)}
+                </Badge>
+              )}
+            </span>
+            <span
+              className={cn(
+                "sm:hidden",
+                conversion === "low" && "text-muted-foreground",
+              )}
+            >
+              {t(`keywords.conversion.phrase.${conversion}`)}
+            </span>
           </span>
-          <span
-            className={cn(
-              "sm:hidden",
-              conversion === "low" && "text-muted-foreground",
-            )}
-          >
-            {t(`keywords.conversion.phrase.${conversion}`)}
-          </span>
-        </span>
+        </SeoTooltip>
       ) : null}
     </TableCell>
   );

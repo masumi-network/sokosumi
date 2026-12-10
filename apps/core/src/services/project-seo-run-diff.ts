@@ -15,6 +15,7 @@ import {
   seoRankNoiseBand,
   seoRunMismatch,
 } from "./project-seo-monitor-change";
+import { seoRunActionChange } from "./project-seo-run-action-diff";
 import { normalizeSeoUrl } from "./project-seo-store";
 
 /** One stored check of the selected pages with its parsed result. */
@@ -443,6 +444,9 @@ export function compareSeoRuns(
     newCount: added.length,
     fixed: list(fixed),
     fixedCount: fixed.length,
+    ...(!reason && {
+      actions: seoRunActionChange(earlier, later, selected, { added, fixed }),
+    }),
     stillOpen: list(stillOpen),
     stillOpenCount: stillOpen.length,
     notCheckedAgain,
@@ -527,6 +531,7 @@ function seoRunDiffOf(
         issues: { from: null, to: null },
         moves: [],
         rulebookChange: undefined,
+        actions: undefined,
       },
     };
   const mismatch = (source: SeoRunDiffSource) =>

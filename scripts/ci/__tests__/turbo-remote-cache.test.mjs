@@ -72,6 +72,22 @@ async function readRepoFile(...segments) {
   return readFile(path.join(repoRoot, ...segments), "utf8");
 }
 
+/**
+ * The workspaces a workflow runs `test:ci` for. A whole-line comment, YAML or
+ * shell, runs nothing, so it is dropped before matching.
+ */
+function testCiFilters(workflow) {
+  const live = workflow
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  return new Set(
+    [...live.matchAll(/turbo run test:ci ([^\n]+)/g)].flatMap(([, flags]) =>
+      [...flags.matchAll(/--filter=([^\s]+)/g)].map(([, name]) => name),
+    ),
+  );
+}
+
 function jobBlock(yaml, jobId) {
   const match = yaml.match(
     new RegExp(`(?:^|\\n)  ${jobId}:\\n([\\s\\S]*?)(?=\\n  [a-zA-Z]|$)`),
@@ -134,7 +150,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -146,14 +162,45 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
   });
 
+  it("counts no test:ci filter from a commented-out step", () => {
+    const ci = [
+      "      # - name: Run Tests",
+      "      #   run: pnpm exec turbo run test:ci --filter=web",
+      "      - run: |",
+      "          # pnpm exec turbo run test:ci --filter=cmo",
+      "          pnpm exec turbo run test:ci --filter=@sokosumi/core # all of Core",
+    ].join("\n");
+    assert.deepEqual([...testCiFilters(ci)], ["@sokosumi/core"]);
+  });
+
+  it("runs every app's test:ci in some CI job", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const filtered = testCiFilters(ci);
+    const untested = [];
+    for (const dir of await readdir(path.join(repoRoot, "apps"))) {
+      const manifest = await readFile(
+        path.join(repoRoot, "apps", dir, "package.json"),
+        "utf8",
+      ).catch(() => null);
+      if (!manifest) continue;
+      const { name, scripts = {} } = JSON.parse(manifest);
+      if (scripts["test:ci"] && !filtered.has(name)) untested.push(name);
+    }
+    assert.deepEqual(untested, []);
+  });
+
   it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
     const ci = await readRepoFile(".github", "workflows", "ci.yml");
     const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
     const files = [
       "scripts/network-deploy/child.postgres.test.ts",
       "scripts/network-deploy/legacy.postgres.test.ts",
+      "scripts/migrate-deploy.postgres.test.ts",
       "scripts/network-deploy/ledger.postgres.test.ts",
       "scripts/network-deploy/supervisor.postgres.test.ts",
+      "scripts/network-deploy/recovery.postgres.test.ts",
+      "scripts/network-deploy/bootstrap.postgres.test.ts",
+      "scripts/network-deploy/resolve-move.postgres.test.ts",
     ];
     assert.ok(
       steps.includes(

@@ -1,11 +1,6 @@
 import { linkifyBareDomainsInMarkdown } from "@sokosumi/utils";
 import Link from "next/link";
-import {
-  type ComponentPropsWithoutRef,
-  type ComponentPropsWithRef,
-  type ReactNode,
-  useMemo,
-} from "react";
+import { type ComponentPropsWithRef, type ReactNode, useMemo } from "react";
 import ReactMarkdown, {
   type Components,
   type ExtraProps,
@@ -17,19 +12,21 @@ import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
 import { ContactMentionCard } from "@/components/contact-mention-card";
 import { contactMentionTarget } from "@/components/contact-mention-target";
+import { BareImageLink } from "@/components/markdown-bare-image-link";
 import { rehypeSearchTermHighlight } from "@/components/markdown-highlight";
 import { markdownHighlightThemeCss } from "@/components/markdown-highlight-theme";
 import { rehypeMarkdownCodeHighlight } from "@/components/markdown-highlighter";
+import { MarkdownImage } from "@/components/markdown-image";
 import { remarkRestoreInlineCodeEntities } from "@/components/markdown-inline-code";
 import { prepareMermaidMarkdown } from "@/components/mermaid/markdown-mermaid";
 import { MermaidBlock } from "@/components/mermaid/mermaid-block";
 import { ConnectLinkButton } from "@/components/soko-bot/connect-link-button";
 import { connectLinkTarget } from "@/components/soko-bot/connect-link-target";
-import { useRememberedImageSize } from "@/hooks/use-remembered-image-size";
 import { cn } from "@/lib/utils";
 import { normalizeLooseInlineMarkdown } from "@/lib/utils/composer-markdown-dom";
 import {
   isAudioUrl,
+  isInlineImageUrl,
   isVideoUrl,
   stripForcedDownloadParam,
 } from "@/lib/utils/file-preview";
@@ -152,31 +149,43 @@ interface MarkdownProps {
   highlightTerm?: string | undefined;
   components?: Components;
   enableMermaid?: boolean;
+  /**
+   * Shows a bare image URL as the image it links to. Fetches the URL, so only
+   * settled chat messages turn it on: never a streaming reply's partial URL.
+   */
+  embedImageLinks?: boolean;
 }
 
-/**
- * Sized from its last load, so a row that scrolls back into a virtualized
- * list does not grow by the image a frame after it mounts.
- */
-function MarkdownImage({
-  src,
-  alt,
-  ...props
-}: Omit<ComponentPropsWithoutRef<"img">, "src"> & {
-  src?: Blob | string;
-}) {
-  const size = useRememberedImageSize(
-    typeof src === "string" ? src : undefined,
-  );
-  return (
-    <img
-      src={typeof src === "string" ? src : undefined}
-      alt={alt}
-      className="h-auto max-w-full rounded-lg"
-      {...props}
-      {...size}
-    />
-  );
+interface HastLinkNode {
+  type?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastLinkNode[];
+  position?: { start?: { offset?: number } };
+}
+
+// Marks links typed as a bare URL whose target is an image. The
+// source syntax decides, not label === href: `[url](url)` is a labelled link,
+// and a raw-Unicode URL's href is percent-encoded while its label is not.
+function rehypeMarkBareImageLinks() {
+  return (tree: HastLinkNode, file: { value: unknown }) => {
+    const source = String(file.value);
+    function visit(node: HastLinkNode) {
+      const start = node.position?.start?.offset;
+      const href = node.properties?.href;
+      if (
+        node.tagName === "a" &&
+        start !== undefined &&
+        typeof href === "string" &&
+        /^<?https?:\/\//i.test(source.slice(start, start + 9)) &&
+        isInlineImageUrl(href)
+      ) {
+        node.properties = { ...node.properties, dataBareImageLink: true };
+      }
+      node.children?.forEach(visit);
+    }
+    visit(tree);
+  };
 }
 
 /** A Markdown table that scrolls sideways inside its own frame. A replacement `table` component reuses it. */
@@ -211,6 +220,7 @@ export default function Markdown({
   highlightTerm,
   components: extraComponents,
   enableMermaid = false,
+  embedImageLinks = false,
 }: MarkdownProps) {
   const defaultComponents: Components = useMemo(
     () => ({
@@ -227,7 +237,7 @@ export default function Markdown({
         }
         return <pre {...props}>{children}</pre>;
       },
-      a: ({ href, children, className, node: _node, ...props }) => {
+      a: ({ href, children, className, node, ...props }) => {
         const classNames = cn(
           "wrap-anywhere [overflow-wrap:anywhere]",
           className,
@@ -239,6 +249,18 @@ export default function Markdown({
           );
         }
         const sameTab = isSokosumiLink(href);
+        if (href && node?.properties?.dataBareImageLink === true) {
+          return (
+            <BareImageLink
+              href={href}
+              className={classNames}
+              sameTab={sameTab}
+              {...props}
+            >
+              {children}
+            </BareImageLink>
+          );
+        }
         const link = isInternalAppPath(href) ? (
           <Link href={href} className={classNames} {...props}>
             {children}
@@ -404,13 +426,15 @@ export default function Markdown({
           // Before the code highlighter, while a fence is still one text node.
           [rehypeSearchTermHighlight, highlightTerm],
           rehypeMarkdownCodeHighlight,
+          // After the sanitizer, so raw HTML cannot set the marker itself.
+          ...(embedImageLinks ? [rehypeMarkBareImageLinks] : []),
         ]}
         components={components}
       >
         {displayMarkdown}
       </ReactMarkdown>
     );
-  }, [children, components, highlightTerm, enableMermaid]);
+  }, [children, components, highlightTerm, enableMermaid, embedImageLinks]);
 
   return (
     <div className={cn(MARKDOWN_PROSE_CLASS, className)}>

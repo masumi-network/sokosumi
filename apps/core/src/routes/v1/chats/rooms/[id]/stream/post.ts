@@ -533,15 +533,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       const coworkerBaseUrl = coworker.baseURL.trim();
       const sokosumiProviderOptions: SokosumiProviderCallOptions = {
-        mode: "coworker",
         coworkerBaseUrl,
         coworkerSlug: coworker.slug,
         sokosumiUserId: userContext.userId,
         sokosumiOrganizationId: roomOrganizationId,
         previousResponseId: null,
         providerConversationId,
-        imageGenerationModel: null,
-        webSearchEnabled: false,
         getAuthorization: () =>
           getCoworkerAuthorizationHeader({
             coworkerBaseUrl,

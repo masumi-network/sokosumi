@@ -521,6 +521,11 @@ vi.mock("@/lib/agent-catalog/bot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agent-catalog/bot")>()),
   searchForBot: marketplace.list,
 }));
+vi.mock("@/lib/agent-catalog/bot-x402", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-catalog/bot-x402")>()),
+  searchX402ForBot: async () => [],
+  x402EnabledFor: async () => false,
+}));
 vi.mock("@/lib/soko-bot/agent-search", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/agent-search")>()),
   rateAgentFit: marketplace.rate,
