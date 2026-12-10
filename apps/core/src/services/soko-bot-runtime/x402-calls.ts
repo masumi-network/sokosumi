@@ -26,7 +26,6 @@ import {
   findListedX402Resource,
   type X402Resource,
 } from "@/lib/agent-catalog/x402-resources";
-import { getBalance } from "@/lib/credits/balance";
 import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { queryWords } from "@/lib/soko-bot/agent-search";
@@ -43,7 +42,10 @@ import {
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
 import { unattendedHireRefusal } from "@/lib/soko-bot/unattended-hire";
-import { sokoBotUsageCents } from "@/services/soko-bot-billing.service";
+import {
+  sokoBotOwnerBalance,
+  sokoBotUsageCents,
+} from "@/services/soko-bot-billing.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRefusedUnsentError,
@@ -645,7 +647,7 @@ export async function callX402ResourceForBot(
           cents,
         );
         if (overLimit) throw refuse(overLimit);
-        const balance = await getBalance(
+        const balance = await sokoBotOwnerBalance(
           catalogScope,
           owner.ownerId,
           owner.organizationId,

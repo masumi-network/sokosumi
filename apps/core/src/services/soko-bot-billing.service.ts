@@ -52,6 +52,16 @@ function sokoBotTurnUsageIdempotencyKey(turnId: string): string {
 }
 
 /**
+ * The owner's balance for a Soko Bot charge, so a runtime caller that also
+ * checks the Network reads credits through this service, not the module.
+ */
+export async function sokoBotOwnerBalance(
+  ...args: Parameters<typeof getBalance>
+): Promise<bigint> {
+  return await getBalance(...args);
+}
+
+/**
  * A turn that ran the model bills at least the per-turn minimum, even when
  * the provider reported no cost for it; otherwise those turns were free and
  * left no trace in the owner's credit history.
