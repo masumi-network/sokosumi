@@ -97,6 +97,8 @@ const PHRASES_LONGEST_FIRST = [...PROPER_PHRASES].sort(
 
 const PROPER_WORDS = new Set([
   "Contacts",
+  "Mainnet",
+  "Preprod",
   "Sokosumi",
   "Google",
   "Microsoft",

@@ -192,7 +192,10 @@
       "organizationSettings": "Einstellungen",
       "membersAndSettings": "Mitglieder",
       "roleAndMemberCount": "{role, select, owner {Eigentümer} admin {Admin} other {Mitglied}} · {count, plural, =1 {1 Mitglied} other {# Mitglieder}}",
-      "justYou": "Nur du"
+      "justYou": "Nur du",
+      "networkHeading": "Netzwerk",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -3859,6 +3862,11 @@
           "stop": "Teilen beenden",
           "stopped": "Teilen beendet. Der Link funktioniert nicht mehr.",
           "stopError": "Teilen konnte nicht beendet werden. Versuche es noch einmal."
+        },
+        "tables": {
+          "title": "Tabellen",
+          "empty": "Noch keine Tabellen in diesem Projekt. Öffne eine Tabelle und wähle Projekt… in ihrem Menü.",
+          "open": "Tabellen öffnen"
         }
       },
       "Newsletter": {
@@ -10059,6 +10067,13 @@
       "exit": "Beenden",
       "stopError": "Impersonierung konnte nicht beendet werden."
     },
+    "Network": {
+      "Strip": {
+        "message": "Preprod: Testdaten, nichts wird berechnet, kann zurückgesetzt werden",
+        "switchToMainnet": "Zu Mainnet wechseln",
+        "switchError": "Netzwerk konnte nicht gewechselt werden. Versuche es erneut."
+      }
+    },
     "DesignMd": {
       "adHocDialogTitle": "Eine andere Marke verwenden",
       "adHocDialogDescription": "Gib die Website eines anderen Unternehmens ein — Masumi erstellt daraus einen DESIGN.md-Markenleitfaden nur für diese Aufgabe. Es wird nichts in deinem Profil gespeichert.",
@@ -13355,6 +13370,16 @@
         "colColumns": "Spalten",
         "colUpdated": "Aktualisiert",
         "empty": "Noch keine Tabellen. Füge aus einer Tabelle ein oder importiere eine Datei."
+      },
+      "project": {
+        "menu": "Projekt…",
+        "title": "Tabelle einem Projekt zuordnen",
+        "description": "Die Tabelle erscheint in der Übersicht des Projekts, damit alle im Projekt sie dort finden.",
+        "open": "{name} öffnen",
+        "chosen": "In {name}",
+        "none": "In keinem Projekt",
+        "clear": "Aus Projekt entfernen",
+        "showAll": "Tabellen aus allen Projekten zeigen"
       }
     },
     "ProjectScope": {
