@@ -314,5 +314,15 @@
       "linkInstructions": "Oder kopiere diese URL in deinen Browser:",
       "footer": "Du bekommst diese Nachricht einmal pro Person. Abschalten kannst du sie in den Einstellungen des Raums."
     }
+  },
+  "cusoReply": {
+    "subjectFallback": "Deine Nachricht an Cuso",
+    "openInApp": "In {product} öffnen",
+    "footer": "Antworte auf diese E-Mail, um mit Cuso weiterzuschreiben. {product} von Sumico, Inc.",
+    "failure": {
+      "cancelled": "Die Antwort wurde abgebrochen, bevor sie fertig war.",
+      "usageLimit": "Dein Assistent hat sein Nutzungslimit erreicht. Er kann wieder antworten, sobald das Limit erhöht oder zurückgesetzt wird.",
+      "failed": "Bei uns ist etwas schiefgelaufen. Versuche es noch einmal. Wenn es weiter passiert, wende dich an den Support."
+    }
   }
 }

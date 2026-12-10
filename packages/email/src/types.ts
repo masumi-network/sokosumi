@@ -221,3 +221,26 @@ export interface BillingFollowUpEmailProps extends NotificationEmailProps {
   credits?: null | number;
   reason?: null | BillingFollowUpReason;
 }
+
+/** A reply of Cuso's that did not finish; the CMO chat shows the same words. */
+export type CusoReplyFailure = "cancelled" | "failed" | "usageLimit";
+
+/** Cuso's answer to a member's email, sent back in the same thread (SOKD-703). */
+export type CusoReplyEmailProps = LocalizedEmailProps & {
+  /** Where "Open in CMO.XYZ" leads: the Cuso's chat in the CMO app. */
+  appUrl: string;
+  /** The thread's subject, as the member wrote it. */
+  threadSubject: string;
+} & (
+    | {
+        /** Cuso's answer as Markdown, already without links into Sokosumi. */
+        answer: string;
+        failure?: undefined;
+      }
+    | { answer?: undefined; failure: CusoReplyFailure }
+  );
+
+/** An email has a text part beside its HTML. */
+export interface RenderedEmailWithText extends RenderedEmail {
+  text: string;
+}
