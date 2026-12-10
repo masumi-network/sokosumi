@@ -699,6 +699,7 @@ export function ProjectBrandCard({
         {!readOnly && !designMd && showUpload ? (
           <DesignMdUploadTrigger
             owner={owner}
+            variant="compact"
             disabled={menuBusy}
             onUploadingChange={setIsUploading}
             onSaved={(uploadedDesignMd) => {

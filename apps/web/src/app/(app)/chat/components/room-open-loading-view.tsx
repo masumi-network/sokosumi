@@ -66,6 +66,7 @@ export function RoomOpenLoadingView(): React.ReactElement {
               </div>
             }
             sendAriaLabel="Send"
+            withOuterPadding={false}
             withSafeAreaPadding
             className="px-3 md:px-5"
             typingLine={<RoomTypingLine typistIds={[]} />}

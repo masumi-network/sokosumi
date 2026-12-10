@@ -35,6 +35,8 @@ export default function Header({
         <AgentActionButtons
           agent={agent}
           showBackButton={true}
+          showShareButton={false}
+          showCloseButton={false}
           agentUnavailable={disabled}
           trailingActions={detailActions}
         />

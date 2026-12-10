@@ -18,6 +18,10 @@ vi.mock("@/components/ui/sidebar", () => ({
   useSidebar: () => ({ isMobile: true }),
 }));
 
+vi.mock("@/components/share-button", () => ({
+  ShareButton: () => null,
+}));
+
 describe("AgentActionButtons mobile Back from a job", () => {
   const agent = createMockCoreAgent({ id: "agent-1" });
 
@@ -27,13 +31,19 @@ describe("AgentActionButtons mobile Back from a job", () => {
   });
 
   it("returns to the agent's page", () => {
-    render(<AgentActionButtons agent={agent} />);
+    render(<AgentActionButtons agent={agent} showShareButton={false} />);
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(push).toHaveBeenCalledWith("/agents/agent-1");
   });
 
   it("returns to the catalog when the agent is unavailable", () => {
-    render(<AgentActionButtons agent={agent} agentUnavailable />);
+    render(
+      <AgentActionButtons
+        agent={agent}
+        showShareButton={false}
+        agentUnavailable
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(push).toHaveBeenCalledWith("/agents");
   });

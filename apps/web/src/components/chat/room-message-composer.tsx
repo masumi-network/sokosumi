@@ -83,7 +83,12 @@ interface RoomMessageComposerProps {
    */
   onPrepareSubmit?: () => void;
   /**
-   * Mobile/desktop safe-area `pb-*`.
+   * Channel-style outer padding. Prefer true as the single padding source;
+   * set false only when a parent already applies the same inset.
+   */
+  withOuterPadding?: boolean;
+  /**
+   * Mobile/desktop safe-area `pb-*`. Defaults with `withOuterPadding`.
    * Set true when the parent supplies horizontal/top padding only (room).
    * Dropped only while the soft keyboard is open (editable focus + viewport
    * shrink) — not on iOS autofocus alone, which does not open the OSK.
@@ -118,7 +123,8 @@ export function RoomMessageComposer({
   sendDisabled,
   sendAriaLabel,
   onPrepareSubmit,
-  withSafeAreaPadding = false,
+  withOuterPadding = true,
+  withSafeAreaPadding = withOuterPadding,
   formRef,
   className,
   belowEditor,
@@ -134,6 +140,7 @@ export function RoomMessageComposer({
       ref={formRef}
       className={cn(
         "pointer-events-none relative isolate shrink-0",
+        withOuterPadding && "px-5 pt-2 md:pt-3",
         safeAreaPaddingClassName,
         className,
       )}

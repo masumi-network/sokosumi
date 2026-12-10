@@ -225,6 +225,7 @@ export function DesignMdProfileSection({
               owner={owner}
               onSaved={handlePersisted}
               disabled={isRemoving}
+              variant="compact"
             />
           </div>
         ) : null}

@@ -33,6 +33,7 @@ interface DesignMdUploadTriggerProps {
   onSaved?: (designMd: PersistedDesignMd) => void;
   onUploadingChange?: (isUploading: boolean) => void;
   owner: ManageableDesignMdOwner;
+  variant?: "compact" | "default";
 }
 
 export function DesignMdUploadTrigger({
@@ -40,6 +41,7 @@ export function DesignMdUploadTrigger({
   onSaved,
   onUploadingChange,
   owner,
+  variant = "default",
 }: DesignMdUploadTriggerProps) {
   const t = useTranslations(DESIGN_MD_TRANSLATION_NAMESPACE);
   const [files, setFiles] = useState<File[]>([]);
@@ -118,31 +120,64 @@ export function DesignMdUploadTrigger({
       onUpload={handleUpload}
     >
       {files.length === 0 ? (
-        <FileUploadDropzone className="items-start p-3 text-left">
-          <div className="flex w-full items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent">
-              <FileText className="size-5 text-muted-foreground" />
+        <FileUploadDropzone
+          className={
+            variant === "compact"
+              ? "items-start p-3 text-left"
+              : "items-start p-4 text-left"
+          }
+        >
+          {variant === "compact" ? (
+            <div className="flex w-full items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent">
+                <FileText className="size-5 text-muted-foreground" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-medium text-sm">{t("uploadTitle")}</p>
+                <p className="text-muted-foreground text-sm">
+                  {uploadDescription}
+                </p>
+              </div>
+              <FileUploadTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  loading={isUploading}
+                  className="shrink-0"
+                >
+                  <CloudUpload className="size-4" />
+                  {t("uploadButton")}
+                </Button>
+              </FileUploadTrigger>
             </div>
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="font-medium text-sm">{t("uploadTitle")}</p>
-              <p className="text-muted-foreground text-sm">
-                {uploadDescription}
-              </p>
+          ) : (
+            <div className="flex w-full items-start gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent">
+                <FileText className="size-5 text-muted-foreground" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-medium text-sm">{t("uploadTitle")}</p>
+                <p className="text-muted-foreground text-sm">
+                  {uploadDescription}
+                </p>
+                <FileUploadTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled}
+                    loading={isUploading}
+                    className="mt-2"
+                  >
+                    <CloudUpload className="size-4" />
+                    {t("uploadButton")}
+                  </Button>
+                </FileUploadTrigger>
+              </div>
             </div>
-            <FileUploadTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                loading={isUploading}
-                className="shrink-0"
-              >
-                <CloudUpload className="size-4" />
-                {t("uploadButton")}
-              </Button>
-            </FileUploadTrigger>
-          </div>
+          )}
         </FileUploadDropzone>
       ) : null}
       <FileUploadList>

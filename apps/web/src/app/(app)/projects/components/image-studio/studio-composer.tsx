@@ -1176,6 +1176,7 @@ export function StudioComposer({
           </div>
         }
         className={STUDIO_COMPOSER_GUTTER_CLASS}
+        withOuterPadding={false}
         withSafeAreaPadding
       >
         <Textarea

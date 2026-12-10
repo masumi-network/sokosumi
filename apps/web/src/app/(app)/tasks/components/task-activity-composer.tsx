@@ -198,6 +198,8 @@ export function TaskActivityComposer({
       <RoomMessageComposer
         formRef={formRef}
         onSubmit={handleSubmit}
+        withOuterPadding={false}
+        withSafeAreaPadding={false}
         attachments={attachments}
         onRemoveAttachment={(attachment) =>
           setAttachments((current) =>
