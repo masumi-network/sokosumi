@@ -1,0 +1,8 @@
+language js
+
+or {
+  TsAsExpression(expression=TsAsExpression(ty=TsUnknownType())),
+  TsAsExpression(expression=JsParenthesizedExpression(expression=TsAsExpression(ty=TsUnknownType())))
+} as $cast where {
+  register_diagnostic(span=$cast, message="`as unknown as` discards type checking. Use a typed API, a type guard or schema validation.", severity="error")
+}

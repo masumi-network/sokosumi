@@ -1971,6 +1971,7 @@ async function stepEnd(turnId: string, step: number): Promise<StepEnd | null> {
     select: { data: true },
   });
   const mine = ended.find((event) => stepOf(event.data) === step);
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return mine ? (mine.data as unknown as StepEnd) : null;
 }
 
@@ -3182,6 +3183,7 @@ export async function replayWriteStrategyResult(
       return data?.state === "saved" && data.versionId === record.versionId;
     });
     if (!matched) return stored;
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     const end = matched.data as unknown as StepEnd;
     if (end.state !== "saved") return stored;
     const pending =

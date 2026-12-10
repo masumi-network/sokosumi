@@ -35,17 +35,32 @@
       ]
     },
     {
-      "includes": [
-        "src/components/members-table/invitation-actions-modal-context.tsx",
-        "src/components/members-table/member-actions-modal-context.tsx",
-        "src/lib/actions/errors/error-codes/*.ts",
-        "src/lib/auth/types.ts",
-        "src/lib/services/organization.service.ts"
-      ],
+      "includes": ["**"],
       "linter": {
         "rules": {
           "style": {
-            "noEnum": "off"
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@sokosumi/database",
+                      "@sokosumi/database/**",
+                      "**/packages/database/**",
+                      "@prisma/*",
+                      "prisma",
+                      "pg",
+                      "pg-pool",
+                      "postgres",
+                      "@neondatabase/*",
+                      "@vercel/postgres"
+                    ],
+                    "message": "Web reaches data only through the generated Core client; add a Core endpoint (docs/agents/architecture.md#database-access)."
+                  }
+                ]
+              }
+            }
           }
         }
       }

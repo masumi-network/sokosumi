@@ -70,7 +70,8 @@ interface CreateTaskPaymentClaimInput {
  */
 function claimDb(scope: NetworkScope): NetworkDb {
   return networkUsesSharedSchema()
-    ? (prisma as unknown as NetworkDb)
+    ? // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
+      (prisma as unknown as NetworkDb)
     : scope.networkDb;
 }
 
@@ -459,6 +460,7 @@ export async function refundFailedTaskPaymentClaim(
           scope.netTransactionOnce(
             async (tx) => {
               await fence.stamp(tx);
+              // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
               return work(tx as unknown as Prisma.TransactionClient);
             },
             { timeout: 5_000 },
@@ -469,6 +471,7 @@ export async function refundFailedTaskPaymentClaim(
         : // The claim, its debit and its consumptions are all the Network's.
           // One attempt with Prisma's default timeout, as on today's layout.
           scope.netTransactionOnce(
+            // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
             (tx) => work(tx as unknown as Prisma.TransactionClient),
             { timeout: 5_000 },
           );

@@ -7,8 +7,9 @@ alwaysApply: false
 
 Import a symbol from the module that owns it. A re-export layer hides the owner, drifts, and can pull a server-only graph into a client bundle.
 
-`scripts/ci/__tests__/repo-conventions.test.mjs` fails on any `export … from "@sokosumi/<other package>"`. Within one app or package, review still catches:
+`scripts/ci/__tests__/repo-conventions.test.mjs` fails on `export … from "@sokosumi/<other package>"` and on importing a binding from another `@sokosumi` package and exporting it again (`export { foo }`, `export default foo`), in any workspace file. Existing forwards are counted in `scripts/ci/convention-baseline.json` and may only shrink. Review still catches:
 
+- A forward through a new name (`export const foo = utilsFoo`).
 - A file whose only job is `export … from` a sibling module ("stable local entry"). Delete it and fix the imports.
 - A second definition of a type the owner already exports (`PaidSubscriptionPlanName` lives only in `packages/utils/src/organization-billing-plan-names.ts`).
 

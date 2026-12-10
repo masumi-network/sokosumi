@@ -20,8 +20,10 @@ function lint(code: string) {
   try {
     // Keep the real nested config without scanning the monorepo for each probe.
     mkdirSync(join(dir, "packages/mcp-ui/biome-plugins"), { recursive: true });
+    mkdirSync(join(dir, "biome-plugins"));
     for (const path of [
       "biome.jsonc",
+      "biome-plugins/no-double-cast.grit",
       "packages/mcp-ui/biome.json",
       "packages/mcp-ui/biome-plugins/no-raw-html.grit",
     ]) {

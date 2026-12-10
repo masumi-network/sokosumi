@@ -36,4 +36,3 @@ Pick the whole pixel the author meant.
 Prefer a Tailwind spacing step over an arbitrary value. `p-0.5` is 2px; the
 fraction in the class name is a step on the 4pt scale, not a fraction of a
 pixel.
-

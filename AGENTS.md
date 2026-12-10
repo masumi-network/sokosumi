@@ -28,7 +28,7 @@ Brand and UI direction for every product: the [Masumi Family brand guide](https:
 
 ## Always apply
 
-- **Keep data ownership in Core.** Web reads and writes through the generated Core API client from services/actions (`repo-conventions.test.mjs` keeps database packages out of Web). New Core data access uses versioned routes, direct Prisma, and validated OpenAPI schemas; Network models are reached only through a Network scope ([Core](apps/core/AGENTS.md#network-scope)). Web domain enum values come from the generated client, not `@sokosumi/utils`.
+- **Keep data ownership in Core.** Web reads and writes through the generated Core API client from services/actions (`apps/web/biome.json` rejects database imports). New Core data access uses versioned routes, direct Prisma, and validated OpenAPI schemas; Network models are reached only through a Network scope ([Core](apps/core/AGENTS.md#network-scope)). Web domain enum values come from the generated client, not `@sokosumi/utils`.
 - **Fix sources, then regenerate.** Never hand-edit generated artifacts. After a Core endpoint change, run `pnpm --filter @sokosumi/core-client generate:snapshot`, then Web typecheck separately. See the architecture rules for DTO and shared-package boundaries.
 - **Ship every Core feature on the CLI and MCP.** `agent-surface.openapi.test.ts` fails CI on an unmapped `/v1` operation; map it as [Agent surface](docs/agents/agent-surface.md) describes.
 - **Reuse before adding.** Search existing implementations and state which candidates fit before creating a helper, module, wrapper, or alternate path. Extend the existing seam; share duplicated logic. Ship the smallest complete slice. Remove obsolete callers and misleading names; preserve required migrations and API versioning.

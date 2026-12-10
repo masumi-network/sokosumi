@@ -1,0 +1,16 @@
+{
+  "lint/plugin/no-double-cast": 49,
+  "lint/style/noEnum": 10,
+  "reexports": {
+    "apps/core/src/lib/db/network-scope.ts": 1,
+    "apps/core/src/services/cmo-month-slots.ts": 1,
+    "apps/web/src/app/(app)/tasks/components/task-detail-api-types.ts": 1,
+    "apps/web/src/components/members-table/types.ts": 1,
+    "apps/web/src/lib/ably/chat-membership-revoked-event.ts": 1,
+    "apps/web/src/lib/bot-avatar/load.ts": 1,
+    "apps/web/src/lib/services/admin-matched-channels.service.ts": 7,
+    "apps/web/src/lib/services/enterprise-contract-summary.service.ts": 1,
+    "apps/web/src/lib/services/history.service.ts": 1,
+    "packages/soko-bot/src/versions/cmo-video-shapes-skill.ts": 1
+  }
+}

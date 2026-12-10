@@ -83,6 +83,19 @@
       "tailwindDirectives": true
     }
   },
+  "overrides": [
+    {
+      "includes": [
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "!**/*.test.*",
+        "!**/__tests__/**",
+        "!**/test/**",
+        "!**/*.d.ts"
+      ],
+      "plugins": ["./biome-plugins/no-double-cast.grit"]
+    }
+  ],
   "markdown": {
     "parser": {
       "frontmatter": true

@@ -5,13 +5,15 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ### TypeScript Usage
 
+- **TypeScript for product code.** Web and CMO set `allowJs`, so nothing rejects a new `.js` module; write product code in TypeScript. Existing build and tooling scripts (`*.mjs` configs, `scripts/`) stay JavaScript.
+- **Enums**: use an `as const` map. Biome `noEnum` rejects a plain `enum`; it skips `const enum` and `declare enum`, so review catches those.
 - **Interfaces**: Prefer interfaces over types. One exception: a shape written
   verbatim into a Prisma `Json` column must be an object type alias — see
   [Prisma JSON columns](../../.cursor/rules/prisma-json-columns.mdc)
 - **Components**: Use functional components with TypeScript interfaces
 - **Inference**: Leverage Prisma type inference when possible
 - **Nested Prisma keys**: `tsc` does not flag a removed or misspelled key inside `select`, `include`, `omit` or `data` while a valid key sits beside it, because the literal becomes the method's type argument and skips the excess-property check. Add `satisfies Prisma.<Model>FindManyArgs` (or the matching `…Args`) where it matters, and after dropping or renaming a column `git grep` its name across `apps/core`, test mocks included; mocked-Prisma tests never run Prisma's runtime validation either.
-- **Type assertions**: Reach for a single `as` only to narrow a known-safe type (e.g. auth context); otherwise use a typed API, a type guard, or schema validation.
+- **Type assertions**: Reach for a single `as` only to narrow a known-safe type (e.g. auth context); otherwise use a typed API, a type guard, or schema validation. `biome-plugins/no-double-cast.grit` rejects `as unknown as` in workspace `src/` outside tests; in tests and scripts, review does.
 - **Exhaustive switches.** Validate external values before switching on the supported union so unsupported input still gets the boundary's existing response.
 - **One list per set of names.** When a union, an interface's keys and a runtime `Set` name the same things (CLI option names), keep one `as const` array and derive the rest from it (`(typeof NAMES)[number]`, a mapped type, `new Set(NAMES)`). Hand-written copies drift, and an index signature on the interface hides the drift from `tsc`.
 
@@ -49,6 +51,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 #### Biome Configuration
 
 - **Workspace overrides.** Use paths relative to the owning `biome.json` so overrides match the intended files. Verify that the normal check catches a deliberate violation in scope.
+- **Unused parameters.** `noUnusedVariables` is on, `noUnusedFunctionParameters` is not: prefix an intentionally unused parameter with `_` (`(_req, res) =>`, `catch (_error)`).
 - **Rules on for every workspace.** Turn a rule on in the root `biome.jsonc`, not in workspace or per-file switches. `useExhaustiveDependencies` is an error there; fix each finding as [Web UI conventions](web-ui.md#effects) describes rather than scoping the rule off.
 
 ## Data and Concurrency
