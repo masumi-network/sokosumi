@@ -56188,39 +56188,9 @@ export type PostDriveTablesByIdRowFromTextErrors = {
         };
     };
     /**
-     * Archived table
-     */
-    409: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
      * Invalid input
      */
     422: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
-     * Too many reads; try again later
-     */
-    429: {
         error: string;
         message: string;
         kind?: string;

@@ -7,14 +7,13 @@ import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
 
 // A new user's New row from text in a Files Table, end to end: import a small
-// invented CSV, paste an invented email, correct the draft row and add it.
+// invented CSV, paste an invented email, check the draft row and add it.
 // Each size signs up its own disposable mail.tm inbox.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
-const CSV = [
-  "Name,Company,Email,Role",
-  "Sam Reid,Globex,sam@globex.example,Buyer",
-].join("\n");
+const CSV = ["Name,Company,Email", "Sam Reid,Globex,sam@globex.example"].join(
+  "\n",
+);
 const EMAIL = [
   "Hi there,",
   "I'm Lena Ortiz, head of operations at Northwind Traders.",
@@ -90,24 +89,18 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       const dialog = page.getByRole("dialog", { name: "New row from text" });
       await dialog.getByLabel("Text").fill(EMAIL);
       await dialog.getByRole("button", { name: "Read text" }).click();
+      await dialog.getByText("This row will be added:").waitFor({
+        timeout: 60_000,
+      });
+      await dialog.getByText("Lena Ortiz", { exact: true }).waitFor();
       await dialog
-        .getByText("Check and correct them", { exact: false })
-        .waitFor({
-          timeout: 60_000,
-        });
-      assert.equal(await dialog.getByLabel("Name").inputValue(), "Lena Ortiz");
-      assert.equal(
-        await dialog.getByLabel("Email").inputValue(),
-        "lena@northwind.example",
-      );
-      // The person corrects the draft before it is saved.
-      await dialog.getByLabel("Role").fill("Head of Operations");
+        .getByText("lena@northwind.example", { exact: true })
+        .waitFor();
       await shot(page, size, "1-draft");
 
       await dialog.getByRole("button", { name: "Add row" }).click();
       await page.getByText("Row added.", { exact: false }).waitFor();
       await page.getByText("Lena Ortiz", { exact: true }).waitFor();
-      await page.getByText("Head of Operations", { exact: true }).waitFor();
       await shot(page, size, "2-added");
 
       const overflow = await page.evaluate(

@@ -13202,7 +13202,8 @@
         "text": "Text",
         "placeholder": "Text hier einfügen",
         "read": "Text lesen",
-        "filled": "{count} von {total} Spalten aus dem Text gefüllt. Prüfe und korrigiere sie, bevor du die Zeile hinzufügst.",
+        "preview": "Diese Zeile wird hinzugefügt:",
+        "empty": "Leer gelassen: {columns}",
         "nothing": "Nichts im Text passt zu einer Spalte. Ergänze mehr Details oder fülle die Zeile von Hand.",
         "add": "Zeile hinzufügen",
         "done": "Zeile hinzugefügt. Du kannst das unter Verlauf und Quellen rückgängig machen."
