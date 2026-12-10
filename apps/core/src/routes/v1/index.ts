@@ -129,8 +129,8 @@ app.openAPIRegistry.registerComponent("parameters", "SokosumiNetwork", {
   },
 });
 
-const apiCors = cors({
-  origin: (origin) => resolveCorsAllowOrigin(origin),
+const apiCorsOptions = {
+  origin: (origin: string) => resolveCorsAllowOrigin(origin),
   allowHeaders: [
     "Content-Type",
     "Authorization",
@@ -146,6 +146,11 @@ const apiCors = cors({
   exposeHeaders: ["Content-Length"],
   maxAge: TIME.CORS_MAX_AGE,
   credentials: true,
+};
+const apiCors = cors(apiCorsOptions);
+const exportCors = cors({
+  ...apiCorsOptions,
+  exposeHeaders: ["Content-Length", NETWORK_HEADER],
 });
 const newsletterSignupCors = cors({
   origin: "*",
@@ -157,7 +162,9 @@ app.use("*", (c, next) => {
   const signup =
     (c.req.method === "POST" || c.req.method === "OPTIONS") &&
     /^\/(?:v1\/)?public\/newsletters\/[^/]+\/subscribe\/?$/.test(c.req.path);
-  return (signup ? newsletterSignupCors : apiCors)(c, next);
+  if (signup) return newsletterSignupCors(c, next);
+  const isExport = /^\/(?:v1\/)?transactions\/export\/?$/.test(c.req.path);
+  return (isExport ? exportCors : apiCors)(c, next);
 });
 // After CORS, so a browser can read the 400.
 app.use("*", requestNetworkMiddleware);

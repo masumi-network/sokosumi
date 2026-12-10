@@ -83,4 +83,19 @@ describe("history export ranges", () => {
       "/api/transactions/export?from=2026-09-01&to=2026-09-30&scope=workspace&taskId=55555555-5555-4555-8555-555555555555",
     );
   });
+
+  it.each(["mainnet", "preprod"] as const)(
+    "carries network=%s into the download link when provided",
+    (network) => {
+      const href = buildExportHref(
+        { from: "2026-09-01", to: "2026-09-30" },
+        { q: null, scope: "owned", type: null, projectId: null, taskId: null },
+        network,
+      );
+
+      expect(href).toBe(
+        `/api/transactions/export?from=2026-09-01&to=2026-09-30&scope=owned&network=${network}`,
+      );
+    },
+  );
 });

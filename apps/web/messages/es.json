@@ -382,7 +382,9 @@
           "missing": "Falta",
           "started": "Iniciado",
           "finished": "Finalizado",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, sin cargo",
+          "preprodCredits": "{credits} (Preprod, sin cargo)"
         },
         "InitiatedSection": {
           "title": "Lo que enviaste al Agent para este job"
@@ -9258,10 +9260,15 @@
         "Table": {
           "name": "Nombre",
           "key": "Key",
+          "network": "Red",
           "status": "Estado",
           "actions": "Acciones",
           "created": "Creado",
           "lastUsed": "Último uso"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Activada",
@@ -9275,6 +9282,7 @@
         "CreateDialog": {
           "title": "Crear nueva API Key",
           "description": "Dale un nombre descriptivo a tu API Key para identificarla fácilmente más adelante.",
+          "networkHint": "Esta API Key funcionará en {network}.",
           "nameLabel": "Nombre",
           "namePlaceholder": "p. ej. Servidor de producción, App de desarrollo",
           "cancelButton": "Cancelar",
@@ -10104,7 +10112,8 @@
         "jobTitle": "Job no disponible en {network}",
         "jobDescription": "Este job no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
         "openOn": "Abrir en {network}"
-      }
+      },
+      "publicShareLabel": "Preprod — datos de prueba"
     },
     "DesignMd": {
       "adHocDialogTitle": "Usar una marca diferente",

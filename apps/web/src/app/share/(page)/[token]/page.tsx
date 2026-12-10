@@ -2,9 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
+import { APP_MAIN_MOBILE_PT_CLASS } from "@/app/components/app-shell-safe-area";
 import JobDetailsView from "@/components/jobs/job-details/job-details-view";
+import { Badge } from "@/components/ui/badge";
 import { siteConfig } from "@/config/site";
 import { getAgentResolvedImage } from "@/lib/helpers/agent";
+import { PREPROD } from "@/lib/network/network-choice";
 import { shareService } from "@/lib/services/share.service";
 import { SharedProjectView } from "../components/shared-project-view";
 import { SharedTaskView } from "../components/shared-task-view";
@@ -121,8 +124,22 @@ export default async function SharePage({
   }
 
   if (resource.kind === "job") {
+    const preprodLabel =
+      resource.job.network === PREPROD
+        ? (await getTranslations("App.Network"))("publicShareLabel")
+        : null;
+    const containerClass = preprodLabel
+      ? "container mx-auto flex flex-col gap-3 p-4 md:p-0 md:px-8"
+      : "container mx-auto flex justify-center p-4 md:p-0 md:px-8";
     return (
-      <div className="container mx-auto flex justify-center p-4 md:p-0 md:px-8">
+      <div className={containerClass}>
+        {preprodLabel ? (
+          <div className={`${APP_MAIN_MOBILE_PT_CLASS} md:pt-4`}>
+            <Badge variant="muted" data-testid="public-share-preprod-label">
+              {preprodLabel}
+            </Badge>
+          </div>
+        ) : null}
         <JobDetailsView
           job={resource.job}
           className="w-full"

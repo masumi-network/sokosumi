@@ -3,6 +3,8 @@
 import { useTranslations } from "next-intl";
 import type { ReactElement } from "react";
 import { Progress } from "@/components/ui/progress";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 import type { CreditUsage } from "@/lib/types/credit";
 import { formatCreditsForDisplay } from "@/lib/utils/credits";
 
@@ -32,9 +34,10 @@ export function CreditsCycleOverview({
   headingId,
 }: CreditsCycleOverviewProps): ReactElement | null {
   const tCredit = useTranslations("Components.UserAvatar");
+  const isPreprod = useCoreNetwork() === PREPROD;
 
   const formattedExtra = additionalCreditsDisplay(extraCredits);
-  if (formattedExtra === null && creditUsage === null) {
+  if (isPreprod || (formattedExtra === null && creditUsage === null)) {
     return null;
   }
 

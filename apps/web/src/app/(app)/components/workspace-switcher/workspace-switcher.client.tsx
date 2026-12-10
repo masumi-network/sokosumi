@@ -95,6 +95,10 @@ export function useWorkspaceSwitcherState(): WorkspaceSwitcherState {
   return state;
 }
 
+export function useCanUsePreprod(): boolean {
+  return use(WorkspaceSwitcherContext)?.canUsePreprod ?? false;
+}
+
 function getOrderedWorkspaces(
   workspaces: WorkspaceItem[],
   activeOrganizationId: string | null,

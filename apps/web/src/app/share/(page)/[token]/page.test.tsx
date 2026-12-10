@@ -36,6 +36,10 @@ vi.mock("next-intl/server", () => ({
         if (key === "title") return "Project progress";
       }
 
+      if (namespace === "App.Network") {
+        if (key === "publicShareLabel") return "Preprod — test data";
+      }
+
       if (namespace === "Share.Tasks.Metadata") {
         if (key === "title")
           return `Shared task: ${values?.name ?? "Untitled task"}`;
@@ -172,9 +176,43 @@ describe("canonical share page", () => {
     );
 
     expect(screen.getByText("job:job_123")).toBeVisible();
+    expect(
+      screen.queryByTestId("public-share-preprod-label"),
+    ).not.toBeInTheDocument();
     expect(jobDetailsViewMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: "job_123" }),
     );
+  });
+
+  it("renders a calm Preprod label only when the shared job is on Preprod", async () => {
+    getPubliclySharedResourceMock.mockResolvedValue({
+      kind: "job",
+      share: { allowSearchIndexing: false },
+      job: {
+        id: "job_preprod",
+        name: "Preprod Job",
+        network: "preprod",
+        owner: { name: "Ada Lovelace" },
+        agent: {
+          name: "Research Agent",
+          overrideName: null,
+          image: null,
+          overrideImage: null,
+        },
+      },
+    });
+
+    const { default: SharePage } = await import("./page");
+    render(
+      await SharePage({
+        params: Promise.resolve({ token: "preprod-token" }),
+      }),
+    );
+
+    expect(screen.getByTestId("public-share-preprod-label")).toHaveTextContent(
+      "Preprod — test data",
+    );
+    expect(screen.getByText("job:job_preprod")).toBeVisible();
   });
 
   it("renders shared tasks with linked job visibility", async () => {

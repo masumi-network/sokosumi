@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { POPOVER_ROW_CLASS } from "@/components/ui/popover-row-classes";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { cn } from "@/lib/utils";
 import {
   buildExportHref,
@@ -30,6 +31,9 @@ import {
  */
 export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
   const t = useTranslations("App.TransactionHistory.Export");
+  const network = useCoreNetwork();
+  const hrefFor = (range: ExportRange) =>
+    buildExportHref(range, filters, network);
   const titleId = useId();
   const [custom, setCustom] = useState<ExportRange>({ from: "", to: "" });
   const now = new Date();
@@ -66,7 +70,7 @@ export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
               size="sm"
               className={cn(POPOVER_ROW_CLASS, "justify-start")}
             >
-              <a href={buildExportHref(preset.range, filters)} download>
+              <a href={hrefFor(preset.range)} download>
                 {preset.label}
               </a>
             </Button>
@@ -112,7 +116,7 @@ export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
             className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
           >
             <a
-              href={customValid ? buildExportHref(custom, filters) : undefined}
+              href={customValid ? hrefFor(custom) : undefined}
               download
               aria-disabled={!customValid}
             >

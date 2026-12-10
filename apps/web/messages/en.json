@@ -398,7 +398,9 @@
           "missing": "Missing",
           "started": "Started",
           "finished": "Finished",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, not charged",
+          "preprodCredits": "{credits} (Preprod, not charged)"
         },
         "InitiatedSection": {
           "title": "What you sent to the agent for this job"
@@ -6354,7 +6356,8 @@
         "jobTitle": "Job not available on {network}",
         "jobDescription": "This job is not available on {network}. You can switch to {other} to check there.",
         "openOn": "Open on {network}"
-      }
+      },
+      "publicShareLabel": "Preprod — test data"
     },
     "Subscriptions": {
       "statusSuccess": "Subscription updated successfully.",
@@ -9327,10 +9330,15 @@
         "Table": {
           "name": "Name",
           "key": "Key",
+          "network": "Network",
           "status": "Status",
           "actions": "Actions",
           "created": "Created",
           "lastUsed": "Last used"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Enabled",
@@ -9344,6 +9352,7 @@
         "CreateDialog": {
           "title": "Create new API key",
           "description": "Give your API key a descriptive name to help you identify it later.",
+          "networkHint": "This API key will work on {network}.",
           "nameLabel": "Name",
           "namePlaceholder": "e.g., Production Server, Development App",
           "cancelButton": "Cancel",
