@@ -455,7 +455,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       expect(payload.input.prompt).toContain("Palette: #113344");
       expect(payload.input.prompt).toContain("Fonts: Source Serif 4");
       expect(payload.input.prompt).toContain(submissions[index].product.name);
-      expect(payload.input.prompt).toContain("Keep the upper area clear");
+      expect(payload.input.prompt).toContain("the top headline band");
       expect(payload.input.prompt).not.toContain(unusedLine);
     }
     const resetLook = await studio.request(
@@ -670,7 +670,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
           revision: 1,
         });
         expect(external.submit.mock.lastCall?.[0].input.prompt).toContain(
-          "Keep the upper area clear",
+          "the top headline band",
         );
       } else {
         expect(result.headline).toBeNull();

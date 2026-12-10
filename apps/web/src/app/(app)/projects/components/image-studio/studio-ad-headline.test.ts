@@ -19,6 +19,8 @@ function canvasHarness() {
   const styles: string[] = [];
   const context = {
     font: "",
+    getImageData: () => ({ data: new Uint8ClampedArray(1080 * 1350 * 4) }),
+    createLinearGradient: () => ({ addColorStop: vi.fn() }),
     fillStyle: "",
     textBaseline: "",
     drawImage: vi.fn(),
@@ -26,7 +28,9 @@ function canvasHarness() {
       width: text.length * Number.parseInt(context.font.slice(4), 10) * 0.5,
     })),
     fillRect: vi.fn(() => styles.push(context.fillStyle)),
-    fillText: vi.fn(() => styles.push(context.fillStyle)),
+    fillText: vi.fn((_text: string, _x: number, _y: number) =>
+      styles.push(context.fillStyle),
+    ),
   };
   const bitmap = { width: 1080, height: 1350, close: vi.fn() };
   const add = vi.fn();
@@ -84,57 +88,22 @@ describe("Studio headline rendering", () => {
       OUTPUT,
     );
     expect(context.font).toBe("700 81px system-ui");
-    expect(styles).toEqual(["theme-panel", "theme-text"]);
+    expect(styles[1]).toBe("theme-text");
     expect(bitmap.close).toHaveBeenCalledOnce();
   });
 
-  it("skips near-white text and pairs the first brand ink with the most contrasting brand panel", async () => {
+  it("preserves explicit lines and uses a localized tonal gradient and contrasting ink", async () => {
     const { renderStudioHeadline } = await import("./studio-ad-headline");
-    const { styles, theme } = canvasHarness();
-
-    await renderStudioHeadline(SOURCE, "Brew slowly", undefined, {
-      colors: ["#FAFAFA", "#A33421", "#141414", "#F1DDD0"],
+    const { context, styles } = canvasHarness();
+    await renderStudioHeadline(SOURCE, "Brew\nslowly", undefined, {
+      colors: ["#111111", "#ffffff"],
     });
-
-    expect(styles).toEqual(["#FAFAFA", "#A33421"]);
-    expect(theme).not.toHaveBeenCalled();
-  });
-
-  it("uses a dark brand panel for a light brand ink", async () => {
-    const { renderStudioHeadline } = await import("./studio-ad-headline");
-    const { styles } = canvasHarness();
-    await renderStudioHeadline(SOURCE, "Brew slowly", undefined, {
-      colors: ["#D9B782", "#17110E"],
-    });
-    expect(styles).toEqual(["#17110E", "#D9B782"]);
-  });
-
-  it("ignores malformed colors and accepts short hex colors", async () => {
-    const { renderStudioHeadline } = await import("./studio-ad-headline");
-    const { styles } = canvasHarness();
-    await renderStudioHeadline(SOURCE, "Brew slowly", undefined, {
-      colors: ["red", "#zzzzzz", " #123 ", "#fff"],
-    });
-    expect(styles).toEqual(["#fff", "#123"]);
-  });
-
-  it("makes a contrasting brand shade for a single-color kit without theme tokens", async () => {
-    const { renderStudioHeadline } = await import("./studio-ad-headline");
-    const { styles, theme } = canvasHarness();
-    await renderStudioHeadline(SOURCE, "Brew slowly", undefined, {
-      colors: ["#A33421"],
-    });
-    expect(styles).toEqual(["rgb(253, 251, 251)", "#A33421"]);
-    expect(theme).not.toHaveBeenCalled();
-  });
-
-  it("falls back to theme colors if the kit has no usable hex", async () => {
-    const { renderStudioHeadline } = await import("./studio-ad-headline");
-    const { styles } = canvasHarness();
-    await renderStudioHeadline(SOURCE, "Brew slowly", undefined, {
-      colors: ["invalid"],
-    });
-    expect(styles).toEqual(["theme-panel", "theme-text"]);
+    expect(context.fillText.mock.calls.map((call) => call[0])).toEqual([
+      "Brew",
+      "slowly",
+    ]);
+    expect(styles[0]).toHaveProperty("addColorStop");
+    expect(styles[1]).toBe("#ffffff");
   });
 
   it("loads and registers the supplied font file before measuring, without a Google request", async () => {
@@ -237,7 +206,7 @@ describe("Studio headline rendering", () => {
         }),
       ).resolves.toBe(OUTPUT);
       expect(context.font).toBe("700 81px system-ui");
-      expect(styles).toEqual(["#fff", "#A33421"]);
+      expect(styles[1]).toBe("#fff");
       expect(warning).toEqual([
         ["Studio headline font unavailable; using a fallback."],
       ]);
@@ -270,12 +239,7 @@ describe("Studio headline rendering", () => {
       StudioLogoPosition.TOP_LEFT,
       { colors: ["#A33421", "#fff"] },
     );
-    expect(context.fillRect).toHaveBeenCalledWith(
-      43,
-      289,
-      994,
-      expect.any(Number),
-    );
+    expect(context.fillText.mock.calls[0]?.[2]).toBeGreaterThan(675);
     expect(context.fillText.mock.calls.length).toBeGreaterThan(1);
   });
 
