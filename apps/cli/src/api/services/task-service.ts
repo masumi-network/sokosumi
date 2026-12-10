@@ -1,7 +1,11 @@
 import type { CoreHttpClient } from "../http-client.js";
 import { type AgentJob, parseAgentJob } from "../models/agent-job.js";
 import { type ApiResponse, parseApiResponse } from "../models/api-response.js";
-import { listResponse, requireId } from "../models/parse-helpers.js";
+import {
+  listResponse,
+  nextCursor,
+  requireId,
+} from "../models/parse-helpers.js";
 import { parseTask, type Task } from "../models/task.js";
 
 const TASKS_PATH = "/v1/tasks";
@@ -94,13 +98,6 @@ function tasksPath(
   for (const status of values(options.status)) params.append("status", status);
   if (cursor) params.set("cursor", cursor);
   return `${TASKS_PATH}?${params}`;
-}
-
-function nextCursor(response: ApiResponse<unknown[]>): string | null {
-  const pagination = response.meta?.pagination;
-  if (!pagination || typeof pagination !== "object") return null;
-  const next = (pagination as Record<string, unknown>).nextCursor;
-  return typeof next === "string" && next ? next : null;
 }
 
 function taskPayload(data: TaskFields): Record<string, unknown> {

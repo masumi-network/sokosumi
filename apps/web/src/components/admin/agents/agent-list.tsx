@@ -35,7 +35,6 @@ const DEFAULT_SORTING: SortingState = [{ id: "createdAt", desc: true }];
 
 const SORT_COLUMN_TO_API = {
   displayName: "displayName",
-  registryName: "registryName",
   hasOverride: "hasOverride",
   status: "status",
   createdAt: "createdAt",
@@ -183,11 +182,15 @@ export function AgentList({ initialPage }: AgentListProps) {
             className="w-full min-w-[16rem] sm:max-w-sm"
             aria-label={t("searchPlaceholder")}
           />
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label id="agent-status-filter-label">
               {t("statusFilterLabel")}
             </Label>
-            <Tabs value={statusFilter} onValueChange={handleStatusChange}>
+            <Tabs
+              value={statusFilter}
+              onValueChange={handleStatusChange}
+              className="app-scrollbar max-w-full overflow-x-auto"
+            >
               <TabsList aria-labelledby="agent-status-filter-label">
                 <TabsTrigger value="all">{t("filterAll")}</TabsTrigger>
                 <TabsTrigger value={AgentStatus.ONLINE}>

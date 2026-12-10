@@ -26,7 +26,7 @@ export default function mount(app: Hono) {
         { errorDetail: "safe-fields" },
       );
     }
-    if (Object.values(c.req.queries()).some((values) => values.length !== 1)) {
+    if (Object.values(c.req.queries()).some((values) => values?.length !== 1)) {
       throw badRequest("Invalid fixture scope");
     }
     const parsed = fixtureQuerySchema.safeParse(query);

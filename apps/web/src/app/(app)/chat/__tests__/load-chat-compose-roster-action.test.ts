@@ -189,6 +189,16 @@ describe("loadChatComposeRosterAction", () => {
     });
   });
 
+  it("refuses a Direct with no target before calling Core", async () => {
+    await expect(
+      createDirectRoomAction({ memberUserIds: [] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { message: "Choose a direct message target" },
+    });
+    expect(createRoomMock).not.toHaveBeenCalled();
+  });
+
   it("names a Soko Bot without a name from the catalog", async () => {
     getMineMock.mockResolvedValue({ id: "bot_1", name: null, avatarSeed: "s" });
 

@@ -1547,6 +1547,27 @@ describe("public share of a Task that holds Search Console data", () => {
     expect(task.jobs[0]?.shareToken).toBe("seo-job-token");
   });
 
+  it.each([
+    ["with a limited Search Console audit", { searchConsoleAccess: null }],
+    ["without Search Console", {}],
+  ])("hides files and Job links for a GA4 grant (%s)", async (_, request) => {
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue({
+      request: {
+        ...request,
+        analyticsAccess: {
+          propertyId: "properties/123456",
+          connectionVersion: "a".repeat(64),
+        },
+      },
+    });
+    mockTaskShare("Audit my site.");
+
+    const task = await readTask();
+
+    expect(task.files).toEqual([]);
+    expect(task.jobs.map((job) => job.shareToken)).toEqual([null]);
+  });
+
   it("keeps files for a Task with no SEO analysis and no request line", async () => {
     mockTaskShare("Plain Task.");
 

@@ -422,7 +422,7 @@ export function ContactsWorkspace({
     !rows.isPending && total === 0 && view === "all" && !filtered;
 
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
         <ContactsWorkspaceHeader
           searchField={

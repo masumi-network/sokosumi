@@ -6,6 +6,7 @@ import {
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
+  cmoUsesEditorialCraft,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
   cmoUsesMarketingCouncil,
@@ -36,6 +37,7 @@ import {
   findCusoForBot,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
+import { buildDailyNewsPacket } from "@/services/cmo-daily-news.service";
 import {
   cmoIndustryContext,
   cmoReadsIndustry,
@@ -262,36 +264,46 @@ export function fullCmoMarketingContext(
       }));
     })(),
     strategy: strategy
-      ? {
-          ...strategy,
-          // Next 31 days. saveCmoStrategy puts entries outside this window back.
-          // Drafts past the first week stay stored: keepCalendarWork restores
-          // them when an entry comes back under its id and title without one.
-          calendar: calendarWindow(
-            strategy,
-            now,
-            CMO_VISIBLE_CALENDAR_DAYS,
-          ).map(({ socialPostId, ...entry }) => ({
-            ...entry,
-            // A Social post's entry is already under the post's id.
-            ...(socialPostId && socialPostId !== entry.id
-              ? { socialPostId }
-              : {}),
-            ...(entry.date > draftHorizon(now)
-              ? {
-                  draft: undefined,
-                  brief: undefined,
-                  why: undefined,
-                  hook: undefined,
-                  visual: undefined,
-                  visualFileIds: undefined,
-                  slides: undefined,
-                  detailsStored: true,
-                }
-              : {}),
-          })),
-          calendarTotal: strategy.calendar.length,
-        }
+      ? (() => {
+          // Core-only ledgers (undo snapshots and month-writer state): Cuso
+          // never reads or sends them, and a large applyLog pushed NMKR's
+          // strategy packet past the 48 KB hard limit (2026-12-10).
+          const {
+            applyLog: _applyLog,
+            monthWriter: _monthWriter,
+            ...strategyForContext
+          } = strategy;
+          return {
+            ...strategyForContext,
+            // Next 31 days. saveCmoStrategy puts entries outside this window back.
+            // Drafts past the first week stay stored: keepCalendarWork restores
+            // them when an entry comes back under its id and title without one.
+            calendar: calendarWindow(
+              strategy,
+              now,
+              CMO_VISIBLE_CALENDAR_DAYS,
+            ).map(({ socialPostId, ...entry }) => ({
+              ...entry,
+              // A Social post's entry is already under the post's id.
+              ...(socialPostId && socialPostId !== entry.id
+                ? { socialPostId }
+                : {}),
+              ...(entry.date > draftHorizon(now)
+                ? {
+                    draft: undefined,
+                    brief: undefined,
+                    why: undefined,
+                    hook: undefined,
+                    visual: undefined,
+                    visualFileIds: undefined,
+                    slides: undefined,
+                    detailsStored: true,
+                  }
+                : {}),
+            })),
+            calendarTotal: strategy.calendar.length,
+          };
+        })()
       : null,
     recentUpdates: reports
       .slice(0, 3)
@@ -468,7 +480,49 @@ export function fitCmoMarketingContext(
     ];
     return { ...current, [part]: { ...kept, storedNotShown: stored } };
   };
+  const omitTop = (
+    current: MarketingContext,
+    keys: readonly string[],
+  ): MarketingContext => {
+    const present = keys.filter((key) => key in current);
+    if (present.length === 0) return current;
+    const kept = Object.fromEntries(
+      Object.entries(current).filter(([key]) => !present.includes(key)),
+    ) as MarketingContext;
+    const stored = [
+      ...((current.storedNotShown as string[] | undefined) ?? []),
+      ...present,
+    ];
+    return { ...kept, storedNotShown: stored };
+  };
+  let lastResortShed: string[] = [];
+  const omitTopLastResort = (
+    current: MarketingContext,
+    keys: readonly string[],
+  ): MarketingContext => {
+    const present = keys.filter((key) => key in current);
+    if (present.length === 0) return current;
+    lastResortShed = [...lastResortShed, ...present];
+    return omitTop(current, present);
+  };
   const steps: ((current: MarketingContext) => MarketingContext)[] = [
+    // Backstop when over budget: drop Core-only strategy ledgers if a caller
+    // passed a raw stored plan straight to fitCmoMarketingContext.
+    (current) => {
+      if (
+        !current.strategy ||
+        (!("applyLog" in current.strategy) &&
+          !("monthWriter" in current.strategy))
+      ) {
+        return current;
+      }
+      const {
+        applyLog: _applyLog,
+        monthWriter: _monthWriter,
+        ...strategy
+      } = current.strategy;
+      return { ...current, strategy };
+    },
     // The site's pages first: each one's note is a read_file away.
     (current) => {
       const site = current.sitePages as
@@ -579,11 +633,60 @@ export function fitCmoMarketingContext(
         : current,
     (current) => calendarUntil(current, soon),
     (current) => without(current, "strategy", ["calendar"]),
+    // Last-resort shedding so secondary lists or oversized stored fields can
+    // never push a CMO strategy packet past the 48 KB hard packet ceiling.
+    // Core brand facts (brandBrain.offers/voice/profile) stay intact; any
+    // last-resort drop emits a Core warning so oversized fields surface fast.
+    (current) =>
+      omitTopLastResort(current, [
+        "recentUpdates",
+        "weeklyLearnings",
+        "competitorMoves",
+        "brandPictures",
+      ]),
+    (current) =>
+      omitTopLastResort(current, [
+        "sitePages",
+        "industryResearch",
+        "brandLook",
+        "writingSkills",
+      ]),
+    (current) => {
+      const next = without(current, "strategy", [
+        "improvements",
+        "questions",
+        "ladder",
+        "ads",
+        "focus",
+        "offer",
+        "objective",
+        "barrier",
+        "why",
+        "positioning",
+      ]);
+      if (next !== current) lastResortShed = [...lastResortShed, "strategy"];
+      return next;
+    },
   ];
   let fitted = context;
   for (const step of steps) {
     if (Buffer.byteLength(JSON.stringify(fitted)) <= budget) break;
     fitted = step(fitted);
+  }
+  if (lastResortShed.length > 0) {
+    recordCoreWarning(
+      {
+        operation: "cmo_context_last_resort_shed",
+        budgetBytes: budget,
+        finalBytes: Buffer.byteLength(JSON.stringify(fitted)),
+        shedSections: lastResortShed.join(","),
+      },
+      {
+        message: "CMO marketing context required last-resort shedding to fit",
+        why: "A strategy or top-level section exceeded the CMO context budget even after dropping the calendar",
+        fix: "Inspect shedSections and finalBytes to find which stored field grew past the packet budget.",
+      },
+    );
   }
   return fitted;
 }
@@ -787,6 +890,29 @@ export async function buildCmoBeatPacket(
       if (trends.markdown) {
         adaptationSections.push("", trends.markdown);
       }
+    }
+  }
+  if (cmoUsesEditorialCraft(version) && key === "cmo-daily-run") {
+    const dailyNews = await buildDailyNewsPacket({
+      cuso,
+      now,
+    }).catch((error) => {
+      recordCoreWarning(
+        {
+          operation: "cmo_daily_news_packet",
+          project: { id: cuso.projectId },
+        },
+        {
+          message: "Could not build daily industry news packet",
+          why: "Daily industry news fetch threw",
+          fix: "Daily run continues without pre-fetched industry news.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return { markdown: "", itemCount: 0, refreshed: false };
+    });
+    if (dailyNews.markdown) {
+      adaptationSections.push("", dailyNews.markdown);
     }
   }
   if (cmoUsesMarketingCouncil(version) && key === "cmo-monthly-strategy") {

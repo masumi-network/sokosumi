@@ -84,11 +84,8 @@ export function mountFalImageJobsWebhook(app: Hono): void {
     const scope = createNetworkScope("mainnet");
 
     if (body.status === "ERROR") {
-      // Through the service, not with an `updateMany` of its own. This handler
-      // used to write FAILED directly, which meant the one path fal takes to tell
-      // us a generation failed was also the one path that never refunded it — a
-      // failed generation on preview took eight credits and kept them.
-      // `failImageJob` owns settling a failure, including paying it back.
+      // `failImageJob` owns settling a failure, including the refund, so never
+      // write FAILED here.
       await failImageJob(
         scope,
         job.id,
@@ -105,9 +102,7 @@ export function mountFalImageJobsWebhook(app: Hono): void {
 
     // Idempotent: the asset row is unique per job, so a webhook racing a poll
     // produces one version and one of them loses the insert.
-    //
-    // The provider's dimensions go with the URL. They used to be dropped here,
-    // which is half of why stored assets read 0x0.
+    // The provider's dimensions go with the URL.
     const produced = media[0]!;
     await settleWithMedia(scope, job.id, produced.url, produced, requestId);
     return c.json({ ok: true }, 200);

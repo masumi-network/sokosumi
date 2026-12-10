@@ -7,7 +7,9 @@ import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
-import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
+
+/** Model used for the once-a-month strategy memo pre-pass (matches CMO_STRATEGY_STEP_MODEL). */
+export const CMO_STRATEGY_MEMO_MODEL = "openai/gpt-6.2-sol";
 
 const OWNER_LEFT_OUT_RE = /^\s*owner:/i;
 
@@ -35,8 +37,15 @@ export function extractCmoOwnerDirectives(
 ): CmoOwnerDirectives {
   if (!prior) return { bullets: [], ownerLeftOut: [] };
   const bullets: string[] = [];
+  const activeChannels = new Set(
+    (prior.channels ?? []).map((item) => item.channel.toLowerCase()),
+  );
   const ownerLeftOut = (prior.leftOut ?? [])
-    .filter((item) => OWNER_LEFT_OUT_RE.test(item.why))
+    .filter(
+      (item) =>
+        OWNER_LEFT_OUT_RE.test(item.why) &&
+        !activeChannels.has(item.channel.toLowerCase()),
+    )
     .map((item) => ({
       channel: item.channel.toLowerCase(),
       why: item.why.trim(),
@@ -279,7 +288,7 @@ export async function generateCmoStrategyMemo(input: {
 
   const request = sokoBotModelRequest({
     role: "agent",
-    model: CMO_MONTH_CALENDAR_MODEL,
+    model: CMO_STRATEGY_MEMO_MODEL,
     purpose: "cmo",
   });
   const callGenerate = input.runGenerate ?? generateText;
@@ -303,7 +312,7 @@ export async function generateCmoStrategyMemo(input: {
     await new RuntimeEventLog(input.turnId, input.sessionId)
       .append(
         runtimeEvent("step.completed", {
-          modelId: CMO_MONTH_CALENDAR_MODEL,
+          modelId: CMO_STRATEGY_MEMO_MODEL,
           usage: gatewayCallUsage(result),
         }),
       )

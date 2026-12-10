@@ -1,9 +1,10 @@
 import type { ContactList, ContactSuggestion } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import en from "@/messages/en.json";
 
 import { ListSuggestions } from "./list-suggestions";
@@ -188,5 +189,33 @@ describe("ListSuggestions", () => {
       brief: "Mara Lind, Northwind",
       size: 1,
     });
+  });
+
+  it("shows MainnetOnlyNotice on Preprod when clicking Find people without opening the dialog or calling Core", async () => {
+    service.suggestions.mockResolvedValue([mara]);
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CoreNetworkProvider network="preprod">
+          <QueryClientProvider client={client}>
+            <ListSuggestions list={list} />
+          </QueryClientProvider>
+        </CoreNetworkProvider>
+      </NextIntlClientProvider>,
+    );
+
+    expect(await screen.findByText("Mara Lind")).toBeInTheDocument();
+    await user.click(
+      await screen.findByRole("button", { name: "Find people" }),
+    );
+
+    const notice = screen.getByRole("status");
+    expect(notice).toBe(screen.getByTestId("mainnet-only-notice"));
+    expect(within(notice).getByRole("button")).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(service.findPeople).not.toHaveBeenCalled();
   });
 });

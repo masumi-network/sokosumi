@@ -31,10 +31,10 @@ vi.mock("@/clients/social-post-providers/account-statistics", () => ({
 }));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 
+import { socialSyncReadModel } from "@/services/social-sync-read";
 import {
   requestSocialAccountRefresh,
   runDueSocialAccountSync,
-  socialSyncReadModel,
 } from "./social-account-sync";
 
 const projectId = "11111111-1111-4111-8111-111111111111";

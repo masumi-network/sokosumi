@@ -52,6 +52,9 @@ const PROPER_PHRASES = [
   "Day · Week · Month · Team · Agenda",
   // The Ads Market tab, named as a destination ("Add from Market").
   "from Market",
+  // The SEO Advanced and Promotion tabs, named as destinations.
+  "in Advanced",
+  "Open Promotion",
   // Legal documents, capitalised as titles in the sign-up consent copy too.
   "Terms of Service",
   "Terms and Conditions",
@@ -94,6 +97,8 @@ const PHRASES_LONGEST_FIRST = [...PROPER_PHRASES].sort(
 
 const PROPER_WORDS = new Set([
   "Contacts",
+  "Mainnet",
+  "Preprod",
   "Sokosumi",
   "Google",
   "Microsoft",
@@ -125,6 +130,9 @@ const PROPER_WORDS = new Set([
   "DataForSEO",
   // Task status, quoted as the board column's name ("Reopen to Ready").
   "Ready",
+  // Sokosumi networks.
+  "Mainnet",
+  "Preprod",
 ]);
 
 const MINOR_WORDS = new Set(

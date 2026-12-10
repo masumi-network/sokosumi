@@ -104,6 +104,36 @@ describe("extractCmoOwnerDirectives", () => {
     expect(directives.bullets.join("\n")).toContain('linkedin = "2 a week"');
   });
 
+  it("ignores stale Owner leftOut entries when the channel is active in prior.channels", () => {
+    const prior = {
+      leftOut: [
+        {
+          channel: "youtube",
+          why: "Owner: Prioritize LinkedIn and X for launch.",
+        },
+        {
+          channel: "facebook",
+          why: "Owner: Prioritize LinkedIn and X for launch.",
+        },
+      ],
+      channels: [
+        { channel: "linkedin", cadence: "2 a day", why: "Primary." },
+        { channel: "youtube", cadence: "3 a week", why: "Restored." },
+      ],
+    } as unknown as MarketingStrategyPlan;
+
+    const directives = extractCmoOwnerDirectives(prior);
+
+    expect(directives.ownerLeftOut).toEqual([
+      {
+        channel: "facebook",
+        why: "Owner: Prioritize LinkedIn and X for launch.",
+      },
+    ]);
+    expect(directives.bullets.join("\n")).not.toContain("youtube");
+    expect(directives.bullets.join("\n")).toContain("facebook");
+  });
+
   it("returns empty directives when prior plan is null", () => {
     expect(extractCmoOwnerDirectives(null)).toEqual({
       bullets: [],
@@ -277,7 +307,7 @@ describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
     });
 
     expect(system).toContain(CMO_HUMAN_POST_CRAFT_GUIDE);
-    expect(system).toContain("Tuesday afternoon problem");
+    expect(system).toContain("Hook Tournament");
     expect(system).toContain("NEVER awkwardly cite generic reference docs");
     expect(system).toContain("(40 of 120 pieces");
     expect(system).toContain("Post number 0");

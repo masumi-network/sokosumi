@@ -1,5 +1,6 @@
 import type { ChatRoom, ChatRoomMessage } from "@sokosumi/core-client";
 import type { QueryClient } from "@tanstack/react-query";
+import type { RoomActionResult } from "@/app/chat/actions";
 import type { RoomsClientProps } from "@/app/chat/components/rooms-client";
 import type { TranscriptPosition } from "@/app/chat/components/transcript-viewport";
 import {
@@ -42,6 +43,39 @@ export const ROOM_APPROACH_REUSE_MS = 2_000;
 const ROOM_APPROACH_READ_LIMIT = 6;
 /** How long one approach's reads cover a room. A cursor that stays near it reads once. */
 const ROOM_APPROACH_REPEAT_MS = 60_000;
+/** Bounded so a busy room cannot retry a transcript read forever. */
+export const TRANSCRIPT_SNAPSHOT_RETRIES = 5;
+
+interface TranscriptRead<T> {
+  read: () => Promise<RoomActionResult<T>>;
+  isCurrent: () => boolean;
+  merge: (value: T) => void;
+  onStale?: () => void;
+}
+
+export async function readThenMerge<T>(
+  { read, isCurrent, merge, onStale }: TranscriptRead<T>,
+  getRevision?: () => number | undefined,
+): Promise<RoomActionResult<T> | null> {
+  for (
+    let attempt = 0;
+    attempt < TRANSCRIPT_SNAPSHOT_RETRIES && isCurrent();
+    attempt++
+  ) {
+    const revision = getRevision?.();
+    const result = await read();
+    if (!isCurrent()) return null;
+    if (!result.ok) return result;
+    if (getRevision?.() !== revision) {
+      onStale?.();
+      continue;
+    }
+    merge(result.value);
+    return result;
+  }
+  return null;
+}
+
 export interface RoomTranscriptEntry {
   bootstrap: RoomsClientProps;
   transcript: RoomTranscript;
@@ -235,7 +269,9 @@ export class RoomTranscriptCache {
       if (!entry) return undefined;
       const next = update(entry);
       const transcript = normalizeTopLevelTranscript(next.transcript);
-      return transcript === next.transcript ? next : { ...next, transcript };
+      return transcript === entry.transcript
+        ? next
+        : { ...next, transcript, revision: entry.revision + 1 };
     });
   }
 
@@ -246,19 +282,34 @@ export class RoomTranscriptCache {
   ) {
     this.update(roomId, lifetime, (entry) => {
       const transcript = update(entry.transcript);
-      return {
-        ...entry,
-        transcript: {
-          ...transcript,
-          messages: transcript.messages.filter(
-            (message) =>
-              !isOutboundLocalMessage(message) &&
-              isTopLevelChatRoomMessage(message),
-          ),
-        },
-        revision: entry.revision + 1,
-      };
+      const messages = transcript.messages.filter(
+        (message) =>
+          !isOutboundLocalMessage(message) &&
+          isTopLevelChatRoomMessage(message),
+      );
+      // A write that leaves every row in place keeps the revision, so reads in
+      // flight do not retry for it.
+      if (
+        transcript.rangeEdges === entry.transcript.rangeEdges &&
+        transcript.oldestHasMore === entry.transcript.oldestHasMore &&
+        messages.length === entry.transcript.messages.length &&
+        messages.every((message, i) => message === entry.transcript.messages[i])
+      )
+        return entry;
+      return { ...entry, transcript: { ...transcript, messages } };
     });
+  }
+
+  /**
+   * Advance the revision without a write: a realtime change to a row the
+   * transcript has not loaded changes nothing here, but a read in flight may
+   * carry that row's old state.
+   */
+  invalidateReads(roomId: string, lifetime: object) {
+    this.update(roomId, lifetime, (entry) => ({
+      ...entry,
+      revision: entry.revision + 1,
+    }));
   }
 
   markDirty(roomId: string) {
@@ -506,6 +557,7 @@ export class RoomTranscriptCache {
       failed: false,
       transcript: reconcile(value.transcript, head),
     }));
+    const historyRevision = this.get(roomId)?.revision;
 
     const position = this.getPosition(roomId);
     const visibleIds = position?.visibleMessageIds ?? [];
@@ -564,7 +616,7 @@ export class RoomTranscriptCache {
       };
     }
     if (!current()) return "done";
-    if (this.get(roomId)?.revision !== revision) return "stale";
+    if (this.get(roomId)?.revision !== historyRevision) return "stale";
     if (
       page.nextCursor &&
       (!page.messages[0] || compare(page.messages[0], oldest) > 0)

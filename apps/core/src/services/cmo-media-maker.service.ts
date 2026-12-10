@@ -130,44 +130,34 @@ const SHORT_BRAND_PICTURES = 3;
  * The models a picture in a reference library style goes through, one per
  * try. Muse Image first, twice: on ten pieces of CMO.XYZ's month (2026-11-19)
  * it passed the style check 16 of 20 times at 1 credit, with every headline
- * spelled right. GPT Image 2.6 passed 9 of 10 and letters bolder, at 21
- * credits, so it is the remake. Nano Banana 2.1 is the last try.
+ * spelled right. Updated 2026-12-09: replaced GPT Image 2.6 ($0.21) with
+ * Seedream 5 Pro ($0.0675) strictly as fallback when Muse fails; Nano Banana
+ * 2.1 is the last try.
  */
 export const REFERENCE_STYLE_MODELS = [
   "muse-image",
   "muse-image",
-  "gpt-image-2-6",
+  "seedream-5-pro",
   "nano-banana-2-1",
 ] as const;
 
 /**
- * The alternatives a cmo-v11 picture starts at once, one per entry: two on
- * Muse Image, one on MAI-Image 2.7 (trimmed from 3+2 to save 40% picture
- * alternatives and 46% MAI-frame image credits while keeping multi-model
- * diversity; 2026-11-21 model test on the layout prompt: Muse 19 of 24 passed
- * at $0.026 a passed picture, MAI 10 of 16 with the richest scenes). MAI needs
- * both sides at 768 px or more, so a wide or tall frame takes Muse in its
- * place. The check model picks the best that passed; GPT Image 2.6 remakes
- * only when none did.
+ * The alternatives a cmo-v11 picture starts at once, one per entry: originally
+ * two on Muse Image and one on MAI-Image 2.7 (2026-11-21 layout test: Muse 19
+ * of 24 passed at $0.026 a passed picture, MAI 10 of 16). Updated 2026-12-09:
+ * all three alternatives run on Meta Muse Image ($0.01/image each, dropping
+ * mai-image-2-7), and Seedream 5 Pro ($0.0675/image) runs strictly as fallback
+ * only when none of the three Muse alternatives pass (replacing gpt-image-2-6).
  */
-export const PICK_MODELS = [
-  "muse-image",
-  "muse-image",
-  "mai-image-2-7",
-] as const;
-export const PICK_REMAKE_MODELS = ["gpt-image-2-6"] as const;
-/** Frames MAI-Image 2.7 can make at 1K. */
-const MAI_FRAMES = new Set(["1:1", "4:5", "3:4", "4:3", "5:4"]);
+export const PICK_MODELS = ["muse-image", "muse-image", "muse-image"] as const;
+export const PICK_REMAKE_MODELS = ["seedream-5-pro"] as const;
 
 /** The model of a picker alternative or remake, by its attempt label. */
-export function cmoPickModel(attempt: string, aspectRatio: string): string {
+export function cmoPickModel(attempt: string, _aspectRatio?: string): string {
   const index = Number(attempt.slice(1)) - 1;
   if (attempt.startsWith("r"))
     return PICK_REMAKE_MODELS[index] ?? PICK_REMAKE_MODELS[0];
-  const model = PICK_MODELS[index] ?? "muse-image";
-  return model === "mai-image-2-7" && !MAI_FRAMES.has(aspectRatio)
-    ? "muse-image"
-    : model;
+  return PICK_MODELS[index] ?? "muse-image";
 }
 
 /** Whether a Cuso version picks each picture from several alternatives (cmo-v11). */
@@ -1301,6 +1291,8 @@ export function cmoStylePrompt(input: {
   brandPictures?: number;
   /** Core places the brand's real screen on a plain panel afterwards. */
   screen?: boolean;
+  /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+  noScreens?: boolean;
   /** The reference's catalogue entry. */
   traits?: StyleTraits | null;
   /** The brand's logo is the second image, to be drawn into the design. */
@@ -1351,7 +1343,9 @@ export function cmoStylePrompt(input: {
         : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-        : "",
+        : input.noScreens
+          ? "Draw no screen, browser, phone, laptop, monitor or web page anywhere in the picture; illustrate the concept visually instead."
+          : "",
       words,
       "Signs, papers, screens and objects carry no words; no date, issue number, price, printer's credit, caption, signature or seal.",
       accent || ink || paper
@@ -1507,6 +1501,8 @@ export function cmoLayoutPrompt(input: {
   /** The brand's own pictures sent after the block map (and the logo). */
   brandPictures?: number;
   screen?: boolean;
+  /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+  noScreens?: boolean;
   /** Why a previous attempt failed QA, so this remake fixes it. */
   previousFailure?: string | null;
   /**
@@ -1559,8 +1555,11 @@ export function cmoLayoutPrompt(input: {
         : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-        : "",
+        : input.noScreens
+          ? "Draw no screen, browser, phone, laptop, monitor or web page anywhere in the picture; illustrate the concept visually instead."
+          : "",
       slots,
+      "Use clean, legible typography matching the brand look; never use blackletter, gothic, fraktur, or medieval display fonts unless the brand style asks for them. Never draw empty browser windows, grey mockup frames, or fake video player boxes.",
       "Signs, papers, screens and objects in the scene carry no words.",
       `Draw no ${input.logo ? "other " : ""}logo, brand mark, emblem, coin symbol, signature or watermark.${input.logo ? "" : " Keep one corner plain: the brand's logo is placed there afterwards."}`,
       "Never a real, named person.",
@@ -2078,13 +2077,15 @@ export async function advanceCmoMedia(
             : null;
         for (const attempt of attempts) {
           if (capacity <= 0) break;
-          const accepted = await start(context, drive, {
+          const outcome = await start(context, drive, {
             piece,
             slot,
             layout,
             action: { ...action, attempt },
-            // Screenshots are placed on a plain panel by Core afterwards; real
-            // brand/product photos go as image references instead of UI chrome.
+            // Real brand/product photos go as image references. Website
+            // screenshots are no longer stamped on top of styled still artwork
+            // via placeScreen (the grey browser-frame overlay covered headlines
+            // and tables on both NMKR and CMO.xyz, 2026-12-10).
             references:
               action.step === "short"
                 ? cmoShortPictures(piece, brandPictures)
@@ -2093,15 +2094,23 @@ export async function advanceCmoMedia(
                   : styled(piece)
                     ? (styledMedia?.photos ?? [])
                     : references(piece, brandPictures),
-            screen: Boolean(styledMedia && styledMedia.screens.length > 0),
+            screen: false,
+            noScreens: Boolean(styledMedia && styledMedia.screens.length > 0),
             colours: styleMeta?.colours ?? [],
             darkSurface: styleMeta?.darkSurface === true,
             logoFileId: styleMeta?.logoFileId ?? null,
             previousFailure,
           });
-          // A refusal (credits, the hourly limit) stops starting, never
-          // attaching: finished pictures further down still go on their posts.
-          capacity = accepted ? capacity - 1 : 0;
+          // Account/service refusals (credits, rate limit, 5xx) stop starting
+          // further jobs; deterministic per-piece 4xx skips only this piece so
+          // later pieces in the month are not starved.
+          if (outcome === "started") {
+            capacity -= 1;
+          } else if (outcome === "stop") {
+            capacity = 0;
+          } else {
+            break;
+          }
         }
       }
     } catch (error) {
@@ -2164,6 +2173,7 @@ async function pickPicture(
   const visualKey = cmoVisualKey(piece);
   const screens = new Map<boolean, Promise<Uint8Array | null>>();
   const screenFor = (jobPrompt: string | null | undefined) => {
+    if (!jobWantsPlacedScreen(jobPrompt)) return Promise.resolve(null);
     const legacy = jobUsesLegacyScreenPanel(jobPrompt);
     let cached = screens.get(legacy);
     if (!cached) {
@@ -2427,7 +2437,13 @@ export async function hasLiveCmoMediaJob(
   );
 }
 
-/** Starts one job; false when the studio refused (credits, the limit). */
+type StartMediaOutcome = "started" | "stop" | "skip";
+
+/**
+ * Starts one job: `"started"` when accepted, `"stop"` on account/service-wide
+ * refusals (402 credits, 429 rate limit, 5xx), or `"skip"` on per-piece 4xx
+ * errors so later pieces in the month are not starved.
+ */
 async function start(
   context: MediaContext,
   drive: { workspaceId: string; userId: string },
@@ -2446,10 +2462,12 @@ async function start(
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
     screen?: boolean;
+    /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+    noScreens?: boolean;
     /** Why a prior attempt failed QA, fed into retries and remakes. */
     previousFailure?: string | null;
   },
-): Promise<boolean> {
+): Promise<StartMediaOutcome> {
   const { piece, slot, action } = input;
   const idempotencyKey = jobKey(
     context.versionId,
@@ -2482,10 +2500,10 @@ async function start(
         music: vs?.music ?? true,
         broll: vs?.broll ?? true,
       });
-      return true;
+      return "started";
     }
     if (action.step === "short") {
-      if (!action.sourceAssetId || !piece.shortFormat) return true;
+      if (!action.sourceAssetId || !piece.shortFormat) return "skip";
       await createShortVideoJob({
         ...scope,
         format: piece.shortFormat,
@@ -2500,10 +2518,10 @@ async function start(
           fileIds: input.references,
         },
       });
-      return true;
+      return "started";
     }
     if (action.step === "video") {
-      if (!action.sourceAssetId) return true;
+      if (!action.sourceAssetId) return "skip";
       const regenNote = piece.mediaRegenNote?.trim();
       await createVideoJob({
         ...scope,
@@ -2512,7 +2530,7 @@ async function start(
         settings: { durationSeconds: 5 },
         sourceAssetId: action.sourceAssetId,
       });
-      return true;
+      return "started";
     }
     await ensureImageCatalogFresh();
     // A styled picture's try picks its model: the next one after a refusal,
@@ -2545,6 +2563,7 @@ async function start(
             businessName: context.cuso.businessName,
             brandPictures: input.references.length,
             screen: input.screen ?? false,
+            noScreens: input.noScreens ?? false,
             composition: input.layout?.composition ?? null,
             pictureStyle: input.layout?.pictureStyle ?? "",
             logo: Boolean(logoFileId),
@@ -2559,6 +2578,7 @@ async function start(
               darkSurface: input.darkSurface === true,
               brandPictures: input.references.length,
               screen: input.screen ?? false,
+              noScreens: input.noScreens ?? false,
               traits: await readStyleTraits(style),
               logo: Boolean(logoFileId),
               previousFailure: input.previousFailure,
@@ -2585,7 +2605,7 @@ async function start(
       referenceLibraryIds: style ? [style] : [],
       parentAssetId: null,
     });
-    return true;
+    return "started";
   } catch (error) {
     if (!(error instanceof HTTPException)) throw error;
     // The refusal can name the prompt, so only its status and name.
@@ -2602,7 +2622,52 @@ async function start(
       // One entry per piece: a month can refuse several on one event.
       { cmoPieces: [{ id: piece.id, failure: messageSafeErrorFields(error) }] },
     );
-    return false;
+    const shouldStop =
+      error.status === 402 || error.status === 429 || error.status >= 500;
+    if (!shouldStop) {
+      // Persist a FAILED attempt row so cmoSlotAction / cmoMediaState counts
+      // this deterministic 4xx refusal instead of leaving the piece "making" forever.
+      const kind =
+        action.step === "talking"
+          ? "TALKING_VIDEO"
+          : action.step === "video" || action.step === "short"
+            ? "IMAGE_TO_VIDEO"
+            : "GENERATE";
+      await prisma.projectImageJob
+        .create({
+          data: {
+            projectId: scope.projectId,
+            workspaceId: scope.workspaceId,
+            requestedByUserId: scope.userId,
+            kind,
+            model: "cmo-refused",
+            prompt: piece.visual?.trim() || piece.title,
+            settings: {},
+            referenceAssetIds: [],
+            status: "FAILED",
+            error: `HTTP ${error.status}`,
+            idempotencyKey,
+          },
+        })
+        .catch((insertError: unknown) => {
+          recordCoreWarning(
+            {
+              operation: "cmo_media",
+              sokoBot: { id: context.cuso.sokoBotId },
+            },
+            {
+              message: "Could not record failed CMO media attempt row",
+              why: "Persisting a FAILED ProjectImageJob row after a 4xx refusal threw",
+              fix: "The piece will be retried on the next sync; inspect failure if this repeats.",
+            },
+            {
+              pieceId: piece.id,
+              failure: messageSafeErrorFields(insertError),
+            },
+          );
+        });
+    }
+    return shouldStop ? "stop" : "skip";
   }
 }
 
@@ -2687,7 +2752,7 @@ async function attachFile(
         },
         job,
         style,
-        job.step === "image"
+        job.step === "image" && jobWantsPlacedScreen(job.prompt)
           ? await pieceScreen(context, drive, piece, {
               includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
             })
@@ -2741,10 +2806,11 @@ async function attachFile(
         planning: true,
       },
     });
+  const isAttachableStatus = (status: string) =>
+    status === "DRAFT" || status === "NEEDS_APPROVAL" || status === "SCHEDULED";
   let post = await readAttachablePost();
-  // Cuso may schedule a post before its picture is made; it still gets it.
-  if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
-    return false;
+  // Cuso may schedule a post (or leave it awaiting approval) before its picture is made; it still gets it.
+  if (!post || !isAttachableStatus(post.status)) return false;
   let media = parseSocialPostMedia(post.media, post.id);
   if (media.some((item) => item.pathname === file.pathname)) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
@@ -2779,8 +2845,7 @@ async function attachFile(
       }
       if (tryIndex === 0) {
         post = await readAttachablePost();
-        if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
-          return false;
+        if (!post || !isAttachableStatus(post.status)) return false;
         media = parseSocialPostMedia(post.media, post.id);
         if (media.some((item) => item.pathname === file.pathname)) return true;
         continue;
@@ -2815,14 +2880,22 @@ const LOGO_OMITTED_PROMPT_RE =
   /\bKeep one corner plain(?: and every word clear of it)?: the brand's logo is placed there afterwards\./i;
 
 /**
+ * Whether a stored styled job explicitly asked the model to leave an empty
+ * panel for Core's `placeScreen` overlay (preserved only for in-flight jobs
+ * created before browser-frame compositing was retired on 2026-12-10).
+ */
+function jobWantsPlacedScreen(prompt: string | null | undefined): boolean {
+  return Boolean(prompt?.includes(SCREEN_PANEL_PROMPT_MARKER));
+}
+
+/**
  * Whether a stored styled job asked the model to leave a blank panel for Core
  * to composite without sending brand photos as references (pre-deploy photo
  * recipe, preserved so in-flight jobs never save a blank white panel).
  */
 function jobUsesLegacyScreenPanel(prompt: string | null | undefined): boolean {
   return Boolean(
-    prompt?.includes(SCREEN_PANEL_PROMPT_MARKER) &&
-      !OWN_PICTURE_PROMPT_RE.test(prompt),
+    jobWantsPlacedScreen(prompt) && !OWN_PICTURE_PROMPT_RE.test(prompt ?? ""),
   );
 }
 

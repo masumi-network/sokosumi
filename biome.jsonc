@@ -52,7 +52,11 @@
       "preset": "none",
       "correctness": {
         "noUnusedImports": "error",
-        "noUnusedVariables": "error"
+        "noUnusedVariables": "error",
+        "useExhaustiveDependencies": "error"
+      },
+      "style": {
+        "noEnum": "error"
       },
       "nursery": {
         "noFloatingPromises": "error",
@@ -79,6 +83,22 @@
       "tailwindDirectives": true
     }
   },
+  "overrides": [
+    {
+      "includes": [
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "src/**/*.mts",
+        "src/**/*.cts",
+        "!**/*.test.*",
+        "!**/*.spec.*",
+        "!**/__tests__/**",
+        "!**/test/**",
+        "!**/*.d.ts"
+      ],
+      "plugins": ["./biome-plugins/no-double-cast.grit"]
+    }
+  ],
   "markdown": {
     "parser": {
       "frontmatter": true

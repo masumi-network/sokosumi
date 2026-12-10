@@ -1,15 +1,11 @@
 import type { Client } from "pg";
 import { RehearsalError, sqlState } from "./catalog.js";
 import type { Destination } from "./destination.js";
-import {
-  boundCounts,
-  inventory,
-  lockRelations,
-  lockSchemas,
-} from "./placement.js";
+import { boundCounts, lockSchemas } from "./placement.js";
 import {
   type Bindings,
   boundPlacement,
+  lockPauseTable,
   openStep,
   placementLockWitness,
   type RecordState,
@@ -149,29 +145,7 @@ export async function preprodPaused(
   db: Client,
   bindings: Pick<Bindings, "namespaces" | "membership">,
 ) {
-  await requirePlacementSession(db);
-  if (db.getTransactionStatus() !== "T")
-    throw new RehearsalError("Pause check requires a transaction.");
-  if (!bindings?.namespaces?.shared || !bindings.membership?.shared)
-    throw new RehearsalError("Recorded shared bindings required.");
-  await lockSchemas(db, bindings.namespaces, ["shared"]);
-  const relations = await inventory(db, [
-    { schema: "shared", name: "sync_metadata" },
-  ]);
-  const [locked] = await lockRelations(db, relations, "ACCESS SHARE");
-  if (locked.members !== bindings.membership.shared)
-    throw new RehearsalError("Pause table membership differs.");
-  const columns = await db.query(
-    `SELECT FROM pg_catalog.pg_attribute
-    WHERE attrelid OPERATOR(pg_catalog.=) $1::pg_catalog.oid AND NOT attisdropped
-      AND attname OPERATOR(pg_catalog.=) ANY(ARRAY['key','cursorId']::pg_catalog.name[])
-      AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.text'::pg_catalog.regtype AND attcollation OPERATOR(pg_catalog.=) 'pg_catalog."default"'::pg_catalog.regcollation`,
-    [locked.oid],
-  );
-  if (columns.rowCount !== 2)
-    throw new RehearsalError(
-      "Pause columns must be text with default collation.",
-    );
+  const locked = await lockPauseTable(db, bindings, "ACCESS SHARE");
   const counts = await boundCounts(db, locked, {
     where: { key: "network-pause:preprod", cursorId: "paused" },
   });

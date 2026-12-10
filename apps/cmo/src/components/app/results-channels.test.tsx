@@ -158,7 +158,6 @@ it("links directly to Newsletter from Channels, and lists TikTok once, only wher
       compose={() => {}}
       connect={async () => ({ url: null, error: null })}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
       onChange={() => {}}
       openSeo={() => {}}
       openNewsletter={() => {}}
@@ -175,7 +174,7 @@ it("links directly to Newsletter from Channels, and lists TikTok once, only wher
       compose={() => {}}
       connect={async () => ({ url: null, error: null })}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
+      openNewsletter={() => {}}
       onChange={() => {}}
       openSeo={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}

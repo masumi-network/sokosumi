@@ -240,6 +240,7 @@ async function attachCompensatingRefund(
   const refundId = await refund({
     // Use the payment's transaction so the ledger refund and its row link commit together.
     scope,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     tx: tx as unknown as Prisma.TransactionClient,
     charge: payment.transaction,
     referenceId: `task-x402-payment:${payment.id}`,

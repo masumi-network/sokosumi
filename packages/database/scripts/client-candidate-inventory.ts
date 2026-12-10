@@ -23,6 +23,11 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
     reason: "Runtime: two literal package.json metadata paths",
   },
   {
+    from: "apps/core/scripts/hono-cli-app.ts",
+    expression: "import(api)",
+    reason: "Tool: literal Core src/api.ts, already inventoried",
+  },
+  {
     from: "apps/core/scripts/ownerbench-world-check.mts",
     expression: "import(\n    pathToFileURL(resolve(values.scripts)).href\n  )",
     reason: "Tool: optional user-supplied evaluation scripts",

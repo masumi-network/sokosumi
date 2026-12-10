@@ -615,6 +615,7 @@ async function uploadReferenceOnce(options: {
   const upload = await fetch(body.upload_url, {
     method: "PUT",
     headers: { "content-type": options.contentType },
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     body: options.bytes as unknown as BodyInit,
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });

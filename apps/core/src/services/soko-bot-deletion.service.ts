@@ -23,6 +23,7 @@ import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { networksThatAreOn } from "@/lib/network";
+import { requireNotLiveCuso } from "@/services/cmo-cuso.service";
 import {
   revokeCusoSubscription,
   revokeSubscriptionsLeftByEnding,
@@ -132,6 +133,8 @@ async function deleteSchedulesOnSplitTx(
 
 export async function deleteSokoBot(
   sokoBotId: string,
+  /** An admin's delete: a live Cuso is CMO's (ADR 0066), refused under the row lock. */
+  options: { refuseLiveCuso?: boolean } = {},
 ): Promise<SokoBotDeletionResult> {
   // Confirm the bot is really being deleted before touching anything remote.
   // Revoking first meant a bot that then failed to delete kept polling
@@ -143,8 +146,9 @@ export async function deleteSokoBot(
   if (!live) throw notFound("Soko Bot not found");
 
   // Polar stops charging for a live Cuso before he ends (ADR 0068). A
-  // revoke Polar fails is owed to the sync job; the deletion goes on.
-  await revokeCusoSubscription(live.id);
+  // revoke Polar fails is owed to the sync job; the deletion goes on. Only a
+  // live Cuso has one, so a delete that refuses him has nothing to revoke.
+  if (!options.refuseLiveCuso) await revokeCusoSubscription(live.id);
 
   const deleted = await serializableTransaction(async (tx) => {
     const bot = await tx.sokoBot.findFirst({
@@ -158,6 +162,7 @@ export async function deleteSokoBot(
       WHERE "id" = ${bot.id}::uuid
       FOR UPDATE
     `;
+    if (options.refuseLiveCuso) await requireNotLiveCuso(bot.id, tx);
 
     // Connection persistence also locks this bot row. Capture its accounts
     // in the same transaction that prevents any further connection writes.

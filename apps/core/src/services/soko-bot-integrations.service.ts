@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
@@ -547,6 +548,25 @@ export async function sendInboxDraft(
   });
 }
 
+/**
+ * The message id of a draft in the owner's mailbox: search lists a draft by
+ * its message id, while sending needs the draft id. Null when the provider
+ * cannot say, or the draft is gone.
+ */
+export async function inboxDraftMessageId(
+  integration: ActiveIntegration,
+  draftId: string,
+): Promise<string | null> {
+  const slug = integration.provider.tools.getDraft;
+  if (!slug) return null;
+  const data = await execute(integration, slug, {
+    draft_id: draftId,
+    format: "minimal",
+  }).catch(() => null);
+  const draft = pick(data, "draft") ?? data;
+  return str(pick(pick(draft, "message"), "id")) || null;
+}
+
 export async function fetchInboxMessages(
   integration: ActiveIntegration,
   options: {
@@ -818,11 +838,14 @@ export async function fetchCalendarEvents(
   const { events } = await fetchCalendarPage(integration, options);
   // A calendar is read inside the stand-up, meeting prep and briefings, not
   // by the hourly mail ingest, so the read itself records that it worked.
+  // Raw SQL leaves `updatedAt` untouched so read-meetings' cache key only
+  // invalidates on real connection or event writes.
   try {
-    await prisma.sokoBotIntegration.update({
-      where: { id: integration.id },
-      data: { lastIngestAt: new Date() },
-    });
+    await prisma.$executeRaw`
+      UPDATE ${sharedTable("soko_bot_integration")}
+      SET "lastIngestAt" = NOW()
+      WHERE id = ${integration.id}::uuid
+    `;
   } catch {
     // A missed stamp only affects the console tile, never the read itself.
   }

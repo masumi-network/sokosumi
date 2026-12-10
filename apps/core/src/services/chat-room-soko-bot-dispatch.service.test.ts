@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   findMember,
+  findOrgMember,
   findTurn,
   findMentionTurn,
   releaseMention,
@@ -19,6 +20,7 @@ const {
   TurnInProgress,
 } = vi.hoisted(() => ({
   findMember: vi.fn(),
+  findOrgMember: vi.fn(),
   findTurn: vi.fn(),
   findMentionTurn: vi.fn(),
   releaseMention: vi.fn(),
@@ -38,6 +40,7 @@ const {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoomSokoBotMember: { findUnique: findMember },
+    member: { findFirst: findOrgMember },
     sokoBotTurn: {
       findFirst: findTurn,
       findMany: findMentionTurn,
@@ -147,6 +150,7 @@ function withReply() {
 beforeEach(() => {
   loadRoomContextMessages.mockResolvedValue([]);
   findMember.mockResolvedValue({ id: "member-a" });
+  findOrgMember.mockResolvedValue({ role: "member" });
   claim.mockResolvedValue({ stamp: CLAIM, reclaimed: false });
   placeholder.mockResolvedValue({ replyId: "response-a", eventType: "create" });
   startTurn.mockResolvedValue({ turnId: "turn-a", status: "COMPLETED" });
@@ -311,6 +315,40 @@ describe("a shared Soko Bot mention", () => {
     });
     expect(turn.message).toMatch(/^Ben \(a member of the team\) asked:/);
     expect(turn.message).not.toContain("your owner");
+  });
+
+  it.each([
+    ["owner", "an owner of the organization"],
+    ["admin", "an admin of the organization"],
+  ])("names an %s by their organization role", async (role, label) => {
+    findOrgMember.mockResolvedValue({ role });
+    await runSokoBotMentionDispatch(sharedInput());
+    expect(findOrgMember).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "user-b",
+          organization: { workspace: { id: "workspace-a" } },
+        },
+      }),
+    );
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.message).toMatch(new RegExp(`^Ben \\(${label}\\) asked:`));
+  });
+
+  it("keeps the external-agent label on an MCP message, whatever the role", async () => {
+    findOrgMember.mockResolvedValue({ role: "owner" });
+    const base = sharedInput();
+    await runSokoBotMentionDispatch({
+      ...base,
+      mention: {
+        ...base.mention,
+        message: { ...base.mention.message, metadata: { source: "mcp" } },
+      },
+    });
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.message).toMatch(
+      /^Ben \(via an external MCP agent, not directly from the owner\) asked:/,
+    );
   });
 
   it("refuses a room outside any organization", async () => {

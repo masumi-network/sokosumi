@@ -1,4 +1,9 @@
+import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { errorHandler } from "@/helpers/error-handler";
+import { auth } from "@/lib/auth.js";
+
+import authRouter from "./index.js";
 
 const { oauthAuthServerMetadataMock, oauthOpenIdConfigMetadataMock } =
   vi.hoisted(() => ({
@@ -30,7 +35,6 @@ vi.mock("@/routes/auth/set-password.route.js", () => ({
 
 describe("auth router oauth issuer metadata", () => {
   beforeEach(() => {
-    vi.resetModules();
     vi.clearAllMocks();
 
     oauthAuthServerMetadataMock.mockImplementation(async () =>
@@ -46,8 +50,7 @@ describe("auth router oauth issuer metadata", () => {
   });
 
   it("allows the captcha header in browser preflight requests", async () => {
-    const { default: app } = await import("./index.js");
-    const response = await app.request(
+    const response = await authRouter.request(
       "https://core.sokosumi.com/sign-up/email",
       {
         method: "OPTIONS",
@@ -68,9 +71,7 @@ describe("auth router oauth issuer metadata", () => {
   });
 
   it("serves oauth authorization server metadata before the auth catch-all", async () => {
-    const { default: app } = await import("./index.js");
-
-    const response = await app.request(
+    const response = await authRouter.request(
       "http://localhost/.well-known/oauth-authorization-server",
     );
 
@@ -82,9 +83,7 @@ describe("auth router oauth issuer metadata", () => {
   });
 
   it("serves openid configuration before the auth catch-all", async () => {
-    const { default: app } = await import("./index.js");
-
-    const response = await app.request(
+    const response = await authRouter.request(
       "http://localhost/.well-known/openid-configuration",
     );
 
@@ -98,16 +97,13 @@ describe("auth router oauth issuer metadata", () => {
 
 describe("auth router token requests", () => {
   beforeEach(() => {
-    vi.resetModules();
     vi.clearAllMocks();
   });
 
   async function handled(path: string) {
-    const { default: app } = await import("./index.js");
-    const { auth } = await import("@/lib/auth.js");
     vi.mocked(auth.handler).mockResolvedValue(new Response("{}"));
 
-    await app.request(`http://localhost${path}`, {
+    await authRouter.request(`http://localhost${path}`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: "grant_type=authorization_code&client_id=c&client_secret=s",
@@ -131,14 +127,10 @@ describe("auth router token requests", () => {
 
 describe("auth router Mainnet-only billing guard", () => {
   beforeEach(() => {
-    vi.resetModules();
     vi.clearAllMocks();
   });
 
-  async function createAuthApp() {
-    const { Hono } = await import("hono");
-    const { errorHandler } = await import("@/helpers/error-handler");
-    const { default: authRouter } = await import("./index.js");
+  function createAuthApp() {
     const app = new Hono();
     app.onError(errorHandler);
     app.route("/auth", authRouter);
@@ -159,8 +151,7 @@ describe("auth router Mainnet-only billing guard", () => {
   ])(
     "refuses %s %s with 422 mainnet_only_feature on preprod without calling auth.handler",
     async (method, path) => {
-      const app = await createAuthApp();
-      const { auth } = await import("@/lib/auth.js");
+      const app = createAuthApp();
       vi.mocked(auth.handler).mockResolvedValue(new Response("{}"));
 
       const response = await app.request(`https://core.sokosumi.com${path}`, {
@@ -185,8 +176,7 @@ describe("auth router Mainnet-only billing guard", () => {
   );
 
   it("allows /auth/subscription/list on mainnet and no-header and keeps /auth/stripe/webhook and /auth/get-session open on preprod", async () => {
-    const app = await createAuthApp();
-    const { auth } = await import("@/lib/auth.js");
+    const app = createAuthApp();
     vi.mocked(auth.handler).mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), {
         status: 200,
@@ -229,8 +219,7 @@ describe("auth router Mainnet-only billing guard", () => {
   });
 
   it("leaves OPTIONS preflight and unserved methods on /auth/subscription/* untouched under preprod", async () => {
-    const app = await createAuthApp();
-    const { auth } = await import("@/lib/auth.js");
+    const app = createAuthApp();
 
     const preflight = await app.request(
       "https://core.sokosumi.com/auth/subscription/list",

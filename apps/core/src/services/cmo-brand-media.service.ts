@@ -506,6 +506,68 @@ export async function readCmoResearchJson<T>(
   return { data, updatedAt: blob.uploadedAt };
 }
 
+const researchTexts = new Map<string, string>();
+
+/**
+ * Reads plain-text/markdown files under "Brand research/<within>" matching the
+ * requested `fileIds` (already project-scoped via `listResearchFiles`).
+ * Cached per uploaded blob revision; fails open per file on network/timeout errors.
+ */
+export async function readCmoResearchTextsByFileIds(
+  projectId: string,
+  within: string,
+  fileIds: readonly string[],
+  timeoutMs = 4_500,
+): Promise<Map<string, string>> {
+  const wanted = new Set(fileIds.filter(Boolean));
+  const out = new Map<string, string>();
+  if (wanted.size === 0) return out;
+
+  const files = await listResearchFiles(projectId, within);
+  const matched = files.filter((file) => wanted.has(file.fileId));
+  if (matched.length === 0) return out;
+
+  await Promise.all(
+    matched.map(async (file) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const text = await Promise.race([
+          (async (): Promise<string | null> => {
+            const blob = await head(file.pathname);
+            const key = `${blob.url}?v=${blob.uploadedAt.getTime()}`;
+            const cached = researchTexts.get(key);
+            if (cached !== undefined) return cached;
+            // Our own Blob store: its bot check refuses the SSRF-safe fetch.
+            const response = await fetch(key, {
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!response.ok) return null;
+            const body = await response.text();
+            if (researchTexts.size >= RESEARCH_BLOB_CACHE_SIZE) {
+              const oldest = researchTexts.keys().next().value;
+              if (oldest !== undefined) researchTexts.delete(oldest);
+            }
+            researchTexts.set(key, body);
+            return body;
+          })(),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), timeoutMs);
+          }),
+        ]);
+        if (text !== null) {
+          out.set(file.fileId, text);
+        }
+      } catch {
+        // Fail open per blob so one slow head/fetch never blocks other pages.
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    }),
+  );
+
+  return out;
+}
+
 const indexes = new Map<string, BrandIndex | null>();
 const siteIndexes = new Map<
   string,

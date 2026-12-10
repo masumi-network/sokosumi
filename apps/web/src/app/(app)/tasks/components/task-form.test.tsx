@@ -2451,6 +2451,133 @@ describe("TaskForm", () => {
     expect(updateTaskMock.mock.calls[0]?.[0]).not.toHaveProperty("runAt");
   });
 
+  it("leaves status out of an edit that never touched it", async () => {
+    const user = userEvent.setup();
+    const updateTaskMock = vi.mocked(updateTask);
+    updateTaskMock.mockResolvedValue(updateTaskSuccess("task-1"));
+
+    render(
+      <TaskForm
+        mode="edit"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        taskId="task-1"
+        initialValues={{
+          name: "Task name",
+          description: "Initial description",
+          assigneeId: "coworker-1",
+          status: TaskStatus.READY,
+        }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(updateTaskMock).toHaveBeenCalledTimes(1);
+    expect(updateTaskMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "desiredStatus",
+    );
+  });
+
+  it("leaves status out when a refresh changed it under the open form", async () => {
+    const user = userEvent.setup();
+    const updateTaskMock = vi.mocked(updateTask);
+    updateTaskMock.mockResolvedValue(updateTaskSuccess("task-1"));
+    const form = (status: TaskStatus) => (
+      <TaskForm
+        mode="edit"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        taskId="task-1"
+        initialValues={{
+          name: "Task name",
+          description: "Initial description",
+          assigneeId: "coworker-1",
+          status,
+        }}
+        onSuccess={vi.fn()}
+      />
+    );
+
+    const { rerender } = render(form(TaskStatus.READY));
+    rerender(form(TaskStatus.RUNNING));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(updateTaskMock).toHaveBeenCalledTimes(1);
+    expect(updateTaskMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "desiredStatus",
+    );
+  });
+
+  it("sends a status picked back to the one the form opened with", async () => {
+    const user = userEvent.setup();
+    const updateTaskMock = vi.mocked(updateTask);
+    updateTaskMock.mockResolvedValue(updateTaskSuccess("task-1"));
+    const form = (status: TaskStatus, selectableStatuses: TaskStatus[]) => (
+      <TaskForm
+        mode="edit"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        taskId="task-1"
+        initialValues={{
+          name: "Task name",
+          description: "Initial description",
+          assigneeId: "coworker-2",
+          status,
+          selectableStatuses,
+        }}
+        onSuccess={vi.fn()}
+      />
+    );
+
+    const { rerender } = render(form(TaskStatus.DRAFT, [TaskStatus.READY]));
+    rerender(form(TaskStatus.READY, [TaskStatus.DRAFT]));
+    await selectTaskStatus(user, "Ready");
+    await selectTaskStatus(user, "Draft");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(updateTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({ desiredStatus: TaskStatus.DRAFT }),
+    );
+  });
+
+  it("sends Draft after a Run at is set and cleared again", async () => {
+    const user = userEvent.setup();
+    const updateTaskMock = vi.mocked(updateTask);
+    updateTaskMock.mockResolvedValue(updateTaskSuccess("task-1"));
+    const form = (status: TaskStatus) => (
+      <TaskForm
+        mode="edit"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        taskId="task-1"
+        initialValues={{
+          name: "Task name",
+          description: "Initial description",
+          assigneeId: "coworker-2",
+          status,
+        }}
+        onSuccess={vi.fn()}
+      />
+    );
+
+    const { rerender } = render(form(TaskStatus.DRAFT));
+    rerender(form(TaskStatus.READY));
+    await setRunAt(user);
+    await user.click(screen.getByRole("button", { name: /^Set start time/ }));
+    await user.click(screen.getByRole("button", { name: "clear" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(updateTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({ desiredStatus: TaskStatus.DRAFT }),
+    );
+  });
+
   it("shows a success state with a go-to-task action after creating in the modal", async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();
@@ -2725,10 +2852,11 @@ describe("TaskForm", () => {
     expect(screen.getByText("footer")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(updateTaskMock).toHaveBeenCalledWith(
-      expect.objectContaining({ desiredStatus: TaskStatus.QUEUED }),
-    );
+    expect(updateTaskMock).toHaveBeenCalledTimes(1);
     expect(updateTaskMock.mock.calls[0]?.[0]).not.toHaveProperty("runAt");
+    expect(updateTaskMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "desiredStatus",
+    );
   });
 
   it("sends a moved Run at on edit", async () => {
@@ -3394,38 +3522,6 @@ describe("TaskForm", () => {
           contextMdEnabled: true,
         },
       }),
-    );
-  });
-
-  it("submits a locked project without showing the project picker", async () => {
-    const user = userEvent.setup();
-    const onCreateTask = vi
-      .fn()
-      .mockResolvedValue(createTaskSuccess("task-1", "Task one"));
-
-    render(
-      <TaskForm
-        mode="create"
-        showCancel={false}
-        labels={baseLabels}
-        coworkerOptions={coworkerOptions}
-        projectOptions={projectOptions}
-        lockProjectSelection
-        initialValues={{ projectId: "project-1", assigneeId: "coworker-2" }}
-        onCreateTask={onCreateTask}
-        onSuccess={vi.fn()}
-      />,
-    );
-
-    expect(
-      screen.queryByRole("combobox", { name: "Project" }),
-    ).not.toBeInTheDocument();
-
-    await user.type(screen.getByTestId("markdown-editor"), "Write docs");
-    await user.click(screen.getByRole("button", { name: "Create Task" }));
-
-    expect(onCreateTask).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "project-1" }),
     );
   });
 

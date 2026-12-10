@@ -114,9 +114,9 @@ export function createX402DemandFingerprint(
  * `POST /x402/pay` receives the whole payload and the NODE decides which entry
  * it signs; nothing node-side constrains `payTo`. Two Soko-side fences narrow
  * that already — `verifyX402DemandAgainstAgentSources` refuses a 402 whose
- * same-(network, asset) entries disagree (the Job hire ignores entries for
- * another payTo and relies on this narrowing alone for them), and the call
- * sends
+ * same-(network, asset) entries for the matched payTo disagree on amount
+ * (every caller skips entries for another payTo and relies on this
+ * narrowing alone for them), and the call sends
  * `preferredNetwork`/`preferredAsset` — but an entry for a DIFFERENT asset on
  * the same chain meets neither, so it is filtered only if the node honours
  * `preferredAsset`: a fail-open-on-version-skew dependency on a node this repo
@@ -124,11 +124,9 @@ export function createX402DemandFingerprint(
  *
  * An error here is unreachable by construction — `entry` is an element of
  * `normalized.accepts`, and the narrowed payload is the validated one minus
- * entries — so it is a loud 500 rather than a guess. On the fresh path it is
- * evaluated after the debit, the task event and the record insert, but inside
- * the SAME SERIALIZABLE transaction as all three: a throw rolls the charge
- * back with them, so nothing is charged for a payload that was never
- * forwarded.
+ * entries — so it is a loud 500 rather than a guess. Every caller runs it
+ * before any debit (the Task payment inside its charge transaction, the Job
+ * hire before it signs), so a throw here charges nothing.
  */
 export function narrowOrThrow(
   normalized: X402PaymentRequired,
@@ -145,22 +143,22 @@ export function narrowOrThrow(
 
 /**
  * A PENDING replay must re-run the SAME verification the fresh path runs —
- * over the FULL supplied 402 — and land byte-for-byte on the stored
- * (caip2Network, asset, payTo, amount) tuple.
+ * over the FULL supplied 402 — and land
+ * byte-for-byte on the stored (caip2Network, asset, payTo, amount) tuple.
  *
  * Why the full re-verification and not a `.some()` match against the stored
  * tuple: the node is restricted only by preferredNetwork/preferredAsset, so it
- * may sign ANY entry sharing the stored pair. A replay carrying the stored
- * entry PLUS a sibling on the same pair ({huge amount, attacker payTo}) would
- * pass a `.some()` check, be forwarded whole, and let the node sign the
- * sibling — paying the attacker at the original small credit price, then
- * overwriting the record with the attacker's tuple on finalize.
- * `verifyX402DemandAgainstAgentSources` rejects a 402 whose same-pair entries
- * disagree, which is exactly what closes that hole; running it here means the
- * node is never forwarded a 402 whose stored-pair entries aren't all equal to
- * what was originally verified, and a VERIFIED header is never returned for a
- * request that no longer verifies to it. VERIFIED replay uses the immutable
- * stored tuple instead because it never calls the node again.
+ * may sign ANY entry it is forwarded on the stored pair. A replay carrying
+ * the stored entry PLUS a sibling on that pair ({huge amount, attacker payTo})
+ * must never let the node sign the sibling. Two fences close that hole. The
+ * payload is narrowed to the verified entry below, so the sibling never
+ * reaches the node. The resolver then requires that narrowed entry to
+ * reproduce the stored fingerprint before it signs. The verifier itself
+ * still refuses a same-payTo sibling at another amount, and it skips
+ * siblings for another payTo as the fresh path does. A re-sign also mints a
+ * new authorization, so it must rest on what the registry accepts today.
+ * VERIFIED replay uses the immutable stored tuple instead because it never
+ * calls the node again.
  *
  * By the time this runs, the catalog-free fingerprint proof in
  * `resolveExistingPayment` has already established that the supplied 402
@@ -384,11 +382,15 @@ export function requireStoredDemandFingerprint(
  * key-reused 409, because it depends only on the supplied request and the
  * immutable payment row, never on today's catalog.
  *
- * Every supplied entry on the stored pair must retain the stored amount and
- * recipient, and at least one must reproduce the canonical fingerprint of the
- * selected protocol payload and exact source requirement. Other same-pair
- * siblings may differ in selection-only terms because the fresh path narrowed
- * them away before signing. Other pairs remain allowed too.
+ * Every supplied entry on the stored pair for the stored payTo must retain
+ * the stored amount, and at least one must reproduce the canonical
+ * fingerprint of the selected protocol payload and exact source requirement.
+ * Other same-payTo siblings may differ in selection-only terms because the
+ * fresh path narrowed them away before signing. Entries for another payTo on
+ * the stored pair are skipped, as the verifier skips them on both paths:
+ * the fingerprint excludes alternatives, so adding,
+ * dropping or changing them leaves the stored demand unchanged, and they are
+ * never forwarded to the node. Other pairs remain allowed too.
  */
 export function suppliedDemandReproducesStored(
   existing: StoredTaskX402Payment,
@@ -406,11 +408,14 @@ export function suppliedDemandReproducesStored(
         entry.network === existing.caip2Network &&
         entry.asset === existing.asset,
     );
+  const storedPayTo = existing.payTo.toLowerCase();
+  // Same-pair entries for another payTo stay unchecked, as the verifier skips
+  // them; same-payTo entries must keep the stored amount.
   const allMatchStoredTuple = matchingPair.every(
     ({ entry, source }) =>
       source?.normalized === entry &&
-      entry.amount === existing.amount &&
-      entry.payTo.toLowerCase() === existing.payTo.toLowerCase(),
+      (entry.payTo.toLowerCase() !== storedPayTo ||
+        entry.amount === existing.amount),
   );
   const includesStoredSelection = matchingPair.some(({ entry, source }) => {
     if (!source || source.normalized !== entry) return false;

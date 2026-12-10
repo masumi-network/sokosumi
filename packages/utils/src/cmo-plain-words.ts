@@ -123,3 +123,91 @@ export function cmoPlainWordsLine(): string {
     "; ",
   );
 }
+
+const RESEARCH_ID_RE = /\bi\d{1,4}\b/g;
+const INTERNAL_SLOT_ID_RE =
+  /\b(?:m-[a-z]+-\d{8}-\d+|(?:yt|tt|ig|fb|li|x)\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\d{2}-[a-z]{2,4}-[a-z0-9]+|w\d+-\d{1,3})\b/gi;
+
+/** Extracts internal industry research ids (e.g. `["i4", "i112"]`) from text, deduped. */
+export function extractCmoResearchIds(
+  text: string | null | undefined,
+): string[] {
+  if (!text) return [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(RESEARCH_ID_RE)) {
+    seen.add(match[0]);
+  }
+  return [...seen];
+}
+
+function capitalizeSentenceStart(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  return trimmed.replace(/^([a-z])/, (_, ch: string) => ch.toUpperCase());
+}
+
+/**
+ * Strips internal industry research ids (`i18`, `i112`) and internal calendar
+ * slot ids (`tt1209`, `dec09-ig-r1`, `m-x-20261209-1`) from founder-facing
+ * brief text so the Calendar UI reads as clean plain English.
+ */
+export function stripCmoInternalIds(text: string): string {
+  if (!text) return "";
+  let out = text;
+
+  // Lead-in cross-post slot boilerplate: "Shared Dec 9 clip 1 with tt1209 and dec09-ig-r1: use only..."
+  out = out.replace(
+    /^\s*Shared\s+[^:]{0,80}\b(?:yt|tt|ig|fb|li|x)\d{4}\b[^:]{0,80}:\s*/i,
+    "",
+  );
+  // "Reuse the cleared vertical footage from yt1209 unchanged..."
+  out = out.replace(
+    /\s+(?:from|with)\s+(?:(?:m-[a-z]+-\d{8}-\d+|(?:yt|tt|ig|fb|li|x)\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\d{2}-[a-z]{2,4}-[a-z0-9]+)\s*(?:,?\s*(?:and|&)\s*)?)+/gi,
+    " ",
+  );
+  // "Reuse yt1209 unchanged:" -> "Reuse the shared clip unchanged:"
+  out = out.replace(
+    /\b(Reuse)\s+(?:m-[a-z]+-\d{8}-\d+|(?:yt|tt|ig|fb|li|x)\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\d{2}-[a-z]{2,4}-[a-z0-9]+)\b/gi,
+    "$1 the shared clip",
+  );
+
+  // Possessive research refs: "Use i12's 8.18%..." / "Cite i71's 547..." -> "Use the 8.18%..."
+  out = out.replace(/\bi\d{1,4}['’]s\b/g, "the");
+
+  // Lead-in imperatives anchored on an id:
+  // "Use i30 to animate..." -> "Animate..."
+  out = out.replace(/^\s*Use\s+\bi\d{1,4}\b\s+to\s+/i, "");
+  // "Use i95 for a split image..." / "Use i11 in a chain..." -> "A split image..."
+  out = out.replace(/^\s*Use\s+\bi\d{1,4}\b\s+(?:for|in|as)\s+/i, "");
+  // "Build on i62 with a checklist..." -> "A checklist..."
+  out = out.replace(/^\s*Build\s+on\s+\bi\d{1,4}\b\s+(?:with|to|for)\s+/i, "");
+  // "Turn i21 into a handoff question..." -> "A handoff question..."
+  out = out.replace(/^\s*Turn\s+\bi\d{1,4}\b\s+into\s+/i, "");
+
+  // Mid-sentence clauses:
+  // "explain how i112 found..." -> "explain how recent research found..."
+  out = out.replace(
+    /\b(explain\s+how|show\s+how|note\s+that|highlight\s+how)\s+\bi\d{1,4}\b\b/gi,
+    "$1 recent research",
+  );
+  // Parenthetical ids: "(i112)" or "[i42]"
+  out = out.replace(/\s*[([](?:\s*\bi\d{1,4}\b\s*,?\s*)+[\])]/g, "");
+  // Trailing/inline prepositional refs: "from i23:", "with i17:", "per i16", "in i42"
+  out = out.replace(
+    /\s+\b(?:from|with|per|via|citing|using|on)\s+\bi\d{1,4}\b(?=\s*[:;.,!?]|\s|$)/gi,
+    "",
+  );
+  // Remaining standalone research ids or internal slot ids
+  out = out.replace(RESEARCH_ID_RE, "recent research");
+  out = out.replace(INTERNAL_SLOT_ID_RE, "");
+
+  // Clean up duplicate "the the", stray spaces before punctuation, double spaces
+  out = out
+    .replace(/\bthe\s+the\b/gi, "the")
+    .replace(/\s+([,:;.!?])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  return capitalizeSentenceStart(out);
+}

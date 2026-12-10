@@ -5,15 +5,23 @@ import {
   ownerAskedToSend,
 } from "@/lib/soko-bot/mail-send-guard";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import { SLACK_INBOX_PROVIDER } from "@/lib/soko-bot/slack-inbox";
+import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import {
   activeIntegrationsForBot,
   createInboxDraft,
   fetchInboxAttachment,
   fetchInboxMessage,
   INBOX_ATTACHMENT_MAX_BYTES,
+  inboxDraftMessageId,
   modifyInboxMessages,
   sendInboxDraft,
 } from "@/services/soko-bot-integrations.service";
+import {
+  markAllSlackRead,
+  markSlackMessagesRead,
+  type SlackMarkReadResult,
+} from "@/services/soko-bot-slack.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRefusedUnsentError,
@@ -67,14 +75,22 @@ export async function updateEmails(
   authorized: AuthorizedSokoBotRuntime,
   input: {
     provider?: string;
-    messageIds: string[];
+    messageIds?: string[];
+    all?: true;
+    pageToken?: string;
     read?: boolean;
     archive?: boolean;
   },
   toolCallId: string,
 ) {
+  if (input.provider?.toLowerCase() === SLACK_INBOX_PROVIDER)
+    return markSlackRead(runtime, authorized, input, toolCallId);
   if (input.read === undefined && !input.archive)
     throw new SokoBotRuntimeValidationError("Say read, unread or archive");
+  if (!input.messageIds)
+    throw new SokoBotRefusedUnsentError(
+      "all: true is for Slack only; give the mail's messageIds from search_inbox",
+    );
   const integration = await runtime.mailboxFor(authorized, input.provider);
   try {
     await modifyInboxMessages(integration, input.messageIds, input);
@@ -88,6 +104,53 @@ export async function updateEmails(
     read: input.read,
     archived: Boolean(input.archive),
   });
+}
+
+/**
+ * Marks the owner's Slack read: every conversation they are in, or those of
+ * the given messages. The receipt carries Slack's counts, so the answer can
+ * say what happened; a call that marked nothing is refused instead.
+ */
+async function markSlackRead(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  input: {
+    messageIds?: string[];
+    all?: true;
+    pageToken?: string;
+    read?: boolean;
+    archive?: boolean;
+  },
+  toolCallId: string,
+) {
+  if (input.read === false || input.archive)
+    throw new SokoBotRefusedUnsentError(
+      "Slack can only be marked read: pass read: true, or leave it out",
+    );
+  const [integration] = await activeIntegrationsForBot(
+    authorized.turn.sokoBotId,
+    "generic",
+    SLACK_INBOX_PROVIDER,
+  );
+  if (!integration)
+    throw new SokoBotRefusedUnsentError(
+      "No Slack account is connected; ask the owner to connect Slack in your settings",
+    );
+  let result: SlackMarkReadResult;
+  try {
+    result = input.all
+      ? await markAllSlackRead(integration, { pageToken: input.pageToken })
+      : await markSlackMessagesRead(integration, input.messageIds ?? []);
+  } catch (error) {
+    throw new SokoBotRuntimeValidationError(
+      `Slack refused: ${error instanceof Error ? error.message : "unknown error"}. It may need reconnecting with write access.`,
+    );
+  }
+  if (result.markedRead === 0 && result.failed > 0)
+    throw new SokoBotRuntimeValidationError(
+      `Slack marked nothing read: ${result.failures.map((failure) => `${failure.conversation}: ${failure.error}`).join("; ")}`,
+    );
+  return runtime.commitReceipt(authorized, toolCallId, integration.id, result);
 }
 
 /** Writes a draft in the owner's mailbox; nothing is sent. */
@@ -146,16 +209,11 @@ export async function sendEmailDraft(
     shared: Boolean(authorized.reader.sharedScope),
   });
   if (refusal) throw new SokoBotRefusedUnsentError(refusal);
-  const draft = await prisma.sokoBotMailDraft.findUnique({
-    where: {
-      sokoBotId_draftId: {
-        sokoBotId: authorized.turn.sokoBotId,
-        draftId: input.draftId,
-      },
-    },
-  });
+  const draft = await ownDraft(authorized.turn.sokoBotId, input.draftId);
   if (!draft)
-    throw new SokoBotRefusedUnsentError("Only drafts you wrote can be sent");
+    throw new SokoBotRefusedUnsentError(
+      "Only drafts you wrote can be sent: this id is neither a draftId draft_email returned nor the message id of one of your unsent drafts",
+    );
   if (draft.sentAt)
     throw new SokoBotRefusedUnsentError("This draft was already sent");
   if (draft.turnId === authorized.turn.id)
@@ -177,7 +235,17 @@ export async function sendEmailDraft(
   );
   if (!integration)
     throw new SokoBotRefusedUnsentError("The mailbox is no longer connected");
-  await sendInboxDraft(integration, draft.draftId);
+  try {
+    await sendInboxDraft(integration, draft.draftId);
+  } catch (error) {
+    // The mailbox answered that it did not send: say so plainly. A timeout
+    // or a server error stays uncertain, since the mail may have gone out.
+    if (providerRefusedSend(error))
+      throw new SokoBotRefusedUnsentError(
+        `${integration.provider.name} did not send the draft: ${error.message}`,
+      );
+    throw error;
+  }
   await prisma.sokoBotMailDraft.update({
     where: { id: draft.id },
     data: { sentAt: new Date(), sentByTurnId: authorized.turn.id },
@@ -187,6 +255,50 @@ export async function sendEmailDraft(
     to: draft.to,
     subject: draft.subject,
   });
+}
+
+/** The provider answered and refused: nothing was sent. */
+function providerRefusedSend(error: unknown): error is SokoBotIntegrationError {
+  if (!(error instanceof SokoBotIntegrationError)) return false;
+  const status = error.details.status;
+  return (
+    status !== undefined &&
+    status !== 408 &&
+    (status === 200 || (status >= 400 && status < 500))
+  );
+}
+
+/** Unsent drafts looked through when the bot gives a draft's message id. */
+const RECENT_UNSENT_DRAFTS = 10;
+
+/**
+ * The bot's own draft, by its draft id or by the draft's message id: a later
+ * turn no longer has the id draft_email returned and finds the draft through
+ * search_inbox, which lists it by message id.
+ */
+async function ownDraft(sokoBotId: string, id: string) {
+  const exact = await prisma.sokoBotMailDraft.findUnique({
+    where: { sokoBotId_draftId: { sokoBotId, draftId: id } },
+  });
+  if (exact) return exact;
+  const unsent = await prisma.sokoBotMailDraft.findMany({
+    where: { sokoBotId, sentAt: null },
+    orderBy: { createdAt: "desc" },
+    take: RECENT_UNSENT_DRAFTS,
+  });
+  for (const draft of unsent) {
+    const [integration] = await activeIntegrationsForBot(
+      sokoBotId,
+      "email",
+      draft.provider,
+    );
+    if (
+      integration &&
+      (await inboxDraftMessageId(integration, draft.draftId)) === id
+    )
+      return draft;
+  }
+  return null;
 }
 
 /** Saves one mail attachment into the owner's Files. */

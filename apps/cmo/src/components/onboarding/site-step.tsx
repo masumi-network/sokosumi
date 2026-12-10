@@ -25,7 +25,7 @@ import {
   useAnswers,
 } from "./questions";
 import { Refusal } from "./refusal";
-import type { SitePhase } from "./step";
+import { onboardingOutOfCredits, type SitePhase } from "./step";
 
 interface SiteStepProps {
   overview: CmoOverview;
@@ -89,7 +89,7 @@ export function SiteStep({
     : undefined;
   const failed = phase === "failed" && !asked;
   const running = phase === "reading" && !finished;
-  const noCredits = failed && overview.billing.availableCredits <= 0;
+  const noCredits = failed && onboardingOutOfCredits(overview);
 
   const [questions, answer] = useAnswers(brain?.questions ?? [], onAnswer);
   const answered = questions.map((question) => question.answer !== undefined);

@@ -10,6 +10,10 @@ import type { SokoBotCapability } from "./policy.js";
 export const SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES = [
   "request_seo_analysis",
   "hire_agent",
+  // Pays a seller; a page the bot read must not pick what it buys.
+  "call_x402_resource",
+  // Sends the bot's query and body to a seller; a page must not pick them.
+  "quote_x402_resource",
   // Mail leaves the owner's mailbox; a page the bot read must not send it.
   "send_email_draft",
   "update_emails",

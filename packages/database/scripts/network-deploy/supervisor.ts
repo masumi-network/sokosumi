@@ -15,10 +15,13 @@ import {
 } from "../network-rehearsal/placement-session.js";
 import {
   type Bindings,
+  boundPlacement,
   checkpoint,
   type RecordState,
   readPlacement,
   reseal,
+  type Step,
+  sealReceipt,
   stepEnd,
 } from "../network-rehearsal/record.js";
 import {
@@ -32,6 +35,7 @@ import { childEnvironment, runDeployChild } from "./child.js";
 import { inspectLedger } from "./ledger.js";
 
 type Options = {
+  signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   listeners?: readonly string[];
   artifact?: DeployArtifact | null;
@@ -42,7 +46,7 @@ type Options = {
   log?: (line: string) => void;
 };
 
-async function transaction<T>(
+export async function transaction<T>(
   db: Client,
   work: () => Promise<T>,
   commit: (value: T) => boolean = () => false,
@@ -72,6 +76,208 @@ async function resetActive(db: Client, bindings: Bindings) {
 
 const earlierSchemas = ["public", "shared", "mainnet"] as const;
 
+type Placement = ReturnType<typeof boundPlacement>["record"];
+type Observation = Awaited<ReturnType<typeof inspectLedger>>;
+type StepContext = { db: Client; step: Step; artifact: DeployArtifact };
+const matching = (record: Placement, step: Step) =>
+  record.checkpoint?.role === step.role &&
+  record.checkpoint.runId === step.runId;
+
+export async function openRoleStep(
+  { db, step, artifact }: StepContext,
+  admit: {
+    placement: (state: RecordState) => Promise<Placement | { defer: boolean }>;
+    ledger: (observation: Observation) => "current" | "pending" | false;
+  },
+  ledgerOptions: { allowUnbound?: true } = {},
+) {
+  return transaction(
+    db,
+    async () => {
+      if (step.role === "preprod")
+        await lockSchemas(db, undefined, earlierSchemas);
+      else await lockSchemas(db);
+      const admitted = await admit.placement(
+        await readPlacement(db, step.destination),
+      );
+      if ("defer" in admitted)
+        return { kind: "refused", defer: admitted.defer } as const;
+      const observation = await inspectLedger(
+        db,
+        admitted,
+        step.role,
+        artifact.roles[step.role].migrations,
+        ledgerOptions,
+      );
+      const kind = admit.ledger(observation);
+      if (!kind) return { kind: "refused", defer: true, observation } as const;
+      if (kind === "current") return { kind, observation } as const;
+      const written = await checkpoint(db, admitted.revision, {
+        ...step,
+        artifact: artifact.digest,
+        ledger: observation.digest!,
+      });
+      if (written === "conflict")
+        return { kind: "refused", defer: false, observation } as const;
+      return { kind, digest: observation.digest!, observation } as const;
+    },
+    (value) => value.kind === "pending",
+  );
+}
+
+export async function runHeldRoleStep(
+  { db, step, artifact }: StepContext,
+  before: string,
+  child: () => ReturnType<typeof runDeployChild>,
+  retryOptions: Pick<Options, "delaysMs" | "wait" | "log" | "signal"> = {},
+  ledgerOptions: { allowUnbound?: true } = {},
+) {
+  const { role, destination } = step;
+  const unchanged = () =>
+    transaction(db, async () => {
+      await lockSchemas(db);
+      const state = await readPlacement(db, destination);
+      if (
+        (state.state !== "ready" &&
+          !(
+            ledgerOptions.allowUnbound === true && state.state === "pending"
+          )) ||
+        !matching(state.record, step) ||
+        state.record.checkpoint?.ledger !== before ||
+        state.record.checkpoint.artifact !== artifact.digest
+      )
+        return false;
+      if (
+        role === "preprod" &&
+        state.state === "ready" &&
+        (await resetActive(db, state.record.bindings))
+      )
+        return false;
+      const observation = await inspectLedger(
+        db,
+        state.record,
+        role,
+        artifact.roles[role].migrations,
+        ledgerOptions,
+      );
+      return (
+        (observation.state === "L-PENDING" ||
+          (ledgerOptions.allowUnbound === true &&
+            (observation.state === "L-EMPTY" ||
+              observation.state === "L-ABSENT"))) &&
+        observation.digest === before
+      );
+    });
+  let retry = false;
+  return migrateDeployWithRetry({
+    run: async () => {
+      retryOptions.signal?.throwIfAborted();
+      if (retry && !(await unchanged()))
+        return { code: 1, output: "", retryable: false };
+      return holdSchemas(db, step, child);
+    },
+    isRetryable: async (result) => {
+      retry = result.retryable && (await unchanged());
+      return retry;
+    },
+    delaysMs: retryOptions.delaysMs,
+    wait: (ms) => {
+      retryOptions.signal?.throwIfAborted();
+      return (
+        retryOptions.wait?.(ms) ??
+        wait(ms, undefined, { signal: retryOptions.signal })
+      );
+    },
+    log: retryOptions.log ?? console.info,
+  });
+}
+
+export async function liveMembershipDiff(
+  db: Client,
+  record: Placement,
+  role: Role,
+) {
+  const { rows } = await db.query<{ name: string }>(
+    `SELECT relname AS name FROM pg_catalog.pg_class WHERE relnamespace OPERATOR(pg_catalog.=) $1::pg_catalog.oid
+            AND relkind OPERATOR(pg_catalog.=) ANY('{r,p}'::pg_catalog."char"[])`,
+    [record.bindings.namespaces[role]],
+  );
+  const old = new Map(record.checkpoint!.members);
+  const live = new Set(rows.map(({ name }) => name));
+  return {
+    added: [...live].filter((name) => !old.has(name)),
+    removed: [...old.keys()].filter((name) => !live.has(name)),
+  };
+}
+
+export async function closeRoleStep(
+  { db, step, artifact }: StepContext,
+  changes = liveMembershipDiff,
+  finish: {
+    seal?: true;
+    afterSeal?: () => Promise<void>;
+    allowUnbound?: true;
+  } = {},
+) {
+  return transaction(
+    db,
+    async () => {
+      await lockSchemas(db);
+      const state = await readPlacement(db, step.destination);
+      if (
+        (state.state !== "ready" &&
+          state.state !== "step" &&
+          !(finish.seal && state.state === "pending")) ||
+        !matching(state.record, step)
+      )
+        return { record: null };
+      const record = state.record;
+      const observation = await inspectLedger(
+        db,
+        record,
+        step.role,
+        artifact.roles[step.role].migrations,
+        finish.allowUnbound ? { allowUnbound: true } : {},
+      );
+      if (observation.state !== "L-CURRENT")
+        return { record: null, observation };
+      let revision = record.revision;
+      if (state.state === "step") {
+        const diff = await changes(db, record, step.role);
+        try {
+          if ((await reseal(db, revision, { ...step, ...diff })) === "conflict")
+            return { record: null, observation };
+        } catch (error) {
+          if (
+            error instanceof RehearsalError &&
+            error.message === "Declared placement membership differs."
+          )
+            return { record: null, observation };
+          throw error;
+        }
+        revision = String(BigInt(revision) + 1n);
+      }
+      if (finish.seal) {
+        if ((await sealReceipt(db, revision, step)) === "conflict")
+          return { record: null, observation };
+        revision = String(BigInt(revision) + 1n);
+      }
+      if ((await stepEnd(db, revision, step)) === "conflict")
+        return { record: null, observation };
+      const ended = await readPlacement(db, step.destination);
+      if (
+        (ended.state !== "ready" &&
+          !(finish.seal && ended.state === "pending")) ||
+        ended.record.checkpoint
+      )
+        return { record: null, observation };
+      await finish.afterSeal?.();
+      return { record: ended.record, observation };
+    },
+    (result) => result.record !== null,
+  );
+}
+
 async function supervise(
   db: Client,
   initial: RecordState,
@@ -93,12 +299,9 @@ async function supervise(
   let latest = initial.record;
   let childRan = false;
   for (const role of roles) {
+    options.signal?.throwIfAborted();
     const step = { destination, runId, role };
-    const history = artifact.roles[role].migrations;
-    const inspect = (record: typeof latest) =>
-      inspectLedger(db, record, role, history);
-    const matching = (record: typeof latest) =>
-      record.checkpoint?.role === role && record.checkpoint.runId === runId;
+    const context = { db, step, artifact };
     let foreign = 0;
     const status = (value: string) =>
       summary.set(
@@ -125,148 +328,85 @@ async function supervise(
     };
 
     status("unknown");
-    const before = await transaction(
-      db,
-      async () => {
-        if (role === "preprod")
-          await lockSchemas(db, undefined, earlierSchemas);
-        else await lockSchemas(db);
-        const state = await readPlacement(db, destination);
+    const before = await openRoleStep(context, {
+      placement: async (state) => {
         if (state.state !== "ready" || state.record.checkpoint)
           return {
-            kind: "refused",
             defer:
               state.state === "invalid" &&
               /^binding (namespaces|membership|splitLedgerOids)\.preprod$/.test(
                 state.check,
               ),
-          } as const;
+          };
         latest = state.record;
         if (role === "preprod" && (await resetActive(db, latest.bindings)))
-          return { kind: "refused", defer: true } as const;
-        const observation = await inspect(latest);
-        foreign = observation.rolledBackForeign;
-        if (observation.state === "L-CURRENT")
-          return { kind: "current" } as const;
-        if (observation.state !== "L-PENDING")
-          return { kind: "refused", defer: true } as const;
-        const written = await checkpoint(db, latest.revision, {
-          ...step,
-          artifact: artifact.digest,
-          ledger: observation.digest,
-        });
-        if (written === "conflict")
-          return { kind: "refused", defer: false } as const;
-        return { kind: "pending", digest: observation.digest } as const;
+          return { defer: true };
+        return latest;
       },
-      (value) => value.kind === "pending",
-    );
+      ledger: (observation) =>
+        observation.state === "L-CURRENT"
+          ? "current"
+          : observation.state === "L-PENDING"
+            ? "pending"
+            : false,
+    });
+    if (before.observation) foreign = before.observation.rolledBackForeign;
     if (before.kind === "refused") return fail(before.defer);
     if (before.kind === "current") {
       status("up-to-date");
       continue;
     }
-
-    const unchanged = () =>
-      transaction(db, async () => {
-        await lockSchemas(db);
-        const state = await readPlacement(db, destination);
-        if (
-          state.state !== "ready" ||
-          !matching(state.record) ||
-          state.record.checkpoint?.ledger !== before.digest ||
-          state.record.checkpoint.artifact !== artifact.digest
-        )
-          return false;
-        if (
-          role === "preprod" &&
-          (await resetActive(db, state.record.bindings))
-        )
-          return false;
-        const observation = await inspect(state.record);
-        return (
-          observation.state === "L-PENDING" &&
-          observation.digest === before.digest
-        );
-      });
-    let retry = false;
-    const code = await migrateDeployWithRetry({
-      run: async () => {
-        if (retry && !(await unchanged()))
-          return { code: 1, output: "", retryable: false };
-        return holdSchemas(db, step, () => {
-          childRan = true;
-          return (options.child ?? runDeployChild)({
-            destination: { ...destination, role },
-            runId,
-            artifact,
-            timeoutMs: options.timeoutMs ?? 300_000,
-          });
+    const code = await runHeldRoleStep(
+      context,
+      before.digest,
+      () => {
+        childRan = true;
+        return (options.child ?? runDeployChild)({
+          destination: { ...destination, role },
+          runId,
+          artifact,
+          timeoutMs: options.timeoutMs ?? 300_000,
         });
       },
-      isRetryable: async (result) => {
-        retry = result.retryable && (await unchanged());
-        return retry;
-      },
-      delaysMs: options.delaysMs,
-      wait: options.wait ?? wait,
-      log: options.log ?? console.info,
-    });
-    if (code !== 0) return fail(true);
-
-    const closed = await transaction(
-      db,
-      async () => {
-        await lockSchemas(db);
-        const state = await readPlacement(db, destination);
-        if (
-          (state.state !== "ready" && state.state !== "step") ||
-          !matching(state.record)
-        )
-          return false;
-        const record = state.record;
-        const observation = await inspect(record);
-        foreign = observation.rolledBackForeign;
-        if (observation.state !== "L-CURRENT") return false;
-        let revision = record.revision;
-        if (state.state === "step") {
-          const { rows } = await db.query<{ name: string }>(
-            `SELECT relname AS name FROM pg_catalog.pg_class WHERE relnamespace OPERATOR(pg_catalog.=) $1::pg_catalog.oid
-            AND relkind OPERATOR(pg_catalog.=) ANY('{r,p}'::pg_catalog."char"[])`,
-            [record.bindings.namespaces[role]],
-          );
-          const old = new Map(record.checkpoint!.members);
-          const live = new Set(rows.map(({ name }) => name));
-          const added = [...live].filter((name) => !old.has(name));
-          const removed = [...old.keys()].filter((name) => !live.has(name));
-          try {
-            if (
-              (await reseal(db, revision, { ...step, added, removed })) ===
-              "conflict"
-            )
-              return false;
-          } catch (error) {
-            if (
-              error instanceof RehearsalError &&
-              error.message === "Declared placement membership differs."
-            )
-              return false;
-            throw error;
-          }
-          revision = String(BigInt(revision) + 1n);
-        }
-        if ((await stepEnd(db, revision, step)) === "conflict") return false;
-        const ended = await readPlacement(db, destination);
-        if (ended.state !== "ready" || ended.record.checkpoint) return false;
-        latest = ended.record;
-        return true;
-      },
-      (success) => success,
+      options,
     );
-    if (!closed) return fail(true);
+    if (code !== 0) return fail(true);
+    const closed = await closeRoleStep(context);
+    if (closed.observation) foreign = closed.observation.rolledBackForeign;
+    if (!closed.record) return fail(true);
+    latest = closed.record;
     status("applied");
   }
   return 0;
+}
+
+export async function prepareDeployment(options: Options = {}) {
+  const { artifact = releaseArtifact, env = process.env } = options;
+  if (!artifact) throw new Error("no release artifact");
+  const destination = admitDestination(
+    "deploy",
+    "shared",
+    env,
+    options.listeners,
+  );
+  const runId = randomUUID();
+  const environment = (role: Role) =>
+    childEnvironment({ ...destination, role }, runId);
+  const environments = {
+    shared: environment("shared"),
+    mainnet: environment("mainnet"),
+    preprod: environment("preprod"),
+  };
+  const verified = await verifyArtifact(artifact, environments);
+  return { destination, runId, artifact: verified };
+}
+
+export function printDeploySummary(
+  summary: Map<Role, string>,
+  log: (line: string) => void,
+) {
+  for (const role of roles)
+    log(`step=${role} status=${summary.get(role) ?? "not-run"}`);
 }
 
 export async function runDeploySupervisor(options: Options = {}) {
@@ -278,28 +418,25 @@ export async function runDeploySupervisor(options: Options = {}) {
   const summary = new Map<Role, string>();
   let reason = "no release artifact";
   try {
+    options.signal?.throwIfAborted();
     if (!artifact) return 2;
     reason = roles.every(
       (role) => env[`DATABASE_SCHEMA_${role.toUpperCase()}`] === "public",
     )
       ? "use prisma:migrate:deploy"
       : "deployment destination refused";
-    const destination = admitDestination(
-      "deploy",
-      "shared",
-      env,
-      options.listeners,
-    );
-    const runId = randomUUID();
-    const environment = (role: Role) =>
-      childEnvironment({ ...destination, role }, runId);
-    const environments = {
-      shared: environment("shared"),
-      mainnet: environment("mainnet"),
-      preprod: environment("preprod"),
-    };
-    reason = "deployment config refused";
-    const verified = await verifyArtifact(artifact, environments);
+    const {
+      destination,
+      runId,
+      artifact: verified,
+    } = await prepareDeployment(options).catch((error) => {
+      if (
+        error instanceof Error &&
+        error.message === "deployment config refused"
+      )
+        reason = "deployment config refused";
+      throw error;
+    });
     reason = "outcome unknown";
     const result = await withPlacement(destination, ({ db, state }) =>
       supervise(db, state, destination, verified, runId, options, summary),
@@ -308,15 +445,17 @@ export async function runDeploySupervisor(options: Options = {}) {
     reason = result.outcome === "busy" ? "placement busy" : "placement refused";
     return result.outcome === "busy" ? 75 : 2;
   } catch {
-    if (summary.size) log("deployment outcome unknown");
+    if (summary.size && !options.signal?.aborted)
+      log("deployment outcome unknown");
     return reason === "outcome unknown" ? 1 : 2;
   } finally {
-    if (!summary.size)
+    if (!summary.size && !options.signal?.aborted)
       summary.set(
         "shared",
         (reason === "outcome unknown" ? "failed " : "refused ") + reason,
       );
-    for (const role of roles)
-      log(`step=${role} status=${summary.get(role) ?? "not-run"}`);
+    if (options.signal?.aborted) log("deployment outcome unknown");
+    printDeploySummary(summary, log);
+    if (options.signal?.aborted) return 1;
   }
 }

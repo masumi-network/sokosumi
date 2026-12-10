@@ -31,10 +31,10 @@ export function readSkippedSteps(value: string | undefined): SkippedStep[] {
  * credits (ADR 0068), and nothing skips the checkout. Skipped questions only
  * change CMO's own screens.
  */
-export function withSkippedSteps(
-  overview: CmoOverview,
+export function withSkippedSteps<T extends Pick<CmoOverview, "onboardingStep">>(
+  overview: T,
   skipped: readonly SkippedStep[],
-): CmoOverview {
+): T {
   if (overview.onboardingStep === "accounts" && skipped.includes("accounts")) {
     return { ...overview, onboardingStep: "done" };
   }

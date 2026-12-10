@@ -60,8 +60,11 @@ interface ProjectScopeMenuProps {
    * projects row, as when a page asks for one project.
    */
   onSelectAll?: () => void;
-  /** Gets the control that opened the menu, to take focus back on cancel. */
-  onCreate: (opener: HTMLElement | null) => void;
+  /**
+   * Gets the control that opened the menu, to take focus back on cancel.
+   * Without it the menu has no Create row, as when it only picks a project.
+   */
+  onCreate?: (opener: HTMLElement | null) => void;
   /** Closes whatever holds the menu. Runs after every choice. */
   onDone?: () => void;
   /** Leaves CMO Projects out, for a pick that creates inside the Project. */
@@ -286,32 +289,36 @@ export function ProjectScopeMenu({
               <CommandGroup>{rows.map(row)}</CommandGroup>
             ) : null}
           </div>
-          <CommandGroup forceMount className="mt-auto shrink-0 border-t">
-            <CommandItem
-              forceMount
-              className={cn(
-                "min-h-11 gap-3 px-2.5 py-2 md:min-h-9 md:py-1.5",
-                onSelectAll && "me-12 md:me-10",
-              )}
-              value={CREATE_VALUE}
-              data-testid="project-scope-create"
-              onSelect={() => {
-                const opener = openerOf(menuRef.current);
-                // Create first: it takes over a page's request for a project,
-                // which closing the selector would otherwise dismiss.
-                onCreate(opener);
-                onDone?.();
-              }}
-            >
-              <span
-                className="flex size-6 shrink-0 items-center justify-center"
-                aria-hidden
+          {onCreate ? (
+            <CommandGroup forceMount className="mt-auto shrink-0 border-t">
+              <CommandItem
+                forceMount
+                className={cn(
+                  "min-h-11 gap-3 px-2.5 py-2 md:min-h-9 md:py-1.5",
+                  onSelectAll && "me-12 md:me-10",
+                )}
+                value={CREATE_VALUE}
+                data-testid="project-scope-create"
+                onSelect={() => {
+                  const opener = openerOf(menuRef.current);
+                  // Create first: it takes over a page's request for a project,
+                  // which closing the selector would otherwise dismiss.
+                  onCreate(opener);
+                  onDone?.();
+                }}
               >
-                <Plus className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1 break-words">{t("create")}</span>
-            </CommandItem>
-          </CommandGroup>
+                <span
+                  className="flex size-6 shrink-0 items-center justify-center"
+                  aria-hidden
+                >
+                  <Plus className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1 break-words">
+                  {t("create")}
+                </span>
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
         </CommandList>
         {onSelectAll ? (
           <Tooltip>
