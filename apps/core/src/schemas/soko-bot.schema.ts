@@ -336,6 +336,17 @@ export const sokoBotSchema = z
     ingestTimezone: z.string().optional(),
     proactivePaused: z.boolean().optional(),
     proactiveDailyLimit: z.number().int().optional(),
+    meetingPrep: z
+      .object({
+        inBrief: z.boolean(),
+        guestResearch: z.boolean(),
+        researchCredits: z.number().int(),
+      })
+      .optional()
+      .openapi({
+        description:
+          "Meeting prep in the morning brief, and the guest research budget per brief in credits.",
+      }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
   })
@@ -919,6 +930,11 @@ export const updateSokoBotProactiveRequestSchema = z
     dailyLimit: z.number().int().min(1).max(200).optional(),
     timezone: z.string().min(1).max(64).optional(),
     mailAutoRead: z.boolean().optional(),
+    meetingPrepInBrief: z.boolean().optional(),
+    meetingGuestResearch: z.boolean().optional(),
+    meetingResearchCredits: z
+      .union([z.literal(20), z.literal(50), z.literal(100)])
+      .optional(),
   })
   .strict()
   .openapi("UpdateSokoBotProactiveRequest");

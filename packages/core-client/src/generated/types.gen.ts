@@ -1581,6 +1581,14 @@ export type SokoBot = {
     ingestTimezone?: string;
     proactivePaused?: boolean;
     proactiveDailyLimit?: number;
+    /**
+     * Meeting prep in the morning brief, and the guest research budget per brief in credits.
+     */
+    meetingPrep?: {
+        inBrief: boolean;
+        guestResearch: boolean;
+        researchCredits: number;
+    };
     createdAt: Date;
     updatedAt: Date;
 };
@@ -18847,6 +18855,14 @@ export type SokoBotState = {
         ingestTimezone?: string;
         proactivePaused?: boolean;
         proactiveDailyLimit?: number;
+        /**
+         * Meeting prep in the morning brief, and the guest research budget per brief in credits.
+         */
+        meetingPrep?: {
+            inBrief: boolean;
+            guestResearch: boolean;
+            researchCredits: number;
+        };
         createdAt: Date;
         updatedAt: Date;
     } | null;
@@ -19038,6 +19054,9 @@ export type UpdateSokoBotProactiveRequest = {
     dailyLimit?: number;
     timezone?: string;
     mailAutoRead?: boolean;
+    meetingPrepInBrief?: boolean;
+    meetingGuestResearch?: boolean;
+    meetingResearchCredits?: 20 | 50 | 100;
 };
 
 export type SokoBotTurnFeedbackRequest = {

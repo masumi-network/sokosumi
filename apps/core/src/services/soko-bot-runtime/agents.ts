@@ -32,7 +32,9 @@ export async function findHireableAgents(
 ) {
   const [{ agents: masumiRows }, x402Rows] = await Promise.all([
     searchForBot(scope, 500),
-    x402EnabledFor(workspaceId) ? searchX402ForBot(scope, 200) : [],
+    x402EnabledFor(workspaceId).then((on) =>
+      on ? searchX402ForBot(scope, 200) : [],
+    ),
   ]);
   const rows = [
     ...masumiRows.map(({ pricing: _, ...row }) => ({

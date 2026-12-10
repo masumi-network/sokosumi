@@ -4,7 +4,6 @@ import { useRef } from "react";
 import type { OrbState } from "thinking-orbs";
 
 import { useThinkingOrbCanvas } from "@/hooks/effects/use-thinking-orb-canvas";
-import { cn } from "@/lib/utils";
 
 /** Brand primary: fallback when the CSS variable can't be resolved. */
 const FALLBACK_PRIMARY = "#ff51ff";
@@ -17,11 +16,9 @@ const FALLBACK_PRIMARY = "#ff51ff";
 export function ThinkingOrb({
   size = 32,
   state = "solving",
-  className,
 }: {
   size?: number;
   state?: OrbState;
-  className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   useThinkingOrbCanvas(canvasRef, {
@@ -35,7 +32,7 @@ export function ThinkingOrb({
       ref={canvasRef}
       aria-hidden
       style={{ width: size, height: size }}
-      className={cn("shrink-0", className)}
+      className="shrink-0"
     />
   );
 }
