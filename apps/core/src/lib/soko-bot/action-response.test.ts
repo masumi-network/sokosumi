@@ -974,6 +974,29 @@ describe("authoritative action responses", () => {
     ]);
   });
 
+  it("says a refused send went nowhere instead of calling it unconfirmed", async () => {
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "send_email_draft",
+        status: "FAILED",
+        disposition: "REJECTED",
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+      }),
+    ]);
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "I couldn't send the reply.",
+    );
+    expect(result.answerText).toContain(
+      "Not done, nothing was sent or changed: sent email.",
+    );
+    expect(result.answerText).not.toContain("Not confirmed");
+  });
+
   it("reports external uncertainty without a success claim or permission to repeat", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([
       receipt({

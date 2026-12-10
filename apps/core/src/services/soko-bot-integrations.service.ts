@@ -548,6 +548,25 @@ export async function sendInboxDraft(
   });
 }
 
+/**
+ * The message id of a draft in the owner's mailbox: search lists a draft by
+ * its message id, while sending needs the draft id. Null when the provider
+ * cannot say, or the draft is gone.
+ */
+export async function inboxDraftMessageId(
+  integration: ActiveIntegration,
+  draftId: string,
+): Promise<string | null> {
+  const slug = integration.provider.tools.getDraft;
+  if (!slug) return null;
+  const data = await execute(integration, slug, {
+    draft_id: draftId,
+    format: "minimal",
+  }).catch(() => null);
+  const draft = pick(data, "draft") ?? data;
+  return str(pick(pick(draft, "message"), "id")) || null;
+}
+
 export async function fetchInboxMessages(
   integration: ActiveIntegration,
   options: {
