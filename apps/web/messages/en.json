@@ -1904,6 +1904,21 @@
           "updatedAt": "Updated"
         }
       },
+      "SaveFromBrowser": {
+        "menuItem": "Save pages from your browser…",
+        "title": "Start a task from any web page",
+        "description": "Add a Save to Sokosumi bookmark to your browser. Click it on any page and New task opens here with the page's title and link, plus any text you selected.",
+        "bookmarkName": "Save to Sokosumi",
+        "dragStep": "Drag this button to your bookmarks bar:",
+        "dragHint": "Drag the button to your bookmarks bar instead of clicking it.",
+        "barHint": "No bookmarks bar? Press Ctrl+Shift+B, or Cmd+Shift+B on a Mac, to show it.",
+        "useStep": "On any web page, click Save to Sokosumi. New task opens in a new tab. Nothing is created until you press Create task.",
+        "copyHint": "Can't drag it, or on a phone? Copy the code, add a new bookmark and paste the code as its address.",
+        "copy": "Copy bookmark code",
+        "copied": "Bookmark code copied",
+        "copyError": "Could not copy. Try dragging the button instead.",
+        "done": "Done"
+      },
       "Archived": {
         "title": "Archived tasks",
         "link": "Archived",

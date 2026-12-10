@@ -1904,6 +1904,21 @@
           "updatedAt": "Actualizado"
         }
       },
+      "SaveFromBrowser": {
+        "menuItem": "Guardar páginas desde el navegador…",
+        "title": "Empieza una tarea desde cualquier página web",
+        "description": "Añade a tu navegador un marcador «Guardar en Sokosumi». Haz clic en él en cualquier página y se abrirá aquí Nueva tarea con el título y el enlace de la página, y el texto que hayas seleccionado.",
+        "bookmarkName": "Guardar en Sokosumi",
+        "dragStep": "Arrastra este botón a tu barra de marcadores:",
+        "dragHint": "Arrastra el botón a tu barra de marcadores en lugar de hacer clic.",
+        "barHint": "¿No ves la barra de marcadores? Pulsa Ctrl+Mayús+B, o Cmd+Mayús+B en un Mac, para mostrarla.",
+        "useStep": "En cualquier página web, haz clic en «Guardar en Sokosumi». Nueva tarea se abre en una pestaña nueva. No se crea nada hasta que pulses «Crear Task».",
+        "copyHint": "¿No puedes arrastrarlo o estás en el móvil? Copia el código, crea un marcador nuevo y pega el código como su dirección.",
+        "copy": "Copiar código del marcador",
+        "copied": "Código del marcador copiado",
+        "copyError": "No se pudo copiar. Prueba a arrastrar el botón.",
+        "done": "Listo"
+      },
       "Archived": {
         "title": "Tareas archivadas",
         "link": "Archivadas",

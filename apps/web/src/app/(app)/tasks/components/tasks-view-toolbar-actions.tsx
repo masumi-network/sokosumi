@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Download } from "lucide-react";
+import { Archive, Bookmark, Download } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import type { exportTasks } from "@/app/tasks/actions";
 import { Button } from "@/components/ui/button";
 import { PopoverClose } from "@/components/ui/popover";
 
+import { SaveFromBrowserDialog } from "./save-from-browser-dialog";
 import { TasksExportDialog } from "./tasks-export-dialog";
 import { TasksViewFilters } from "./tasks-view-filters";
 import { ViewModeSwitch, type ViewModeSwitchProps } from "./view-mode-switch";
@@ -32,8 +33,10 @@ export function TasksViewToolbarActions({
 }: TasksViewToolbarActionsProps) {
   const t = useTranslations("App.Tasks.Archived");
   const tExport = useTranslations("App.Tasks.Export");
-  // Outside the menu: closing the menu must not close the dialog.
+  const tSave = useTranslations("App.Tasks.SaveFromBrowser");
+  // Outside the menu: closing the menu must not close the dialogs.
   const [exportOpen, setExportOpen] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -50,6 +53,16 @@ export function TasksViewToolbarActions({
               >
                 <Download className="size-4" aria-hidden />
                 {tExport("button")}
+              </Button>
+            </PopoverClose>
+            <PopoverClose asChild>
+              <Button
+                variant="ghost"
+                className="w-full justify-start gap-2 px-2"
+                onClick={() => setSaveOpen(true)}
+              >
+                <Bookmark className="size-4" aria-hidden />
+                {tSave("menuItem")}
               </Button>
             </PopoverClose>
             <PopoverClose asChild>
@@ -73,6 +86,14 @@ export function TasksViewToolbarActions({
             sortLabel={display.labels.sortOptions[display.sort]}
             // The dialog opens from a menu item, which is gone by then;
             // return to the menu button the reader opened it from.
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              menuTriggerRef.current?.focus();
+            }}
+          />
+          <SaveFromBrowserDialog
+            open={saveOpen}
+            onOpenChange={setSaveOpen}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               menuTriggerRef.current?.focus();

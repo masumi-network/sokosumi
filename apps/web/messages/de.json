@@ -1904,6 +1904,21 @@
           "updatedAt": "Aktualisiert"
         }
       },
+      "SaveFromBrowser": {
+        "menuItem": "Seiten aus dem Browser speichern…",
+        "title": "Eine Aufgabe von jeder Webseite starten",
+        "description": "Füge deinem Browser ein Lesezeichen „In Sokosumi speichern“ hinzu. Klicke es auf einer beliebigen Seite an, und „Neue Aufgabe“ öffnet sich hier mit Titel und Link der Seite sowie dem Text, den du markiert hast.",
+        "bookmarkName": "In Sokosumi speichern",
+        "dragStep": "Zieh diese Schaltfläche in deine Lesezeichenleiste:",
+        "dragHint": "Zieh die Schaltfläche in deine Lesezeichenleiste, statt sie anzuklicken.",
+        "barHint": "Keine Lesezeichenleiste? Drück Strg+Umschalt+B oder auf dem Mac Cmd+Umschalt+B, um sie einzublenden.",
+        "useStep": "Klicke auf einer beliebigen Webseite auf „In Sokosumi speichern“. „Neue Aufgabe“ öffnet sich in einem neuen Tab. Erst wenn du auf „Task erstellen“ drückst, wird etwas angelegt.",
+        "copyHint": "Ziehen klappt nicht, oder du bist am Handy? Kopiere den Code, lege ein neues Lesezeichen an und füge den Code als Adresse ein.",
+        "copy": "Lesezeichen-Code kopieren",
+        "copied": "Lesezeichen-Code kopiert",
+        "copyError": "Kopieren fehlgeschlagen. Zieh stattdessen die Schaltfläche.",
+        "done": "Fertig"
+      },
       "Archived": {
         "title": "Archivierte Aufgaben",
         "link": "Archiviert",

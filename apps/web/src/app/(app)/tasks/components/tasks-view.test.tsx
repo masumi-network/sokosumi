@@ -2783,3 +2783,20 @@ it("clears a pending archive pin when a complete server snapshot replaces the co
     settleTaskArchive(archived.id);
   }
 });
+
+it("opens Save pages from your browser from the view options menu", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      {boardView([TASK])}
+    </QueryClientProvider>,
+  );
+  const menuButton = screen.getByRole("button", { name: "Display" });
+
+  await user.click(menuButton);
+  await user.click(await screen.findByRole("button", { name: "menuItem" }));
+
+  expect(await screen.findByRole("dialog")).toHaveTextContent("bookmarkName");
+  await user.click(screen.getByRole("button", { name: "done" }));
+  await waitFor(() => expect(menuButton).toHaveFocus());
+});
