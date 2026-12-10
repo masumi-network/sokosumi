@@ -43,6 +43,7 @@ function markup(
       email="ada@acme.io"
       startOver={async () => null}
       setTimeZone={async () => null}
+      setEmailAsks={async () => null}
       signOut={async () => {}}
       topUp={null}
       plans={cmoPlans}
@@ -89,6 +90,7 @@ describe("Settings: the time zone", () => {
         email="ada@acme.io"
         startOver={async () => null}
         setTimeZone={async () => null}
+        setEmailAsks={async () => null}
         signOut={async () => {}}
         topUp={null}
         plans={cmoPlans}

@@ -1,3 +1,5 @@
+SET lock_timeout = '5s';
+
 -- AlterTable
 ALTER TABLE "cuso_email_thread" ADD COLUMN     "askKey" TEXT;
 
@@ -22,3 +24,4 @@ ALTER TABLE "cuso_email_ask_opt_in" ADD CONSTRAINT "cuso_email_ask_opt_in_userId
 -- AddForeignKey
 ALTER TABLE "cuso_email_ask_opt_in" ADD CONSTRAINT "cuso_email_ask_opt_in_sokoBotId_fkey" FOREIGN KEY ("sokoBotId") REFERENCES "soko_bot"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+RESET lock_timeout;

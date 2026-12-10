@@ -80,7 +80,10 @@ import {
 } from "@/services/cmo-strategy.service";
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
-import { readCusoEmailAsks } from "@/services/cuso-email-asks.service";
+import {
+  type CusoEmailAsks,
+  readCusoEmailAsks,
+} from "@/services/cuso-email-asks.service";
 import {
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
@@ -181,7 +184,7 @@ export interface CmoOverview {
   /** The time zone Cuso's routines run in. */
   timeZone: string;
   /** This member's asks by email (SOKD-706), offered while the channel is on. */
-  emailAsks: { available: boolean; enabled: boolean };
+  emailAsks: CusoEmailAsks;
   roomId: string;
   /** The CMO subscription gate (`isCmoSubscribed`): false is paused. */
   subscriptionActive: boolean;

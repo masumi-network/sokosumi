@@ -20,7 +20,6 @@ export default function mount(app: Hono) {
         const questions = await askPendingBusinessChoices({
           shouldContinue: context.shouldContinue,
         });
-        // Cuso's "Needs you" asks for members who opted in (SOKD-706).
         const asks = await sendCusoEmailAsks({
           shouldContinue: context.shouldContinue,
         });

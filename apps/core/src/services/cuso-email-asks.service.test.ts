@@ -11,7 +11,9 @@ import {
 
 const REPLY_SECRET = "r".repeat(32);
 const THREAD_ID = "019b0a6e-1d2c-7f00-8000-0000000000a1";
-const UPDATED_AT = new Date("2026-12-10T09:00:00Z");
+const NOW = new Date("2026-12-10T12:00:00Z");
+/** Made an hour before the sweep: Cuso is done making them. */
+const SETTLED = new Date("2026-12-10T11:00:00Z");
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
@@ -21,14 +23,15 @@ const m = vi.hoisted(() => ({
   optInUpsert: vi.fn(),
   optInDeleteMany: vi.fn(),
   botFind: vi.fn(),
-  roomMessageFind: vi.fn(),
-  memberFind: vi.fn(),
+  postFindMany: vi.fn(),
+  projectFind: vi.fn(),
+  announcedReady: vi.fn(),
+  mayApproveMarketingStrategy: vi.fn(),
   threadFind: vi.fn(),
   threadCreate: vi.fn(),
   emailUpsert: vi.fn(),
   listCusosForUser: vi.fn(),
   requireCuso: vi.fn(),
-  listCmoDrafts: vi.fn(),
   newestMarketingStrategy: vi.fn(),
   claims: 0,
   redisDown: false,
@@ -59,8 +62,8 @@ vi.mock("@/lib/db/prisma", () => ({
       deleteMany: m.optInDeleteMany,
     },
     sokoBot: { findUnique: m.botFind },
-    chatRoomMessage: { findUnique: m.roomMessageFind },
-    member: { findUnique: m.memberFind },
+    socialPost: { findMany: m.postFindMany },
+    project: { findUnique: m.projectFind },
     cusoEmailThread: { findUnique: m.threadFind, create: m.threadCreate },
     cusoEmailMessage: { upsert: m.emailUpsert },
   },
@@ -70,17 +73,14 @@ vi.mock("@/services/cmo-cuso.service", () => ({
   requireCuso: m.requireCuso,
 }));
 vi.mock("@/services/cmo-drafts.service", () => ({
-  listCmoDrafts: m.listCmoDrafts,
+  cmoDraftsWhere: (projectId: string) => ({ projectId, waits: true }),
 }));
 vi.mock("@/services/marketing-strategy.service", () => ({
   newestMarketingStrategy: m.newestMarketingStrategy,
+  mayApproveMarketingStrategy: m.mayApproveMarketingStrategy,
 }));
 vi.mock("@/services/cmo-strategy.service", () => ({
-  cmoStrategyReadyNoticeKey: (version: { id: string; updatedAt: Date }) =>
-    `cmo-strategy-ready:${version.id}:${version.updatedAt.getTime()}`,
-}));
-vi.mock("@/services/soko-bot-chat.service", () => ({
-  sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
+  cmoStrategyAnnouncedReady: m.announcedReady,
 }));
 
 const harbor = {
@@ -122,11 +122,14 @@ beforeEach(() => {
   m.newestMarketingStrategy.mockResolvedValue({
     id: "strategy-1",
     approvedAt: null,
-    updatedAt: UPDATED_AT,
   });
-  m.roomMessageFind.mockResolvedValue({ deletedAt: null });
-  m.listCmoDrafts.mockResolvedValue([]);
-  m.memberFind.mockResolvedValue({ role: "owner" });
+  m.announcedReady.mockResolvedValue(true);
+  m.postFindMany.mockResolvedValue([]);
+  m.projectFind.mockResolvedValue({
+    testCopyOfProjectId: null,
+    workspace: { id: "ws-harbor", userId: null, organizationId: "org-harbor" },
+  });
+  m.mayApproveMarketingStrategy.mockResolvedValue(true);
   m.threadFind.mockResolvedValue(null);
   m.threadCreate.mockResolvedValue({ id: THREAD_ID });
   m.emailUpsert.mockResolvedValue({});
@@ -134,21 +137,19 @@ beforeEach(() => {
 
 describe("sendCusoEmailAsks", () => {
   it("emails a ready strategy to an owner who opted in, in a new thread", async () => {
-    await expect(sendCusoEmailAsks()).resolves.toEqual({
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toEqual({
       sent: 1,
       capped: 0,
       failed: 0,
     });
 
-    expect(m.roomMessageFind).toHaveBeenCalledWith({
-      where: {
-        roomId_clientMessageId: {
-          roomId: "room-harbor",
-          clientMessageId: `soko-bot:notice:cmo-strategy-ready:strategy-1:${UPDATED_AT.getTime()}`,
-        },
-      },
-      select: { deletedAt: true },
-    });
+    expect(m.announcedReady).toHaveBeenCalledWith("room-harbor", "strategy-1");
+    expect(m.mayApproveMarketingStrategy).toHaveBeenCalledWith(
+      "user-ada",
+      { id: "ws-harbor", userId: null, organizationId: "org-harbor" },
+      expect.anything(),
+      undefined,
+    );
     expect(m.threadCreate).toHaveBeenCalledWith({
       data: {
         userId: "user-ada",
@@ -193,21 +194,28 @@ describe("sendCusoEmailAsks", () => {
   });
 
   it("asks about a strategy only once Cuso said it is ready", async () => {
-    m.roomMessageFind.mockResolvedValue(null);
+    m.announcedReady.mockResolvedValue(false);
 
-    await expect(sendCusoEmailAsks()).resolves.toMatchObject({ sent: 0 });
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 0,
+    });
     expect(m.resendSend).not.toHaveBeenCalled();
   });
 
   it("asks only owners and admins to approve a strategy", async () => {
-    m.memberFind.mockResolvedValue({ role: "member" });
-    m.listCmoDrafts.mockResolvedValue([{ id: "post-9" }, { id: "post-8" }]);
+    m.mayApproveMarketingStrategy.mockResolvedValue(false);
+    m.postFindMany.mockResolvedValue([
+      { id: "post-8", createdAt: SETTLED },
+      { id: "post-9", createdAt: SETTLED },
+    ]);
 
-    await expect(sendCusoEmailAsks()).resolves.toMatchObject({ sent: 1 });
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 1,
+    });
     expect(m.threadCreate).toHaveBeenCalledOnce();
     expect(m.threadCreate.mock.calls[0]?.[0].data).toMatchObject({
       subject: "2 posts for Harbor Bikes wait for your OK",
-      askKey: "drafts:post-9",
+      askKey: "drafts:post-8",
     });
     expect(sent().payload.html).toContain(
       'href="https://app.cmo.example/calendar?project=project-harbor"',
@@ -220,25 +228,59 @@ describe("sendCusoEmailAsks", () => {
       messages: [{ id: "out-1" }],
     });
 
-    await expect(sendCusoEmailAsks()).resolves.toMatchObject({ sent: 0 });
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 0,
+    });
     expect(m.resendSend).not.toHaveBeenCalled();
     expect(m.claims).toBe(0);
   });
 
-  it("retries an ask whose send failed without taking another of the day's", async () => {
-    m.threadFind.mockResolvedValue({ id: THREAD_ID, messages: [] });
+  it("waits while Cuso is still making posts", async () => {
+    m.announcedReady.mockResolvedValue(false);
+    m.postFindMany.mockResolvedValue([
+      { id: "post-8", createdAt: SETTLED },
+      { id: "post-9", createdAt: new Date("2026-12-10T11:55:00Z") },
+    ]);
 
-    await expect(sendCusoEmailAsks()).resolves.toMatchObject({ sent: 1 });
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 0,
+    });
+    expect(m.resendSend).not.toHaveBeenCalled();
+  });
+
+  it("stops retrying a send that kept failing for a day", async () => {
+    m.threadFind.mockResolvedValue({
+      id: THREAD_ID,
+      createdAt: new Date("2026-12-09T11:00:00Z"),
+      messages: [],
+    });
+
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 0,
+    });
+    expect(m.resendSend).not.toHaveBeenCalled();
+  });
+
+  it("retries an ask whose send failed without taking another of the day's", async () => {
+    m.threadFind.mockResolvedValue({
+      id: THREAD_ID,
+      createdAt: SETTLED,
+      messages: [],
+    });
+
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 1,
+    });
     expect(m.threadCreate).not.toHaveBeenCalled();
     expect(m.claims).toBe(0);
     expect(sent().options).toEqual({ idempotencyKey: `cuso-ask:${THREAD_ID}` });
   });
 
   it("stops at the daily cap and when Redis cannot count", async () => {
-    m.listCmoDrafts.mockResolvedValue([{ id: "post-9" }]);
+    m.postFindMany.mockResolvedValue([{ id: "post-9", createdAt: SETTLED }]);
     m.claims = 2;
 
-    await expect(sendCusoEmailAsks()).resolves.toEqual({
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toEqual({
       sent: 1,
       capped: 1,
       failed: 0,
@@ -246,7 +288,7 @@ describe("sendCusoEmailAsks", () => {
 
     m.redisDown = true;
     m.resendSend.mockClear();
-    await expect(sendCusoEmailAsks()).resolves.toMatchObject({
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
       sent: 0,
       capped: 2,
     });
@@ -260,7 +302,9 @@ describe("sendCusoEmailAsks", () => {
     ]);
     m.listCusosForUser.mockResolvedValue([]);
 
-    await expect(sendCusoEmailAsks()).resolves.toMatchObject({ sent: 0 });
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
+      sent: 0,
+    });
     expect(m.listCusosForUser).toHaveBeenCalledOnce();
     expect(m.resendSend).not.toHaveBeenCalled();
   });
@@ -272,7 +316,7 @@ describe("sendCusoEmailAsks", () => {
       .mockResolvedValueOnce({ data: null, error: { message: "down" } })
       .mockResolvedValueOnce({ data: { id: "re_out_2" }, error: null });
 
-    await expect(sendCusoEmailAsks()).resolves.toEqual({
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toEqual({
       sent: 1,
       capped: 0,
       failed: 1,
@@ -283,7 +327,7 @@ describe("sendCusoEmailAsks", () => {
   it("does nothing while the email channel is off", async () => {
     m.env.CUSO_EMAIL_FROM = undefined;
 
-    await expect(sendCusoEmailAsks()).resolves.toEqual({
+    await expect(sendCusoEmailAsks({ now: NOW })).resolves.toEqual({
       sent: 0,
       capped: 0,
       failed: 0,

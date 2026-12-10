@@ -25,6 +25,7 @@ import {
   eventFindFirst,
   eventFindMany,
   expireTurn,
+  messageFindFirst,
   postCreateMany,
   postFindFirst,
   postFindMany,
@@ -48,6 +49,7 @@ const kickCmoProduction = vi.hoisted(() => vi.fn());
 const postSokoBotOwnerNotice = vi.hoisted(() => vi.fn());
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice,
+  sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
 }));
 vi.mock("@/services/cmo-production.service", () => ({ kickCmoProduction }));
 vi.mock("@/services/cmo-industry.service", () => ({
@@ -1053,6 +1055,31 @@ describe("the plan starts when the research ends", () => {
     await afterCmoTurn(ended);
     await afterCmoTurn({ ...ended, clientTurnId: "chat:1" });
     expect(postSokoBotOwnerNotice).not.toHaveBeenCalled();
+  });
+
+  it("finds the ready notice of a version after any later save of it", async () => {
+    const { cmoStrategyAnnouncedReady } = await import(
+      "./cmo-strategy.service"
+    );
+    messageFindFirst.mockResolvedValueOnce({ id: "notice-1" });
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-1"),
+    ).resolves.toBe(true);
+    expect(messageFindFirst).toHaveBeenLastCalledWith({
+      where: {
+        roomId: "room-1",
+        deletedAt: null,
+        clientMessageId: {
+          startsWith: "soko-bot:notice:cmo-strategy-ready:strategy-1:",
+        },
+      },
+      select: { id: true },
+    });
+
+    messageFindFirst.mockResolvedValueOnce(null);
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-2"),
+    ).resolves.toBe(false);
   });
 
   it("finishes nothing for a whole month, an approved one, or a Cuso who saves in two calls", async () => {

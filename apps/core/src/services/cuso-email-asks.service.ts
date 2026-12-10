@@ -1,8 +1,5 @@
-import type { CusoAskEmailProps } from "@sokosumi/email";
-
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
-import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
 import { claimAskEmail } from "@/lib/cuso-email/limits";
@@ -16,8 +13,11 @@ import {
   listCusosForUser,
   requireCuso,
 } from "@/services/cmo-cuso.service";
-import { listCmoDrafts } from "@/services/cmo-drafts.service";
-import { newestMarketingStrategy } from "@/services/marketing-strategy.service";
+import { cmoDraftsWhere } from "@/services/cmo-drafts.service";
+import {
+  mayApproveMarketingStrategy,
+  newestMarketingStrategy,
+} from "@/services/marketing-strategy.service";
 
 /**
  * Cuso's "Needs you" asks by email (SOKD-706, ADR 0093 decision 6). A member
@@ -27,78 +27,102 @@ import { newestMarketingStrategy } from "@/services/marketing-strategy.service";
  * nothing is sent while the email channel is off.
  */
 
-type CusoAsk = { key: string } & (
-  | { kind: "strategy" }
-  | { kind: "drafts"; count: number }
-);
+/** What an ask is about, as its email says it. */
+type AskSubject = { kind: "strategy" } | { kind: "drafts"; count: number };
+
+interface CusoAsk {
+  /** Names what the ask is about, so each goes to a member once. */
+  key: string;
+  subject: AskSubject;
+  /** Only the members who may approve the strategy get it. */
+  approversOnly: boolean;
+}
 
 /** Where each ask is done in CMO. */
-const ASK_PATH: Record<CusoAsk["kind"], string> = {
+const ASK_PATH: Record<AskSubject["kind"], string> = {
   strategy: "/strategy",
   drafts: "/calendar",
 };
 
+/** Cuso makes posts over several minutes: the batch is asked about once. */
+const DRAFTS_SETTLE_MS = 20 * 60_000;
+/** A send that keeps failing (a dead address) stops being retried. */
+const ASK_RETRY_MS = 24 * 3_600_000;
+/** Enough to say how many posts wait. */
+const DRAFTS_COUNTED = 100;
+
 /**
  * What the Cuso waits on a member for now: a strategy he said is ready that
- * nobody approved (owners and admins only), and the posts he made that wait
- * for an OK. Each ask's key names what it is about, so a new strategy or a
- * newer post is a new ask.
+ * nobody approved, and the posts he made that wait for an OK. The posts are
+ * one ask until the oldest of them is handled, so new posts beside it send
+ * nothing new.
  */
-async function openCusoAsks(cuso: CusoListItem): Promise<CusoAsk[]> {
+async function openCusoAsks(cuso: CusoListItem, now: Date): Promise<CusoAsk[]> {
   const [bot, strategy, drafts] = await Promise.all([
     prisma.sokoBot.findUnique({
       where: { id: cuso.sokoBotId },
       select: { sharedRoomId: true },
     }),
     newestMarketingStrategy(cuso.projectId),
-    listCmoDrafts(cuso.projectId),
+    prisma.socialPost.findMany({
+      where: cmoDraftsWhere(cuso.projectId),
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: DRAFTS_COUNTED,
+      select: { id: true, createdAt: true },
+    }),
   ]);
   const asks: CusoAsk[] = [];
   if (strategy && !strategy.approvedAt && bot?.sharedRoomId) {
-    const [{ cmoStrategyReadyNoticeKey }, { sokoBotNoticeClientMessageId }] =
-      await Promise.all([
-        import("@/services/cmo-strategy.service"),
-        import("@/services/soko-bot-chat.service"),
-      ]);
-    const ready = await prisma.chatRoomMessage.findUnique({
-      where: {
-        roomId_clientMessageId: {
-          roomId: bot.sharedRoomId,
-          clientMessageId: sokoBotNoticeClientMessageId(
-            cmoStrategyReadyNoticeKey(strategy),
-          ),
-        },
-      },
-      select: { deletedAt: true },
-    });
-    if (ready && !ready.deletedAt)
-      asks.push({ key: `strategy:${strategy.id}`, kind: "strategy" });
+    const { cmoStrategyAnnouncedReady } = await import(
+      "@/services/cmo-strategy.service"
+    );
+    if (await cmoStrategyAnnouncedReady(bot.sharedRoomId, strategy.id))
+      asks.push({
+        key: `strategy:${strategy.id}`,
+        subject: { kind: "strategy" },
+        approversOnly: true,
+      });
   }
-  const [newestDraft] = drafts;
-  if (newestDraft)
+  const [oldest] = drafts;
+  const newest = drafts.at(-1);
+  if (
+    oldest &&
+    newest &&
+    now.getTime() - newest.createdAt.getTime() >= DRAFTS_SETTLE_MS
+  )
     asks.push({
-      key: `drafts:${newestDraft.id}`,
-      kind: "drafts",
-      count: drafts.length,
+      key: `drafts:${oldest.id}`,
+      subject: { kind: "drafts", count: drafts.length },
+      approversOnly: false,
     });
   return asks;
 }
 
-async function mayApprove(userId: string, organizationId: string) {
-  const member = await prisma.member.findUnique({
-    where: { userId_organizationId: { userId, organizationId } },
-    select: { role: true },
+/** As for approving the strategy in CMO (ADR 0061, ADR 0073). */
+async function mayApprove(userId: string, cuso: CusoListItem) {
+  const project = await prisma.project.findUnique({
+    where: { id: cuso.projectId },
+    select: {
+      testCopyOfProjectId: true,
+      workspace: { select: { id: true, userId: true, organizationId: true } },
+    },
   });
-  return member ? isOrganizationOwnerOrAdmin(member.role) : false;
+  if (!project) return false;
+  return mayApproveMarketingStrategy(
+    userId,
+    project.workspace,
+    prisma,
+    project.testCopyOfProjectId === null ? undefined : cuso.projectId,
+  );
 }
 
 type AskOutcome = "sent" | "already" | "capped";
 
 /**
  * Emails one ask to one member, once. The thread is made only after the day's
- * cap allows it; a thread whose send failed is sent again on the next sweep,
- * with the same Resend idempotency key and without taking another of the
- * day's asks. Throws when Resend refuses.
+ * cap allows it; a thread whose send failed is sent again on later sweeps for
+ * a day, with the same Resend idempotency key and without taking another of
+ * the day's asks. Throws when Resend refuses.
  */
 async function emailAsk(input: {
   ask: CusoAsk;
@@ -106,29 +130,33 @@ async function emailAsk(input: {
   userId: string;
   to: string;
   config: CusoEmailConfig;
+  now: Date;
 }): Promise<AskOutcome> {
   const { ask, cuso, userId, config } = input;
-  const env = getEnv();
-  const appUrl = new URL(ASK_PATH[ask.kind], env.CMO_APP_BASE_URL);
-  appUrl.searchParams.set("project", cuso.projectId);
-  const props: CusoAskEmailProps = {
-    ...(ask.kind === "drafts"
-      ? { kind: "drafts", count: ask.count }
-      : { kind: "strategy" }),
-    appUrl: appUrl.toString(),
-    business: cuso.businessName,
-  };
-  const { renderCusoAskEmail } = await import("@sokosumi/email");
-  const rendered = await renderCusoAskEmail(props);
-
   const existing = await prisma.cusoEmailThread.findUnique({
     where: { userId_askKey: { userId, askKey: ask.key } },
     select: {
       id: true,
+      createdAt: true,
       messages: { where: { direction: "OUT" }, select: { id: true }, take: 1 },
     },
   });
-  if (existing && existing.messages.length > 0) return "already";
+  if (
+    existing &&
+    (existing.messages.length > 0 ||
+      input.now.getTime() - existing.createdAt.getTime() > ASK_RETRY_MS)
+  )
+    return "already";
+
+  const appUrl = new URL(ASK_PATH[ask.subject.kind], getEnv().CMO_APP_BASE_URL);
+  appUrl.searchParams.set("project", cuso.projectId);
+  const { renderCusoAskEmail } = await import("@sokosumi/email");
+  const rendered = await renderCusoAskEmail({
+    ...ask.subject,
+    appUrl: appUrl.toString(),
+    business: cuso.businessName,
+  });
+
   let threadId = existing?.id;
   if (!threadId) {
     if (!(await claimAskEmail(userId))) return "capped";
@@ -188,7 +216,7 @@ async function emailAsk(input: {
 
 export interface CusoEmailAsksResult {
   sent: number;
-  /** Asks the daily cap held back; they go out once it allows. */
+  /** Asks the daily cap, or Redis being down, held back for a later sweep. */
   capped: number;
   failed: number;
 }
@@ -199,13 +227,14 @@ export interface CusoEmailAsksResult {
  * reply from it would be refused), gets nothing.
  */
 export async function sendCusoEmailAsks(
-  options: { shouldContinue?: () => boolean } = {},
+  options: { shouldContinue?: () => boolean; now?: Date } = {},
 ): Promise<CusoEmailAsksResult> {
   const result: CusoEmailAsksResult = { sent: 0, capped: 0, failed: 0 };
   const config = cusoEmailConfig(getEnv());
   if (!config) return result;
+  const now = options.now ?? new Date();
   const optIns = await prisma.cusoEmailAskOptIn.findMany({
-    orderBy: [{ createdAt: "asc" }, { userId: "asc" }],
+    orderBy: [{ createdAt: "asc" }, { userId: "asc" }, { sokoBotId: "asc" }],
     select: {
       userId: true,
       sokoBotId: true,
@@ -222,15 +251,15 @@ export async function sendCusoEmailAsks(
     if (!cuso) continue;
     let asks = asksByCuso.get(cuso.sokoBotId);
     if (!asks) {
-      asks = openCusoAsks(cuso);
+      asks = openCusoAsks(cuso, now);
       asksByCuso.set(cuso.sokoBotId, asks);
     }
     const open = await asks;
     const approver =
-      open.some((ask) => ask.kind === "strategy") &&
-      (await mayApprove(optIn.userId, cuso.organizationId));
+      open.some((ask) => ask.approversOnly) &&
+      (await mayApprove(optIn.userId, cuso));
     for (const ask of open) {
-      if (ask.kind === "strategy" && !approver) continue;
+      if (ask.approversOnly && !approver) continue;
       try {
         const outcome = await emailAsk({
           ask,
@@ -238,6 +267,7 @@ export async function sendCusoEmailAsks(
           userId: optIn.userId,
           to: optIn.user.email,
           config,
+          now,
         });
         if (outcome === "sent") result.sent += 1;
         if (outcome === "capped") result.capped += 1;
@@ -246,12 +276,12 @@ export async function sendCusoEmailAsks(
         emitCoreWarning(
           {
             operation: "cuso_email_ask",
-            cusoEmail: { sokoBotId: cuso.sokoBotId, askKind: ask.kind },
+            cusoEmail: { sokoBotId: cuso.sokoBotId, askKind: ask.subject.kind },
           },
           {
             message: "Could not email one of Cuso's asks",
             why: "Making its thread or sending it through Resend failed",
-            fix: "The next Cuso email sync sends it again while the ask is open.",
+            fix: "Later Cuso email syncs send it again for a day while the ask is open.",
           },
           { failure: messageSafeErrorFields(error) },
         );
@@ -261,14 +291,17 @@ export async function sendCusoEmailAsks(
   return result;
 }
 
-/**
- * Whether the member gets this Cuso's asks by email, and whether CMO offers
- * the choice: only while the email channel is on.
- */
+/** A member's asks by email from one Cuso, and whether CMO offers the choice. */
+export interface CusoEmailAsks {
+  /** The email channel is on, so the asks can be sent. */
+  available: boolean;
+  enabled: boolean;
+}
+
 export async function readCusoEmailAsks(
   userId: string,
   sokoBotId: string,
-): Promise<{ available: boolean; enabled: boolean }> {
+): Promise<CusoEmailAsks> {
   const row = await prisma.cusoEmailAskOptIn.findUnique({
     where: { userId_sokoBotId: { userId, sokoBotId } },
     select: { userId: true },

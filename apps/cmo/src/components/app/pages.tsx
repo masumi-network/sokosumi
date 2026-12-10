@@ -848,8 +848,7 @@ export function SettingsPage({
   /** The person may hire another Cuso; without it the offer is left out. */
   mayHire?: boolean;
   setTimeZone: SetTimeZone;
-  /** Turns Cuso's asks by email on or off; without it the card is left out. */
-  setEmailAsks?: SetEmailAsks;
+  setEmailAsks: SetEmailAsks;
   signOut: () => Promise<void>;
   /** The top-up checkout, or null when this Cuso may not top up. */
   topUp: StartTopUp | null;
@@ -952,7 +951,7 @@ export function SettingsPage({
             ))}
         </ul>
       </section>
-      {setEmailAsks && overview.emailAsks.available ? (
+      {overview.emailAsks.available ? (
         <section className="card">
           <h3>Email</h3>
           <EmailAsksSetting
