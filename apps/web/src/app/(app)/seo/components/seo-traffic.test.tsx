@@ -1062,6 +1062,29 @@ describe("SEO Traffic key events", () => {
     expect(topPagesTable()).toHaveTextContent(/Key events \(organic\) Jan 1/);
   });
 
+  it("keeps the saved top pages and their key events below the live pages, for the whole site only", async () => {
+    const workspace = twoPageWorkspace();
+    workspace.landingPages = landingPages([
+      { pageUrl: "https://example.com/shop", keyEvents: 3 },
+    ]);
+    renderTraffic(workspace, "&trafficView=pages&trafficScope=site", true);
+    expect(
+      await screen.findByRole("heading", { name: "Traffic by page" }),
+    ).toBeVisible();
+    expect(
+      within(topPagesTable()).getByRole("columnheader", {
+        name: "Key events (organic)",
+      }),
+    ).toBeVisible();
+    cleanup();
+    // A page set lists its own pages; the saved table would list the whole site's.
+    renderTraffic(workspace, "&trafficView=pages&trafficScope=selected", true);
+    expect(
+      await screen.findByRole("heading", { name: "Traffic by page" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Top pages" })).toBeNull();
+  });
+
   it("gives no number to a page the read did not ask for, and joins a page written with www and a slash", () => {
     const workspace = twoPageWorkspace();
     workspace.landingPages = landingPages(

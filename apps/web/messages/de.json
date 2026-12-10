@@ -382,7 +382,9 @@
           "missing": "Fehlend",
           "started": "Gestartet",
           "finished": "Abgeschlossen",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, nicht berechnet",
+          "preprodCredits": "{credits} (Preprod, nicht berechnet)"
         },
         "InitiatedSection": {
           "title": "Was du für diesen Job an den Agent gesendet hast"
@@ -9292,10 +9294,15 @@
         "Table": {
           "name": "Name",
           "key": "Key",
+          "network": "Netzwerk",
           "status": "Status",
           "actions": "Aktionen",
           "created": "Erstellt",
           "lastUsed": "Zuletzt verwendet"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Aktiviert",
@@ -9309,6 +9316,7 @@
         "CreateDialog": {
           "title": "Neuen API-Key erstellen",
           "description": "Gib deinem API-Key einen aussagekräftigen Namen, damit du ihn später leicht identifizieren kannst.",
+          "networkHint": "Dieser API-Key gilt für {network}.",
           "nameLabel": "Name",
           "namePlaceholder": "z. B. Produktionsserver, Entwicklungs-App",
           "cancelButton": "Abbrechen",
@@ -16512,9 +16520,10 @@
           "context": "Die {count} beobachteten Keywords mit den meisten monatlichen Suchanfragen und wo deine Website dafür erscheint.",
           "volumePerMonth": "{volume}/Monat",
           "rank": "Rang #{rank}",
-          "searchConsole": "Ø Position {position} in der Search Console",
+          "searchConsole": "Ø Position {position} in der Search Console, alle Länder",
           "pageNotInTop": "{depth, plural, one {Geprüfte Seite nicht das erste Ergebnis} other {Geprüfte Seite nicht in den Top # Ergebnissen}}",
-          "pageNotFound": "Geprüfte Seite nicht in den geprüften Ergebnissen"
+          "pageNotFound": "Geprüfte Seite nicht in den geprüften Ergebnissen",
+          "planStep": "Schritt {number}"
         },
         "posture": {
           "label": "Strategischer Fokus",
@@ -17596,6 +17605,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {# weiteres Land anzeigen} other {# weitere Länder anzeigen}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 Impression hat in Search Console kein Land und zählt} other {{impressions} Impressionen haben in Search Console kein Land und zählen}} in keinem Anteil.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

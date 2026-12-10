@@ -14313,6 +14313,7 @@ export type SeoAuditPlan = {
         nextCheck: string;
         order?: string;
         queries?: Array<string>;
+        keywords?: Array<string>;
         ideas?: Array<string>;
         wording?: string;
         window?: string;

@@ -8,6 +8,8 @@ import { mapAccountCreditsChrome } from "@/app/components/sidebar";
 import { getDeveloperVendorAdminAccess } from "@/app/developer/get-developer-vendor-admin-access";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { getSession } from "@/lib/auth/auth.server";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { resolvePlanName } from "@/lib/utils/plan-label";
 
@@ -22,6 +24,7 @@ export async function YouPageContent() {
   const activeOrganizationId = session.session.activeOrganizationId ?? null;
   const lowCreditsThreshold =
     getEnvPublicConfig().NEXT_PUBLIC_CREDITS_BUY_BUTTON_THRESHOLD;
+  const isPreprod = (await getRequestNetwork()).network === PREPROD;
 
   const [
     tPlan,
@@ -32,7 +35,7 @@ export async function YouPageContent() {
   ] = await Promise.all([
     getTranslations("App.Header.Plan"),
     getDeveloperVendorAdminAccess(),
-    getCachedMyCredits(),
+    isPreprod ? Promise.resolve(null) : getCachedMyCredits(),
     getPrivateCachedChatListChrome({
       userId: session.user.id,
       activeOrganizationId,

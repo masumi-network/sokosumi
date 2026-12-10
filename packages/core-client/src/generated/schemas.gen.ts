@@ -57284,6 +57284,15 @@ export const SeoAuditPlanSchema = {
                         },
                         maxItems: 8
                     },
+                    keywords: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 200
+                        },
+                        maxItems: 8
+                    },
                     ideas: {
                         type: 'array',
                         items: {

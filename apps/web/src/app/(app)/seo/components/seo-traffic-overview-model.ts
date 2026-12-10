@@ -35,6 +35,7 @@ export function seoBreakdownShown(data: ProjectSeoWorkspace) {
 /**
  * The sub tabs that have data, Overview first. A sub tab without rows would only say "nothing here".
  * Pages lists the live report's pages wherever Search Console can report live, else the saved top pages.
+ * The saved top pages stay below the live ones for the whole site: only they hold key events and the export.
  */
 export function seoTrafficViews(
   data: ProjectSeoWorkspace,
