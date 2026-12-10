@@ -1,9 +1,13 @@
 import type { SokosumiNetwork } from "@sokosumi/core-client";
-import { render, screen, waitFor } from "@testing-library/react";
+import { expectConsole } from "@sokosumi/utils/test-console";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Component, type ReactNode } from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NetworkSync } from "@/app/components/core-network-hydrator.client";
 import { NetworkSwitchPrompt } from "@/app/components/network-switch-prompt.client";
+import { Toaster } from "@/components/ui/sonner";
 import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import {
@@ -12,11 +16,12 @@ import {
   NETWORK_COOKIE_NAME,
   PREPROD,
 } from "@/lib/network/network-choice";
-import { stripNetworkQuery } from "@/lib/network/network-switch-target";
+import { resolveNetworkSwitchTarget } from "@/lib/network/network-switch-target";
 
 const setNetworkActionMock = vi.fn();
+const pushMock = vi.fn();
 const replaceMock = vi.fn();
-const toastErrorMock = vi.fn();
+const refreshMock = vi.fn();
 let currentPathname = "/agents/agent-1/jobs/job-1";
 let currentSearch = "";
 
@@ -33,7 +38,11 @@ vi.mock("next/navigation", () => ({
   },
   usePathname: () => currentPathname,
   useSearchParams: () => new URLSearchParams(currentSearch),
-  useRouter: () => ({ replace: replaceMock }),
+  useRouter: () => ({
+    push: pushMock,
+    replace: replaceMock,
+    refresh: refreshMock,
+  }),
 }));
 
 vi.mock("next-intl", () => ({
@@ -42,8 +51,8 @@ vi.mock("next-intl", () => ({
       values ? `${ns}.${key}:${JSON.stringify(values)}` : `${ns}.${key}`,
 }));
 
-vi.mock("sonner", () => ({
-  toast: { error: (...args: unknown[]) => toastErrorMock(...args) },
+vi.mock("next-themes", () => ({
+  useTheme: () => ({ theme: "light" }),
 }));
 
 vi.mock("@/lib/actions/network/set-network-action", () => ({
@@ -52,6 +61,40 @@ vi.mock("@/lib/actions/network/set-network-action", () => ({
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
+function parseRedirectTarget(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("digest" in error)) {
+    return null;
+  }
+  const digest = String((error as { digest?: unknown }).digest);
+  if (!digest.startsWith("NEXT_REDIRECT;")) return null;
+  return digest.split(";")[2] ?? null;
+}
+
+class RedirectBoundary extends Component<
+  { onRedirect: (target: string) => void; children: ReactNode },
+  { redirected: boolean }
+> {
+  state = { redirected: false };
+
+  static getDerivedStateFromError(error: unknown) {
+    if (parseRedirectTarget(error) !== null) {
+      return { redirected: true };
+    }
+    throw error;
+  }
+
+  componentDidCatch(error: unknown) {
+    const target = parseRedirectTarget(error);
+    if (target !== null) {
+      this.props.onRedirect(target);
+    }
+  }
+
+  render() {
+    return this.state.redirected ? null : this.props.children;
+  }
+}
+
 function setLocation(pathWithQuery: string) {
   const url = new URL(pathWithQuery, window.location.origin);
   currentPathname = url.pathname;
@@ -59,24 +102,41 @@ function setLocation(pathWithQuery: string) {
   window.history.replaceState({}, "", pathWithQuery);
 }
 
-function renderPrompt(network: SokosumiNetwork) {
-  return render(
+function renderPrompt(
+  network: SokosumiNetwork,
+  onRedirect?: (target: string) => void,
+) {
+  const content = (
     <CoreNetworkProvider network={network}>
       <NetworkSwitchPrompt />
-    </CoreNetworkProvider>,
+    </CoreNetworkProvider>
+  );
+  return render(
+    <>
+      <Toaster />
+      {onRedirect ? (
+        <RedirectBoundary onRedirect={onRedirect}>{content}</RedirectBoundary>
+      ) : (
+        content
+      )}
+    </>,
   );
 }
 
 describe("NetworkSwitchPrompt", () => {
   beforeEach(() => {
     setNetworkActionMock.mockReset();
+    pushMock.mockReset();
     replaceMock.mockReset();
-    toastErrorMock.mockReset();
+    refreshMock.mockReset();
     document.cookie = `${NETWORK_COOKIE_NAME}=; Path=/; Max-Age=0`;
     setLocation("/agents/agent-1/jobs/job-1");
   });
 
   afterEach(() => {
+    act(() => {
+      toast.dismiss();
+    });
     vi.unstubAllGlobals();
   });
 
@@ -134,10 +194,30 @@ describe("NetworkSwitchPrompt", () => {
   });
 
   it("prompts on ?network=mainnet while on Preprod and confirms with preserveDetail", async () => {
+    expectConsole("error", /^Error: NEXT_REDIRECT/);
     const user = userEvent.setup();
+    const navigations: string[] = [];
     setLocation("/agents/agent-1/jobs/job-1?tab=output&network=mainnet");
-    setNetworkActionMock.mockResolvedValue(undefined);
-    renderPrompt(PREPROD);
+    setNetworkActionMock.mockImplementation(
+      async (input: {
+        network: SokosumiNetwork;
+        returnTo?: string;
+        preserveDetail?: boolean;
+      }) => {
+        const target = resolveNetworkSwitchTarget(
+          input.returnTo,
+          input.network,
+          window.location.origin,
+          input.preserveDetail === true,
+        );
+        throw Object.assign(new Error("NEXT_REDIRECT"), {
+          digest: `NEXT_REDIRECT;replace;${target};307;`,
+        });
+      },
+    );
+    const { container } = renderPrompt(PREPROD, (target) => {
+      navigations.push(target);
+    });
 
     await user.click(
       screen.getByRole("button", {
@@ -146,18 +226,21 @@ describe("NetworkSwitchPrompt", () => {
     );
 
     await waitFor(() => {
-      expect(setNetworkActionMock).toHaveBeenCalledTimes(1);
+      expect(navigations).toEqual(["/agents/agent-1/jobs/job-1?tab=output"]);
     });
     expect(setNetworkActionMock).toHaveBeenCalledWith({
       network: MAINNET,
       returnTo: "/agents/agent-1/jobs/job-1?tab=output&network=mainnet",
       preserveDetail: true,
     });
+    expect(container.querySelectorAll("[data-sonner-toast]")).toHaveLength(0);
   });
 
   it("produces one load after confirm, no second prompt, and no competing reload from NetworkSync", async () => {
+    expectConsole("error", /^Error: NEXT_REDIRECT/);
     const user = userEvent.setup();
     const reloadMock = vi.fn();
+    const navigations: string[] = [];
     vi.stubGlobal("location", {
       ...window.location,
       pathname: "/agents/agent-1/jobs/job-1",
@@ -167,16 +250,39 @@ describe("NetworkSwitchPrompt", () => {
       reload: reloadMock,
     });
     setLocation("/agents/agent-1/jobs/job-1?network=preprod");
-    setNetworkActionMock.mockImplementation(async () => {
-      document.cookie = `${NETWORK_COOKIE_NAME}=${encodeURIComponent(formatNetworkChoice(WORKSPACE_A))}; Path=/`;
-      return undefined;
-    });
+    setNetworkActionMock.mockImplementation(
+      async (input: {
+        network: SokosumiNetwork;
+        returnTo?: string;
+        preserveDetail?: boolean;
+      }) => {
+        document.cookie = `${NETWORK_COOKIE_NAME}=${encodeURIComponent(formatNetworkChoice(WORKSPACE_A))}; Path=/`;
+        const target = resolveNetworkSwitchTarget(
+          input.returnTo,
+          input.network,
+          window.location.origin,
+          input.preserveDetail === true,
+        );
+        throw Object.assign(new Error("NEXT_REDIRECT"), {
+          digest: `NEXT_REDIRECT;replace;${target};307;`,
+        });
+      },
+    );
 
-    const { rerender } = render(
-      <CoreNetworkProvider network={MAINNET}>
-        <NetworkSync receivedWorkspaceId={null} />
-        <NetworkSwitchPrompt />
-      </CoreNetworkProvider>,
+    const { container, rerender } = render(
+      <>
+        <Toaster />
+        <RedirectBoundary
+          onRedirect={(target) => {
+            navigations.push(target);
+          }}
+        >
+          <CoreNetworkProvider network={MAINNET}>
+            <NetworkSync receivedWorkspaceId={null} />
+            <NetworkSwitchPrompt />
+          </CoreNetworkProvider>
+        </RedirectBoundary>
+      </>,
     );
 
     await user.click(
@@ -186,27 +292,30 @@ describe("NetworkSwitchPrompt", () => {
     );
 
     await waitFor(() => {
-      expect(setNetworkActionMock).toHaveBeenCalledTimes(1);
+      expect(navigations).toEqual(["/agents/agent-1/jobs/job-1"]);
     });
 
     // Server action redirect lands on the stripped URL with the updated server Network state.
-    const landed = stripNetworkQuery(
-      "/agents/agent-1/jobs/job-1?network=preprod",
-      window.location.origin,
-    );
-    setLocation(landed);
+    setLocation(navigations[0]);
     rerender(
-      <CoreNetworkProvider network={PREPROD}>
-        <NetworkSync receivedWorkspaceId={WORKSPACE_A} />
-        <NetworkSwitchPrompt />
-      </CoreNetworkProvider>,
+      <>
+        <Toaster />
+        <CoreNetworkProvider network={PREPROD}>
+          <NetworkSync receivedWorkspaceId={WORKSPACE_A} />
+          <NetworkSwitchPrompt />
+        </CoreNetworkProvider>
+      </>,
     );
 
     expect(
       screen.queryByTestId("network-switch-prompt"),
     ).not.toBeInTheDocument();
+    expect(navigations).toEqual(["/agents/agent-1/jobs/job-1"]);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
     expect(reloadMock).not.toHaveBeenCalled();
-    expect(setNetworkActionMock).toHaveBeenCalledTimes(1);
+    expect(container.querySelectorAll("[data-sonner-toast]")).toHaveLength(0);
   });
 
   it("writes no cookie, removes network from the address, and shows one plain message when confirm is refused", async () => {
@@ -216,7 +325,7 @@ describe("NetworkSwitchPrompt", () => {
       ok: false,
       error: { code: CommonErrorCode.UNAUTHORIZED },
     });
-    renderPrompt(MAINNET);
+    const { container } = renderPrompt(MAINNET);
 
     await user.click(
       screen.getByRole("button", {
@@ -227,9 +336,12 @@ describe("NetworkSwitchPrompt", () => {
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith("/agents/agent-1?tab=overview");
     });
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      "App.Network.Notice.outageTitle",
-    );
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("App.Network.Notice.outageTitle"),
+      ).toHaveLength(1);
+    });
+    expect(container.querySelectorAll("[data-sonner-toast]")).toHaveLength(1);
     expect(document.cookie).toBe("");
   });
 });
