@@ -166,6 +166,7 @@ function overview() {
     upgrade: null,
     routines: [],
     timeZone: "Europe/Berlin",
+    emailAsks: { available: false, enabled: false },
     updates: [
       {
         id: "u1",

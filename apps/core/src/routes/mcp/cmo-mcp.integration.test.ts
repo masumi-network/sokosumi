@@ -507,6 +507,7 @@ function makeOverview(overrides: Record<string, unknown> = {}) {
     upgrade: null,
     routines: [],
     timeZone: "UTC",
+    emailAsks: { available: false, enabled: false },
     roomId: "77777777-7777-4777-8777-777777777777",
     subscriptionActive: true,
     viewerCanApprove: true,

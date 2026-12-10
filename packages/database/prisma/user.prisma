@@ -54,6 +54,7 @@ model User {
 
   pushDeviceConsents      PushDeviceConsent[]
   cusoEmailThreads        CusoEmailThread[]
+  cusoEmailAskOptIns      CusoEmailAskOptIn[]
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

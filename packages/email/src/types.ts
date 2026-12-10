@@ -265,6 +265,17 @@ export type CusoFixedReplyEmailProps = LocalizedEmailProps & {
     | { kind: Exclude<CusoFixedReplyKind, "chooseBusiness"> }
   );
 
+/**
+ * A "Needs you" ask Cuso emails a member who opted in (SOKD-706): his
+ * strategy waits for approval, or posts he made wait for their OK.
+ */
+export type CusoAskEmailProps = LocalizedEmailProps & {
+  /** The CMO page where the ask is done, the email's one link. */
+  appUrl: string;
+  /** The business's name, so a member with several Cusos knows which. */
+  business: string;
+} & ({ kind: "strategy" } | { kind: "drafts"; count: number });
+
 /** An email has a text part beside its HTML. */
 export interface RenderedEmailWithText extends RenderedEmail {
   text: string;

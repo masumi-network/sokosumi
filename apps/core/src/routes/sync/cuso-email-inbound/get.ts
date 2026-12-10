@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { sendCusoEmailAsks } from "@/services/cuso-email-asks.service";
 import { askPendingBusinessChoices } from "@/services/cuso-email-fixed-reply.service";
 import { retryCusoInboundEmails } from "@/services/cuso-email-inbound.service";
 
@@ -19,7 +20,11 @@ export default function mount(app: Hono) {
         const questions = await askPendingBusinessChoices({
           shouldContinue: context.shouldContinue,
         });
-        context.log.set({ result, questions });
+        // Cuso's "Needs you" asks for members who opted in (SOKD-706).
+        const asks = await sendCusoEmailAsks({
+          shouldContinue: context.shouldContinue,
+        });
+        context.log.set({ result, questions, asks });
       },
       { errorDetail: "safe-fields" },
     );

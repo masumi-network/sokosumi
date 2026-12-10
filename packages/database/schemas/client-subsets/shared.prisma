@@ -1339,6 +1339,9 @@ model CusoEmailThread {
   rootChatMessageId String?              @db.Uuid
   subject           String
   state             CusoEmailThreadState
+  /// Set when Cuso started the thread with a "Needs you" ask (SOKD-706): the
+  /// ask it emailed, so each ask goes to a member once.
+  askKey            String?
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
@@ -1348,6 +1351,7 @@ model CusoEmailThread {
   rootChatMessage ChatRoomMessage?   @relation("CusoEmailThreadRoot", fields: [rootChatMessageId], references: [id], onDelete: SetNull)
   messages        CusoEmailMessage[]
 
+  @@unique([userId, askKey])
   @@index([userId, createdAt])
   @@index([sokoBotId])
   @@index([roomId])
@@ -1391,6 +1395,22 @@ model CusoEmailMessage {
   @@index([chatMessageId])
   @@index([status, createdAt])
   @@map("cuso_email_message")
+}
+
+
+/// A member who wants Cuso's "Needs you" asks by email too (SOKD-706). A row
+/// is the opt-in for that Cuso; none means off, the default.
+model CusoEmailAskOptIn {
+  userId    String
+  sokoBotId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sokoBotId])
+  @@index([sokoBotId])
+  @@map("cuso_email_ask_opt_in")
 }
 
 /// Where a data room's bytes are. Moving runs in batches from a cron, so a
@@ -4388,6 +4408,7 @@ model SokoBot {
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
   cusoEmailThreads     CusoEmailThread[]
+  cusoEmailAskOptIns   CusoEmailAskOptIn[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
@@ -9052,6 +9073,7 @@ model User {
 
   pushDeviceConsents      PushDeviceConsent[]
   cusoEmailThreads        CusoEmailThread[]
+  cusoEmailAskOptIns      CusoEmailAskOptIn[]
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

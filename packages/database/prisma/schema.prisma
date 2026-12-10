@@ -2687,6 +2687,7 @@ model SokoBot {
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
   cusoEmailThreads     CusoEmailThread[]
+  cusoEmailAskOptIns   CusoEmailAskOptIn[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt

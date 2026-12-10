@@ -138,6 +138,7 @@
     "CoworkerApiKey": "coworker_api_key",
     "CoworkerAssignment": "coworker_assignment",
     "CoworkerWorkspaceAccess": "coworker_workspace_access",
+    "CusoEmailAskOptIn": "cuso_email_ask_opt_in",
     "CusoEmailMessage": "cuso_email_message",
     "CusoEmailThread": "cuso_email_thread",
     "DataRoom": "data_room",

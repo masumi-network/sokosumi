@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resetCmoMcpRateLimitForTests } from "@/lib/cmo-mcp/rate-limit";
 
-import { claimFixedReply, inboundRateLimitScope } from "./limits";
+import {
+  CUSO_EMAIL_ASKS_PER_DAY,
+  claimAskEmail,
+  claimFixedReply,
+  inboundRateLimitScope,
+} from "./limits";
 
 const m = vi.hoisted(() => ({
   counts: new Map<string, number>(),
@@ -84,5 +89,23 @@ describe("inbound rate limits", () => {
     await expect(
       inboundRateLimitScope({ sender: "ada@acme.com", sokoBotId: null }),
     ).resolves.toBe("unavailable");
+  });
+});
+
+describe("ask email cap", () => {
+  it("lets a member get a few asks a day, then none", async () => {
+    for (let ask = 0; ask < CUSO_EMAIL_ASKS_PER_DAY; ask += 1)
+      await expect(claimAskEmail("user-1")).resolves.toBe(true);
+    await expect(claimAskEmail("user-1")).resolves.toBe(false);
+    await expect(claimAskEmail("user-2")).resolves.toBe(true);
+    expect([...m.counts.keys()]).toEqual([
+      "cuso-email-ask:user-1",
+      "cuso-email-ask:user-2",
+    ]);
+  });
+
+  it("sends no ask when Redis is down", async () => {
+    m.redisDown = true;
+    await expect(claimAskEmail("user-1")).resolves.toBe(false);
   });
 });

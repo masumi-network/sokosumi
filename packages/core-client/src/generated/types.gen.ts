@@ -17554,6 +17554,19 @@ export type CmoOverview = {
     upNext: Array<CmoUpNextItem>;
     connectChannelUrl: string;
     /**
+     * Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.
+     */
+    emailAsks: {
+        /**
+         * Cuso can send asks by email on this deployment.
+         */
+        available: boolean;
+        /**
+         * This member gets Cuso's asks by email too.
+         */
+        enabled: boolean;
+    };
+    /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
     tiktokEnabled: boolean;
@@ -18183,6 +18196,19 @@ export type CmoOverviewShell = {
     channels: Array<CmoChannel>;
     connectChannelUrl: string;
     /**
+     * Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.
+     */
+    emailAsks: {
+        /**
+         * Cuso can send asks by email on this deployment.
+         */
+        available: boolean;
+        /**
+         * This member gets Cuso's asks by email too.
+         */
+        enabled: boolean;
+    };
+    /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
     tiktokEnabled: boolean;
@@ -18743,6 +18769,13 @@ export type CmoTestCopyTeardown = {
         archivedCuso: boolean;
     };
     check: CmoTestCopyCheck;
+};
+
+export type CmoEmailAsks = {
+    /**
+     * Whether Cuso also emails this member his asks that need them.
+     */
+    enabled: boolean;
 };
 
 export type CmoTimeZone = {
@@ -106691,6 +106724,96 @@ export type TearDownCmoTestCopyForProjectResponses = {
 };
 
 export type TearDownCmoTestCopyForProjectResponse = TearDownCmoTestCopyForProjectResponses[keyof TearDownCmoTestCopyForProjectResponses];
+
+export type SetCmoEmailAsksForProjectData = {
+    body: CmoEmailAsks;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/email-asks';
+};
+
+export type SetCmoEmailAsksForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No choice in the body
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoEmailAsksForProjectError = SetCmoEmailAsksForProjectErrors[keyof SetCmoEmailAsksForProjectErrors];
+
+export type SetCmoEmailAsksForProjectResponses = {
+    /**
+     * The member's choice
+     */
+    200: {
+        data: CmoEmailAsks;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoEmailAsksForProjectResponse = SetCmoEmailAsksForProjectResponses[keyof SetCmoEmailAsksForProjectResponses];
 
 export type SetCmoTimeZoneForProjectData = {
     body: CmoTimeZone;

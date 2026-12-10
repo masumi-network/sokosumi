@@ -348,5 +348,17 @@
       "body": "{product} is invite-only for now. Once you're invited, hire me in {product}, and I'll answer your emails too.",
       "link": "Open {product}"
     }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Your strategy for {business} is ready",
+      "body": "I wrote your strategy for {business}. Approve it and I make the month. Nothing goes out until you approve. Reply to this email if you want me to change something.",
+      "link": "Review strategy"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# post for {business} waits} other {# posts for {business} wait}} for your OK",
+      "body": "{count, plural, one {# post I made for {business} waits} other {# posts I made for {business} wait}} for your OK. Nothing goes out until you approve. Reply to this email if you want me to change something.",
+      "link": "Review posts"
+    }
   }
 }

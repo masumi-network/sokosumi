@@ -102,6 +102,39 @@ describe("Settings: the time zone", () => {
   });
 });
 
+describe("Settings: asks by email", () => {
+  function emailCard(emailAsks: CmoOverview["emailAsks"]) {
+    return renderToStaticMarkup(
+      <SettingsPage
+        overview={{ ...cmoOverview(), emailAsks }}
+        compose={() => {}}
+        name="Ada"
+        email="ada@acme.io"
+        startOver={async () => null}
+        setTimeZone={async () => null}
+        setEmailAsks={async () => null}
+        signOut={async () => {}}
+        topUp={null}
+        plans={cmoPlans}
+        changePlan={async () => ({ change: null, error: null })}
+        openPortal={async () => ({ url: null, error: null })}
+        subscribe={async () => ({ url: null, error: null })}
+      />,
+    );
+  }
+
+  it("offers the switch, off by default, while Cuso can send email", () => {
+    const html = emailCard({ available: true, enabled: false });
+    expect(html).toContain(`Email me when ${AGENT_NAME} needs me`);
+    expect(html).toMatch(/role="switch"(?![^>]*checked)/);
+  });
+
+  it("leaves the card out while the email channel is off", () => {
+    const html = emailCard({ available: false, enabled: true });
+    expect(html).not.toContain("Email me when");
+  });
+});
+
 describe("Settings: the CMO subscription", () => {
   it("shows the tier, what it gives and costs, the renewal date and the credits left", () => {
     const text = settings(SUBSCRIBED);

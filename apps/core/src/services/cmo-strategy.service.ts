@@ -878,8 +878,20 @@ async function announceCmoStrategyReady(cuso: Cuso): Promise<void> {
     content: summary
       ? `Your strategy is ready. ${summary}`
       : "Your strategy is ready.",
-    key: `cmo-strategy-ready:${version.id}:${version.updatedAt.getTime()}`,
+    key: cmoStrategyReadyNoticeKey(version),
   });
+}
+
+/**
+ * The owner notice that says a version is ready, once per saved version. The
+ * ask emails read it back (SOKD-706): a strategy is asked about only once
+ * Cuso said it is ready.
+ */
+export function cmoStrategyReadyNoticeKey(version: {
+  id: string;
+  updatedAt: Date;
+}): string {
+  return `cmo-strategy-ready:${version.id}:${version.updatedAt.getTime()}`;
 }
 
 /** How far back the sync looks for a hiring strategy left short. */

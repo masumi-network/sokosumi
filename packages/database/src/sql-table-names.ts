@@ -63,6 +63,7 @@ export type SharedTableName =
   | "coworker_api_key"
   | "coworker_assignment"
   | "coworker_workspace_access"
+  | "cuso_email_ask_opt_in"
   | "cuso_email_message"
   | "cuso_email_thread"
   | "data_room"

@@ -74165,6 +74165,24 @@ export const CmoOverviewSchema = {
         connectChannelUrl: {
             type: 'string'
         },
+        emailAsks: {
+            type: 'object',
+            properties: {
+                available: {
+                    type: 'boolean',
+                    description: 'Cuso can send asks by email on this deployment.'
+                },
+                enabled: {
+                    type: 'boolean',
+                    description: 'This member gets Cuso\'s asks by email too.'
+                }
+            },
+            required: [
+                'available',
+                'enabled'
+            ],
+            description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
+        },
         tiktokEnabled: {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
@@ -74445,6 +74463,7 @@ export const CmoOverviewSchema = {
         'channels',
         'upNext',
         'connectChannelUrl',
+        'emailAsks',
         'tiktokEnabled',
         'adProviders',
         'measurement',
@@ -76372,6 +76391,24 @@ export const CmoOverviewShellSchema = {
         connectChannelUrl: {
             type: 'string'
         },
+        emailAsks: {
+            type: 'object',
+            properties: {
+                available: {
+                    type: 'boolean',
+                    description: 'Cuso can send asks by email on this deployment.'
+                },
+                enabled: {
+                    type: 'boolean',
+                    description: 'This member gets Cuso\'s asks by email too.'
+                }
+            },
+            required: [
+                'available',
+                'enabled'
+            ],
+            description: 'Cuso\'s asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.'
+        },
         tiktokEnabled: {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
@@ -76639,6 +76676,7 @@ export const CmoOverviewShellSchema = {
         'drafts',
         'channels',
         'connectChannelUrl',
+        'emailAsks',
         'tiktokEnabled',
         'adProviders',
         'measurement',
@@ -78305,6 +78343,19 @@ export const CmoTestCopyTeardownSchema = {
     required: [
         'removed',
         'check'
+    ]
+} as const;
+
+export const CmoEmailAsksSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            description: 'Whether Cuso also emails this member his asks that need them.'
+        }
+    },
+    required: [
+        'enabled'
     ]
 } as const;
 

@@ -348,5 +348,17 @@
       "body": "Por ahora {product} solo funciona con invitación. Cuando te inviten, contrátame en {product} y también responderé tus correos.",
       "link": "Abrir {product}"
     }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Tu estrategia para {business} está lista",
+      "body": "Escribí tu estrategia para {business}. Apruébala y preparo el mes. Nada se publica hasta que la apruebes. Responde a este correo si quieres que cambie algo.",
+      "link": "Revisar estrategia"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# publicación para {business} espera} other {# publicaciones para {business} esperan}} tu OK",
+      "body": "{count, plural, one {# publicación que hice para {business} espera} other {# publicaciones que hice para {business} esperan}} tu OK. Nada se publica hasta que lo apruebes. Responde a este correo si quieres que cambie algo.",
+      "link": "Revisar publicaciones"
+    }
   }
 }

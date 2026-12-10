@@ -37,6 +37,7 @@ import { MeasureFunnel } from "../strategy-core";
 import type { StartTopUp } from "../top-up";
 import { ConnectAgentCard } from "./connect-agent-card";
 import { CreditsCard, monthSpendSummary } from "./credits-card";
+import { EmailAsksSetting, type SetEmailAsks } from "./email-asks";
 import { ResultsRoiCard } from "./results-roi-card";
 import {
   type ChangePlan,
@@ -830,6 +831,7 @@ export function SettingsPage({
   startOver,
   mayHire = false,
   setTimeZone,
+  setEmailAsks,
   signOut,
   topUp,
   plans,
@@ -846,6 +848,8 @@ export function SettingsPage({
   /** The person may hire another Cuso; without it the offer is left out. */
   mayHire?: boolean;
   setTimeZone: SetTimeZone;
+  /** Turns Cuso's asks by email on or off; without it the card is left out. */
+  setEmailAsks?: SetEmailAsks;
   signOut: () => Promise<void>;
   /** The top-up checkout, or null when this Cuso may not top up. */
   topUp: StartTopUp | null;
@@ -948,6 +952,16 @@ export function SettingsPage({
             ))}
         </ul>
       </section>
+      {setEmailAsks && overview.emailAsks.available ? (
+        <section className="card">
+          <h3>Email</h3>
+          <EmailAsksSetting
+            enabled={overview.emailAsks.enabled}
+            email={email}
+            setEmailAsks={setEmailAsks}
+          />
+        </section>
+      ) : null}
       <ConnectAgentCard businessName={overview.businessName} />
       {mayHire ? (
         <section className="card">
