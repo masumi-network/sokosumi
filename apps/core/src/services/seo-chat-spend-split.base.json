@@ -57,7 +57,7 @@
             "values": ["<funded person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded person's workspace>"]
           },
           {
@@ -204,7 +204,7 @@
             "values": ["<funded person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded person's workspace>"]
           },
           {
@@ -471,7 +471,7 @@
             "values": ["<funded Organization's member>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
@@ -484,11 +484,11 @@
             ]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<funded Organization's Project>",
               "<funded Organization's workspace>"
@@ -792,7 +792,7 @@
             "values": ["<funded Organization's member>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
@@ -805,11 +805,11 @@
             ]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<funded Organization's Project>",
               "<funded Organization's workspace>"
@@ -1206,7 +1206,7 @@
             "values": ["<free reply person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<free reply person's workspace>"]
           },
           {
@@ -1356,7 +1356,7 @@
             "values": ["<free reply person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<free reply person's workspace>"]
           },
           {
@@ -1626,7 +1626,7 @@
             "values": ["<replaying person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<replaying person's workspace>"]
           },
           {
@@ -1822,7 +1822,7 @@
             "values": ["<drained person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<drained person's workspace>"]
           },
           {
@@ -1972,7 +1972,7 @@
             "values": ["<drained person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<drained person's workspace>"]
           },
           {
@@ -2167,7 +2167,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2332,7 +2332,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2482,7 +2482,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2593,7 +2593,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2670,7 +2670,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2920,7 +2920,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3085,7 +3085,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3235,7 +3235,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3349,7 +3349,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3423,7 +3423,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
