@@ -64,6 +64,7 @@ function makeBot(overrides: Partial<RetryBot> = {}): RetryBot {
     meetingPrepInBrief: true,
     meetingGuestResearch: true,
     meetingResearchCredits: 50,
+    dailyCreditCap: null,
     proactiveDailyLimit: 20,
     mailAutoRead: false,
     lastBriefingAt: null,

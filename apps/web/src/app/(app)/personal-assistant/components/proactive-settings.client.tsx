@@ -38,17 +38,26 @@ export function ProactiveSettings({
   usedToday,
   paidByOrganization,
 }: {
-  initial: { paused: boolean; dailyLimit: number; timezone: string };
+  initial: {
+    paused: boolean;
+    dailyLimit: number;
+    dailyCreditCap: number | null;
+    timezone: string;
+  };
   usedToday: number | null;
   paidByOrganization: boolean;
 }) {
   const t = useTranslations("App.SokoBot.Settings.Proactive");
   const pauseId = useId();
   const limitId = useId();
+  const capId = useId();
   const tzId = useId();
   const botId = useSokoBotTargetId();
   const [paused, setPaused] = useState(initial.paused);
   const [limit, setLimit] = useState(initial.dailyLimit);
+  const [cap, setCap] = useState(
+    initial.dailyCreditCap === null ? "" : String(initial.dailyCreditCap),
+  );
   const [timezone, setTimezone] = useState(initial.timezone);
   const [isPending, startTransition] = useTransition();
   const zones = useMemo(timeZones, []);
@@ -56,6 +65,7 @@ export function ProactiveSettings({
   function save(input: {
     paused?: boolean;
     dailyLimit?: number;
+    dailyCreditCap?: number | null;
     timezone?: string;
   }) {
     startTransition(async () => {
@@ -64,6 +74,9 @@ export function ProactiveSettings({
         toast.error(result.error.message ?? t("error"));
         setPaused(initial.paused);
         setLimit(initial.dailyLimit);
+        setCap(
+          initial.dailyCreditCap === null ? "" : String(initial.dailyCreditCap),
+        );
         setTimezone(initial.timezone);
       }
     });
@@ -118,6 +131,36 @@ export function ProactiveSettings({
             const next = Math.min(200, Math.max(1, Math.round(limit) || 1));
             setLimit(next);
             if (next !== initial.dailyLimit) save({ dailyLimit: next });
+          }}
+        />
+      </div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-0.5">
+          <Label htmlFor={capId} className="text-sm font-medium">
+            {t("creditCapTitle")}
+          </Label>
+          <p className="text-muted-foreground text-xs">
+            {t("creditCapDescription")}
+          </p>
+        </div>
+        <Input
+          id={capId}
+          type="number"
+          min={10}
+          max={100000}
+          value={cap}
+          disabled={isPending}
+          placeholder={t("creditCapPlaceholder")}
+          className="w-24 shrink-0 text-right tabular-nums"
+          onChange={(event) => setCap(event.target.value)}
+          onBlur={() => {
+            const parsed = Math.round(Number(cap));
+            const next =
+              cap.trim() === "" || !Number.isFinite(parsed)
+                ? null
+                : Math.min(100000, Math.max(10, parsed));
+            setCap(next === null ? "" : String(next));
+            if (next !== initial.dailyCreditCap) save({ dailyCreditCap: next });
           }}
         />
       </div>
