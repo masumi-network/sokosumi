@@ -27,7 +27,7 @@ Two more, confirmed by Francis the same day while this ADR was in review:
 - **Who is writing.** The `From` address must belong to a `User` with a verified email. Their organizations give their live Cusos (`listCusosForUser`). Core runs these checks on every inbound email, replies included. One Cuso: the email goes to him. Several: decision 4 applies, and the sender's answer in the same thread picks one. No turn runs until it does. None: decision 5 applies.
 - **One member message, one turn.** The email becomes a member message in Cuso's shared room, written by the verified user, with `metadata.source = "email"`. Its mention runs through `dispatchChatRoomMention` as a `source: "CHAT"` turn. The precedent is `sendCmoMcpChatMessage` in `apps/core/src/lib/cmo-mcp/chat.ts`, which does the same for `mcp` and `cmo_cli`. The first email of an Email thread is a top-level message. Later emails, and Cuso's answers, are replies under it. A paused or out-of-credits Cuso answers with the words chat shows.
 - **Authority.** The sender is the verified person, not an agent acting for them. So an email turn runs with direct member authority (`askedByBot: false`, as `cmo_cli` does), not the delegated authority of `mcp` (ADR 0077, ADR 0088). Approval is still withheld. Core reads `metadata.source` in three places today, and each one treats `email` as follows:
-  - `ownerChatApproves`, via `isMcpDelegatedMessage`: an email turn never approves.
+  - `ownerChatApproves`, via `isNeverOwnerChat`: an email turn never approves.
   - The previous-owner-message check in `cmo-apply-changes.service.ts`: an email never stands in as the owner's earlier message (decision 9).
   - The `delegatedByMcp` check in `chat-room-coworker-dispatch.service.ts`: `email` is not delegated.
 

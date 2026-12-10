@@ -351,6 +351,53 @@ describe("a shared Soko Bot mention", () => {
     );
   });
 
+  function emailedInput() {
+    const base = sharedInput();
+    return {
+      ...base,
+      mention: {
+        ...base.mention,
+        message: {
+          ...base.mention.message,
+          metadata: { source: "email", email_thread_id: "thread-1" },
+        },
+      },
+    };
+  }
+
+  it("runs an emailed message as the member who sent it, named by role and by email", async () => {
+    findOrgMember.mockResolvedValue({ role: "owner" });
+    await runSokoBotMentionDispatch(emailedInput());
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn).toMatchObject({
+      userId: "user-b",
+      sokoBotId: "bot-s",
+      chat: expect.objectContaining({
+        askedByUserId: "user-b",
+        askedByBot: false,
+      }),
+    });
+    expect(turn.message).toMatch(
+      /^Ben \(an owner of the organization, by email\) asked:/,
+    );
+  });
+
+  it.each([
+    "This Soko Bot's owner has paused unprompted work",
+    "Not enough credits",
+  ])("fails an emailed message the way it fails chat: %s", async (refusal) => {
+    const error = new Error(refusal);
+    startTurn.mockRejectedValue(error);
+    await runSokoBotMentionDispatch(sharedInput());
+    const chatFailure = fail.mock.calls.at(-1);
+    fail.mockClear();
+
+    await runSokoBotMentionDispatch(emailedInput());
+
+    expect(fail).toHaveBeenCalledExactlyOnceWith(...(chatFailure ?? []));
+    expect(fail).toHaveBeenCalledWith(expect.objectContaining({ error }));
+  });
+
   it("refuses a room outside any organization", async () => {
     await runSokoBotMentionDispatch(sharedInput(null));
     expect(fail).toHaveBeenCalledWith(
