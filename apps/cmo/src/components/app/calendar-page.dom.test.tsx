@@ -291,7 +291,7 @@ it("shows the live creation banner at the top during planning and active product
   expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
 });
 
-it("strips legacy internal research and slot ids from brief previews on unconnected calendar cards", async () => {
+it("shows skeleton lines instead of raw brief prose on unconnected calendar cards, and reveals the stripped brief when clicked", async () => {
   const patchCalendar = (
     calendar: NonNullable<typeof overview.strategy>["calendar"],
   ) =>
@@ -328,8 +328,16 @@ it("strips legacy internal research and slot ids from brief previews on unconnec
       />,
     ),
   );
-  const rendered = container.textContent ?? "";
-  expect(rendered).toContain("Why launches slip");
-  expect(rendered).not.toContain("i112");
-  expect(rendered).toContain("recent research found fragile off-chain storage");
+  const card = [...container.querySelectorAll("button.cal-placeholder")].find(
+    (button) => button.textContent?.includes("Why launches slip"),
+  );
+  expect(card).toBeTruthy();
+  expect(card?.querySelectorAll(".cal-placeholder-lines span")).toHaveLength(3);
+  expect(card?.textContent).not.toContain("i112");
+  expect(card?.textContent).not.toContain("fragile off-chain storage");
+
+  await press("Why launches slip");
+  const sheet = container.querySelector(".sheet")?.textContent ?? "";
+  expect(sheet).not.toContain("i112");
+  expect(sheet).toContain("recent research found fragile off-chain storage");
 });

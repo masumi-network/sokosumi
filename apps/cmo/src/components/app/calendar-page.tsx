@@ -1,7 +1,6 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { stripCmoInternalIds } from "@sokosumi/utils";
 import { Clock, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -16,7 +15,6 @@ import {
   pieceMade,
   planWeeks,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
   channelTone,
@@ -574,7 +572,8 @@ function visualRegenerable(entry: Entry, media?: Media): boolean {
 
 /**
  * A planned post parked for an unconnected channel: shows the planned topic
- * without generating words or media until the owner connects or opts in.
+ * with quiet skeleton lines instead of raw brief prose so it never reads as
+ * finished post copy; clicking opens the sheet with the full planned brief.
  */
 function PiecePlaceholder({
   entry,
@@ -587,9 +586,6 @@ function PiecePlaceholder({
   onOpen: () => void;
   today: boolean;
 }) {
-  const brief = entry.brief
-    ? wholeWords(stripCmoInternalIds(entry.brief).trim(), 120)
-    : "";
   return (
     <button
       type="button"
@@ -610,7 +606,11 @@ function PiecePlaceholder({
           <When entry={entry} today={today} />
         </span>
         <span className="cal-title">{entry.title}</span>
-        {brief ? <span className="cal-excerpt">{brief}</span> : null}
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
         <span className="cal-placeholder-cue">
           Connect {channelLabel(entry.channel)} to generate
         </span>
