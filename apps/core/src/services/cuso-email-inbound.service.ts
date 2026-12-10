@@ -35,6 +35,7 @@ export type CusoInboundDropReason =
   | "not_member"
   | `rate_limited_${Exclude<InboundRateLimitScope, "unavailable">}`
   | "empty"
+  | "rate_limit_unavailable"
   | "retry_exhausted";
 
 export type CusoInboundOutcome =
@@ -230,7 +231,7 @@ export async function processCusoInboundEmail(
   if (!config) return { outcome: "skipped" };
   const row = await prisma.cusoEmailMessage.findUnique({
     where: { providerEmailId },
-    select: { id: true, status: true, threadId: true },
+    select: { id: true, status: true, threadId: true, messageIdHeader: true },
   });
   if (row?.status !== UNSETTLED.status) return { outcome: "skipped" };
 
@@ -242,7 +243,7 @@ export async function processCusoInboundEmail(
   try {
     const result =
       row.threadId === null
-        ? await decide(row.id, providerEmailId, config, lastAttempt)
+        ? await decide(row, providerEmailId, config, lastAttempt)
         : await postRoutedEmail(
             row.id,
             await getReceivedEmail(providerEmailId),
@@ -254,6 +255,28 @@ export async function processCusoInboundEmail(
     return result.outcome;
   } catch (error) {
     const fields = { failure: messageSafeErrorFields(error) };
+    // ADR 0093: the limiter fails closed. Say so on the row and in the log
+    // so a Redis outage shows instead of a silent day of retries.
+    const waitsForLimiter = error instanceof RateLimitUnavailableError;
+    if (waitsForLimiter && !lastAttempt) {
+      await prisma.cusoEmailMessage.updateMany({
+        where: { id: row.id, ...UNDECIDED },
+        data: { reason: "rate_limit_unavailable" },
+      });
+      emitCoreWarning(
+        {
+          ...context,
+          cusoEmail: { ...context.cusoEmail, reason: "rate_limit_unavailable" },
+        },
+        {
+          message: "An inbound Cuso email waits for the rate limiter",
+          why: "Redis did not answer, and inbound email fails closed without a count (ADR 0093)",
+          fix: "Check REDIS_URL and Redis health; the cuso-email-inbound cron retries it for a day.",
+        },
+        fields,
+      );
+      return { outcome: "retry" };
+    }
     if (!lastAttempt) {
       emitCoreWarning(
         context,
@@ -277,7 +300,9 @@ export async function processCusoInboundEmail(
     );
     return recordDrop(
       row.id,
-      { reason: "retry_exhausted" },
+      {
+        reason: waitsForLimiter ? "rate_limit_unavailable" : "retry_exhausted",
+      },
       {},
       null,
       UNSETTLED,
@@ -286,16 +311,24 @@ export async function processCusoInboundEmail(
 }
 
 async function decide(
-  messageId: string,
+  stored: { id: string; messageIdHeader: string | null },
   providerEmailId: string,
   config: CusoEmailConfig,
   lastAttempt: boolean,
 ): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
+  const messageId = stored.id;
   const email = await getReceivedEmail(providerEmailId);
   const headers = lowercaseKeys(email.headers);
   const threading = {
     inReplyTo: messageIds(headers["in-reply-to"])[0] ?? null,
     references: messageIds(headers.references),
+    // Cuso's reply threads on this; the webhook payload may lack it.
+    ...(stored.messageIdHeader
+      ? {}
+      : {
+          messageIdHeader:
+            email.messageId ?? messageIds(headers["message-id"])[0] ?? null,
+        }),
   };
   const ownAddresses = new Set([
     config.fromAddress,
