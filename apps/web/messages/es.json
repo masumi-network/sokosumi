@@ -2797,6 +2797,15 @@
         "expand": "Mostrar detalles del agente",
         "collapse": "Ocultar detalles del agente",
         "describe": "Describe lo que quieres.",
+        "attach": "Adjunta {kinds}.",
+        "attachOptional": "Opcionalmente, adjunta {kinds}.",
+        "fileKind": {
+          "image": "una imagen",
+          "video": "un vídeo",
+          "audio": "un archivo de audio",
+          "pdf": "un PDF",
+          "file": "un archivo"
+        },
         "needs": "Indícale <inputs></inputs>.",
         "optional": "Opcionalmente, añade <inputs></inputs>.",
         "moreInputs": "{count, plural, one {# más} other {# más}}",

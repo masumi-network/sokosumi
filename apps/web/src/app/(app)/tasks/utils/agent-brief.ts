@@ -2,7 +2,7 @@ import type {
   InputFieldSchemaType,
   InputSchemaSchemaType,
 } from "@sokosumi/masumi/schemas";
-import { InputType } from "@sokosumi/masumi/types";
+import { InputType, InputValidation } from "@sokosumi/masumi/types";
 import { isOptional } from "@/components/job-input/util";
 import { flattenInputs } from "@/lib/schemas/job";
 import type { CoworkerOption } from "@/lib/types/coworker";
@@ -24,7 +24,18 @@ export interface AgentBriefInput {
   isMultiple: boolean;
 }
 
+export type AgentBriefFileKind = "image" | "video" | "audio" | "pdf";
+
+/** A file the agent takes: the person attaches it to the Task. */
+export interface AgentBriefAttachment {
+  id: string;
+  /** Empty when the agent takes any file, or one we cannot name. */
+  kinds: AgentBriefFileKind[];
+  isOptional: boolean;
+}
+
 export interface AgentBriefInputs {
+  attachments: AgentBriefAttachment[];
   required: AgentBriefInput[];
   optional: AgentBriefInput[];
 }
@@ -76,20 +87,84 @@ function hintOf(field: InputFieldSchemaType): string | null {
   return hint ? hint : null;
 }
 
+const FILE_KIND_PATTERNS: readonly [AgentBriefFileKind, RegExp][] = [
+  ["image", /^(image\/|\.(png|jpe?g|gif|webp|svg|heic|avif)$)/],
+  ["video", /^(video\/|\.(mp4|mov|webm|mkv|avi)$)/],
+  ["audio", /^(audio\/|\.(mp3|wav|m4a|ogg|flac)$)/],
+  ["pdf", /^(application\/pdf|\.pdf)$/],
+];
+
 /**
- * What an agent asks for, split into what it needs and what helps. `none`
- * fields are notes and `hidden` fields are filled by the caller, so neither
- * is something to write in the brief.
+ * The kinds of file an `accept` list names. One entry we cannot name, and the
+ * file is just "a file", so the brief never promises less than the agent takes.
+ */
+function fileKindsOf(field: InputFieldSchemaType): AgentBriefFileKind[] {
+  if (field.type !== InputType.FILE) return [];
+  const accept = field.validations?.find(
+    (validation) => validation.validation === InputValidation.ACCEPT,
+  )?.value;
+  const entries = String(accept ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  const kinds = new Set<AgentBriefFileKind>();
+  for (const entry of entries) {
+    const match = FILE_KIND_PATTERNS.find(([, pattern]) => pattern.test(entry));
+    if (!match) return [];
+    kinds.add(match[0]);
+  }
+  return [...kinds];
+}
+
+function hasDefault(field: InputFieldSchemaType): boolean {
+  const value =
+    field.data && "default" in field.data ? field.data.default : undefined;
+  if (value === undefined || value === null || value === "") return false;
+  return !Array.isArray(value) || value.length > 0;
+}
+
+/**
+ * What an agent asks for, split into files to attach, what it needs and what
+ * helps. Left out, because the Coworker fills them: `none` notes, `hidden`
+ * fields, `inferableIds` (Core's list of inputs the Coworker can work out), a
+ * choice an attached file already answers (image or video), and an optional
+ * input with a default.
  */
 export function describeAgentInputs(
   schema: InputSchemaSchemaType,
+  inferableIds: ReadonlySet<string> = new Set(),
 ): AgentBriefInputs {
-  const result: AgentBriefInputs = { required: [], optional: [] };
-  for (const field of flattenInputs(schema)) {
-    if (field.type === InputType.NONE || field.type === InputType.HIDDEN) {
+  const fields = flattenInputs(schema);
+  const result: AgentBriefInputs = {
+    attachments: [],
+    required: [],
+    optional: [],
+  };
+  const fileKinds = new Set<string>(fields.flatMap(fileKindsOf));
+  for (const field of fields) {
+    if (
+      field.type === InputType.NONE ||
+      field.type === InputType.HIDDEN ||
+      inferableIds.has(field.id)
+    ) {
+      continue;
+    }
+    if (field.type === InputType.FILE) {
+      result.attachments.push({
+        id: field.id,
+        kinds: fileKindsOf(field),
+        isOptional: isOptional(field),
+      });
       continue;
     }
     const options = optionsOf(field);
+    if (
+      options.length > 0 &&
+      options.every((option) => fileKinds.has(option.trim().toLowerCase()))
+    ) {
+      continue;
+    }
+    if (isOptional(field) && hasDefault(field)) continue;
     const input: AgentBriefInput = {
       id: field.id,
       name: field.name,

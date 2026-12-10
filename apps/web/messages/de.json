@@ -2797,6 +2797,15 @@
         "expand": "Agent-Details zeigen",
         "collapse": "Agent-Details ausblenden",
         "describe": "Beschreib, was du willst.",
+        "attach": "Häng {kinds} an.",
+        "attachOptional": "Optional: Häng {kinds} an.",
+        "fileKind": {
+          "image": "ein Bild",
+          "video": "ein Video",
+          "audio": "eine Audiodatei",
+          "pdf": "ein PDF",
+          "file": "eine Datei"
+        },
         "needs": "Gib ihm <inputs></inputs>.",
         "optional": "Optional: <inputs></inputs>.",
         "moreInputs": "{count, plural, one {# weitere} other {# weitere}}",

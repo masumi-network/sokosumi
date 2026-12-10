@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { type ReactElement, useState } from "react";
 import {
   AGENT_BRIEF_MAX_VISIBLE_OPTIONAL,
+  type AgentBriefAttachment,
   type AgentBriefInput,
   describeAgentInputs,
 } from "@/app/tasks/utils/agent-brief";
@@ -65,11 +66,28 @@ export function AgentBrief({
         network,
         context,
       ).getAgentInputSchema(agentId);
-      return describeAgentInputs(inputSchemaSchema.parse(response.data));
+      return inputSchemaSchema.parse(response.data);
     },
     staleTime: STALE_MS,
     retry: false,
   });
+  // Which inputs the Coworker works out itself. Core caches the answer, but
+  // the first ask is slow; the brief lists every input until it arrives.
+  const inferableQuery = useQuery({
+    queryKey: networkQueryKey(network, ["agent-brief", "inferable", agentId]),
+    queryFn: async (context) =>
+      (
+        await getNetworkCoreClient(network, context).getAgentInferableInputs(
+          agentId,
+        )
+      ).data.inputIds,
+    enabled: inputsQuery.isSuccess,
+    staleTime: STALE_MS,
+    retry: false,
+  });
+  const inputs = inputsQuery.data
+    ? describeAgentInputs(inputsQuery.data, new Set(inferableQuery.data ?? []))
+    : null;
 
   if (agentQuery.isPending) {
     return (
@@ -125,10 +143,11 @@ export function AgentBrief({
       lead={lead}
       examples={examples}
     >
-      {inputsQuery.data ? (
+      {inputs ? (
         <AgentBriefNeeds
-          required={inputsQuery.data.required}
-          optional={inputsQuery.data.optional}
+          attachments={inputs.attachments}
+          required={inputs.required}
+          optional={inputs.optional}
           onInsertInput={onInsertInput}
         />
       ) : inputsQuery.isPending ? (
@@ -140,10 +159,12 @@ export function AgentBrief({
 
 /** What to tell the agent, as a sentence; each input name adds itself. */
 function AgentBriefNeeds({
+  attachments,
   required,
   optional,
   onInsertInput: insert,
 }: {
+  attachments: AgentBriefAttachment[];
   required: AgentBriefInput[];
   optional: AgentBriefInput[];
   onInsertInput: (text: string) => void;
@@ -186,6 +207,23 @@ function AgentBriefNeeds({
       {required.length > 0
         ? t.rich("needs", { inputs: () => tokens(required) })
         : t("describe")}
+      {attachments.map((attachment) => {
+        const kinds =
+          attachment.kinds.length > 0
+            ? format.list(
+                attachment.kinds.map((kind) => t(`fileKind.${kind}`)),
+                { type: "disjunction" },
+              )
+            : t("fileKind.file");
+        return (
+          <span key={attachment.id}>
+            {" "}
+            {attachment.isOptional
+              ? t("attachOptional", { kinds })
+              : t("attach", { kinds })}
+          </span>
+        );
+      })}
       {optional.length > 0 ? " " : null}
       {optional.length > 0
         ? t.rich("optional", {

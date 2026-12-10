@@ -87,6 +87,85 @@ describe("describeAgentInputs", () => {
 
     expect(describeAgentInputs(schema).required[0]?.name).toBe("Brand name");
   });
+
+  // Knight's schema, with its accept list where MIP-003 puts it.
+  const knight = inputSchemaSchema.parse({
+    input_data: [
+      {
+        id: "file",
+        type: "file",
+        name: "file",
+        data: { outputFormat: "url" },
+        validations: [{ validation: "accept", value: "image/,video/" }],
+      },
+      {
+        id: "mediaType",
+        type: "option",
+        name: "mediaType",
+        data: { values: ["image", "video"] },
+      },
+    ],
+  });
+
+  it("turns a file into an attach step and drops the choice the file answers", () => {
+    expect(describeAgentInputs(knight)).toEqual({
+      attachments: [
+        { id: "file", kinds: ["image", "video"], isOptional: false },
+      ],
+      required: [],
+      optional: [],
+    });
+  });
+
+  it("names no kind when the accept list has one it cannot name", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        {
+          id: "file",
+          type: "file",
+          name: "file",
+          data: { outputFormat: "url" },
+          validations: [{ validation: "accept", value: "image/*,.docx" }],
+        },
+        {
+          id: "mediaType",
+          type: "option",
+          name: "mediaType",
+          data: { values: ["image", "document"] },
+        },
+      ],
+    });
+
+    const inputs = describeAgentInputs(schema);
+    expect(inputs.attachments[0]?.kinds).toEqual([]);
+    expect(inputs.required.map((input) => input.id)).toEqual(["mediaType"]);
+  });
+
+  it("drops inputs Core says the Coworker infers, and optional ones with a default", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        { id: "topic", type: "string", name: "Topic" },
+        { id: "language", type: "string", name: "Language" },
+        {
+          id: "tone",
+          type: "text",
+          name: "Tone",
+          data: { default: "friendly" },
+          validations: [{ validation: "optional", value: "true" }],
+        },
+        {
+          id: "memeText",
+          type: "textarea",
+          name: "Meme Text",
+          validations: [{ validation: "optional", value: "true" }],
+        },
+      ],
+    });
+
+    const inputs = describeAgentInputs(schema, new Set(["language"]));
+    expect(inputs.required.map((input) => input.id)).toEqual(["topic"]);
+    expect(inputs.optional.map((input) => input.id)).toEqual(["memeText"]);
+  });
 });
 
 describe("isTaskOnlyCoworker", () => {
