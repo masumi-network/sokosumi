@@ -214,6 +214,8 @@ function MarkdownFormatTools({
 
 export interface MarkdownEditorHandle {
   insertText: (text: string) => void;
+  /** Inserts at the end of the content, wherever the caret was. */
+  appendText: (text: string) => void;
   insertLink: (label: string, url: string) => void;
   openDrivePicker: () => void;
   focus: () => void;
@@ -535,6 +537,24 @@ export const MarkdownEditor = forwardRef<
     [handleInput],
   );
 
+  const appendText = useCallback(
+    (text: string) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      insertText(text);
+    },
+    [insertText],
+  );
+
   const insertHtml = useCallback(
     (html: string) => {
       editorRef.current?.focus();
@@ -831,11 +851,12 @@ export const MarkdownEditor = forwardRef<
     ref,
     () => ({
       insertText,
+      appendText,
       insertLink,
       openDrivePicker: () => setDrivePickerOpen(true),
       focus: () => editorRef.current?.focus(),
     }),
-    [insertText, insertLink],
+    [insertText, appendText, insertLink],
   );
 
   const editorTop = editorRef.current?.getBoundingClientRect().top ?? 0;

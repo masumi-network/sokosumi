@@ -2786,6 +2786,28 @@
         "stuck": "Hängt",
         "since": "In diesem Status seit"
       },
+      "AgentBrief": {
+        "label": "Über {agent}",
+        "loading": "Agent wird geladen",
+        "byAuthor": "von {author}",
+        "credits": "{credits, plural, one {# Credit} other {# Credits}} pro Lauf",
+        "free": "Kostenlos",
+        "usually": "meist {duration}",
+        "profile": "Profil",
+        "opensInNewTab": "(öffnet in einem neuen Tab)",
+        "expand": "Agent-Details zeigen",
+        "collapse": "Agent-Details ausblenden",
+        "needs": "Gib ihm <inputs></inputs>.",
+        "optional": "Optional: <inputs></inputs>.",
+        "onlyOptional": "Alles ist optional. Du kannst <inputs></inputs> angeben.",
+        "moreInputs": "{count, plural, one {# weitere} other {# weitere}}",
+        "requiredInput": "{input} · nötig",
+        "optionalInput": "{input} · optional",
+        "insertInput": "{input} zur Beschreibung hinzufügen",
+        "insertHint": "Klicken, um es zur Beschreibung hinzuzufügen.",
+        "examplesTitle": "Was du zurückbekommst",
+        "openExample": "Beispiel {name} öffnen"
+      },
       "SimilarTasks": {
         "title": "Offene Aufgaben mit ähnlichem Titel",
         "hint": "Schon angefragt? Öffne die Aufgabe, statt ein Duplikat anzulegen.",

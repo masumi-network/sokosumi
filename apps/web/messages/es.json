@@ -2786,6 +2786,28 @@
         "stuck": "Atascada",
         "since": "En este estado desde"
       },
+      "AgentBrief": {
+        "label": "Sobre {agent}",
+        "loading": "Cargando el agente",
+        "byAuthor": "de {author}",
+        "credits": "{credits, plural, one {# crédito} other {# créditos}} por ejecución",
+        "free": "Gratis",
+        "usually": "suele tardar {duration}",
+        "profile": "Perfil",
+        "opensInNewTab": "(se abre en una pestaña nueva)",
+        "expand": "Mostrar detalles del agente",
+        "collapse": "Ocultar detalles del agente",
+        "needs": "Indícale <inputs></inputs>.",
+        "optional": "Opcionalmente, añade <inputs></inputs>.",
+        "onlyOptional": "Todo es opcional. Puedes añadir <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# más} other {# más}}",
+        "requiredInput": "{input} · obligatorio",
+        "optionalInput": "{input} · opcional",
+        "insertInput": "Añadir {input} a la descripción",
+        "insertHint": "Haz clic para añadirlo a la descripción.",
+        "examplesTitle": "Lo que recibes",
+        "openExample": "Abrir el ejemplo {name}"
+      },
       "SimilarTasks": {
         "title": "Tareas abiertas con títulos parecidos",
         "hint": "¿Ya se pidió? Abre la tarea en lugar de crear un duplicado.",

@@ -10,9 +10,10 @@ import {
   Paperclip,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { TableAttachDialog } from "@/app/drive/tables/table-attach-dialog";
 import { InlineCreateProjectModal } from "@/app/projects/components/inline-create-project-modal";
+import { pickBriefAgentId } from "@/app/tasks/utils/agent-brief";
 import { isOtherHumanAssignee } from "@/app/tasks/utils/coworker-options";
 import { AttachmentSubmenu } from "@/components/drive/attachment-submenu";
 import { FileChipMiniPreviewWithMetadata } from "@/components/jobs/job-details/file-chip-with-metadata";
@@ -26,6 +27,7 @@ import { Switch } from "@/components/ui/switch";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import type { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
+import { AgentBrief } from "./agent-brief";
 import { MarkdownEditor } from "./markdown-editor";
 import { SimilarTasksHint } from "./similar-tasks-hint";
 import { TaskAssigneePicker } from "./task-assignee-picker";
@@ -140,6 +142,12 @@ export function TaskComposer({
     composeKey,
   } = model;
 
+  const agentIds = useMemo(
+    () => new Set(Object.keys(mentionOptions)),
+    [mentionOptions],
+  );
+  const briefAgentId = pickBriefAgentId(description, agentIds);
+
   // Deferred a frame so it lands after the dialog's own first focus.
   useFocusWhen(titleRef, true, { deferToFrame: true, resetKey: composeKey });
 
@@ -183,6 +191,17 @@ export function TaskComposer({
       ) : null}
 
       <div className="app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-1 pb-3 md:px-6">
+        {briefAgentId ? (
+          <AgentBrief
+            key={briefAgentId}
+            agentId={briefAgentId}
+            onInsertInput={(text) =>
+              markdownEditorRef.current?.appendText(
+                description.trim() ? `\n${text}` : text,
+              )
+            }
+          />
+        ) : null}
         <textarea
           ref={titleRef}
           id="task-name"

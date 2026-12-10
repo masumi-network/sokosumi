@@ -2786,6 +2786,28 @@
         "stuck": "Stuck",
         "since": "In this status since"
       },
+      "AgentBrief": {
+        "label": "About {agent}",
+        "loading": "Loading the agent",
+        "byAuthor": "by {author}",
+        "credits": "{credits, plural, one {# credit} other {# credits}} per run",
+        "free": "Free to run",
+        "usually": "usually {duration}",
+        "profile": "Profile",
+        "opensInNewTab": "(opens in a new tab)",
+        "expand": "Show agent details",
+        "collapse": "Hide agent details",
+        "needs": "Tell it <inputs></inputs>.",
+        "optional": "Optionally add <inputs></inputs>.",
+        "onlyOptional": "Everything is optional. You can add <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# more} other {# more}}",
+        "requiredInput": "{input} · needed",
+        "optionalInput": "{input} · optional",
+        "insertInput": "Add {input} to the description",
+        "insertHint": "Click to add it to the description.",
+        "examplesTitle": "What you get back",
+        "openExample": "Open example {name}"
+      },
       "SimilarTasks": {
         "title": "Open tasks with similar titles",
         "hint": "Already asked for? Open the task instead of making a duplicate.",

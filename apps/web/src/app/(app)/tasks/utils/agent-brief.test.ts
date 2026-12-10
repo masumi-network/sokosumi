@@ -1,0 +1,85 @@
+import { inputSchemaSchema } from "@sokosumi/masumi/schemas";
+import { describe, expect, it } from "vitest";
+import { describeAgentInputs, pickBriefAgentId } from "./agent-brief";
+
+describe("pickBriefAgentId", () => {
+  const known = new Set(["logo-agent", "seo-agent"]);
+
+  it("returns the one known agent the description mentions", () => {
+    expect(pickBriefAgentId("@logo-agent make a logo", known)).toBe(
+      "logo-agent",
+    );
+  });
+
+  it("ignores repeats and mentions that are not agents", () => {
+    expect(
+      pickBriefAgentId("@logo-agent with @someone, then @logo-agent", known),
+    ).toBe("logo-agent");
+  });
+
+  it("returns null for no agent or several agents", () => {
+    expect(pickBriefAgentId("make a logo", known)).toBeNull();
+    expect(pickBriefAgentId("@logo-agent and @seo-agent", known)).toBeNull();
+  });
+});
+
+describe("describeAgentInputs", () => {
+  it("splits required from optional, drops notes, and keeps options", () => {
+    const schema = inputSchemaSchema.parse({
+      input_data: [
+        { id: "note", type: "none", name: "Read me" },
+        { id: "secret", type: "hidden", name: "Run id", data: { value: "x" } },
+        {
+          id: "brand",
+          type: "string",
+          name: "Brand name",
+          data: { description: "Text in the logo", placeholder: "Fern" },
+        },
+        {
+          id: "style",
+          type: "option",
+          name: "Style",
+          data: { values: ["Minimal", "Playful"], placeholder: "Pick one" },
+          validations: [{ validation: "optional", value: "true" }],
+        },
+        {
+          id: "tags",
+          type: "multiselect",
+          name: "Tags",
+          data: { values: ["a", "b", "c", "d", "e"] },
+          validations: [{ validation: "optional", value: "true" }],
+        },
+      ],
+    });
+
+    const inputs = describeAgentInputs(schema);
+
+    expect(inputs.required.map((input) => input.id)).toEqual(["brand"]);
+    expect(inputs.required[0]?.hint).toBe("Text in the logo");
+    expect(inputs.optional.map((input) => input.id)).toEqual(["style", "tags"]);
+    expect(inputs.optional[0]).toMatchObject({
+      hint: "Pick one",
+      inlineOptions: ["Minimal", "Playful"],
+      isMultiple: false,
+    });
+    expect(inputs.optional[1]).toMatchObject({
+      inlineOptions: [],
+      options: ["a", "b", "c", "d", "e"],
+      isMultiple: true,
+    });
+  });
+
+  it("reads grouped schemas", () => {
+    const schema = inputSchemaSchema.parse({
+      input_groups: [
+        {
+          id: "g",
+          title: "Brand",
+          input_data: [{ id: "brand", type: "string", name: "Brand name" }],
+        },
+      ],
+    });
+
+    expect(describeAgentInputs(schema).required[0]?.name).toBe("Brand name");
+  });
+});

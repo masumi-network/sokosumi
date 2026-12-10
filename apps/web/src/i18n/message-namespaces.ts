@@ -128,6 +128,7 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.Sidebar",
   "App.Tables.attach",
   "App.Tasks.Actions",
+  "App.Tasks.AgentBrief",
   "App.Tasks.Away",
   "App.Tasks.Composer",
   "App.Tasks.Detail.personalWorkspace",
