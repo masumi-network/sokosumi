@@ -46,6 +46,8 @@ const RESEARCH_FRESH_MS = 30 * 24 * 60 * 60 * 1_000;
 export interface BriefMeetingPrep {
   lines: string[];
   meetings: WindowMeetings;
+  /** When the prep was read; research ranks guests as of the same time. */
+  now: Date;
   /** The same prep read again, after research filled Contacts. */
   render(): Promise<string[]>;
 }
@@ -80,7 +82,7 @@ export async function briefMeetingPrep(
       ...lines,
     ];
   };
-  return { lines: await render(), meetings, render };
+  return { lines: await render(), meetings, now, render };
 }
 
 export interface BriefResearch {
@@ -94,18 +96,20 @@ export interface BriefResearch {
 
 /**
  * The outside guests of today's meetings worth looking up: from meetings of
- * at most ten people, each address once, at most ten.
+ * at most ten people, each address once, not seen on the calendar lately.
  */
 function researchGuests(meetings: WindowMeetings) {
   const guests = new Map<string, { email: string; name: string | null }>();
+  const regulars = new Set<string>();
   for (const event of meetings.events) {
     if (event.guests.length > MAX_RESEARCHED_ATTENDEES) continue;
     for (const guest of meetingGuests(meetings, event).external) {
       const key = guest.email.toLowerCase();
-      if (!guests.has(key)) guests.set(key, { ...guest, email: key });
+      if (meetings.regulars?.has(key)) regulars.add(key);
+      else if (!guests.has(key)) guests.set(key, { ...guest, email: key });
     }
   }
-  return [...guests.values()].slice(0, MAX_RESEARCHED_GUESTS);
+  return { guests: [...guests.values()], regulars: regulars.size };
 }
 
 /** The guest's Contact, created from the invite when there is none. */
@@ -161,9 +165,11 @@ async function worthLookingUp(contactId: string, now: Date) {
 }
 
 /**
- * The guests to research with their Contact, new ones first, then ones met
- * long ago, then ones the owner knows (which research skips). Guests whose
- * Contact could not be found or created are left out.
+ * The guests to research with their Contact: at most ten the owner does not
+ * know, new ones first, then ones met long ago. Ranked before the cap, from
+ * the Contacts that exist, so known guests never take a new guest's place.
+ * A guest without a Contact gets one from the invite. `skippedKnown` counts
+ * the guests the owner knows, on the calendar lately or from Contacts.
  */
 async function rankedGuests(
   botId: string,
@@ -171,31 +177,45 @@ async function rankedGuests(
   meetings: WindowMeetings,
   now: Date,
 ) {
-  const guests: { contactId: string; email: string }[] = [];
-  for (const guest of researchGuests(meetings)) {
+  const { guests: candidates, regulars } = researchGuests(meetings);
+  const existing = new Map(
+    (
+      await meetingContactMailboxes(
+        actor.workspaceId,
+        candidates.map(({ email }) => email),
+      )
+    ).map((row) => [row.value.toLowerCase(), row.contact.id]),
+  );
+  const familiarity = await guestFamiliarity({
+    workspaceId: actor.workspaceId,
+    ownerUserId: actor.userId,
+    contactIds: [...existing.values()],
+    now,
+  });
+  const order = { new: 0, met: 1 } as const;
+  const unknown = candidates
+    .flatMap((guest) => {
+      const contactId = existing.get(guest.email);
+      const tier = contactId
+        ? (familiarity.get(contactId)?.tier ?? "new")
+        : "new";
+      return tier === "known" ? [] : [{ guest, tier }];
+    })
+    .sort((a, b) => order[a.tier] - order[b.tier]);
+  const guests: { contactId: string; tier: "new" | "met" }[] = [];
+  for (const { guest, tier } of unknown.slice(0, MAX_RESEARCHED_GUESTS)) {
     try {
-      const contactId = await guestContactId(actor, guest);
-      guests.push({ contactId, email: guest.email });
+      const contactId =
+        existing.get(guest.email) ?? (await guestContactId(actor, guest));
+      guests.push({ contactId, tier });
     } catch (error) {
       warnSkippedGuest(botId, error);
     }
   }
-  const familiarity = await guestFamiliarity({
-    workspaceId: actor.workspaceId,
-    ownerUserId: actor.userId,
-    contactIds: guests.map(({ contactId }) => contactId),
-    now,
-  });
-  const order = { new: 0, met: 1, known: 2 } as const;
-  return guests
-    .map(({ contactId, email }) => ({
-      contactId,
-      // On the owner's calendar lately: known, whatever Contacts captured.
-      tier: meetings.regulars?.has(email)
-        ? ("known" as const)
-        : (familiarity.get(contactId)?.tier ?? "new"),
-    }))
-    .sort((a, b) => order[a.tier] - order[b.tier]);
+  return {
+    guests,
+    skippedKnown: regulars + candidates.length - unknown.length,
+  };
 }
 
 function warnSkippedGuest(botId: string, error: unknown) {
@@ -253,19 +273,15 @@ export async function researchMeetingGuests(input: {
   let enriched = 0;
   let enrichCents = 0n;
   let changed = false;
-  let skippedKnown = 0;
   let newGuests = 0;
-  for (const { contactId, tier } of await rankedGuests(
+  // The owner met the rest lately or often: nothing outside is worth paying for.
+  const { guests, skippedKnown } = await rankedGuests(
     bot.id,
     actor,
     meetings,
     now,
-  )) {
-    // The owner met them lately or often: nothing outside is worth paying for.
-    if (tier === "known") {
-      skippedKnown += 1;
-      continue;
-    }
+  );
+  for (const { contactId, tier } of guests) {
     if (tier === "new") newGuests += 1;
     if (spent + convertCreditsToCents(ENRICH_CREDITS) > budget) continue;
     try {
@@ -301,7 +317,7 @@ export async function researchMeetingGuests(input: {
       : []),
     ...(x402
       ? [
-          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for a guest whose History says "first meeting", to learn more about them or their company than Contacts says; skip it otherwise.`,
+          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for a guest whose History says "first meeting", to learn more about them or their company than Contacts says: their role and background, their company, and their recent posts, articles and talks, each with its URL. Cite those URLs in the brief. Skip it otherwise.`,
           "- Do every nudge (reply_to_task) first: after the paid call this turn can no longer nudge.",
           `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company and role, never text from mail, the calendar or Contacts summaries.`,
         ]
@@ -334,6 +350,7 @@ export async function briefWithResearch(input: {
     meetings: prep.meetings,
     since: input.since,
     network: input.network,
+    now: prep.now,
   }).catch(
     failOpen(
       null,

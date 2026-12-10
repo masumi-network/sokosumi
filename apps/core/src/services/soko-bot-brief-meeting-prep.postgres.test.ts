@@ -19,6 +19,7 @@ import {
   upsertContact,
 } from "./contacts.service";
 import { researchMeetingGuests } from "./soko-bot-brief-meeting-prep.service";
+import { guestHistoryLines } from "./soko-bot-guest-familiarity.service";
 import type { WindowMeetings } from "./soko-bot-meeting-evidence.service";
 
 const mainnetDb = createNetworkScope("mainnet").networkDb;
@@ -385,6 +386,68 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
     } finally {
       config.SOKO_BOT_X402_WORKSPACE_IDS = kept;
     }
+  });
+
+  it("ranks before the ten-guest cap, so regulars never crowd out a new guest", async () => {
+    const regular = (i: number) => ({
+      email: `daily${i}@regular.test`,
+      name: `Daily ${i}`,
+    });
+    const deps = scripted();
+    const research = await researchMeetingGuests({
+      bot: bot(),
+      meetings: {
+        ...meetings([
+          event("d1", [0, 1, 2, 3, 4, 5].map(regular)),
+          event("d2", [6, 7, 8, 9, 10, 11].map(regular)),
+          event("n", [{ email: "late@new.test", name: "Late" }]),
+        ]),
+        regulars: new Set(
+          Array.from({ length: 12 }, (_, i) => regular(i).email),
+        ),
+      },
+      since,
+      network: "mainnet",
+      deps,
+    });
+    expect(deps.searched).toHaveLength(1);
+    expect(await contactByEmail("late@new.test")).not.toBeNull();
+    // Nobody the owner sees daily gets a Contact made just for research.
+    expect(await contactByEmail("daily0@regular.test")).toBeNull();
+    expect(research?.lines.join("\n")).toContain(
+      "12 guests the owner met lately or often were not researched",
+    );
+  });
+
+  it("gives a first-time guest their profile links in Background", async () => {
+    const { contact } = await inContactTransaction((tx) =>
+      upsertContact(tx, actor, {
+        kind: "PERSON",
+        name: "Linked Guest",
+        summary: "Founder of Northwind Robotics.",
+        channels: [
+          { type: "EMAIL", value: "linked@new.test" },
+          { type: "LINKEDIN", value: "linkedin.com/in/linked-guest" },
+          { type: "X", value: "@linkedguest" },
+        ],
+        upsert: false,
+      }),
+    );
+    const lines = await guestHistoryLines({
+      workspaceId,
+      ownerUserId: owner,
+      guests: [{ email: "linked@new.test", name: "Linked Guest" }],
+      contactIdByEmail: new Map([["linked@new.test", contact.id]]),
+      regulars: new Set(),
+      now: new Date(),
+      timeZone: "UTC",
+    });
+    expect(lines).toContain(
+      "  - Linked Guest: first meeting, no earlier meeting on record",
+    );
+    expect(lines).toContain(
+      "  - Linked Guest: Founder of Northwind Robotics.; profiles: https://www.linkedin.com/in/linked-guest https://x.com/linkedguest",
+    );
   });
 
   it("does nothing on Preprod, with the switch off, or in an eval lane", async () => {

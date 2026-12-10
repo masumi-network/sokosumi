@@ -86,13 +86,16 @@ export async function guestFamiliarity(input: {
 /** A guest on the owner's calendar this recently is someone the owner knows. */
 const CALENDAR_LOOKBACK_DAYS = 30;
 const CALENDAR_LOOKBACK_EVENTS = 250;
+/** A packed month is rarely more than 1,000 events. */
+const CALENDAR_LOOKBACK_PAGES = 4;
 /** Sitting in the same webinar is not knowing someone. */
 const CALENDAR_MAX_ATTENDEES = 10;
 
 /**
  * Addresses (lowercased) the owner met in the last 30 days, read straight
  * from the calendar: a daily or weekly meeting counts even when Contacts
- * never captured it. Empty when the calendar can't be read.
+ * never captured it. Only guests who took part count (see
+ * `attendedGuests`). Empty when the calendar can't be read.
  */
 export async function calendarRegulars(
   botId: string,
@@ -103,17 +106,20 @@ export async function calendarRegulars(
     new Date(now.getTime() - CALENDAR_LOOKBACK_DAYS * DAY_MS),
     now,
     CALENDAR_LOOKBACK_EVENTS,
+    CALENDAR_LOOKBACK_PAGES,
   ).catch(() => []);
   const regulars = new Set<string>();
   for (const event of past) {
     if (event.allDay || Date.parse(event.startsAt) >= now.getTime()) continue;
     if (event.guests.length > CALENDAR_MAX_ATTENDEES) continue;
-    for (const { email } of event.guests) regulars.add(email.toLowerCase());
+    for (const email of event.attendedGuests) regulars.add(email);
   }
   return regulars;
 }
 
-const BACKGROUND_CHARS = 600;
+/** Contacts summary kept per guest: a full profile for a first meeting. */
+const BACKGROUND_CHARS = { new: 1_500, met: 600 } as const;
+const PROFILE_LINKS = 4;
 
 async function contactProfiles(contactIds: readonly string[]) {
   return prisma.contact.findMany({
@@ -122,8 +128,32 @@ async function contactProfiles(contactIds: readonly string[]) {
       mergedIntoId: null,
       archivedAt: null,
     },
-    select: { id: true, name: true, summary: true, location: true },
+    select: {
+      id: true,
+      name: true,
+      summary: true,
+      location: true,
+      channels: {
+        where: { type: { in: ["LINKEDIN", "X", "GITHUB", "WEBSITE"] } },
+        select: { type: true, value: true },
+        orderBy: { createdAt: "asc" },
+      },
+    },
   });
+}
+
+/** Public profile URLs from stored channels (X and GitHub store a handle). */
+function profileLinks(
+  channels: readonly { type: string; value: string }[],
+): string[] {
+  const links = channels.flatMap(({ type, value }) => {
+    if (type === "X") return [`https://x.com/${value}`];
+    if (type === "GITHUB") return [`https://github.com/${value}`];
+    return /^https:\/\//.test(value) ? [value] : [];
+  });
+  // A bracket, parenthesis or space would break the brief's Markdown.
+  const safe = links.filter((link) => !/[\s()[\]<>]/.test(link));
+  return [...new Set(safe)].slice(0, PROFILE_LINKS);
 }
 
 function shortDate(date: Date, timeZone: string): string {
@@ -185,9 +215,14 @@ export async function guestHistoryLines(input: {
       );
     }
     if (known?.tier === "known" || !profile) continue;
+    const links = profileLinks(profile.channels);
     const parts = [
-      profile.summary?.replace(/\s+/g, " ").trim().slice(0, BACKGROUND_CHARS),
+      profile.summary
+        ?.replace(/\s+/g, " ")
+        .trim()
+        .slice(0, BACKGROUND_CHARS[known?.tier === "met" ? "met" : "new"]),
       profile.location?.trim() ? `based in ${profile.location.trim()}` : null,
+      links.length > 0 ? `profiles: ${links.join(" ")}` : null,
     ].filter(Boolean);
     if (parts.length > 0) background.push(`  - ${label}: ${parts.join("; ")}`);
   }
