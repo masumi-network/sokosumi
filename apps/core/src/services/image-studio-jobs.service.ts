@@ -3685,17 +3685,19 @@ async function deliverUncaptionedTalkingVideo(
 const TALKING_VIDEO_EDIT_RETRY_MS = 30 * 60 * 1000;
 
 /**
- * True once the edit first threw {@link TALKING_VIDEO_EDIT_RETRY_MS} ago. Its
- * own clock, in the job's settings: no other failure moves it.
+ * True once the edit first started or threw {@link TALKING_VIDEO_EDIT_RETRY_MS}
+ * ago. Its own clock, in the job's settings: no other failure moves it.
  */
 function editRetriesSpent(
   talking: TalkingVideoSettings,
   now = new Date(),
 ): boolean {
+  const first = [talking.editStartedAt, talking.editFailedAt].flatMap((at) =>
+    at === undefined ? [] : [Date.parse(at)],
+  );
   return (
-    talking.editFailedAt !== undefined &&
-    now.getTime() - Date.parse(talking.editFailedAt) >=
-      TALKING_VIDEO_EDIT_RETRY_MS
+    first.length > 0 &&
+    now.getTime() - Math.min(...first) >= TALKING_VIDEO_EDIT_RETRY_MS
   );
 }
 
@@ -4294,6 +4296,26 @@ async function storeLiveMedia(
     return;
   } else if (talking && edits && "bytes" in downloaded) {
     try {
+      // An edit that runs the instance out of memory never reaches the catch
+      // below, so the give-up is decided here, before the edit runs again,
+      // and the clock starts before the first edit (SOKOSUMI-CORE-5Z).
+      if (editRetriesSpent(talking)) {
+        throw new Error("The edit kept failing past its retry window.");
+      }
+      if (
+        talking.editStartedAt === undefined &&
+        talking.editFailedAt === undefined
+      ) {
+        await prisma.projectImageJob.updateMany({
+          where: { id: job.id, settleLeaseOwner: lease },
+          data: {
+            settings: jsonInput({
+              ...readSettingsRecord(job.settings),
+              editStartedAt: new Date().toISOString(),
+            }),
+          },
+        });
+      }
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
           ? readTalkingVideoSite(

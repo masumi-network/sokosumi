@@ -1002,6 +1002,43 @@ describe("the presenter model's video arriving with word timings", () => {
     expect(logged).toHaveLength(1);
   });
 
+  // SOKOSUMI-CORE-5Z: an edit that runs the instance out of memory never
+  // throws, so the give-up must be decided before the edit runs again.
+  it("ships the clip without running the edit again once its retries are spent", async () => {
+    jobFindUniqueMock.mockResolvedValue(uncutRow);
+    const logged = expectCoreLog(
+      "warn",
+      "Delivered a talking video without its edit",
+    );
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      new Uint8Array([9]),
+      expect.anything(),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("starts the edit's retry clock before the edit runs, so a killed edit still ages out", async () => {
+    let stampedBeforeEdit = false;
+    editTalkingVideoMock.mockImplementation(async () => {
+      stampedBeforeEdit = jobUpdateManyMock.mock.calls.some(
+        ([args]) =>
+          typeof args?.data?.settings?.editStartedAt === "string" &&
+          args.where?.settleLeaseOwner !== undefined,
+      );
+      throw new Error("ffmpeg exited with null");
+    });
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(stampedBeforeEdit).toBe(true);
+  });
+
   it("fails another shape whose edit fails, instead of storing the vertical clip", async () => {
     const shapeRow = {
       ...row,
