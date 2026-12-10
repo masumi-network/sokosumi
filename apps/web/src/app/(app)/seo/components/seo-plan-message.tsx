@@ -215,9 +215,17 @@ export function SeoPlanMessage({
   // order. The report in view carries the plan's controls; earlier and later
   // ones read as compact briefs.
   const { actionSeverity } = seoOverviewModel(model.data);
-  const messages: SeoChatThreadMessage[] = selected.reports.flatMap(
-    (other): SeoChatThreadMessage[] => {
-      if (other.id === report?.id) return [];
+  const selectedMessage: SeoChatThreadMessage = {
+    key: report?.id ?? "default",
+    at: report?.observedAt,
+    node: brief,
+    selected: true,
+  };
+  // Oldest first, so reports of the same time keep one order whichever is picked.
+  const messages: SeoChatThreadMessage[] = selected.reports
+    .toReversed()
+    .flatMap((other): SeoChatThreadMessage[] => {
+      if (other.id === report?.id) return [selectedMessage];
       const otherMessage = seoPlanMessage(model.data, other, actionSeverity);
       return otherMessage
         ? [
@@ -233,19 +241,15 @@ export function SeoPlanMessage({
                     other,
                   )}
                   compact
+                  // Actions build from the picked report: open them for this one.
+                  onNavigateToActions={() => setPicked(other.id)}
                 />
               ),
             },
           ]
         : [];
-    },
-  );
-  messages.push({
-    key: report?.id ?? "default",
-    at: report?.observedAt,
-    node: brief,
-    selected: true,
-  });
+    });
+  if (!messages.includes(selectedMessage)) messages.push(selectedMessage);
 
   return (
     <section

@@ -158,14 +158,24 @@ function SeoChatThread({
   const timeline = seoChatTimeline(chat.turns, messages);
   const last = timeline.at(-1);
   const selectedMessage = messages.find((message) => message.selected);
-  // The thread opens at its newest message; a reply that lands opens at its
-  // question, and a picked older report opens at that report.
-  const startAt = landed
-    ? SEO_CHAT_LAST_TURN_SELECTOR
-    : selectedMessage &&
-        selectedMessage.key !== timeline.findLast((item) => !item.turn)?.key
-      ? `[data-seo-thread-message="${selectedMessage.key}"]`
-      : null;
+  // A question in flight follows the end. A reply that lands opens at its
+  // question, a picked older report at that report, and a report that is the
+  // newest message at its start.
+  const inFlight = chat.pending !== null || newest?.status === "running";
+  const anchor =
+    selectedMessage &&
+    selectedMessage.key !== timeline.findLast((item) => !item.turn)?.key
+      ? selectedMessage.key
+      : last && !last.turn
+        ? last.key
+        : null;
+  const startAt = inFlight
+    ? null
+    : landed
+      ? SEO_CHAT_LAST_TURN_SELECTOR
+      : anchor
+        ? `[data-seo-thread-message="${anchor}"]`
+        : null;
   const follow = `${last?.key}:${newest?.status}:${chat.pending !== null}:${selectedMessage?.key}`;
   const hasConversation =
     timeline.length > 0 || Boolean(chat.pending) || Boolean(footer);
