@@ -1151,6 +1151,17 @@ describe("ContextPacketBuilder", () => {
     expect(result.packet.actor.name).toBe("Ada");
   });
 
+  it("says the turn came by email, so the answer goes back as one (ADR 0093)", async () => {
+    const emailed = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      viaEmail: true,
+    });
+    const typed = await new ContextPacketBuilder().build(buildInput());
+
+    expect(emailed.packet.trigger.channel).toBe("email");
+    expect(typed.packet.trigger).not.toHaveProperty("channel");
+  });
+
   it("names the owner when the owner is the one asking", async () => {
     const result = await new ContextPacketBuilder().build(buildInput());
 

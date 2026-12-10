@@ -3889,6 +3889,7 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
+      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,

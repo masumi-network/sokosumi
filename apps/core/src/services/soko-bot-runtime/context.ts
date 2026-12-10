@@ -119,7 +119,8 @@ export async function getInstalledSkills(
 
 /**
  * What a turn is, for the skills it preloads: a Cuso turn's kind from the
- * context organizer, a Soko Bot turn's route and where it came from.
+ * context organizer, a Soko Bot turn's route and where it came from, and
+ * `email` for a message that was emailed.
  */
 export function skillOccasions(
   turn: {
@@ -129,19 +130,22 @@ export function skillOccasions(
   },
   packet: unknown,
 ): string[] {
-  const kind = (
-    packet as {
-      workspace?: { marketing?: { organizer?: { kind?: string } } | null };
-    } | null
-  )?.workspace?.marketing?.organizer?.kind;
+  const read = packet as {
+    workspace?: { marketing?: { organizer?: { kind?: string } } | null };
+    trigger?: { channel?: string };
+  } | null;
+  const kind = read?.workspace?.marketing?.organizer?.kind;
+  // The answer to an emailed message goes back as an email (ADR 0093).
+  const email = read?.trigger?.channel === "email" ? ["email"] : [];
   if (kind)
     return turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
-      ? [kind, "onboarding"]
-      : [kind];
+      ? [kind, "onboarding", ...email]
+      : [kind, ...email];
   return [
     ...(turn.route ? [turn.route] : []),
     ...(turn.source === "INGEST" ? ["mail"] : []),
     ...(turn.source === "SCHEDULE" ? ["schedule"] : []),
+    ...email,
   ];
 }
 

@@ -416,6 +416,7 @@ async function startScenario(
                 asker: scenario.askedInRoomBy,
                 content: scenario.prompt,
                 clientMessageId: clientTurnId,
+                ...(scenario.viaEmail ? { viaEmail: true } : {}),
               })
             : (
                 await sokoBotControlPlane.startTurn({

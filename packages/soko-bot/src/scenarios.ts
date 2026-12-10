@@ -123,6 +123,11 @@ export interface SokoBotScenario {
    * frames the turn as it frames a room mention.
    */
   askedInRoomBy?: "owner" | "member";
+  /**
+   * With `askedInRoomBy`: the message arrived by email (`metadata.source`
+   * `email`), so Core runs it as an emailed turn (ADR 0093). Nothing is sent.
+   */
+  viaEmail?: true;
   exchange?: SokoBotScenarioExchange;
   /**
    * CLI lab: clear what earlier lab turns made (Tasks, schedules, files) and
