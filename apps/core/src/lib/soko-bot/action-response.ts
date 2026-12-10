@@ -1098,7 +1098,11 @@ export async function buildActionResponse(
       reason === "UNKNOWN"
         ? `I couldn't confirm whether this went through: ${label}. Check before trying again.`
         : !verbs
-          ? `Not confirmed: ${label}.`
+          ? ran
+            ? `Not confirmed: ${label}.`
+            : // Refused before it ran (a refused-unsent tool, a failed
+              // check): Core knows nothing went out.
+              `Not done, nothing was sent or changed: ${label}.`
           : ran
             ? `Couldn't confirm I ${verbs[1]} ${what()}.`
             : `Couldn't ${verbs[0]} ${what()}.`,

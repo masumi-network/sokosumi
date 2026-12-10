@@ -24,6 +24,8 @@ export interface SokoBotIntegrationProvider {
     modifyMessages?: string;
     createDraft?: string;
     sendDraft?: string;
+    /** Reads one draft: its message id, to match a draft found by search. */
+    getDraft?: string;
     /** Downloads one attachment of a message. */
     getAttachment?: string;
   };
@@ -42,6 +44,7 @@ export const SOKO_BOT_INTEGRATION_PROVIDERS: readonly SokoBotIntegrationProvider
         modifyMessages: "GMAIL_BATCH_MODIFY_MESSAGES",
         createDraft: "GMAIL_CREATE_EMAIL_DRAFT",
         sendDraft: "GMAIL_SEND_DRAFT",
+        getDraft: "GMAIL_GET_DRAFT",
         getAttachment: "GMAIL_GET_ATTACHMENT",
       },
     },

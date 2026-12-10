@@ -4579,6 +4579,42 @@ button.cal-card.cal-placeholder:hover {
   opacity: 0.72;
 }
 
+.cal-placeholder-lines {
+  display: grid;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.cal-placeholder-lines span {
+  height: 8px;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+  opacity: 0.7;
+}
+
+.cal-placeholder-lines span:nth-child(2) {
+  width: 86%;
+}
+
+.cal-placeholder-lines span:last-child {
+  width: 58%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cal-placeholder-lines span {
+    animation: cal-placeholder-pulse 2.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes cal-placeholder-pulse {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+
 .cal-placeholder-cue {
   margin-top: auto;
   padding-top: 4px;

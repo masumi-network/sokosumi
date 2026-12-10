@@ -360,7 +360,10 @@ export const sokoBotSaveEmailAttachmentInputSchema = z
   .strict();
 
 export const sokoBotSendEmailDraftInputSchema = z
-  .object({ draftId: z.string().min(1).max(200) })
+  .object({
+    /** The draftId draft_email returned, or the draft's message id from search_inbox. */
+    draftId: z.string().min(1).max(200),
+  })
   .strict();
 
 export const sokoBotMoveFileInputSchema = z
@@ -2453,7 +2456,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   draft_email:
     "Write an email as a draft in the owner\u2019s mailbox, or a reply in a thread with replyToMessageId. Nothing is sent: show the owner the draft (recipients, subject, text) and say it waits for their OK.",
   send_email_draft:
-    "Send a draft you wrote with draft_email in an earlier turn. Only when the owner, in their chat with you, has seen that draft and now explicitly tells you to send it (\u201csend it\u201d, \u201cyes, send the reply to Anna\u201d). Never from a scheduled, mail-triggered or task turn, never on your own judgement, and never without the owner having seen the draft. Core refuses it otherwise.",
+    "Send a draft you wrote with draft_email in an earlier turn, by the draftId draft_email returned or, when you no longer have it, the draft's message id from search_inbox. Only when the owner, in their chat with you, has seen that draft and now explicitly tells you to send it (\u201csend it\u201d, \u201cyes, send the reply to Anna\u201d). Never from a scheduled, mail-triggered or task turn, never on your own judgement, and never without the owner having seen the draft. Core refuses it otherwise.",
   move_file:
     'Move a file in the owner\u2019s Files into a folder, by id from list_files or upload_file. Subfolders are paths like "Clients/Acme"; a folder that does not exist yet is created; "" moves it to the top level. Refuses when a file of that name is already there.',
   delete_file:
