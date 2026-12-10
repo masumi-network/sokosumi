@@ -64,6 +64,7 @@ import {
   setCmoAdBudget,
   setCmoChannelProductionMode,
 } from "@/services/cmo-strategy.service";
+import { postCusoMemberMessage } from "@/services/cuso-room-message.service";
 import {
   answerMarketingStrategyQuestion,
   approveMarketingStrategy,
@@ -87,7 +88,7 @@ import {
   createCmoHumanApprovalLink,
   signCmoSocialCallbackState,
 } from "./callbacks";
-import { listCmoMcpChatHistory, sendCmoMcpChatMessage } from "./chat";
+import { listCmoMcpChatHistory } from "./chat";
 import { registerCmoMcpIntelligenceSurface } from "./intelligence";
 import {
   CmoMcpRegisterError,
@@ -1509,8 +1510,8 @@ export function createCmoMcpServer(
         const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         await assertCmoMcpPaidForWork(cuso);
-        const sent = await sendCmoMcpChatMessage({
-          cuso,
+        const sent = await postCusoMemberMessage({
+          sokoBotId: cuso.sokoBotId,
           userId: caller.userId,
           content: args.message,
           clientMessageId: args.clientMessageId,

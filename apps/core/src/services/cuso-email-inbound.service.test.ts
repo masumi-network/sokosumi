@@ -47,6 +47,7 @@ const m = vi.hoisted(() => ({
   inboundRateLimitScope: vi.fn(),
   claimFixedReply: vi.fn(),
   listCusosForUser: vi.fn(),
+  postCusoInboundEmail: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -67,6 +68,9 @@ vi.mock("@/lib/cuso-email/limits", () => ({
 vi.mock("@/services/cmo-cuso.service", () => ({
   listCusosForUser: m.listCusosForUser,
 }));
+vi.mock("@/services/cuso-email-chat.service", () => ({
+  postCusoInboundEmail: m.postCusoInboundEmail,
+}));
 vi.mock("@/lib/db/prisma", () => {
   const matches = (
     row: Record<string, unknown>,
@@ -78,15 +82,13 @@ vi.mock("@/lib/db/prisma", () => {
         where,
         take,
       }: {
-        where: { status: string; threadId: null; createdAt: { lt: Date } };
+        where: { status: string; createdAt: { lt: Date } };
         take: number;
       }) =>
         m.messages
           .filter(
             (row) =>
-              row.status === where.status &&
-              row.threadId === where.threadId &&
-              row.createdAt < where.createdAt.lt,
+              row.status === where.status && row.createdAt < where.createdAt.lt,
           )
           .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
           .slice(0, take),
@@ -212,6 +214,12 @@ beforeEach(() => {
   m.inboundRateLimitScope.mockImplementation(async () => m.limited);
   m.claimFixedReply.mockImplementation(async () => m.fixedReply);
   m.listCusosForUser.mockImplementation(async () => m.cusos);
+  m.postCusoInboundEmail.mockReset().mockImplementation(async (id: string) => {
+    const row = m.messages.find((message) => message.id === id);
+    if (!row?.threadId) return null;
+    Object.assign(row, { status: "POSTED", chatMessageId: "chat-1" });
+    return { threadId: row.threadId, chatMessageId: "chat-1" };
+  });
 });
 
 /** `getReceivedEmail`'s result for a Resend fixture. */
@@ -228,16 +236,18 @@ function mapped(email: ReturnType<typeof receivedEmail>) {
     html: email.html ?? "",
     rawDownloadUrl: email.raw?.download_url ?? null,
     authentication: email.authentication,
+    attachmentCount: email.attachments.length,
   };
 }
 
 describe("processing an inbound email", () => {
-  it("starts a routed thread for a verified member with one Cuso", async () => {
+  it("starts a routed thread for a verified member with one Cuso and posts the email there", async () => {
     const row = storedMessage();
 
     await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
-      outcome: "accepted",
+      outcome: "posted",
       threadId: "thread-1",
+      chatMessageId: "chat-1",
       fixedReply: null,
     });
     expect(m.threads).toEqual([
@@ -249,12 +259,54 @@ describe("processing an inbound email", () => {
       }),
     ]);
     expect(row).toMatchObject({
-      status: "RECEIVED",
+      status: "POSTED",
       threadId: "thread-1",
       authVerdict: "PASS",
       fromAddress: "ada@acme.com",
       reason: null,
     });
+    expect(m.postCusoInboundEmail).toHaveBeenCalledExactlyOnceWith(
+      row.id,
+      mapped(receivedEmail()),
+    );
+  });
+
+  it("posts a routed email an earlier attempt could not post", async () => {
+    const row = storedMessage({ threadId: THREAD_ID });
+
+    await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
+      outcome: "posted",
+      threadId: THREAD_ID,
+      chatMessageId: "chat-1",
+      fixedReply: null,
+    });
+    expect(m.postCusoInboundEmail).toHaveBeenCalledExactlyOnceWith(
+      row.id,
+      mapped(receivedEmail()),
+    );
+    expect(m.verifyAlignedDkim).not.toHaveBeenCalled();
+  });
+
+  it("leaves a routed email for a retry when posting it fails", async () => {
+    const row = storedMessage();
+    m.postCusoInboundEmail.mockRejectedValue(new Error("Database is down"));
+    expectCoreLog("warn", "Could not process an inbound Cuso email");
+
+    await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
+      outcome: "retry",
+    });
+    expect(row).toMatchObject({ status: "RECEIVED", threadId: "thread-1" });
+  });
+
+  it("gives up posting a routed email on the last attempt", async () => {
+    const row = storedMessage({ threadId: THREAD_ID });
+    m.postCusoInboundEmail.mockRejectedValue(new Error("Database is down"));
+    expectCoreLog("error", "Gave up on an inbound Cuso email");
+
+    await expect(
+      processCusoInboundEmail(RECEIVED_EMAIL_ID, { lastAttempt: true }),
+    ).resolves.toMatchObject({ outcome: "dropped", reason: "retry_exhausted" });
+    expect(row.status).toBe("DROPPED");
   });
 
   it("asks which business when the member has several Cusos", async () => {
@@ -270,19 +322,25 @@ describe("processing an inbound email", () => {
       status: "AWAITING_CHOICE",
       threadId: "thread-1",
     });
+    expect(m.postCusoInboundEmail).not.toHaveBeenCalled();
   });
 
   it("does nothing for an email it already handled", async () => {
     storedMessage({ status: "DROPPED" });
-    storedMessage({ providerEmailId: "routed", threadId: THREAD_ID });
+    storedMessage({
+      providerEmailId: "posted",
+      threadId: THREAD_ID,
+      status: "POSTED",
+    });
 
     await expect(processCusoInboundEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
       outcome: "skipped",
     });
-    await expect(processCusoInboundEmail("routed")).resolves.toEqual({
+    await expect(processCusoInboundEmail("posted")).resolves.toEqual({
       outcome: "skipped",
     });
     expect(m.getReceivedEmail).not.toHaveBeenCalled();
+    expect(m.postCusoInboundEmail).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -434,7 +492,7 @@ describe("processing an inbound email", () => {
     await expect(
       processCusoInboundEmail(RECEIVED_EMAIL_ID),
     ).resolves.toMatchObject({
-      outcome: "accepted",
+      outcome: "posted",
       threadId: THREAD_ID,
     });
     expect(m.threads).toHaveLength(1);
@@ -607,6 +665,7 @@ describe("retrying stored emails", () => {
     storedMessage({
       providerEmailId: "done",
       threadId: THREAD_ID,
+      status: "POSTED",
       createdAt: minutesAgo(30),
     });
     m.getReceivedEmail.mockRejectedValue(new Error("Resend is down"));
@@ -615,7 +674,13 @@ describe("retrying stored emails", () => {
 
     await expect(
       retryCusoInboundEmails({ shouldContinue: () => true, now: NOW }),
-    ).resolves.toEqual({ skipped: 0, retry: 1, dropped: 1, accepted: 0 });
+    ).resolves.toEqual({
+      skipped: 0,
+      retry: 1,
+      dropped: 1,
+      awaiting_choice: 0,
+      posted: 0,
+    });
     expect(m.getReceivedEmail.mock.calls.map(([id]) => id)).toEqual([
       "old",
       "stuck",
@@ -624,8 +689,21 @@ describe("retrying stored emails", () => {
       ["fresh", "RECEIVED"],
       ["stuck", "RECEIVED"],
       ["old", "DROPPED"],
-      ["done", "RECEIVED"],
+      ["done", "POSTED"],
     ]);
+  });
+
+  it("posts a routed email the webhook's attempt could not post", async () => {
+    storedMessage({
+      providerEmailId: "routed",
+      threadId: THREAD_ID,
+      createdAt: minutesAgo(30),
+    });
+
+    await expect(
+      retryCusoInboundEmails({ shouldContinue: () => true, now: NOW }),
+    ).resolves.toMatchObject({ posted: 1 });
+    expect(m.postCusoInboundEmail).toHaveBeenCalledOnce();
   });
 
   it("stops when the cron's time is up and does nothing while email is off", async () => {
@@ -633,12 +711,24 @@ describe("retrying stored emails", () => {
 
     await expect(
       retryCusoInboundEmails({ shouldContinue: () => false, now: NOW }),
-    ).resolves.toEqual({ skipped: 0, retry: 0, dropped: 0, accepted: 0 });
+    ).resolves.toEqual({
+      skipped: 0,
+      retry: 0,
+      dropped: 0,
+      awaiting_choice: 0,
+      posted: 0,
+    });
 
     m.env.CUSO_EMAIL_FROM = undefined;
     await expect(
       retryCusoInboundEmails({ shouldContinue: () => true, now: NOW }),
-    ).resolves.toEqual({ skipped: 0, retry: 0, dropped: 0, accepted: 0 });
+    ).resolves.toEqual({
+      skipped: 0,
+      retry: 0,
+      dropped: 0,
+      awaiting_choice: 0,
+      posted: 0,
+    });
     expect(m.getReceivedEmail).not.toHaveBeenCalled();
   });
 });

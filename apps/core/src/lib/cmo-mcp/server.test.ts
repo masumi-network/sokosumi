@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   listUserCmoAgentTokens: vi.fn(),
   revokeUserCmoAgentTokens: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
-  sendCmoMcpChatMessage: vi.fn(),
+  postCusoMemberMessage: vi.fn(),
   assertCmoMcpPaidForWork: vi.fn(),
   requireCmoMcpCuso: vi.fn(),
   requireCmoMcpOverview: vi.fn(),
@@ -115,8 +115,15 @@ vi.mock("./chat", async (importOriginal) => {
   return {
     ...actual,
     listCmoMcpChatHistory: h.listCmoMcpChatHistory,
-    sendCmoMcpChatMessage: h.sendCmoMcpChatMessage,
   };
+});
+
+vi.mock("@/services/cuso-room-message.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/cuso-room-message.service")
+    >();
+  return { ...actual, postCusoMemberMessage: h.postCusoMemberMessage };
 });
 
 vi.mock("./register", async (importOriginal) => {
@@ -1022,7 +1029,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
 
     // cuso_chat_send: first-party CLI OAuth writes source="cmo_cli", external OAuth keeps source="mcp"
     h.assertCmoMcpPaidForWork.mockResolvedValue(undefined);
-    h.sendCmoMcpChatMessage.mockResolvedValue({
+    h.postCusoMemberMessage.mockResolvedValue({
       messageId: "msg-chat-1",
       mentionId: "men-chat-1",
       roomId: "room-1",
@@ -1037,7 +1044,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       },
     });
     expect(cliChat.data.result?.isError).toBeFalsy();
-    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+    expect(h.postCusoMemberMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ source: "cmo_cli" }),
     );
 
@@ -1049,7 +1056,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       },
     });
     expect(extChat.data.result?.isError).toBeFalsy();
-    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+    expect(h.postCusoMemberMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ source: "mcp" }),
     );
   });
