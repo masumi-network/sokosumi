@@ -1250,7 +1250,94 @@ function findForbiddenHeaderOffsetHits(files: ScanFile[]): string[] {
   return hits;
 }
 
+/** Below-header height budgets include the optional strip; viewport overlays do not. */
+function missingAppStripOffsets(text: string): string[] {
+  const hits: string[] = [];
+  const dialogs = openingTags(text, /<DialogContent\b/g)
+    .filter(({ tag }) => !tag.endsWith("/>"))
+    .map(({ index, end }) => [index, text.indexOf("</DialogContent>", end)]);
+  for (const match of text.matchAll(/calc\([\s_]*100(?:d|s|l)?vh(?![a-z])/g)) {
+    const formula = balanced(text, match.index + 4, "(", ")");
+    const compact = formula.replace(/[\s_]/g, "");
+    const offsetPx = [...compact.matchAll(/-([\d.]+)(rem|px)\b/g)].reduce(
+      (total, [, value, unit]) =>
+        total + Number(value) * (unit === "rem" ? 16 : 1),
+      0,
+    );
+    if (offsetPx < 64 || compact.includes("-var(--app-strip-height,0px)")) {
+      continue;
+    }
+    const lineStart = text.lastIndexOf("\n", match.index) + 1;
+    const lineEnd = text.indexOf("\n", match.index);
+    const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+    // Rail-aligned chrome starts beside the header, outside the content strip.
+    if (/\b(?:top|mt)-16\b/.test(line) && line.includes("--app-rail-width")) {
+      continue;
+    }
+    // Portaled DialogContent and its children use the entire viewport.
+    if (
+      dialogs.some(([start, end]) => match.index >= start && match.index < end)
+    ) {
+      continue;
+    }
+    if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
+    hits.push(`${text.slice(0, match.index).split("\n").length}: ${formula}`);
+  }
+  return hits;
+}
+
 describe("shell height class guards", () => {
+  it("subtracts the optional strip from every below-header viewport height", () => {
+    const hits = SRC_FILES.filter(
+      (file) =>
+        !file.relSrc.includes(".test.") &&
+        !file.relSrc.includes("/__tests__/") &&
+        (file.relSrc.startsWith("app/(app)/") ||
+          file.relSrc.startsWith("components/")),
+    ).flatMap((file) =>
+      missingAppStripOffsets(file.text).map((hit) => `${file.relSrc}:${hit}`),
+    );
+    expect(hits, hits.join("\n")).toEqual([]);
+  });
+
+  it("checks each calc in classes, constants, styles and CSS independently", () => {
+    for (const formula of [
+      "100dvh-4rem",
+      "100dvh-6rem-env(safe-area-inset-top)",
+      "100dvh-9rem",
+      "100dvh-150px",
+      "100svh - 64px",
+      "100vh_-_4rem",
+    ]) {
+      for (const source of [
+        `className="h-[calc(${formula})]"`,
+        `const HEIGHT = "min-h-[calc(${formula})]";`,
+        `style={{ maxHeight: "calc(${formula})" }}`,
+        `height: calc(${formula});`,
+      ]) {
+        expect(missingAppStripOffsets(source), source).toHaveLength(1);
+      }
+    }
+    expect(
+      missingAppStripOffsets(
+        '"h-[calc(100dvh-4rem-var(--app-strip-height,0px))] md:h-[calc(100dvh-6rem)]"',
+      ),
+    ).toHaveLength(1);
+    for (const source of [
+      '"h-[calc(100dvh-4rem-var(--app-strip-height,0px))]"',
+      '"max-h-[calc(100dvh-2rem)]"',
+      '"md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width)"',
+      '<DialogContent><form className="max-h-[calc(100dvh-5rem)]" /></DialogContent>',
+    ]) {
+      expect(missingAppStripOffsets(source), source).toEqual([]);
+    }
+    expect(
+      missingAppStripOffsets(
+        '<DialogContent /><div className="h-[calc(100dvh-4rem)]" />',
+      ),
+    ).toHaveLength(1);
+  });
+
   it("detects tight, spaced, and underscore calc forms", () => {
     const hits = findForbiddenHeaderOffsetHits([
       { rel: "clean.tsx", text: 'className="h-[calc(100dvh-4rem)]"' },

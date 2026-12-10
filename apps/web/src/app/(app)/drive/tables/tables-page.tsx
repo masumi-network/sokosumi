@@ -89,7 +89,7 @@ export function TablesPage() {
   }
   const items = query.data?.items ?? [];
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3.5">
         <h1 className="text-base font-semibold tracking-tight">
           {t("tables")}

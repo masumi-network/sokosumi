@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
 import { authClient } from "@/lib/auth/auth.client";
@@ -15,6 +16,7 @@ import WorkspaceSwitcherMenu from "./workspace-switcher-menu.client";
 const mocks = vi.hoisted(() => ({
   showCreateOrganizationModal: vi.fn(),
   handleSelectWorkspace: vi.fn(),
+  setNetworkAction: vi.fn(),
   isPending: false,
 }));
 
@@ -43,6 +45,10 @@ vi.mock("@/components/organizations/organization-bulk-invite/modal", () => ({
 
 vi.mock("@/lib/actions/workspace-gate/action", () => ({
   createPersonalWorkspaceAction: vi.fn(),
+}));
+
+vi.mock("@/lib/actions/network/set-network-action", () => ({
+  setNetworkAction: (...args: unknown[]) => mocks.setNetworkAction(...args),
 }));
 
 vi.mock("sonner", () => ({
@@ -119,20 +125,24 @@ function renderSwitcher({
   activeOrganizationId,
   user = sessionUser,
   placement = "sidebar",
+  network = "mainnet",
 }: {
   workspaces: UserWorkspace[];
   activeOrganizationId: string | null;
   user?: SessionUser;
-  placement?: "sidebar" | "rail";
+  placement?: "sidebar" | "rail" | "drawer";
+  network?: "mainnet" | "preprod";
 }) {
   return render(
-    <WorkspaceSwitcherProvider
-      sessionUser={user}
-      workspaces={workspaces}
-      activeOrganizationId={activeOrganizationId}
-    >
-      <WorkspaceSwitcherMenu placement={placement} />
-    </WorkspaceSwitcherProvider>,
+    <CoreNetworkProvider network={network}>
+      <WorkspaceSwitcherProvider
+        sessionUser={user}
+        workspaces={workspaces}
+        activeOrganizationId={activeOrganizationId}
+      >
+        <WorkspaceSwitcherMenu placement={placement} />
+      </WorkspaceSwitcherProvider>
+    </CoreNetworkProvider>,
   );
 }
 
@@ -557,5 +567,117 @@ describe("WorkspaceSwitcherMenu", () => {
     expect(mocks.showCreateOrganizationModal).toHaveBeenCalledOnce();
     expect(createPersonalWorkspaceAction).not.toHaveBeenCalled();
     expect(screen.queryByTestId("workspace-switcher-create-choice")).toBeNull();
+  });
+
+  describe("Network switch", () => {
+    it.each([
+      {
+        placement: "sidebar" as const,
+        current: "mainnet" as const,
+        next: "preprod" as const,
+      },
+      {
+        placement: "rail" as const,
+        current: "mainnet" as const,
+        next: "preprod" as const,
+      },
+      {
+        placement: "drawer" as const,
+        current: "mainnet" as const,
+        next: "preprod" as const,
+      },
+      {
+        placement: "sidebar" as const,
+        current: "preprod" as const,
+        next: "mainnet" as const,
+      },
+      {
+        placement: "rail" as const,
+        current: "preprod" as const,
+        next: "mainnet" as const,
+      },
+      {
+        placement: "drawer" as const,
+        current: "preprod" as const,
+        next: "mainnet" as const,
+      },
+    ])(
+      "marks $current as aria-checked and switches to $next in $placement placement",
+      async ({ placement, current, next }) => {
+        const user = userEvent.setup();
+        mocks.setNetworkAction.mockResolvedValue(undefined);
+        window.history.replaceState({}, "", "/tasks?tab=all");
+
+        renderSwitcher({
+          workspaces: [
+            personalWorkspace,
+            { ...orgWorkspace, canUsePreprod: true },
+          ],
+          activeOrganizationId: "org-a",
+          placement,
+          network: current,
+        });
+
+        await user.click(screen.getByRole("button"));
+        const menu = screen.getByRole("menu");
+        expect(within(menu).getByText("networkHeading")).toBeInTheDocument();
+        const activeItem = within(menu).getByRole("menuitemradio", {
+          name: current,
+        });
+        const inactiveItem = within(menu).getByRole("menuitemradio", {
+          name: next,
+        });
+        expect(activeItem).toHaveAttribute("aria-checked", "true");
+        expect(inactiveItem).toHaveAttribute("aria-checked", "false");
+
+        // Choosing the active network does not call setNetworkAction.
+        await user.click(activeItem);
+        expect(mocks.setNetworkAction).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole("button"));
+        await user.click(
+          within(screen.getByRole("menu")).getByRole("menuitemradio", {
+            name: next,
+          }),
+        );
+
+        await waitFor(() => {
+          expect(mocks.setNetworkAction).toHaveBeenCalledWith({
+            network: next,
+            returnTo: "/tasks?tab=all",
+          });
+        });
+      },
+    );
+
+    it.each(["sidebar", "rail", "drawer"] as const)(
+      "renders no Network switch in %s placement when the active Workspace lacks canUsePreprod",
+      async (placement) => {
+        const user = userEvent.setup();
+        const initialCookie = document.cookie;
+
+        renderSwitcher({
+          workspaces: [
+            { ...personalWorkspace, canUsePreprod: true },
+            { ...orgWorkspace, canUsePreprod: false },
+          ],
+          activeOrganizationId: "org-a",
+          placement,
+          network: "mainnet",
+        });
+
+        await user.click(screen.getByRole("button"));
+        const menu = screen.getByRole("menu");
+        expect(within(menu).queryByText("networkHeading")).toBeNull();
+        expect(
+          within(menu).queryByRole("menuitemradio", { name: "mainnet" }),
+        ).toBeNull();
+        expect(
+          within(menu).queryByRole("menuitemradio", { name: "preprod" }),
+        ).toBeNull();
+        expect(mocks.setNetworkAction).not.toHaveBeenCalled();
+        expect(document.cookie).toBe(initialCookie);
+      },
+    );
   });
 });
