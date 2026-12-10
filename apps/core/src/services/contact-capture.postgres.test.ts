@@ -2531,6 +2531,90 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
     });
   });
 
+  it("keeps the owner's new Slack messages, big channels included, on a version that reads Slack", async () => {
+    const slackWorkspaceId = randomUUID();
+    await prisma.workspace.create({
+      data: { id: slackWorkspaceId, userId: alice },
+    });
+    try {
+      const bot = await addBot(slackWorkspaceId, ["slack"], "v43");
+      // Capture was scheduled now; its first forward walk is due an hour on.
+      const clock = new Date(Date.now() + 2 * 60 * 60 * 1000);
+      const ts = (minutesAgo: number) =>
+        ((clock.getTime() - minutesAgo * 60_000) / 1000).toFixed(6);
+      const history: Record<string, { messages: unknown[] }> = {
+        D0NINA: {
+          messages: [
+            { user: "U0NINA", text: "Can you sign today?", ts: ts(20) },
+          ],
+        },
+        C0GENERAL: {
+          messages: [
+            { user: "U0LUKAS", text: "<@U0OWNER> review?", ts: ts(30) },
+            { user: "U0BOT", bot_id: "B01", text: "Deployed", ts: ts(31) },
+          ],
+        },
+      };
+      const calls: string[] = [];
+      mocks.runIntegrationTool.mockImplementation(
+        async (...args: unknown[]) => {
+          const tool = args[1] as string;
+          const input = args[2] as { channel?: string; user?: string };
+          calls.push(`${tool}:${input.channel ?? ""}`);
+          if (tool === "SLACK_FETCH_CONVERSATION_HISTORY")
+            return history[input.channel ?? ""] ?? { messages: [] };
+          return slackTool(args[0], tool, input);
+        },
+      );
+      await new ContactCaptureService({
+        now: () => clock,
+        sleep: async () => undefined,
+        limits: {
+          backfillDays: 1,
+          enrichmentWorkspaces: 0,
+          embeddingsPerWorkspace: 0,
+          companiesPerWorkspace: 0,
+        },
+      }).captureWorkspace(slackWorkspaceId, () => true);
+
+      const kept = await prisma.sokoBotIntegration.findFirstOrThrow({
+        where: { sokoBotId: bot.id },
+        select: { cursor: true },
+      });
+      const messages = (
+        kept.cursor as {
+          slackMessages: { id: string; subject: string; text: string }[];
+        }
+      ).slackMessages;
+      expect(
+        messages.map(({ id, subject, text }) => ({ id, subject, text })),
+      ).toEqual([
+        {
+          id: `D0NINA:${ts(20)}`,
+          subject: "Slack DM",
+          text: "Can you sign today?",
+        },
+        {
+          id: `C0GENERAL:${ts(30)}`,
+          subject: "Slack mention in #general",
+          text: "<@U0OWNER> review?",
+        },
+      ]);
+      // The owner did not write in #general, so its size is never asked.
+      expect(calls).not.toContain(
+        "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST:C0GENERAL",
+      );
+    } finally {
+      await prisma.sokoBot.deleteMany({
+        where: { workspaceId: slackWorkspaceId },
+      });
+      await prisma.contact.deleteMany({
+        where: { workspaceId: slackWorkspaceId },
+      });
+      await prisma.workspace.deleteMany({ where: { id: slackWorkspaceId } });
+    }
+  });
+
   describe("guards", () => {
     beforeAll(async () => {
       await prisma.organization.create({

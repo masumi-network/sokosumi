@@ -297,6 +297,13 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "reading, triaging, drafting or sending mail or X direct messages, the morning briefing, or anything on the calendar.",
     preloadOn: ["mail", "schedule"],
   },
+  // v43
+  "slack-messages": {
+    useWhen:
+      "the owner's Slack messages: what is new, what needs them, or marking Slack read.",
+    preloadOn: ["mail", "schedule"],
+    requiresTools: ["search_inbox", "read_email", "update_emails"],
+  },
   "context-on-demand": {
     useWhen:
       "every turn: what your context packet shows, its map, and how to read the rest.",

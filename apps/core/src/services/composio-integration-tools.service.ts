@@ -165,6 +165,54 @@ function pinnedReadToolSlugs(providerId: string, query?: string): string[] {
   return pinned && query && pinned.subject.test(query) ? pinned.slugs : [];
 }
 
+const FILLER_WORDS = new Set([
+  "all",
+  "and",
+  "any",
+  "for",
+  "from",
+  "into",
+  "my",
+  "the",
+  "their",
+  "this",
+  "with",
+  "your",
+]);
+/** Words a per-word search runs, at most this many. */
+const MAX_SEARCH_WORDS = 4;
+
+/** The query's words worth searching alone: no filler, no duplicates. */
+export function searchWords(query?: string): string[] {
+  const words = (query ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 2 && !FILLER_WORDS.has(word));
+  return [...new Set(words)].slice(0, MAX_SEARCH_WORDS);
+}
+
+/** One list from per-word searches: most words matched first, then search order. */
+export function rankByWords<T extends { slug: string }>(
+  results: readonly (readonly T[])[],
+): T[] {
+  const hits = new Map<string, { tool: T; words: number; first: number }>();
+  results.forEach((tools, wordIndex) => {
+    tools.forEach((tool, position) => {
+      const seen = hits.get(tool.slug);
+      if (seen) seen.words += 1;
+      else
+        hits.set(tool.slug, {
+          tool,
+          words: 1,
+          first: wordIndex * 1_000 + position,
+        });
+    });
+  });
+  return [...hits.values()]
+    .sort((a, b) => b.words - a.words || a.first - b.first)
+    .map((hit) => hit.tool);
+}
+
 /** Tool descriptors of one toolkit, optionally narrowed by intent words. */
 export async function listIntegrationTools(
   integration: ComposioIntegrationAccount,
@@ -177,7 +225,13 @@ export async function listIntegrationTools(
   const composio = await requireComposio();
   const query = options.query?.trim() || undefined;
   const pinnedSlugs = pinnedReadToolSlugs(integration.provider.id, query);
-  const [pinned, found] = await withComposio("list tools", () =>
+  const search = (words?: string) =>
+    composio.tools.getRawComposioTools({
+      toolkits: [integration.provider.id],
+      search: words,
+      limit: options.limit,
+    });
+  const [pinned, exact] = await withComposio("list tools", () =>
     Promise.all([
       pinnedSlugs.length
         ? // A slug Composio renamed must not take the search down with it.
@@ -185,13 +239,22 @@ export async function listIntegrationTools(
             .getRawComposioTools({ tools: pinnedSlugs })
             .catch(() => [])
         : [],
-      composio.tools.getRawComposioTools({
-        toolkits: [integration.provider.id],
-        search: query,
-        limit: options.limit,
-      }),
+      search(query),
     ]),
   );
+  // Composio returns a tool only when it has every word of the query, so the
+  // bot's own phrasing ("mark all read") found nothing and it searched again
+  // and again. A miss is searched word by word instead, the tools with the
+  // most of the words first.
+  const words = searchWords(query);
+  const found =
+    exact.length || words.length < 2
+      ? exact
+      : rankByWords(
+          await withComposio("list tools", () =>
+            Promise.all(words.map((word) => search(word))),
+          ),
+        );
   const first = pinnedSlugs.flatMap(
     (slug) =>
       pinned.find(
