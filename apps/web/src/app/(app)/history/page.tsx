@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
+import { HistoryBusyRegion } from "@/app/history/components/history-busy-region";
 import { HistoryList } from "@/app/history/components/history-list";
 import { HistorySpendChart } from "@/app/history/components/history-spend-chart";
 import { HistoryToolbar } from "@/app/history/components/history-toolbar";
@@ -105,6 +106,7 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           activeOrganizationId={activeOrganizationId}
           filters={filters}
           projectOptions={projectOptions}
+          resultsCount={historyTotal}
           resultsCountLabel={resultsCountLabel}
           labels={{
             search: {
@@ -126,51 +128,53 @@ export default async function HistoryPage({ searchParams }: HistoryPageProps) {
           }}
         />
 
-        {filters.taskId ? (
-          <div className="flex min-w-0 items-center gap-2 text-sm">
-            <p className="text-muted-foreground min-w-0 truncate">
-              {t("TaskFilter.label", {
-                task: filteredTask?.name ?? t("TaskFilter.unknownTask"),
-              })}
-            </p>
-            <Button asChild variant="outline" size="sm">
-              <Link
-                href={`/history?${buildHistoryFiltersSearchParams(
-                  new URLSearchParams(),
-                  { ...filters, taskId: null },
-                  activeOrganizationId,
-                ).toString()}`}
-              >
-                <X aria-hidden />
-                {t("TaskFilter.clear")}
-              </Link>
-            </Button>
-          </div>
-        ) : null}
+        <HistoryBusyRegion>
+          {filters.taskId ? (
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <p className="text-muted-foreground min-w-0 truncate">
+                {t("TaskFilter.label", {
+                  task: filteredTask?.name ?? t("TaskFilter.unknownTask"),
+                })}
+              </p>
+              <Button asChild variant="outline" size="sm">
+                <Link
+                  href={`/history?${buildHistoryFiltersSearchParams(
+                    new URLSearchParams(),
+                    { ...filters, taskId: null },
+                    activeOrganizationId,
+                  ).toString()}`}
+                >
+                  <X aria-hidden />
+                  {t("TaskFilter.clear")}
+                </Link>
+              </Button>
+            </div>
+          ) : null}
 
-        <HistorySpendChart days={dailySpend} />
+          <HistorySpendChart days={dailySpend} />
 
-        <HistoryList
-          key={filterResetKey}
-          history={historyPage.history}
-          nextCursor={historyPage.pagination?.nextCursor ?? null}
-          filterResetKey={filterResetKey}
-          filters={filters}
-          activeOrganizationId={activeOrganizationId}
-          clearFilters={emptyState.clearFilters}
-          labels={{
-            empty: emptyState.labels,
-            loadMore: t("List.loadMore"),
-            loadMoreError: t("List.loadMoreError"),
-            row: {
-              credit: t("Row.credit"),
-              credits: t("Row.credits"),
-              noDescription: t("Row.noDescription"),
-              consumed: t("Row.consumed"),
-              kind: kindLabels,
-            },
-          }}
-        />
+          <HistoryList
+            key={filterResetKey}
+            history={historyPage.history}
+            nextCursor={historyPage.pagination?.nextCursor ?? null}
+            filterResetKey={filterResetKey}
+            filters={filters}
+            activeOrganizationId={activeOrganizationId}
+            clearFilters={emptyState.clearFilters}
+            labels={{
+              empty: emptyState.labels,
+              loadMore: t("List.loadMore"),
+              loadMoreError: t("List.loadMoreError"),
+              row: {
+                credit: t("Row.credit"),
+                credits: t("Row.credits"),
+                noDescription: t("Row.noDescription"),
+                consumed: t("Row.consumed"),
+                kind: kindLabels,
+              },
+            }}
+          />
+        </HistoryBusyRegion>
       </div>
     </div>
   );

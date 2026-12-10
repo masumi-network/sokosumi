@@ -275,6 +275,7 @@ describe("HistoryToolbar search reset", () => {
         taskId: null,
       },
       projectOptions: [{ id: PROJECT_ID, name: "Research" }],
+      resultsCount: 1,
       resultsCountLabel: "1 result",
       labels: {
         search: { placeholder: "Search transactions", clear: "Clear" },

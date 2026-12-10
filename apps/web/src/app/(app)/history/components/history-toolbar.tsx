@@ -7,6 +7,7 @@ import type {
   ProjectFilterOption,
 } from "@/app/history/utils/history-filters";
 import { PageSearchActions } from "@/components/page-search-actions";
+import { cn } from "@/lib/utils";
 
 import { HistoryExportMenu } from "./history-export-menu";
 import { HistorySearch } from "./history-search";
@@ -19,6 +20,7 @@ interface HistoryToolbarProps {
   activeOrganizationId: string | null;
   filters: HistoryFilters;
   projectOptions: ProjectFilterOption[];
+  resultsCount: number;
   resultsCountLabel: string;
   labels: {
     search: {
@@ -44,6 +46,7 @@ export function HistoryToolbar({
   activeOrganizationId,
   filters,
   projectOptions,
+  resultsCount,
   resultsCountLabel,
   labels,
 }: HistoryToolbarProps) {
@@ -54,8 +57,13 @@ export function HistoryToolbar({
   return (
     <div data-history-toolbar className="flex flex-col gap-3">
       <div className="@container/page-toolbar flex flex-wrap items-center gap-2 sm:gap-3">
+        {/* At zero the empty state below already says so; screen readers
+            still hear the count change. */}
         <p
-          className="text-muted-foreground shrink-0 text-sm md:hidden"
+          className={cn(
+            "text-muted-foreground shrink-0 text-sm md:hidden",
+            resultsCount === 0 && "sr-only",
+          )}
           aria-live="polite"
         >
           {resultsCountLabel}
