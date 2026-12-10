@@ -26,7 +26,6 @@ export function BotFace({
   seed,
   alt = "",
   orbSize = 128,
-  animate = false,
   expression,
   avatarCode,
   avatarState = "idle",
@@ -39,8 +38,6 @@ export function BotFace({
   /** Accessible name; empty when the face is decorative. */
   alt?: string;
   orbSize?: number;
-  /** Live canvas (one rAF loop); use for a single hero orb only. */
-  animate?: boolean;
   /** Eyes override for the orb; omit for its resting look. */
   expression?: OrbExpression;
   /** The bot's avatar code: draws the live avatar (the picture shows until it is ready). */
@@ -78,7 +75,6 @@ export function BotFace({
     <AuroraOrb
       seed={seed}
       size={orbSize}
-      animate={animate}
       expression={expression ?? null}
       alt={alt}
       className={cn("shrink-0", className)}
