@@ -15,6 +15,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Nested Prisma keys**: `tsc` does not flag a removed or misspelled key inside `select`, `include`, `omit` or `data` while a valid key sits beside it, because the literal becomes the method's type argument and skips the excess-property check. Add `satisfies Prisma.<Model>FindManyArgs` (or the matching `…Args`) where it matters, and after dropping or renaming a column `git grep` its name across `apps/core`, test mocks included; mocked-Prisma tests never run Prisma's runtime validation either.
 - **Type assertions**: Avoid `as unknown as X` double casts and `as any`; they discard type safety and hide bugs. Prefer typed APIs, type guards, or schema validation. Reach for a single `as` only to narrow a known-safe type (e.g. auth context).
 - **Exhaustive switches.** Validate external values before switching on the supported union so unsupported input still gets the boundary's existing response.
+- **One list per set of names.** When a union, an interface's keys and a runtime `Set` name the same things (CLI option names), keep one `as const` array and derive the rest from it (`(typeof NAMES)[number]`, a mapped type, `new Set(NAMES)`). Hand-written copies drift, and an index signature on the interface hides the drift from `tsc`.
 
 ### Naming & Patterns
 

@@ -186,13 +186,15 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
     }
   };
 
+  const onStatus = (msg: string) => {
+    if (!parsed.json) io.stderr(`[cmo] ${msg}`);
+  };
+
   try {
     // 1. One-shot prompt mode (`cmo -p "..."`)
     if (parsed.prompt) {
       const result = await harness.executeInput(parsed.prompt, {
-        onStatus: (msg) => {
-          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-        },
+        onStatus,
       });
       emitResult(result);
       return 0;
@@ -303,9 +305,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         rest.length > 0 ? `/register ${rest.join(" ")}` : "/register";
       const result = await harness.executeInput(cmdLine, {
         openUrl: options.openUrl,
-        onStatus: (msg) => {
-          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-        },
+        onStatus,
       });
       emitResult(result);
       return 0;
@@ -316,9 +316,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         ? await harness.loginWithToken(parsed.token)
         : await harness.loginWithBrowser({
             openUrl: options.openUrl,
-            onStatus: (msg) => {
-              if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-            },
+            onStatus,
           });
       emitResult({
         text: formatCusoList(cusos, harness.activeProjectId),
@@ -360,45 +358,48 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       return 0;
     }
 
-    const slashMap: Record<string, string> = {
-      status: "/status",
-      brand: "/brand",
-      plan: "/plan",
-      strategy: "/plan",
-      calendar: "/calendar",
-      posts: "/posts",
-      drafts: "/posts",
-      channels: "/channels",
-      accounts: "/channels",
-      connect: "/connect",
-      approve: "/approve",
-      subscribe: "/subscribe",
-      billing: "/billing",
-      seo: "/seo",
-      competitors: "/competitors",
-      trends: "/trends",
-      history: "/history",
-      chat: "/history",
-      cusos: "/cusos",
-      projects: "/cusos",
-      use: "/use",
-      tools: "/tools",
-      register: "/register",
-      context: "/context",
+    // Subcommands that run the slash command of the same name.
+    const slashCommands = new Set([
+      "status",
+      "brand",
+      "plan",
+      "calendar",
+      "posts",
+      "channels",
+      "connect",
+      "approve",
+      "subscribe",
+      "billing",
+      "seo",
+      "competitors",
+      "trends",
+      "history",
+      "cusos",
+      "use",
+      "tools",
+      "context",
+    ]);
+    const slashAliases: Record<string, string> = {
+      strategy: "plan",
+      drafts: "posts",
+      accounts: "channels",
+      chat: "history",
+      projects: "cusos",
     };
+    const slashName = Object.hasOwn(slashAliases, subLower)
+      ? slashAliases[subLower]
+      : slashCommands.has(subLower)
+        ? subLower
+        : undefined;
 
-    if (subLower in slashMap) {
+    if (slashName) {
       const cmdLine =
-        rest.length > 0
-          ? `${slashMap[subLower]} ${rest.join(" ")}`
-          : slashMap[subLower]!;
+        rest.length > 0 ? `/${slashName} ${rest.join(" ")}` : `/${slashName}`;
       const result = await harness.executeInput(cmdLine, {
         openUrl: parsed.noOpen
           ? undefined
           : (options.openUrl ?? openExternalUrl),
-        onStatus: (msg) => {
-          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-        },
+        onStatus,
       });
       emitResult(result);
       return 0;
@@ -406,9 +407,7 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
 
     // Fallback: treat positional arguments as a direct natural-language prompt to Cuso
     const result = await harness.executeInput(parsed.positionals.join(" "), {
-      onStatus: (msg) => {
-        if (!parsed.json) io.stderr(`[cmo] ${msg}`);
-      },
+      onStatus,
     });
     emitResult(result);
     return 0;

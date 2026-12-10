@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import type { CoreHttpClient } from "../../api/http-client.js";
 import { parseApiResponse } from "../../api/models/api-response.js";
 import { asRecord, nullableString } from "../../api/models/parse-helpers.js";
-import { type CliOptions, GLOBAL_VALUE_OPTIONS } from "../help.js";
+import { type CliOptions, GLOBAL_VALUE_OPTIONS } from "../option-names.js";
 import {
   type CommandOutput,
   optionString,

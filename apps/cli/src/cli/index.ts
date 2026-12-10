@@ -56,19 +56,18 @@ import { runVendorsCommand } from "./commands/vendors.js";
 import { runWorkspacesCommand } from "./commands/workspaces.js";
 import { buildJsonError, CliError } from "./errors.js";
 import {
-  type CliOptions,
   formatAllHelp,
   formatGroupHelp,
   formatHelpText,
   formatUnknownCommand,
-  GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
   helpJson,
   isHelpGroup,
-  type ValueOptionName,
 } from "./help.js";
 import { CLI_VERSION } from "./metadata.js";
 import {
   BOOLEAN_OPTIONS,
+  type CliOptions,
+  GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
   REPEATED_VALUE_OPTIONS,
   VALUE_OPTIONS,
 } from "./option-names.js";
@@ -178,28 +177,27 @@ export function parseArgv(argv: string[]): ParsedArgv {
       options[name] = true;
       continue;
     }
-    if (!VALUE_OPTIONS.has(name as ValueOptionName)) {
+    if (!VALUE_OPTIONS.has(name)) {
       throw new CliError("VALIDATION", `Unknown option: --${name}`);
     }
     const value = inlineValue === undefined ? argv[index + 1] : inlineValue;
     if (value === undefined || value === "" || value.startsWith("--")) {
       throw new CliError("VALIDATION", `Option --${name} requires a value`);
     }
-    const optionName = name as ValueOptionName;
     const optionMap = options as Record<
       string,
       CliOptionValue | boolean | undefined
     >;
-    const previous = optionMap[optionName];
-    if (REPEATED_VALUE_OPTIONS.has(optionName) && previous !== undefined) {
+    const previous = optionMap[name];
+    if (REPEATED_VALUE_OPTIONS.has(name) && previous !== undefined) {
       const values = Array.isArray(previous)
         ? previous
         : typeof previous === "string"
           ? [previous]
           : [];
-      optionMap[optionName] = [...values, value];
+      optionMap[name] = [...values, value];
     } else {
-      optionMap[optionName] = value;
+      optionMap[name] = value;
     }
     if (inlineValue === undefined) index += 1;
   }
