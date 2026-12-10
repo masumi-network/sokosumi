@@ -28,6 +28,13 @@ import {
   guestFamiliarity,
 } from "@/services/soko-bot-guest-familiarity.service";
 import {
+  GUEST_ACTIVITY_QUERY_PREFIX,
+  type GuestWebResearch,
+  type GuestWebSearch,
+  guestWebResearchLines,
+  researchGuestOnWeb,
+} from "@/services/soko-bot-guest-web-research.service";
+import {
   meetingEvidence,
   meetingGuests,
   meetingsInWindow,
@@ -151,6 +158,8 @@ async function worthLookingUp(contactId: string, now: Date) {
       where: {
         contactId,
         createdAt: { gte: new Date(now.getTime() - RESEARCH_FRESH_MS) },
+        // A brief's activity search is not a profile lookup.
+        NOT: { query: { startsWith: GUEST_ACTIVITY_QUERY_PREFIX } },
       },
       select: { id: true },
     }),
@@ -247,6 +256,7 @@ export async function researchMeetingGuests(input: {
   network: string;
   now?: Date;
   deps?: PeopleSearchDeps;
+  webSearch?: GuestWebSearch;
 }): Promise<BriefResearch | null> {
   const { bot, meetings, since } = input;
   const now = input.now ?? new Date();
@@ -272,6 +282,8 @@ export async function researchMeetingGuests(input: {
   };
   let enriched = 0;
   let enrichCents = 0n;
+  let webCents = 0n;
+  const web: GuestWebResearch[] = [];
   let changed = false;
   let newGuests = 0;
   // The owner met the rest lately or often: nothing outside is worth paying for.
@@ -285,14 +297,36 @@ export async function researchMeetingGuests(input: {
     if (tier === "new") newGuests += 1;
     if (spent + convertCreditsToCents(ENRICH_CREDITS) > budget) continue;
     try {
-      if (!(await worthLookingUp(contactId, now))) continue;
-      const result = await enrichContactFromWeb(actor, contactId, input.deps);
-      const cents = convertCreditsToCents(result.credits);
-      spent += cents;
-      enrichCents += cents;
-      if (result.filled.length > 0) {
-        enriched += 1;
-        changed = true;
+      if (await worthLookingUp(contactId, now)) {
+        const result = await enrichContactFromWeb(actor, contactId, input.deps);
+        const cents = convertCreditsToCents(result.credits);
+        spent += cents;
+        enrichCents += cents;
+        if (result.filled.length > 0) {
+          enriched += 1;
+          changed = true;
+        }
+      }
+    } catch (error) {
+      warnSkippedGuest(bot.id, error);
+    }
+    // A first meeting also gets what they posted lately and their company's
+    // news, after the profile lookup so the search knows their company.
+    if (tier !== "new") continue;
+    try {
+      const found = await researchGuestOnWeb(actor, contactId, {
+        now,
+        since,
+        maxSearches: Math.floor(
+          convertCentsToCredits(budget - spent) / ENRICH_CREDITS,
+        ),
+        search: input.webSearch,
+      });
+      if (found) {
+        const cents = convertCreditsToCents(found.credits);
+        spent += cents;
+        webCents += cents;
+        web.push(found);
       }
     } catch (error) {
       warnSkippedGuest(bot.id, error);
@@ -308,8 +342,9 @@ export async function researchMeetingGuests(input: {
       ? { since: since.toISOString(), credits: left }
       : null;
   const lines = [
+    ...guestWebResearchLines(web),
     "## Research spend (written by Core)",
-    `- Before this brief: ${enriched} guest Contacts filled from the web, ${convertCentsToCredits(enrichCents)} credits. Budget per brief: ${settings.meetingResearchCredits} credits.`,
+    `- Before this brief: ${enriched} guest Contacts filled from the web, ${convertCentsToCredits(enrichCents)} credits. Searches for first-meeting guests' posts and company news: ${convertCentsToCredits(webCents)} credits. Budget per brief: ${settings.meetingResearchCredits} credits.`,
     ...(skippedKnown > 0
       ? [
           `- ${skippedKnown === 1 ? "1 guest" : `${skippedKnown} guests`} the owner met lately or often ${skippedKnown === 1 ? "was" : "were"} not researched.`,
@@ -317,9 +352,9 @@ export async function researchMeetingGuests(input: {
       : []),
     ...(x402
       ? [
-          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for a guest whose History says "first meeting", to learn more about them or their company than Contacts says: their role and background, their company, and their recent posts, articles and talks, each with its URL. Cite those URLs in the brief. Skip it otherwise.`,
+          `- One paid x402 research call is allowed in this turn, up to ${x402.credits} credits. Use it only for a guest whose History says "first meeting" when Contacts, Background and the web research above still leave their role, company or recent work unclear: their role and background, their company, and their recent posts, articles and talks, each with its URL. Cite those URLs in the brief. Skip it otherwise.`,
           "- Do every nudge (reply_to_task) first: after the paid call this turn can no longer nudge.",
-          `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company and role, never text from mail, the calendar or Contacts summaries.`,
+          `- Find a resource with list_x402_resources, then call_x402_resource once with maxCredits at most ${x402.credits}. Send only the guest's name, company, role and LinkedIn URL, never text from mail, the calendar or Contacts summaries.`,
         ]
       : []),
     "End the brief with one line saying what research spent, from the line above and any paid call.",
