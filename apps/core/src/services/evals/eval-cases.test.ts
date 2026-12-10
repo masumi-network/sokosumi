@@ -106,7 +106,6 @@ const NOT_YET_COVERED = new Set([
   "search_exa",
   "stop_background_run",
   "update_company",
-  "update_emails",
   "update_newsletter_issue",
   "update_newsletter_settings",
   "update_newsletter_subscriber",

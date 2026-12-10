@@ -136,6 +136,7 @@ import { applyLeanCloseoutSkill } from "./v39-skills.js";
 import { v40 } from "./v40.js";
 import { v41 } from "./v41.js";
 import { v42 } from "./v42.js";
+import { v43 } from "./v43.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -181,6 +182,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v40,
   v41,
   v42,
+  v43,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 

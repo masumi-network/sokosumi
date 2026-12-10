@@ -76,6 +76,7 @@ import {
   buildActionResponse,
   parseActionNarrativeText,
 } from "./action-response";
+import { actionLabel } from "./action-response-targets";
 import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
 import {
@@ -1596,7 +1597,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
         return [readyMediaLabel(noun, ready)];
       }
     }
-    return [ACTION_LABELS[call.capability] ?? call.capability];
+    return [actionLabel(call)];
   });
   for (const [key, info] of readyByKey) {
     if (!matchedReadyKeys.has(key)) {

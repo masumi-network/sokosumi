@@ -584,6 +584,10 @@ export {
   splitSkillsForTurn,
 } from "./versions/skill-index.js";
 export {
+  SLACK_INBOX_SKILL_ID,
+  sokoBotReadsSlack,
+} from "./versions/slack-skills.js";
+export {
   SOCIAL_POSTING_ACCOUNT_SKILL,
   SOKO_BOT_PLAYBOOKS_SKILL,
   sokoBotReadsPlaybooks,
