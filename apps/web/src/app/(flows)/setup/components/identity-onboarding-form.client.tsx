@@ -14,6 +14,7 @@ import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useLocationReplace } from "@/hooks/effects/use-location-replace";
+import { useResumeOrganizationHandoff } from "@/hooks/effects/use-resume-organization-handoff";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
 import { activateOrganizationWorkspace } from "@/lib/activate-organization-workspace";
@@ -34,6 +35,11 @@ interface IdentityOnboardingFormProps {
   /** False when sign-up already gave a valid first and last name. */
   askName: boolean;
   workspaceReady: boolean;
+  /**
+   * The organization to activate on arrival: the workspace is ready but the
+   * session has none in scope, so setup's handoff never ran.
+   */
+  resumeOrganizationId?: string | null;
   /** Where setup ends: a sanitized same-origin path. */
   returnUrl: string;
 }
@@ -44,6 +50,7 @@ export function IdentityOnboardingForm({
   initialLastName,
   askName,
   workspaceReady,
+  resumeOrganizationId = null,
   returnUrl,
 }: IdentityOnboardingFormProps) {
   const t = useTranslations("WorkspaceGate.Identity");
@@ -53,9 +60,12 @@ export function IdentityOnboardingForm({
   const [submitting, setSubmitting] = useState(false);
   const leavingGateRef = useRef(false);
   // Only someone who gets their first workspace here is offered the
-  // assistant; a visit to an already-ready gate goes straight on.
+  // assistant; a visit to an already-ready gate goes straight on. A resumed
+  // handoff is the first workspace, so it is offered too.
   const [leaveUrl] = useState(() =>
-    workspaceReady ? returnUrl : setupAssistantPath(returnUrl),
+    workspaceReady && !resumeOrganizationId
+      ? returnUrl
+      : setupAssistantPath(returnUrl),
   );
 
   const form = useForm<FirstAndLastNameFormType>({
@@ -75,8 +85,16 @@ export function IdentityOnboardingForm({
   }, [leaveUrl]);
 
   useLocationReplace(
-    workspaceReady && !wizardOpen && !leavingGateRef.current ? leaveUrl : null,
+    workspaceReady &&
+      !resumeOrganizationId &&
+      !wizardOpen &&
+      !leavingGateRef.current
+      ? leaveUrl
+      : null,
   );
+  useResumeOrganizationHandoff(resumeOrganizationId, (organizationId) => {
+    void leaveGateAfterWorkspace(organizationId);
+  });
 
   async function leaveGateAfterWorkspace(organizationId: string | null) {
     leavingGateRef.current = true;

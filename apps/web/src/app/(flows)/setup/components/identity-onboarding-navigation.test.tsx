@@ -356,4 +356,27 @@ describe("IdentityOnboardingForm navigation", () => {
     expect(mocks.mint).toHaveBeenCalledOnce();
     expect(retry).toBeDisabled();
   });
+
+  it("activates the organization a reload left out of scope, then offers the assistant", async () => {
+    render(
+      <IdentityOnboardingForm
+        initialName="Ada Lovelace"
+        initialFirstName="Ada"
+        initialLastName="Lovelace"
+        askName={false}
+        workspaceReady
+        resumeOrganizationId="org-1"
+        returnUrl="/chat"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(setupAssistantPath("/chat")),
+    );
+    expect(mocks.setActive).toHaveBeenCalledExactlyOnceWith({
+      organizationId: "org-1",
+    });
+    expect(mocks.preferred).toHaveBeenCalledWith({ organizationId: "org-1" });
+    expect(mocks.replace).toHaveBeenCalledOnce();
+  });
 });

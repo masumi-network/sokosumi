@@ -29,6 +29,7 @@ import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
 import {
   isWorkspaceReady,
+  organizationToActivate,
   workspaceAccessFrom,
   workspaceGatePath,
 } from "@/lib/workspace-gate";
@@ -138,6 +139,11 @@ export default async function AuthenticatedAppFrame({
   // list and the active workspace's social providers.
   const workspaces =
     "data" in workspacesResult ? workspacesResult.data.workspaces : [];
+  // No workspace in scope: every Core read would answer 403. Setup activates
+  // the organization and carries on (a reload before its handoff ends here).
+  if (organizationToActivate(workspaces, activeOrganizationId)) {
+    redirect(workspaceGatePath(await getRequestPath()));
+  }
   const activeWorkspace = workspaces.find(
     (workspace) => workspace.organizationId === activeOrganizationId,
   );
