@@ -179,6 +179,9 @@ async function renderFrame() {
   const { CoreNetworkHydrator, NetworkSync } = await import(
     "../core-network-hydrator.client"
   );
+  const { NetworkSwitchPrompt } = await import(
+    "../network-switch-prompt.client"
+  );
   const frame = (await AuthenticatedAppFrame({
     children: <div>app</div>,
   })) as ReactElement<{ children: ReactNode[]; network: string }>;
@@ -190,6 +193,7 @@ async function renderFrame() {
     network: frame.props.network,
     CoreNetworkHydrator,
     NetworkSync,
+    NetworkSwitchPrompt,
   };
 }
 
@@ -235,8 +239,13 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const initialCookie = document.cookie;
 
-    const { children, network, CoreNetworkHydrator, NetworkSync } =
-      await renderFrame();
+    const {
+      children,
+      network,
+      CoreNetworkHydrator,
+      NetworkSync,
+      NetworkSwitchPrompt,
+    } = await renderFrame();
     expect(network).toBe("mainnet");
 
     expect(
@@ -248,6 +257,9 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       children.filter(
         (child) => (child as ReactElement | null)?.type === NetworkSync,
       ),
+    ).toEqual([]);
+    expect(
+      collectElements(children, (el) => el.type === NetworkSwitchPrompt),
     ).toEqual([]);
 
     const headers = collectElements(
@@ -352,8 +364,13 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       workspaceId: WORKSPACE_A,
     });
 
-    const { children, network, CoreNetworkHydrator, NetworkSync } =
-      await renderFrame();
+    const {
+      children,
+      network,
+      CoreNetworkHydrator,
+      NetworkSync,
+      NetworkSwitchPrompt,
+    } = await renderFrame();
     expect(network).toBe("preprod");
     const hydrators = children.filter(
       (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
@@ -365,6 +382,9 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       children.filter(
         (child) => (child as ReactElement | null)?.type === NetworkSync,
       ),
+    ).toHaveLength(1);
+    expect(
+      collectElements(children, (el) => el.type === NetworkSwitchPrompt),
     ).toHaveLength(1);
     expect(children.indexOf(hydrators[0] as ReactNode)).toBeLessThan(
       children.length - 1,

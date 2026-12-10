@@ -1283,6 +1283,7 @@ src/lib/auth/auth.server.ts#readPrivateCachedSession|use cache: private|use cach
 src/lib/auth/auth.server.ts#readRenderSession|use cache: private|use cache: private|1
 src/lib/auth/organization-product-layout.tsx#isPrivateCachedProductLocked|use cache: private|use cache: private|1
 src/lib/network/request-network.server.ts#<module>|request-cache|cache|1
+src/lib/network/request-network.server.ts#<module>|request-cache|cache|2
 src/lib/newsletter-access.server.ts#<module>|request-cache|cache|1
 src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|1
 src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|10

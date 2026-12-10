@@ -1,4 +1,8 @@
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoBrandMedia,
+  CmoOverview,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 
 import type { BrandSectionKey } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
@@ -30,6 +34,8 @@ export interface OnboardingResearchActions {
 /** Confirm and correct the Brand Brain. */
 export interface OnboardingBrandActions {
   approveBrandBrain: () => Promise<CmoOverview>;
+  /** On-demand brand research gallery when revisiting Brand after confirmation. */
+  loadBrandMedia?: () => Promise<CmoBrandMedia | null>;
   answerBrandQuestion: (answer: AnswerInput) => Promise<CmoOverview>;
   skipBrandQuestions: () => Promise<CmoOverview>;
   saveBrandBrain: (
@@ -146,6 +152,7 @@ export function inertOnboardingActions(
     approveStrategy: same,
     setAdBudget: result,
     approveBrandBrain: same,
+    loadBrandMedia: async () => null,
     answerBrandQuestion: same,
     skipBrandQuestions: same,
     saveBrandBrain: same,

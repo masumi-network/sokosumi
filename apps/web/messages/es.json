@@ -382,7 +382,9 @@
           "missing": "Falta",
           "started": "Iniciado",
           "finished": "Finalizado",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, sin cargo",
+          "preprodCredits": "{credits} (Preprod, sin cargo)"
         },
         "InitiatedSection": {
           "title": "Lo que enviaste al Agent para este job"
@@ -9258,10 +9260,15 @@
         "Table": {
           "name": "Nombre",
           "key": "Key",
+          "network": "Red",
           "status": "Estado",
           "actions": "Acciones",
           "created": "Creado",
           "lastUsed": "Último uso"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Activada",
@@ -9275,6 +9282,7 @@
         "CreateDialog": {
           "title": "Crear nueva API Key",
           "description": "Dale un nombre descriptivo a tu API Key para identificarla fácilmente más adelante.",
+          "networkHint": "Esta API Key funcionará en {network}.",
           "nameLabel": "Nombre",
           "namePlaceholder": "p. ej. Servidor de producción, App de desarrollo",
           "cancelButton": "Cancelar",
@@ -10091,6 +10099,19 @@
         "description": "Esta función no está disponible en Preprod. Cambia a Mainnet para usarla.",
         "billingNotice": "La facturación solo está disponible en Mainnet.",
         "openMainnetBilling": "Abrir facturación en Mainnet"
+      },
+      "LinkPrompt": {
+        "title": "¿Cambiar a {network}?",
+        "description": "Este enlace se abre en {network}. ¿Cambiar de red para continuar?",
+        "confirm": "Cambiar a {network}",
+        "cancel": "Quedarse aquí"
+      },
+      "NotFound": {
+        "agentTitle": "Agente no disponible en {network}",
+        "agentDescription": "Este agente no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "jobTitle": "Job no disponible en {network}",
+        "jobDescription": "Este job no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "openOn": "Abrir en {network}"
       }
     },
     "DesignMd": {
@@ -12171,10 +12192,8 @@
         "brief": "Preparación en el resumen diario",
         "briefDesc": "El stand-up de las 08:00 en días laborables incluye una sección de preparación para cada reunión con invitados externos.",
         "research": "Investigar a invitados externos",
-        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos y crea Contactos para los nuevos. Puede usar búsqueda web y servicios x402 de pago, que consumen créditos.",
+        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos que no has visto últimamente y crea Contactos para los nuevos. Omite a las personas con las que te reúnes a menudo. Puede usar búsqueda web y servicios x402 de pago, que gastan créditos.",
         "budget": "Créditos por resumen",
-        "budgetOption": "Hasta {credits} créditos por resumen",
-        "budgetHint": "Como máximo esto por resumen. 100 créditos = 1 $.",
         "error": "No se pudo actualizar la configuración de reuniones"
       },
       "Schedules": {
@@ -16467,9 +16486,10 @@
           "context": "Las {count} palabras clave seguidas con más búsquedas mensuales y dónde aparece tu sitio para cada una.",
           "volumePerMonth": "{volume}/mes",
           "rank": "Puesto #{rank}",
-          "searchConsole": "Posición media {position} en Search Console",
+          "searchConsole": "Posición media {position} en Search Console, todos los países",
           "pageNotInTop": "{depth, plural, one {La página auditada no es el primer resultado} other {La página auditada no está entre los # primeros resultados}}",
-          "pageNotFound": "La página auditada no está en los resultados revisados"
+          "pageNotFound": "La página auditada no está en los resultados revisados",
+          "planStep": "Paso {number}"
         },
         "posture": {
           "label": "Enfoque estratégico",
@@ -17551,6 +17571,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Mostrar # país más} other {Mostrar # países más}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impresión no tiene país en Search Console y no cuenta} other {{impressions} impresiones no tienen país en Search Console y no cuentan}} en ninguna cuota.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {

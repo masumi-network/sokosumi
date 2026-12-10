@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { generateBaselines } from "./baseline-generator.js";
 import { baselineDirectory, sourceInputs } from "./check-baseline-source.js";
+import { replayHistoricalMigrations } from "./historical-replay.js";
 import { regenerateBaselines } from "./regenerate-baselines.js";
 
 const server = vi.hoisted(() => ({
@@ -30,6 +31,9 @@ vi.mock("../baseline-reference/replay-fixture.js", () => ({
   },
   connect: async () => ({ end: async () => {} }),
   run: server.run,
+}));
+vi.mock("./historical-replay.js", () => ({
+  replayHistoricalMigrations: vi.fn().mockResolvedValue(1),
 }));
 vi.mock("./baseline-generator.js", () => ({ generateBaselines: vi.fn() }));
 const fsFault = vi.hoisted(() => ({
@@ -106,7 +110,12 @@ beforeEach(async () => {
       ? path
       : join(path, "20250101000000_first", "migration.sql");
     await mkdir(join(root, dirname(file)), { recursive: true });
-    await writeFile(join(root, file), `${path}\n`);
+    await writeFile(
+      join(root, file),
+      path.endsWith("/historical-order.json")
+        ? JSON.stringify(["20250101000000_first"])
+        : `${path}\n`,
+    );
   }
   git("init", "-q");
   git("add", ".");
@@ -182,6 +191,13 @@ it("refreshes both committed histories", async () => {
   const target = join(root, baselineDirectory);
   await writeHistories(target, "20260101000000_baseline", undefined, " old");
   await regenerate();
+  expect(replayHistoricalMigrations).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.any(URL),
+    expect.stringContaining("/source/packages/database/prisma/migrations"),
+    ["20250101000000_first"],
+    expect.any(String),
+  );
   const after = await snapshot(target);
   for (const side of ["shared", "network"])
     expect(

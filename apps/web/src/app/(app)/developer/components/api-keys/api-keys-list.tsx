@@ -10,11 +10,15 @@ import {
   usePageSearchQuery,
 } from "@/components/page-list-search";
 import { Button } from "@/components/ui/button";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 
 import {
   ApiKeyActions,
   ApiKeyLastUsed,
+  ApiKeyNetwork,
   ApiKeyStatus,
+  resolveApiKeyNetwork,
 } from "./api-key-row-parts";
 import { getApiKeyColumns } from "./api-keys-columns";
 import type { ApiKeysListProps } from "./types";
@@ -29,6 +33,7 @@ export function ApiKeysList({
 }: ApiKeysListProps) {
   const t = useTranslations("App.Account.ApiKeys");
   const formatter = useFormatter();
+  const showNetwork = useCoreNetwork() === PREPROD;
 
   // Newest first, like the table's default sort.
   const newestFirst = [...apiKeys].sort(
@@ -37,13 +42,23 @@ export function ApiKeysList({
 
   const visible = usePageListSearch(newestFirst, (key) => ({
     primary: [key.name, key.start],
-    secondary: [t(key.enabled ? "Status.enabled" : "Status.disabled")],
+    secondary: [
+      t(key.enabled ? "Status.enabled" : "Status.disabled"),
+      ...(showNetwork ? [t(`Network.${resolveApiKeyNetwork(key)}`)] : []),
+    ],
   }));
   const searching = Boolean(usePageSearchQuery());
 
   const columns = useMemo(
-    () => getApiKeyColumns(t, formatter, onToggleStatus, onDeleteClick),
-    [t, formatter, onToggleStatus, onDeleteClick],
+    () =>
+      getApiKeyColumns(
+        t,
+        formatter,
+        onToggleStatus,
+        onDeleteClick,
+        showNetwork,
+      ),
+    [t, formatter, onToggleStatus, onDeleteClick, showNetwork],
   );
 
   if (isInitialLoading) {
@@ -82,6 +97,7 @@ export function ApiKeysList({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 truncate font-medium">{apiKey.name}</p>
+                {showNetwork ? <ApiKeyNetwork apiKey={apiKey} t={t} /> : null}
                 <ApiKeyStatus apiKey={apiKey} t={t} />
               </div>
               <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">

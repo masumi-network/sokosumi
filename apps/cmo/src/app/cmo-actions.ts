@@ -13,6 +13,8 @@ import {
   approveCmoMarketingStrategyForProject,
   type CmoAdCampaigns,
   type CmoAdsFinalized,
+  type CmoBrandMedia,
+  type CmoCalendar,
   type CmoCompetitors,
   type CmoCusoList,
   type CmoKeywordSearch,
@@ -24,6 +26,7 @@ import {
   type CmoSeo,
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
+  type CmoUpdates,
   type CreateCmoMetaCampaignForProjectData,
   type CreateCmoNewsletterIssueRequest,
   cancelCmoNewsletterIssueForProject,
@@ -46,19 +49,23 @@ import {
   finalizeCmoSocialConnectionForProject,
   fixCmoBrandSectionForProject,
   getChatsRoomsByIdMessages,
+  getCmoBrandMediaForProject,
   getCmoCalendarEntryTextForProject,
+  getCmoCalendarForProject,
   getCmoChatWorkForProject,
   getCmoChatWorkTableForProject,
   getCmoChatWorkTextForProject,
   getCmoCompetitorsForProject,
   getCmoNewsletterForProject,
   getCmoOverviewForProject,
+  getCmoOverviewShellForProject,
   getCmoPicturesForProject,
   getCmoReferral,
   getCmoResultsForProject,
   getCmoSeoForProject,
   getCmoTrendPostForProject,
   getCmoTrendWatchlistForProject,
+  getCmoUpdatesForProject,
   importCmoNewsletterSubscribersForProject,
   initiateCmoSocialConnectionForProject,
   launchCmoSearchAdForProject,
@@ -151,7 +158,6 @@ import {
   skippedStepsCookie,
   withSkippedSteps,
 } from "../lib/skipped-steps";
-import { oneApprovedStrategy } from "../lib/strategy";
 import {
   describeTrendApiError,
   type TrendAddSourceResult,
@@ -164,7 +170,7 @@ import {
   type TrendRemoveSourceResult,
   type TrendWatchlistResult,
 } from "../lib/trends";
-import { VIEW_PATHS } from "../lib/views";
+import { VIEW_PATHS, type View } from "../lib/views";
 
 async function requireCore() {
   const core = await coreForCurrentUser();
@@ -181,13 +187,12 @@ export async function skippedSteps(projectId: string): Promise<SkippedStep[]> {
 /**
  * Core's overview with the steps this person skipped. Every overview CMO
  * shows goes through here: the poll once showed Accounts again after the
- * person had moved on. It also sends an approved strategy that equals the
- * one shown once, not twice.
+ * person had moved on.
  */
-async function withSkipped(overview: CmoOverview): Promise<CmoOverview> {
-  return oneApprovedStrategy(
-    withSkippedSteps(overview, await skippedSteps(overview.projectId)),
-  );
+async function withSkipped<
+  T extends Pick<CmoOverview, "projectId" | "onboardingStep">,
+>(overview: T): Promise<T> {
+  return withSkippedSteps(overview, await skippedSteps(overview.projectId));
 }
 
 /**
@@ -633,7 +638,7 @@ function chatHeaders(
 
 async function messagesFor(
   core: Core,
-  overview: CmoOverview,
+  overview: Pick<CmoOverview, "organizationSlug" | "roomId">,
 ): Promise<CusoMessage[]> {
   const { data } = await getChatsRoomsByIdMessages({
     client: core.client,
@@ -717,6 +722,7 @@ export async function loadChatWork(projectId: string): Promise<ChatWork[]> {
   const { data } = await getCmoChatWorkForProject({
     ...core,
     path: { projectId },
+    query: { projection: "slim" },
   });
   return data?.data.items ?? [];
 }
@@ -760,32 +766,213 @@ export async function loadState(projectId: string): Promise<{
   return { overview, messages: await messagesFor(core, overview) };
 }
 
+/** Windowed calendar, strategy, media, post revisions and production state. */
+export async function loadCalendar(
+  projectId: string,
+  range?: { from?: string; to?: string },
+): Promise<CmoCalendar | null> {
+  const core = await requireCore();
+  const { data, response } = await getCmoCalendarForProject({
+    ...core,
+    path: { projectId },
+    query: range,
+  });
+  if (response?.status === 404) return null;
+  return data?.data ?? null;
+}
+
+/** Paginated report cards for chat and results views. */
+export async function loadUpdates(
+  projectId: string,
+  options?: { limit?: number; before?: Date | string; beforeId?: string },
+): Promise<CmoUpdates | null> {
+  const core = await requireCore();
+  const { data, response } = await getCmoUpdatesForProject({
+    ...core,
+    path: { projectId },
+    query: options
+      ? {
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
+          ...(options.before !== undefined
+            ? {
+                before:
+                  options.before instanceof Date
+                    ? options.before
+                    : new Date(options.before),
+              }
+            : {}),
+          ...(options.beforeId !== undefined
+            ? { beforeId: options.beforeId }
+            : {}),
+        }
+      : undefined,
+  });
+  if (response?.status === 404) return null;
+  return data?.data ?? null;
+}
+
+/** On-demand onboarding brand research media. */
+export async function loadBrandMedia(
+  projectId: string,
+): Promise<CmoBrandMedia | null> {
+  const core = await requireCore();
+  const { data } = await getCmoBrandMediaForProject({
+    ...core,
+    path: { projectId },
+  });
+  return data?.data.brandMedia ?? null;
+}
+
+export interface LoadAppOptions {
+  /** Active view in the app; chat-work and messages are skipped off chat/brain. */
+  view?: View;
+  /** Last held calendarRevision; `/calendar` is skipped when unchanged. */
+  calendarRevision?: string;
+  /** Last held updatesRevision; `/updates` is skipped when unchanged. */
+  updatesRevision?: string;
+  /** Last held brandBrainUpdatedAt ISO timestamp; refetched only when changed. */
+  brandBrainUpdatedAt?: string | null;
+}
+
 /**
- * Overview, messages and chat work in one action, for the app's polling. The
- * app's server actions run one at a time, so one call a poll (its reads in
- * parallel here) keeps the queue short enough that a send never waits long.
- * The month (plans, calendars, media) is left out while it is the one the
- * page holds, `monthRevision`.
+ * Lightweight shell poll + conditional slice fetches. Polls `/shell` (~10 KB)
+ * instead of the monolithic overview, skips `chat-work` and `messages` when
+ * not on chat (unless Cuso is actively running), and only calls `/calendar` or
+ * `/updates` when Core's server-computed revision token changes.
  */
 export async function loadApp(
   projectId: string,
-  monthRevision?: string,
+  options?: string | LoadAppOptions,
 ): Promise<{
   overview: PolledOverview | null;
-  messages: CusoMessage[];
-  work: ChatWork[];
+  messages?: CusoMessage[];
+  work?: ChatWork[];
 }> {
+  const opts: LoadAppOptions =
+    typeof options === "string"
+      ? { calendarRevision: options, view: "chat" }
+      : (options ?? { view: "chat" });
+  const view = opts.view ?? "chat";
+  const wantChat = view === "chat";
+  const wantMessages = view === "chat" || view === "brain";
   const core = await requireCore();
-  const [overview, work] = await Promise.all([
-    loadOverview(projectId),
-    loadChatWork(projectId).catch(() => []),
+  const [shellRes, work] = await Promise.all([
+    getCmoOverviewShellForProject({ ...core, path: { projectId } }),
+    wantChat
+      ? loadChatWork(projectId).catch(() => [])
+      : Promise.resolve(undefined),
   ]);
-  if (!overview) return { overview: null, messages: [], work };
-  const [polled, messages] = await Promise.all([
-    withoutHeldMonth(overview, monthRevision),
-    messagesFor(core, overview),
+  if (shellRes.response?.status === 404) {
+    // Mixed-version deploy compatibility: old Core does not serve `/shell` yet,
+    // so fall back to the legacy monolithic overview endpoint instead of
+    // dropping the poll.
+    const legacy = await overviewOf(core, projectId);
+    if (!legacy) return { overview: null, messages: [], work: [] };
+    const [polled, messages] = await Promise.all([
+      withoutHeldMonth(legacy, opts.calendarRevision),
+      wantMessages || legacy.botStatus === "RUNNING"
+        ? messagesFor(core, legacy)
+        : Promise.resolve(undefined),
+    ]);
+    return {
+      overview: polled,
+      ...(messages !== undefined ? { messages } : {}),
+      ...(work !== undefined ? { work } : {}),
+    };
+  }
+  if (!shellRes.data) throw new Error("Could not load CMO");
+  const shell = await withSkipped(shellRes.data.data);
+
+  const calendarChanged =
+    !opts.calendarRevision || shell.calendarRevision !== opts.calendarRevision;
+  const updatesChanged =
+    (view === "chat" || view === "results") &&
+    (!opts.updatesRevision || shell.updatesRevision !== opts.updatesRevision);
+  const shellBrainAt = shell.brandBrainUpdatedAt
+    ? new Date(shell.brandBrainUpdatedAt).toISOString()
+    : null;
+  const brainChanged =
+    opts.brandBrainUpdatedAt !== undefined &&
+    shellBrainAt !== opts.brandBrainUpdatedAt;
+  const fetchMessages = wantMessages || shell.botStatus === "RUNNING";
+
+  const [calendarRes, updatesRes, messages, fullForBrain] = await Promise.all([
+    calendarChanged
+      ? getCmoCalendarForProject({ ...core, path: { projectId } }).catch(
+          () => null,
+        )
+      : null,
+    updatesChanged
+      ? getCmoUpdatesForProject({
+          ...core,
+          path: { projectId },
+          query: { limit: 60 },
+        }).catch(() => null)
+      : null,
+    fetchMessages ? messagesFor(core, shell) : Promise.resolve(undefined),
+    brainChanged ? overviewOf(core, projectId).catch(() => null) : null,
   ]);
-  return { overview: polled, messages, work };
+
+  const calendar = calendarRes?.data?.data;
+  const updates = updatesRes?.data?.data;
+  // Advance each revision ONLY when its slice was actually fetched and
+  // delivered; never mark skipped off-tab slices or failed reads as current.
+  const deliveredCalendarRevision = calendar
+    ? calendar.calendarRevision
+    : opts.calendarRevision;
+  const deliveredUpdatesRevision = updates
+    ? updates.updatesRevision
+    : opts.updatesRevision;
+  const {
+    calendarRevision: _shellCalendarRevision,
+    updatesRevision: _shellUpdatesRevision,
+    ...shellRest
+  } = shell;
+  const polled: PolledOverview = {
+    ...shellRest,
+    ...(deliveredCalendarRevision !== undefined
+      ? {
+          calendarRevision: deliveredCalendarRevision,
+          monthRevision: deliveredCalendarRevision,
+        }
+      : {}),
+    ...(deliveredUpdatesRevision !== undefined
+      ? { updatesRevision: deliveredUpdatesRevision }
+      : {}),
+    ...(calendar
+      ? {
+          strategy: calendar.strategy,
+          approvedStrategy: calendar.approvedStrategy,
+          strategyShort: calendar.strategyShort,
+          ...(calendar.strategyCalendarIncomplete !== undefined
+            ? {
+                strategyCalendarIncomplete: calendar.strategyCalendarIncomplete,
+              }
+            : {}),
+          strategyVersion: calendar.strategyVersion,
+          strategyVersions: calendar.strategyVersions,
+          media: calendar.media,
+          postRevisions: calendar.postRevisions,
+          production: calendar.production,
+          upNext: calendar.upNext,
+        }
+      : {}),
+    ...(updates ? { updates: updates.updates } : {}),
+    ...(fullForBrain
+      ? { brandBrain: fullForBrain.brandBrain }
+      : brainChanged
+        ? {
+            brandBrainUpdatedAt: opts.brandBrainUpdatedAt
+              ? new Date(opts.brandBrainUpdatedAt)
+              : null,
+          }
+        : {}),
+  };
+  return {
+    overview: polled,
+    ...(messages !== undefined ? { messages } : {}),
+    ...(work !== undefined ? { work } : {}),
+  };
 }
 
 /**

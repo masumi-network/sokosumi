@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmod, cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -43,6 +43,12 @@ import {
 import { generateBaselines } from "./baseline-generator.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
 import { runResolveChild } from "./child.js";
+import { checkThreeSchemaDrift } from "./drift.js";
+import historicalOrder from "./historical-order.json" with { type: "json" };
+import {
+  replayHistoricalMigrations,
+  replayOrder,
+} from "./historical-replay.js";
 import * as ledger from "./ledger.js";
 import { runReconcile } from "./recovery.js";
 import { registerMoveBaselines } from "./resolve-move.js";
@@ -129,6 +135,21 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       } finally {
         await db.end();
       }
+    }
+    async function replay(
+      name: string,
+      archive: string,
+      order: string[],
+      stage: string,
+    ) {
+      const target = new URL(url(name));
+      target.searchParams.set("sslmode", "require");
+      target.searchParams.set("sslaccept", "strict");
+      target.searchParams.set("sslcert", join(root, "ca.pem"));
+      return witness(
+        (db) => replayHistoricalMigrations(db, target, archive, order, stage),
+        name,
+      );
     }
     const sql = (text: string, values?: unknown[], name = database) =>
       witness((db) => db.query(text, values), name);
@@ -1291,6 +1312,96 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       deadline,
     );
 
+    it(
+      "detects column ordinal drift when independent migrations are deployed in file order",
+      async () => {
+        const fixture = await mkdtemp(join(root, "column-order-"));
+        const archive = join(fixture, "archive");
+        await mkdir(archive);
+        await writeFile(
+          join(archive, "migration_lock.toml"),
+          'provider = "postgresql"\n',
+        );
+        const statements = {
+          a_base: `CREATE EXTENSION pg_trgm WITH SCHEMA public;
+             CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod;
+             CREATE TABLE shared.sample (id integer);
+             CREATE TABLE mainnet.sample (id integer);
+             CREATE TABLE preprod.sample (id integer);`,
+          b_left: "ALTER TABLE shared.sample ADD COLUMN l integer;",
+          c_right: "ALTER TABLE shared.sample ADD COLUMN r integer;",
+        };
+        for (const [name, statement] of Object.entries(statements)) {
+          await mkdir(join(archive, name));
+          await writeFile(join(archive, name, "migration.sql"), statement);
+        }
+        const history = ["a_base", "c_right", "b_left"];
+        expect(replayOrder(Object.keys(statements), history)).toEqual(history);
+        for (const invalid of [
+          [...history, "missing"],
+          [...history, "b_left"],
+        ])
+          expect(() => replayOrder(Object.keys(statements), invalid)).toThrow(
+            "missing or duplicated",
+          );
+        expect(replayOrder(["z", ...history, "A"], history)).toEqual([
+          ...history,
+          "A",
+          "z",
+        ]);
+        const historical = await create("historical_");
+        const sorted = await create("sorted_");
+        await replay(historical, archive, history, join(fixture, "historical"));
+        await replay(sorted, archive, [], join(fixture, "sorted"));
+        const columns = (name: string) =>
+          sql(
+            "SELECT attname FROM pg_attribute WHERE attrelid='shared.sample'::regclass AND attnum > 0 ORDER BY attnum",
+            [],
+            name,
+          ).then((result) => result.rows.map((row) => row.attname));
+        expect(await columns(historical)).toEqual(["id", "r", "l"]);
+        expect(await columns(sorted)).toEqual(["id", "l", "r"]);
+        const dumpUrl = (name: string) => {
+          const value = new URL(url(name));
+          value.searchParams.set("sslrootcert", join(root, "ca.pem"));
+          return value;
+        };
+        const compare = (name: string) =>
+          witness(
+            (target) =>
+              witness(
+                (expected) =>
+                  checkThreeSchemaDrift(target, expected, {
+                    expectedOutcome: { routines: {}, triggers: {} },
+                    dump: {
+                      targetUrl: dumpUrl(name),
+                      expectedUrl: dumpUrl(historical),
+                      pgDump,
+                    },
+                  }),
+                historical,
+              ),
+            name,
+          );
+        expect(await compare(historical)).toEqual({
+          ok: true,
+          differences: [],
+        });
+        const { differences } = await compare(sorted);
+        for (const column of ["l", "r"])
+          expect(differences).toContainEqual({
+            source: "catalog",
+            schema: "shared",
+            key: JSON.stringify(["column", "shared", "sample", column]),
+            reason: "changed",
+          });
+        expect(differences).toContainEqual(
+          expect.objectContaining({ source: "pg_dump", schema: "shared" }),
+        );
+      },
+      deadline,
+    );
+
     it("accepts a database moved by the real move with its mainnet schema marker", async () => {
       const tempDbs: string[] = [];
       const tempDir = await mkdtemp(join(root, "real-move-"));
@@ -1309,23 +1420,11 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
       };
       try {
         const legacy = await createDb("register_legacy_");
-        const legacyPrismaUrl = new URL(url(legacy));
-        legacyPrismaUrl.searchParams.set("sslmode", "require");
-        legacyPrismaUrl.searchParams.set("sslaccept", "strict");
-        legacyPrismaUrl.searchParams.set("sslcert", join(root, "ca.pem"));
-        execFileSync(
-          join(packageRoot, "node_modules/.bin/prisma"),
-          ["migrate", "deploy", "--config", "prisma.config.ts"],
-          {
-            cwd: packageRoot,
-            env: {
-              ...process.env,
-              DATABASE_URL: legacyPrismaUrl.href,
-              DATABASE_URL_UNPOOLED: legacyPrismaUrl.href,
-            },
-            maxBuffer: 32 * 1024 * 1024,
-            timeout: 240_000,
-          },
+        await replay(
+          legacy,
+          join(packageRoot, "prisma/migrations"),
+          historicalOrder,
+          join(tempDir, "stage"),
         );
 
         const moved = await createDb("register_real_moved_", legacy);

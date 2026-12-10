@@ -266,7 +266,7 @@ async function requireManualList(tx: Tx, actor: ContactActor, id: string) {
   return list;
 }
 
-async function billingOwner(actor: ContactActor) {
+export async function billingOwner(actor: ContactActor) {
   const workspace = await prisma.workspace.findUniqueOrThrow({
     where: { id: actor.workspaceId },
     select: { organizationId: true },
@@ -275,7 +275,7 @@ async function billingOwner(actor: ContactActor) {
 }
 
 /** Refuses unless the balance covers the most this run can cost. */
-async function requireBalance(
+export async function requireBalance(
   owner: { userId: string; organizationId: string | null },
   credits: number,
 ) {

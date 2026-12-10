@@ -94,6 +94,7 @@ vi.mock("@/services/cmo-apply-changes.service", async (importOriginal) => ({
 import { cmoReportForOwner } from "@/helpers/cmo-report-card";
 import {
   listCmoReports,
+  readCmoUpdatesRevision,
   reportCmoUpdate,
   revertCmoUpdate,
 } from "./cmo-reports.service";
@@ -197,7 +198,10 @@ describe("report_update", () => {
     expect(messageUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: MESSAGE_ID },
-        data: expect.objectContaining({ content: "Video and X draft ready" }),
+        data: expect.objectContaining({
+          editedAt: expect.any(Date),
+          content: "Video and X draft ready",
+        }),
       }),
     );
     expect(record).toMatchObject({ id: MESSAGE_ID, turnId: "turn-1" });
@@ -515,7 +519,7 @@ describe("reports from the room", () => {
       deletedAt: null,
       room: { sharedSokoBot: { id: "bot-1" } },
     });
-    expect(query.orderBy).toEqual({ createdAt: "desc" });
+    expect(query.orderBy).toEqual([{ createdAt: "desc" }, { id: "desc" }]);
     expect(reports).toEqual([
       expect.objectContaining({
         id: MESSAGE_ID,
@@ -816,5 +820,88 @@ describe("weekly change and revert", () => {
       expect(strategyRows.some((row) => row.id === inFlight.id)).toBe(true);
       expect(messageUpdate).not.toHaveBeenCalled();
     }
+  });
+
+  it("uses composite (createdAt, id) cursor tie-breaker in listCmoReports so tied timestamps are never dropped", async () => {
+    const before = new Date("2026-11-10T10:00:00.000Z");
+    const beforeId = "11111111-1111-4111-8111-000000000002";
+    messageFindMany.mockResolvedValue([]);
+
+    await listCmoReports("bot-1", 15, undefined, { before, beforeId });
+
+    expect(messageFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { createdAt: { lt: before } },
+            { createdAt: before, id: { lt: beforeId } },
+          ],
+        }),
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 15,
+      }),
+    );
+  });
+
+  it("sets editedAt on metadata-only report reverts and invalidates readCmoUpdatesRevision even for older reports", async () => {
+    const before = seedStrategy(strategy, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+    const draft = seedStrategy(revised, {
+      authorTurnId: "turn-old",
+      approvedAt: null,
+    });
+    cusoFind.mockResolvedValue(HIRE);
+    messageFindFirst.mockResolvedValueOnce(
+      reportMessage({
+        kind: "weekly",
+        previousVersionId: before.id,
+        versionId: draft.id,
+      }),
+    );
+
+    await revertCmoUpdate({
+      projectId: "project-1",
+      userId: "user-1",
+      updateId: MESSAGE_ID,
+    });
+
+    expect(messageUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: MESSAGE_ID },
+        data: expect.objectContaining({
+          editedAt: expect.any(Date),
+        }),
+      }),
+    );
+
+    const dbStub = {
+      sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
+      chatRoomMessage: {
+        count: vi.fn().mockResolvedValue(2),
+        findFirst: vi
+          .fn()
+          // First read: newest message is msg-2, no edited reports yet.
+          .mockResolvedValueOnce({
+            id: "msg-2",
+            createdAt: new Date("2026-11-12T10:00:00.000Z"),
+          })
+          .mockResolvedValueOnce(null)
+          // Second read: newest is still msg-2, but older msg-1 was reverted (editedAt set).
+          .mockResolvedValueOnce({
+            id: "msg-2",
+            createdAt: new Date("2026-11-12T10:00:00.000Z"),
+          })
+          .mockResolvedValueOnce({
+            id: "msg-1",
+            editedAt: new Date("2026-11-13T12:00:00.000Z"),
+          }),
+      },
+    } as unknown as Parameters<typeof readCmoUpdatesRevision>[1];
+
+    const revBefore = await readCmoUpdatesRevision("bot-1", dbStub);
+    const revAfter = await readCmoUpdatesRevision("bot-1", dbStub);
+    expect(revAfter).not.toBe(revBefore);
+    expect(revAfter).toContain("msg-1:2026-11-13T12:00:00.000Z");
   });
 });

@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { ensureCoworkerDirectRoomAction } from "@/app/chat/actions";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
+import { useOpenCoworkerRoomRouteReset } from "@/hooks/effects/use-open-coworker-room-route-reset";
 
 interface OpenCoworkerRoomApi {
   isPending: boolean;
@@ -42,6 +43,15 @@ export function OpenCoworkerRoomProvider({
   // Sync lock: isPending can lag one frame / drop after first await in
   // startTransition(async …), so a second click must not re-enter.
   const inFlightRef = useRef(false);
+
+  // openingId stays set after router.push (see below). Next keeps the left
+  // route alive in <Activity>, so back navigation would restore a CTA that
+  // spins forever. Clear the lock when the route is shown again or the path
+  // changes.
+  useOpenCoworkerRoomRouteReset(() => {
+    inFlightRef.current = false;
+    setOpeningId(null);
+  });
 
   const value = useMemo<OpenCoworkerRoomApi>(() => {
     function openCoworkerRoom(coworkerId: string) {

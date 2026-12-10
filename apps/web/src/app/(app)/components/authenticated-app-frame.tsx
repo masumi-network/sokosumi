@@ -50,6 +50,7 @@ import {
 } from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
+import { NetworkSwitchPrompt } from "./network-switch-prompt.client";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
 import { NoticeDialogProvider } from "./notice-dialog-context";
 import { NotificationToaster } from "./notification-toaster.client";
@@ -171,6 +172,11 @@ export default async function AuthenticatedAppFrame({
       ) : null}
       {syncNetwork ? (
         <NetworkSync receivedWorkspaceId={receivedWorkspaceId} />
+      ) : null}
+      {syncNetwork ? (
+        <Suspense fallback={null}>
+          <NetworkSwitchPrompt />
+        </Suspense>
       ) : null}
       <LiveChatRoomsProvider>
         <OrganizationSeatContext value={hasAssignedSeat}>

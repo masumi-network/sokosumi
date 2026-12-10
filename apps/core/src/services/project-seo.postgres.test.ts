@@ -2975,6 +2975,12 @@ describe.skipIf(!enabled)(
       // A saved empty list turns the split off: the detected terms stay away.
       await saveProjectSeoBrandTerms(actor, { terms: [] });
       expect(await read()).toEqual([[], "saved"]);
+      // A saved row this version cannot read may hold that empty list: the detected terms stay away too.
+      await prisma.projectSeoObservation.updateMany({
+        where: { projectId, kind: "settings" },
+        data: { payload: { brandTerms: "Mine" } },
+      });
+      expect(await read()).toEqual([undefined, undefined]);
     });
 
     it("drafts one Task for a supported seasonal page update and reuses it after a repeat audit", async () => {

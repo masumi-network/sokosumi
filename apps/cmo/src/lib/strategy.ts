@@ -8,22 +8,6 @@ export function strategyApproved(
   return overview.strategyVersion?.approvedAt != null;
 }
 
-/**
- * Core sends the approved strategy beside the one shown, the whole month in
- * each. When they are the same, both name one object, and React's page data
- * then carries it once instead of twice (about 1.4 MB for a big month).
- */
-export function oneApprovedStrategy(overview: CmoOverview): CmoOverview {
-  const { strategy, approvedStrategy } = overview;
-  if (!strategy || !approvedStrategy || !strategyApproved(overview)) {
-    return overview;
-  }
-  if (JSON.stringify(strategy) !== JSON.stringify(approvedStrategy)) {
-    return overview;
-  }
-  return { ...overview, approvedStrategy: strategy };
-}
-
 type CalendarEntry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
 /**

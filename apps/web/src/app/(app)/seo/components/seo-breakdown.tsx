@@ -18,6 +18,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { SeoFold } from "./seo-fold";
+import { SEO_UNKNOWN_COUNTRY, seoCountryRegion } from "./seo-markets-model";
 import { hiddenImpressions } from "./seo-search-model";
 import {
   SEO_STACKED_TABLE_CLASS,
@@ -128,13 +129,15 @@ export function useSeoBreakdownNames() {
     type: "region",
   });
   return {
-    // Google names an unknown region "ZZZ"; other 3-letter codes have no alpha-2 name.
-    country: (key: string) =>
-      key === "ZZZ"
+    // Google names an unknown region "ZZZ"; other 3-letter codes have no alpha-2 name, except Kosovo's XKX (seoCountryRegion).
+    country: (key: string) => {
+      const region = seoCountryRegion(key);
+      return key === SEO_UNKNOWN_COUNTRY
         ? result("breakdown.unknownCountry")
-        : key.length === 2
-          ? (regions.of(key) ?? key)
-          : key,
+        : region.length === 2
+          ? (regions.of(region) ?? key)
+          : key;
+    },
     device: (key: string) =>
       t.has(`breakdown.devices.${key}`)
         ? result(`breakdown.devices.${key}`)
