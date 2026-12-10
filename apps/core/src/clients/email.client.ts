@@ -293,7 +293,7 @@ export interface ReceivedEmailAttachment {
   downloadUrl: string;
 }
 
-/** Resend accepts inbound mail up to 40 MB, so no email holds more files. */
+/** Far more files than reach Cuso (`CUSO_EMAIL_ATTACHMENT_MAX_COUNT`). */
 const RECEIVED_ATTACHMENT_PAGE = 100;
 
 /** The files of an email Resend received for us, with download URLs. */

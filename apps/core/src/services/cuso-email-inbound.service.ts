@@ -240,11 +240,14 @@ export async function processCusoInboundEmail(
   };
   const lastAttempt = options.lastAttempt ?? false;
   try {
-    // A thread already set means an earlier attempt routed it: post it.
     const result =
       row.threadId === null
         ? await decide(row.id, providerEmailId, config, lastAttempt)
-        : await post(row.id, await getReceivedEmail(providerEmailId), {});
+        : await postRoutedEmail(
+            row.id,
+            await getReceivedEmail(providerEmailId),
+            {},
+          );
     const log = createCoreLogger(context);
     log.set({ cusoEmail: { id: row.id, providerEmailId, ...result.log } });
     log.emit();
@@ -434,14 +437,15 @@ async function decide(
     threadState: route.state,
     newThread: route.existingThreadId === null,
   };
-  if (route.state === "ROUTED") return post(messageId, email, routed);
+  if (route.state === "ROUTED")
+    return postRoutedEmail(messageId, email, routed);
   return {
     outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
     log: { ...routed, outcome: "awaiting_choice" },
   };
 }
 
-async function post(
+async function postRoutedEmail(
   messageId: string,
   email: ReceivedEmail,
   log: Record<string, unknown>,
