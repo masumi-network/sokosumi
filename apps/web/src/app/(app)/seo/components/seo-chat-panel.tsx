@@ -86,17 +86,20 @@ function SeoChatThread({
   inline = false,
   hasPlan = false,
   header,
+  headerAt,
 }: {
   model: SeoWorkspaceModel;
   chat: Chat;
   inputId: string;
   className?: string;
-  /** Natural page flow inside the unified Strategy card rather than a bounded sheet viewport. */
+  /** Inside the unified Strategy card rather than the floating sheet: a bounded window of its own. */
   inline?: boolean;
   /** True when a Strategy brief is already shown, omitting redundant "What should I do first?" starter. */
   hasPlan?: boolean;
-  /** Optional Strategy brief shown above the conversation turns (used in the floating chat sheet). */
+  /** Optional Strategy brief shown in the thread among the conversation turns. */
   header?: ReactNode;
+  /** When the brief's report was made: turns asked before it stand above it, later turns below. */
+  headerAt?: Date;
 }) {
   const t = useTranslations("App.Seo");
   // A new question stays in view: the thread follows its end. A reply to a
@@ -107,9 +110,28 @@ function SeoChatThread({
   const sent = chat.turns.find((turn) => turn.id === chat.sentId);
   const landed =
     Boolean(newest) && newest === sent && newest?.status !== "running";
-  const follow = `${newest?.id}:${newest?.status}:${chat.pending !== null}`;
-  const hasConversation = chat.turns.length > 0 || Boolean(chat.pending);
-  useSeoChatThreadScroll(thread, follow, landed, hasConversation);
+  // The thread reads in time order: a report made after a question is a new
+  // message below it, not a header above the whole conversation.
+  const headerTime = headerAt ? new Date(headerAt).getTime() : Number.NaN;
+  const asked = (turn: Chat["turns"][number]) =>
+    new Date(turn.createdAt).getTime();
+  const before = Number.isNaN(headerTime)
+    ? []
+    : chat.turns.filter((turn) => asked(turn) < headerTime);
+  const after = Number.isNaN(headerTime)
+    ? chat.turns
+    : chat.turns.filter((turn) => asked(turn) >= headerTime);
+  // When the report is the newest message, the thread opens at its first line.
+  const headerLast = Boolean(header) && after.length === 0 && !chat.pending;
+  const startAt = landed
+    ? "article:last-of-type"
+    : headerLast
+      ? `#${threadId(inputId)}-brief`
+      : null;
+  const follow = `${newest?.id}:${newest?.status}:${chat.pending !== null}:${headerTime}`;
+  const hasConversation =
+    chat.turns.length > 0 || Boolean(chat.pending) || Boolean(header);
+  useSeoChatThreadScroll(thread, follow, startAt, hasConversation);
   // Spoken, and short: the question this panel sent is out, its reply has
   // landed, or its turn failed after the send. Old turns stay quiet, and a
   // send that fails speaks through the composer's alert.
@@ -140,84 +162,80 @@ function SeoChatThread({
         ],
         textOf: (prompt) => t(`agent.prompts.${prompt}`),
       });
-  const hasThreadItems =
-    Boolean(header) ||
-    chat.history.isPending ||
-    chat.history.isError ||
-    chat.turns.length > 0 ||
-    Boolean(chat.pending);
+  const turn = (item: Chat["turns"][number]) => (
+    <SeoChatTurn
+      key={item.id}
+      turn={item}
+      model={model}
+      mine={
+        item.author?.id === chat.viewerId ||
+        (!item.author && chat.sharing === "personal")
+      }
+      onAskAgain={() => void chat.send(item.question)}
+      askAgainBusy={chat.busy}
+    />
+  );
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {(!inline || hasThreadItems) && (
-        <div
-          ref={thread}
-          id={threadId(inputId)}
-          role="group"
-          aria-label={t("chat.title")}
-          // Focusable, so the keyboard can scroll a thread of plain text.
-          tabIndex={inline ? undefined : 0}
-          className={cn(
-            "relative min-h-0 space-y-6",
-            inline
-              ? "pt-2 pb-3"
-              : "app-scrollbar focus-visible:ring-ring flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset",
-          )}
-        >
-          {header}
-          {chat.history.isPending ? (
-            <div role="status" className="space-y-4">
-              <span className="sr-only">{t("chat.loadingHistory")}</span>
-              {/* A question on the trailing side, a reply past the agent's face. */}
-              <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
-              <Skeleton className="ms-11 h-16 rounded-lg" />
+      <div
+        ref={thread}
+        id={threadId(inputId)}
+        role="group"
+        aria-label={t("chat.title")}
+        // Focusable, so the keyboard can scroll a thread of plain text.
+        tabIndex={0}
+        className={cn(
+          "app-scrollbar focus-visible:ring-ring relative min-h-0 flex-1 space-y-6 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset",
+          inline ? "px-1 py-3 sm:px-3" : "p-4",
+        )}
+      >
+        {before.map(turn)}
+        {header ? (
+          <div id={`${threadId(inputId)}-brief`} className="space-y-5">
+            {header}
+          </div>
+        ) : null}
+        {chat.history.isPending ? (
+          <div role="status" className="space-y-4">
+            <span className="sr-only">{t("chat.loadingHistory")}</span>
+            {/* A question on the trailing side, a reply past the agent's face. */}
+            <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
+            <Skeleton className="ms-11 h-16 rounded-lg" />
+          </div>
+        ) : chat.history.isError ? (
+          <div role="alert" className="space-y-2 text-sm">
+            <p>{t("chat.loadFailed")}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={chat.history.isFetching}
+              onClick={() => {
+                void chat.history.refetch();
+              }}
+            >
+              <RotateCw />
+              {t("retry")}
+            </Button>
+          </div>
+        ) : null}
+        {after.map(turn)}
+        {chat.pending ? (
+          // The question shows at once, before Core has answered.
+          <div className="content-rise space-y-4">
+            <div className="flex flex-col items-end ps-10 sm:ps-24">
+              <SeoChatQuestion text={chat.pending} />
             </div>
-          ) : chat.history.isError ? (
-            <div role="alert" className="space-y-2 text-sm">
-              <p>{t("chat.loadFailed")}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                loading={chat.history.isFetching}
-                onClick={() => {
-                  void chat.history.refetch();
-                }}
-              >
-                <RotateCw />
-                {t("retry")}
-              </Button>
-            </div>
-          ) : null}
-          {chat.turns.map((turn) => (
-            <SeoChatTurn
-              key={turn.id}
-              turn={turn}
-              model={model}
-              mine={
-                turn.author?.id === chat.viewerId ||
-                (!turn.author && chat.sharing === "personal")
-              }
-              onAskAgain={() => void chat.send(turn.question)}
-              askAgainBusy={chat.busy}
-            />
-          ))}
-          {chat.pending ? (
-            // The question shows at once, before Core has answered.
-            <div className="content-rise space-y-4">
-              <div className="flex flex-col items-end ps-10 sm:ps-24">
-                <SeoChatQuestion text={chat.pending} />
-              </div>
-              <SeoChatWorking />
-            </div>
-          ) : null}
-        </div>
-      )}
+            <SeoChatWorking />
+          </div>
+        ) : null}
+      </div>
       <div
         className={cn(
-          "shrink-0 space-y-2",
-          inline ? "pt-1" : "border-border border-t px-4 pt-3 pb-3",
+          "border-border shrink-0 space-y-2 border-t pt-3 pb-3",
+          inline ? "px-1 sm:px-3" : "px-4",
         )}
       >
         {chat.error ? (
@@ -265,20 +283,37 @@ export function SeoChatPanel({ model }: { model: SeoWorkspaceModel }) {
 export function SeoInlineChat({
   model,
   plan,
+  header,
+  headerAt,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
+  /** The Strategy brief, a message of the thread. */
+  header?: ReactNode;
+  headerAt?: Date;
 }) {
   const identity = useSeoChatIdentity(model);
-  return <SeoInlineChatBody key={identity} model={model} plan={plan} />;
+  return (
+    <SeoInlineChatBody
+      key={identity}
+      model={model}
+      plan={plan}
+      header={header}
+      headerAt={headerAt}
+    />
+  );
 }
 
 function SeoInlineChatBody({
   model,
   plan,
+  header,
+  headerAt,
 }: {
   model: SeoWorkspaceModel;
   plan?: SendSeoAuditChatRequest["plan"];
+  header?: ReactNode;
+  headerAt?: Date;
 }) {
   const chat = useSeoChat(model, { enabled: true, defaultPlan: plan });
   return (
@@ -288,6 +323,10 @@ function SeoInlineChatBody({
       inputId={SEO_INLINE_CHAT_INPUT_ID}
       inline
       hasPlan
+      header={header}
+      headerAt={headerAt}
+      // A chat window: older messages scroll out above, the composer stays in view.
+      className="h-[min(56rem,calc(100dvh-9rem))] min-h-96"
     />
   );
 }
@@ -416,6 +455,7 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
           inputId={SEO_CHAT_SHEET_INPUT_ID}
           className="flex-1"
           hasPlan={Boolean(planMessage)}
+          headerAt={selected.report?.observedAt}
           header={
             planMessage ? (
               <SeoPlanBriefBubble

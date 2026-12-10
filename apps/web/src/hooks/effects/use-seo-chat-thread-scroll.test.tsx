@@ -22,7 +22,11 @@ function ThreadHarness({
   const thread = useRef<HTMLDivElement>(null);
   const currentScrollTop = useRef(0);
   const wiredNode = useRef<HTMLDivElement | null>(null);
-  useSeoChatThreadScroll(thread, follow, landed);
+  useSeoChatThreadScroll(
+    thread,
+    follow,
+    landed ? "article:last-of-type" : null,
+  );
   return (
     <div
       ref={(node) => {

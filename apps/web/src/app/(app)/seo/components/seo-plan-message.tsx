@@ -31,7 +31,8 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
  * 1. Sokosumi SEO's Strategy brief framed as an incoming agent report bubble. Its kicker row carries what the plan
  *    rests on, the plan's report picker and PDF. The picker is not the header timeline: it lists every report with a
  *    plan, while the timeline shows five days, one check a day, and moves the period of the whole page.
- * 2. Natural continuation of the shared SEO agent conversation and compact follow-up composer below.
+ * 2. The shared SEO agent conversation around it, in time order, in one bounded chat window with the composer
+ *    pinned below. A report made after a question is a new message under it.
  */
 export function SeoPlanMessage({
   model,
@@ -182,16 +183,8 @@ export function SeoPlanMessage({
       </div>
     ) : null;
 
-  return (
-    <section
-      aria-labelledby={regionTitleId}
-      data-testid="seo-plan-message"
-      className="content-rise min-w-0 space-y-5"
-    >
-      <h2 id={regionTitleId} className="sr-only">
-        {ui("planMessage.title")}
-      </h2>
-
+  const brief = (
+    <>
       <SeoPlanBriefBubble
         key={report?.id ?? "default"}
         model={model}
@@ -207,15 +200,33 @@ export function SeoPlanMessage({
           pdf,
         }}
       />
-
       {status ? <div className="px-1 sm:ps-12">{status}</div> : null}
+    </>
+  );
 
-      {/* Seamless continuation of the shared chat thread & compact composer */}
+  return (
+    <section
+      aria-labelledby={regionTitleId}
+      data-testid="seo-plan-message"
+      className="content-rise min-w-0 space-y-5"
+    >
+      <h2 id={regionTitleId} className="sr-only">
+        {ui("planMessage.title")}
+      </h2>
+
+      {/* The brief is a message of the chat: a window whose older messages scroll out above. */}
       {model.data.auditId ? (
         <div data-testid="seo-plan-inline-chat">
-          <SeoInlineChat model={model} plan={planChatContext} />
+          <SeoInlineChat
+            model={model}
+            plan={planChatContext}
+            header={brief}
+            headerAt={report?.observedAt}
+          />
         </div>
-      ) : null}
+      ) : (
+        brief
+      )}
     </section>
   );
 }
