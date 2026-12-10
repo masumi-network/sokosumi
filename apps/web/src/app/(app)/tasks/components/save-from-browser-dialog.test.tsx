@@ -71,7 +71,7 @@ describe("SaveFromBrowserDialog when copying fails", () => {
     );
 
     expect(toast.error).toHaveBeenCalledWith(
-      "Could not copy. Select the code below and copy it.",
+      "Failed to copy bookmark code. Select the code below and copy it.",
     );
     expect(screen.getByRole("textbox", { name: "Bookmark code" })).toHaveValue(
       saveToSokosumiBookmarklet(window.location.origin),

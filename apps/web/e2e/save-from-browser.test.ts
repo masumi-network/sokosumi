@@ -136,18 +136,30 @@ for (const { name: size, isMobile, userAgent, ...viewport } of PROJECTS) {
         range.selectNodeContents(document.getElementById("quote") as Node);
         getSelection()?.addRange(range);
       });
+      // Nothing of the page may leave the browser before Create: no tag
+      // suggestion request, no similar-task search in Core, and no request
+      // to Sokosumi naming the page in any case or form. Listening on the
+      // context catches the new tab from its first request.
+      const leaked: string[] = [];
+      context.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.hostname === new URL(PAGE_URL).hostname) return;
+        let sent = `${request.url()} ${request.postData() ?? ""}`;
+        try {
+          sent = decodeURIComponent(sent);
+        } catch {}
+        if (
+          url.pathname === "/api/tasks/tag-suggestions" ||
+          (url.pathname.endsWith("/v1/tasks") && url.searchParams.has("q")) ||
+          /annual plans|example shop|shop\.example\.test/i.test(sent)
+        )
+          leaked.push(`${request.method()} ${request.url()}`);
+      });
       const [opened] = await Promise.all([
         context.waitForEvent("page"),
         site.evaluate(href.slice("javascript:".length)),
       ]);
       watch(opened);
-      // Nothing of the page may leave the browser before Create.
-      const leaked: string[] = [];
-      opened.on("request", (request) => {
-        const sent = `${request.url()} ${request.postData() ?? ""}`;
-        if (/Annual|Example Shop|shop\.example\.test/.test(sent))
-          leaked.push(request.url());
-      });
       const newTask = opened.getByRole("dialog", { name: "New task" });
       await newTask.waitFor();
       // The page's text came in the fragment, which never reaches a server,

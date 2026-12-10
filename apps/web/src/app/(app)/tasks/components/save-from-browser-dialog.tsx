@@ -98,7 +98,8 @@ function SaveFromBrowserContent() {
             readOnly
             value={code}
             aria-label={t("codeLabel")}
-            className="font-mono"
+            // Focus shows on the border alone, as form fields do.
+            className="font-mono focus-visible:ring-0"
             onFocus={(event) => event.currentTarget.select()}
             autoFocus
           />

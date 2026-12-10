@@ -1916,7 +1916,7 @@
         "copyHint": "Ziehen klappt nicht? Kopiere den Code, lege ein neues Lesezeichen an und füge den Code als Adresse ein.",
         "copy": "Lesezeichen-Code kopieren",
         "copied": "Lesezeichen-Code kopiert",
-        "copyError": "Kopieren fehlgeschlagen. Markiere den Code unten und kopiere ihn.",
+        "copyError": "Lesezeichen-Code konnte nicht kopiert werden. Markiere den Code unten und kopiere ihn.",
         "done": "Fertig",
         "codeLabel": "Lesezeichen-Code"
       },

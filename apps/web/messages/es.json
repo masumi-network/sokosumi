@@ -1916,7 +1916,7 @@
         "copyHint": "¿No puedes arrastrarlo? Copia el código, crea un marcador nuevo y pega el código como su dirección.",
         "copy": "Copiar código del marcador",
         "copied": "Código del marcador copiado",
-        "copyError": "No se pudo copiar. Selecciona el código de abajo y cópialo.",
+        "copyError": "No se pudo copiar el código del marcador. Selecciona el código de abajo y cópialo.",
         "done": "Listo",
         "codeLabel": "Código del marcador"
       },
