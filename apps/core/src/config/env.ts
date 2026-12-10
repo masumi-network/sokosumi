@@ -509,7 +509,8 @@ const baseEnvSchema = z.object({
   SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
   /**
    * Workspaces whose Soko Bot may find and pay x402 resources, comma
-   * separated. Empty (the default) turns x402 off for every bot.
+   * separated. Empty (the default) turns x402 off for every bot; `*` turns it
+   * on for every workspace except the eval lanes.
    */
   SOKO_BOT_X402_WORKSPACE_IDS: z
     .string()
@@ -518,6 +519,12 @@ const baseEnvSchema = z.object({
       value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
     )
     .pipe(z.array(z.string().min(1))),
+  /**
+   * Automatic guest research before the daily stand-up (Contacts web
+   * enrichment and one x402 call, within each owner's per-brief budget).
+   * `off` stops it for every bot; the owner's own setting applies on `on`.
+   */
+  SOKO_BOT_MEETING_RESEARCH: z.enum(["on", "off"]).default("on"),
   /** Most credits one hire may commit on a turn no owner asked for. */
   SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS: z.coerce
     .number()
