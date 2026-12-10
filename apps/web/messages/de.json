@@ -9288,6 +9288,9 @@
           "updateError": "API-Key konnte nicht aktualisiert werden",
           "deleteSuccess": "API-Key erfolgreich gelöscht",
           "deleteError": "API-Key konnte nicht gelöscht werden",
+          "preprodOff": "Preprod ist ausgeschaltet. Nutze Mainnet.",
+          "preprodAccessRequired": "Du hast in diesem Workspace keinen Preprod-Zugang.",
+          "networkUnknown": "Die Network-Auswahl ist ungültig. Wähle Mainnet oder Preprod.",
           "copySuccess": "In Zwischenablage kopiert",
           "copyError": "Kopieren in Zwischenablage fehlgeschlagen",
           "confirmNameMismatch": "Der Bestätigungsname stimmt nicht überein"
