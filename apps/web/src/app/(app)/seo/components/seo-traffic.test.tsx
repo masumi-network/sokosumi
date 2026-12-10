@@ -995,9 +995,10 @@ describe("SEO Traffic sub tabs", () => {
       throw new Error("Core is down");
     };
     renderTraffic(seoTestWorkspace(), "&trafficView=pages", true);
-    expect(
-      await screen.findByText(messages.App.Seo.siteTraffic.failed),
-    ).toBeVisible();
+    // A failed read is an error, as on the Overview.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      messages.App.Seo.siteTraffic.failed,
+    );
     expect(screen.getByRole("tab", { name: "Pages" })).toHaveAttribute(
       "aria-selected",
       "true",

@@ -308,7 +308,13 @@ describe("seoKeywordDemand", () => {
         positionStatus: "ranked",
         pageUrl: "https://example.com/guide",
       }),
-      keyword("battery widget", { volume: 320 }),
+      keyword("battery widget", { volume: 320, checkedResults: 20 }),
+      // The mobile read saw fewer results: the miss holds for the top 14 only.
+      keyword("battery widget", {
+        volume: 320,
+        device: "mobile",
+        checkedResults: 14,
+      }),
       // No known count and no searches: no bar.
       keyword("battery test", { volume: null }),
       keyword("battery zero", { volume: 0 }),
@@ -331,7 +337,7 @@ describe("seoKeywordDemand", () => {
           ...market,
           volume: 320,
           best: null,
-          checkedDepth: 16,
+          checkedDepth: 14,
         },
         {
           keyword: "battery app",

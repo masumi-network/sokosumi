@@ -414,7 +414,7 @@ function SeoTrafficContent({
             <SeoTopPages model={model} />
           ) : retry && !live ? (
             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-              <p role="status">{t("siteTraffic.failed")}</p>
+              <p role="alert">{t("siteTraffic.failed")}</p>
               <Button size="sm" variant="outline" onClick={() => void retry()}>
                 <RefreshCw className="size-3.5" aria-hidden />
                 {t("retry")}

@@ -187,14 +187,14 @@ export function seoKeywordDemand(
     : { rows: [], max: 0, manyMarkets: false };
 }
 
-/** The deepest result list a missed read looked through; null when no missed read says its depth. */
+/** The shallowest result list a missed read looked through, the depth every miss holds for; null when no missed read says its depth. */
 function depthOf(reads: SeoKeywordGroup["reads"]) {
   const depths = reads.flatMap((row) =>
     row.positionStatus === "not_in_range" && row.checkedResults !== null
       ? [row.checkedResults]
       : [],
   );
-  return depths.length ? Math.max(...depths) : null;
+  return depths.length ? Math.min(...depths) : null;
 }
 
 /** About this many steps on the demand axis. */
