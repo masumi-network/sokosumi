@@ -540,7 +540,6 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     }
 
     const providerOptions: SokosumiProviderCallOptions = {
-      mode: "coworker",
       coworkerBaseUrl: baseURL,
       coworkerSlug: coworker.slug,
       sokosumiUserId: userId,
