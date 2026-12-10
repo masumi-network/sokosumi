@@ -92,6 +92,10 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         COPIED,
       );
       await page.getByRole("button", { name: "New row" }).click();
+      // The grid takes focus once the new row is saved; paste only then.
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("role") === "grid",
+      );
       await page.keyboard.press("ControlOrMeta+V");
       await page
         .getByText("1 value didn't fit its column", { exact: false })

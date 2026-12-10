@@ -13120,6 +13120,7 @@
         "pageLimit": "Paste stops at the end of this page. Go to the last page to add rows.",
         "pasteBlocked": "Allow clipboard access to paste from the menu, or press Ctrl+V.",
         "pasteSkipped": "{count, plural, one {# value didn't fit its column and was left out.} other {# values didn't fit their columns and were left out.}}",
+        "pasteTooBig": "Paste up to {count} rows at a time.",
         "cut": "Cut",
         "copy": "Copy",
         "paste": "Paste",
