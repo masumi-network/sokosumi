@@ -82,7 +82,7 @@ export async function setNetworkAction(
       typeof returnTo === "string" ? returnTo : undefined,
       network,
       configuredOrigin(),
-      network === MAINNET && input.preserveDetail === true,
+      input.preserveDetail === true,
     ),
   );
 }

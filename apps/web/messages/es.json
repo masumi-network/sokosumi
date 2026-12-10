@@ -10086,6 +10086,12 @@
         "description": "Esta función no está disponible en Preprod. Cambia a Mainnet para usarla.",
         "billingNotice": "La facturación solo está disponible en Mainnet.",
         "openMainnetBilling": "Abrir facturación en Mainnet"
+      },
+      "LinkPrompt": {
+        "title": "¿Cambiar a {network}?",
+        "description": "Este enlace se abre en {network}. ¿Cambiar de red para continuar?",
+        "confirm": "Cambiar a {network}",
+        "cancel": "Quedarse aquí"
       }
     },
     "DesignMd": {

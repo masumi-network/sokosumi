@@ -1,7 +1,11 @@
 import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 import { MAINNET, PREPROD } from "./network-choice";
-import { resolveNetworkSwitchTarget } from "./network-switch-target";
+import {
+  isMainnetOnlyPath,
+  resolveNetworkSwitchTarget,
+  stripNetworkQuery,
+} from "./network-switch-target";
 
 const ORIGIN = "https://app.sokosumi.test";
 
@@ -90,5 +94,54 @@ describe("resolveNetworkSwitchTarget", () => {
     "//elsewhere.example",
   ])("falls back to / for unsafe or empty returnTo %j", (returnTo) => {
     expect(resolveNetworkSwitchTarget(returnTo, MAINNET, ORIGIN)).toBe("/");
+  });
+
+  it("drops the network query param across prompt confirm, switcher, and strip targets", () => {
+    expect(
+      resolveNetworkSwitchTarget(
+        "/agents/agent-1/jobs/job-9?tab=output&network=preprod",
+        PREPROD,
+        ORIGIN,
+        true,
+      ),
+    ).toBe("/agents/agent-1/jobs/job-9?tab=output");
+    expect(
+      resolveNetworkSwitchTarget(
+        "/history?scope=org&network=preprod#top",
+        MAINNET,
+        ORIGIN,
+      ),
+    ).toBe("/history?scope=org#top");
+    expect(
+      resolveNetworkSwitchTarget(
+        "/agents/agent-1?network=preprod",
+        MAINNET,
+        ORIGIN,
+      ),
+    ).toBe("/agents");
+    expect(stripNetworkQuery("/tasks?view=board", ORIGIN)).toBe(
+      "/tasks?view=board",
+    );
+  });
+
+  it("identifies Mainnet-only paths and leaves Network-aware paths false", () => {
+    for (const path of [
+      "/billing",
+      "/billing/invoices",
+      "/seo",
+      "/studio",
+      "/competitors",
+    ]) {
+      expect(isMainnetOnlyPath(path)).toBe(true);
+    }
+    for (const path of [
+      "/agents",
+      "/agents/a1",
+      "/history",
+      "/tasks",
+      "/billing-help",
+    ]) {
+      expect(isMainnetOnlyPath(path)).toBe(false);
+    }
   });
 });
