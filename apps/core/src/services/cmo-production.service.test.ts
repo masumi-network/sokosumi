@@ -1439,6 +1439,88 @@ describe("advanceCmoProduction", () => {
     expect(warnings[0]?.event.path).toBeUndefined();
   });
 
+  it("runs one kicked pass per Cuso at a time and drops a kick that already waits", async () => {
+    let running = 0;
+    let most = 0;
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    advanceMedia.mockImplementation(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await gate;
+      running -= 1;
+    });
+    cuso([post({ draft: "Done." })], []);
+    vi.mocked(findCusoForBot).mockImplementation(
+      async (sokoBotId) => ({ sokoBotId }) as never,
+    );
+
+    onTestFinished(() => finish());
+
+    kickCmoProduction("bot-1");
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(1));
+    kickCmoProduction("bot-1");
+    // Dropped: a pass with these options has not started yet.
+    kickCmoProduction("bot-1");
+    kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+    // Another Cuso does not wait for this one.
+    kickCmoProduction("bot-2");
+    expect(waitUntil).toHaveBeenCalledTimes(4);
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(findCusoForBot).mock.calls.map(([id]) => id)).toEqual([
+      "bot-1",
+      "bot-2",
+    ]);
+
+    finish();
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+    expect(
+      vi.mocked(findCusoForBot).mock.calls.filter(([id]) => id === "bot-1"),
+    ).toHaveLength(3);
+    // Two Cusos at once, never two passes of one.
+    expect(most).toBe(2);
+
+    // Nothing waits any more: the next kick runs.
+    kickCmoProduction("bot-1");
+    await vi.mocked(waitUntil).mock.calls[4]?.[0];
+    expect(
+      vi.mocked(findCusoForBot).mock.calls.filter(([id]) => id === "bot-1"),
+    ).toHaveLength(4);
+  });
+
+  it("starts a kicked pass when the one before it never settles", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let finish!: () => void;
+    advanceMedia.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.mocked(findCusoForBot).mockResolvedValue(
+      cuso([post({ draft: "Done." })], []) as never,
+    );
+
+    kickCmoProduction("bot-1");
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(1));
+    try {
+      kickCmoProduction("bot-1");
+      await vi.advanceTimersByTimeAsync(119_000);
+      expect(advanceMedia).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.mocked(waitUntil).mock.calls[1]?.[0];
+      expect(advanceMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      // The drain after each test awaits the first pass too.
+      finish();
+    }
+  });
+
   it("keeps a kicked run's turn-start warnings off the live request", async () => {
     const warnings = expectCoreLog("warn", "Turn start cleanup stand-in");
     // Stands in for the control plane's own cleanup warning while a turn

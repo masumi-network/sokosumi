@@ -1914,34 +1914,84 @@ async function onlyOnce(
   );
 }
 
-/** Starts production in the background; the caller's request does not wait. */
+/**
+ * How long a kicked pass waits for the one before it. A pass that never
+ * settles must not stop the passes after it.
+ */
+const KICKED_PASS_WAIT_MS = 120_000;
+
+/**
+ * Kicked passes per Cuso on this instance: the last one started, and the
+ * options of the ones still waiting for it.
+ */
+const kickedPasses = new Map<
+  string,
+  { last: Promise<void> | null; waiting: Set<string> }
+>();
+
+/**
+ * Starts production in the background; the caller's request does not wait.
+ *
+ * One pass per Cuso at a time on this instance. Every settled image and month
+ * tool call kicks a pass, and each pass edits the same Social posts under the
+ * Calendar lock: side by side, the passes of one burst hold the whole pool
+ * while they wait for that lock. A kick whose options already wait is
+ * dropped, because the waiting pass reads what it would have read.
+ */
 export function kickCmoProduction(
   sokoBotId: string,
   options?: AdvanceCmoProductionOptions,
 ): void {
-  waitUntil(
-    runAsBackgroundWork(() =>
-      findCusoForBot(sokoBotId)
-        .then((cuso) =>
-          cuso ? advanceCmoProduction(cuso, undefined, options) : null,
-        )
-        .catch((error: unknown) => {
-          // Production errors can quote the plan or a prompt: name and code.
-          emitCoreWarning(
-            {
-              operation: "cmo_production",
-              sokoBot: { id: sokoBotId },
-              failure: messageSafeErrorFields(error),
-            },
-            {
-              message: "CMO production did not start",
-              why: "Advancing production threw",
-              fix: "The next CMO production sync, every 10 minutes, tries again. If it repeats, look up the error name and code under failure.",
-            },
-          );
-        }),
-    ),
+  const queue = kickedPasses.get(sokoBotId) ?? {
+    last: null,
+    waiting: new Set<string>(),
+  };
+  const key = JSON.stringify([
+    options?.onlyIfPending ?? false,
+    options?.onlyForEntryIds ?? null,
+  ]);
+  if (queue.waiting.has(key)) return;
+  queue.waiting.add(key);
+  kickedPasses.set(sokoBotId, queue);
+  const previous = queue.last;
+  const pass = runAsBackgroundWork(() =>
+    new Promise<void>((resolve) => {
+      if (!previous) return resolve();
+      const timer = setTimeout(resolve, KICKED_PASS_WAIT_MS);
+      timer.unref();
+      void previous.then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    })
+      .then(() => {
+        queue.waiting.delete(key);
+        return findCusoForBot(sokoBotId);
+      })
+      .then(async (cuso) => {
+        if (cuso) await advanceCmoProduction(cuso, undefined, options);
+      })
+      .catch((error: unknown) => {
+        // Production errors can quote the plan or a prompt: name and code.
+        emitCoreWarning(
+          {
+            operation: "cmo_production",
+            sokoBot: { id: sokoBotId },
+            failure: messageSafeErrorFields(error),
+          },
+          {
+            message: "CMO production did not start",
+            why: "Advancing production threw",
+            fix: "The next CMO production sync, every 10 minutes, tries again. If it repeats, look up the error name and code under failure.",
+          },
+        );
+      })
+      .finally(() => {
+        if (queue.last === pass) kickedPasses.delete(sokoBotId);
+      }),
   );
+  queue.last = pass;
+  waitUntil(pass);
 }
 
 // Schedules are Mainnet's: CMO updates its rhythms in Mainnet's schedule tables.
