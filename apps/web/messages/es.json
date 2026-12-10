@@ -12844,6 +12844,16 @@
         "newEvent": "Nuevo evento",
         "clearSearch": "Borrar búsqueda"
       },
+      "freeTimes": {
+        "title": "Copiar horas libres",
+        "hint": "Primeros cinco días laborables con tiempo libre en las próximas dos semanas, de {from} a {to}. Usa los calendarios que Sokosumi puede ver.",
+        "length": "{minutes, plural, =60 {1 hora} other {# min}}",
+        "zone": "Horas en {zone}",
+        "copied": "Horas libres copiadas",
+        "copyFailed": "No se pudieron copiar tus horas libres",
+        "none": "No hay tiempo libre en las próximas dos semanas.",
+        "readFailed": "No se pudo leer tu calendario. Inténtalo de nuevo."
+      },
       "rail": {
         "manageCalendars": "Gestionar calendarios",
         "people": "People",
