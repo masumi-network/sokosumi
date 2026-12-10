@@ -21,6 +21,7 @@ import {
 } from "vitest";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
@@ -305,7 +306,10 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
 
   it("only the live owner can advance, reset or clear its cursor", async () => {
     expectCoreLog("warn", "A scheduled sync's lock was not released");
-    const name = "purchase-diff-sync:v2";
+    const { PURCHASE_DIFF_SYNC_METADATA_KEY: name } = await import(
+      "@/services/job-purchase-diff.service"
+    );
+    const storedKey = layoutKey(name);
     const lastSyncedAt = new Date("2026-11-27T10:00:00Z");
     const reached = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -321,7 +325,9 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
     try {
       await reached.promise;
       expect(
-        await prisma.syncMetadata.findUniqueOrThrow({ where: { key: name } }),
+        await prisma.syncMetadata.findUniqueOrThrow({
+          where: { key: storedKey },
+        }),
       ).toMatchObject({ cursorId: "first", lastSyncedAt });
       await prisma.lock.update({
         where: { key },
@@ -341,7 +347,7 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
     }
     expect(resetCount).toBe(0);
     expect(await prisma.syncMetadata.findMany()).toMatchObject([
-      { key: name, cursorId: "successor", lastSyncedAt },
+      { key: storedKey, cursorId: "successor", lastSyncedAt },
     ]);
   });
 
@@ -479,8 +485,8 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
           orderBy: { key: "asc" },
         }),
       ).toEqual([
+        { key: "mainnet:test-progress", cursorId: "mainnet" },
         { key: "preprod:test-progress", cursorId: "preprod" },
-        { key: "test-progress", cursorId: "mainnet" },
       ]);
     });
 

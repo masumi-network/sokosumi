@@ -4,8 +4,9 @@
 
 1. Reads the Brand Brain: promise, customers, voice, look (logo, colours, fonts), the market map and competitors.
 2. Opens "What I found on your site": every page of their site Cuso read (up to 50, one line each on what it says; a page opens to its facts and how it looks on a computer and a phone), each key page's sections (pricing, testimonials, product shots) and its pictures. While Cuso is still reading, it says so.
-3. Corrects what's wrong, by editing a section or typing it. A pending fix stays visible right on its tile ("Your fix is waiting for Cuso"), and a correction made while Cuso writes the strategy follows it: CMO says so, and that it usually takes up to 15 minutes.
-4. Presses "Looks like us" in the sticky bottom action bar (a solid page-matched dock with a top hairline and standard page-ink buttons in both light and dark themes).
+3. Opens the Competitors tile and adds a competitor Cuso missed (name and website), or removes one that isn't. The tile shows once the Brand Brain is saved, even when research found none.
+4. Corrects what's wrong, by editing a section or typing it. A pending fix stays visible right on its tile ("Your fix is waiting for Cuso"), and a correction made while Cuso writes the strategy follows it: CMO says so, and that it usually takes up to 15 minutes.
+5. Presses "Looks like us" in the sticky bottom action bar (a solid page-matched dock with a top hairline and standard page-ink buttons in both light and dark themes).
 
 **They expect**
 
@@ -15,3 +16,4 @@
 - A correction lands in the right section and sticks, and the Brand Brain's summary, audience and offers that said the same thing change with it (cmo-v8).
 - A promise they rewrite reads as theirs, without the site named as its source.
 - Competitors are real and relevant.
+- A competitor they add shows in the list at once, marked "You added", and Cuso's research never drops it. It joins the market map only at Cuso's next market read.

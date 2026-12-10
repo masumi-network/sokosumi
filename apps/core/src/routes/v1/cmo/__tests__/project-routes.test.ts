@@ -50,6 +50,7 @@ function botRow(projectId: string) {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: async () => [],
     user: {
       findUnique: async () => ({ preferredOrganizationId: "org-1" }),
     },

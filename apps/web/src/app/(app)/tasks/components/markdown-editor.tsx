@@ -44,9 +44,9 @@ import {
   UNKNOWN_MENTION_CLASSNAME,
   VIEWPORT_PADDING_PX,
 } from "@/components/ui/mention-textarea-utils";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useMarkdownEditorBlurTimeoutCleanup } from "@/hooks/effects/use-markdown-editor-blur-timeout-cleanup";
 import { useMarkdownEditorFormatToolbarWidth } from "@/hooks/effects/use-markdown-editor-format-toolbar-width";
-import { useMarkdownEditorSelectionToolbar } from "@/hooks/effects/use-markdown-editor-selection-toolbar";
 import { useMarkdownEditorValueSync } from "@/hooks/effects/use-markdown-editor-value-sync";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import { cn } from "@/lib/utils";
@@ -774,13 +774,58 @@ export const MarkdownEditor = forwardRef<
 
   useMarkdownEditorBlurTimeoutCleanup(blurTimeoutRef);
 
-  const { selectionRect, updateSelectionToolbar } =
-    useMarkdownEditorSelectionToolbar({
-      editorRef,
-      savedSelectionRangeRef,
-      saveSelectionRange,
-      variant,
-    });
+  const [rawSelectionRect, setSelectionRect] = useState<DOMRect | null>(null);
+  const [prevVariant, setPrevVariant] = useState(variant);
+  if (prevVariant !== variant) {
+    setPrevVariant(variant);
+    if (variant !== "document" && rawSelectionRect !== null) {
+      setSelectionRect(null);
+    }
+  }
+  const selectionRect = variant === "document" ? rawSelectionRect : null;
+
+  const updateSelectionToolbar = useCallback(() => {
+    if (variant !== "document") {
+      savedSelectionRangeRef.current = null;
+      setSelectionRect(null);
+      return;
+    }
+
+    const selection = window.getSelection();
+    if (
+      !selection ||
+      selection.isCollapsed ||
+      selection.rangeCount === 0 ||
+      !editorRef.current
+    ) {
+      savedSelectionRangeRef.current = null;
+      setSelectionRect(null);
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    if (!editorRef.current.contains(range.commonAncestorContainer)) {
+      savedSelectionRangeRef.current = null;
+      setSelectionRect(null);
+      return;
+    }
+
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      savedSelectionRangeRef.current = null;
+      setSelectionRect(null);
+      return;
+    }
+
+    saveSelectionRange();
+    setSelectionRect(rect);
+  }, [saveSelectionRange, variant]);
+
+  useEventListener(
+    variant === "document" ? "document" : null,
+    "selectionchange",
+    updateSelectionToolbar,
+  );
 
   useImperativeHandle(
     ref,

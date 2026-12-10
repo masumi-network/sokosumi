@@ -179,6 +179,15 @@ export const fixtureActions: CmoAppActions = {
   },
   trends: {
     loadWatchlist: async () => ({ watchlist: trendWatchlist, error: null }),
+    discoverSources: async () => ({
+      result: {
+        added: 0,
+        sources: trendWatchlist.sources,
+        maxSources: trendWatchlist.maxSources,
+        remainingSlots: trendWatchlist.remainingSlots,
+      },
+      error: null,
+    }),
     addSource: async () => ({
       source: trendWatchlist.sources[0] ?? null,
       error: null,
@@ -230,7 +239,6 @@ export const fixtureActions: CmoAppActions = {
     }),
   },
   connectChannel: async () => ({ url: null, error: null }),
-  addMailingList: async () => ({ overview, error: null }),
   connectMeasurement: async () => ({ url: null, error: null }),
   connectAds: async () => ({ url: null, error: null }),
   launchAd: async () => ({ overview, error: null }),
@@ -316,6 +324,9 @@ interface FixtureAppProps {
     | "upgraded"
     | "planning";
 }
+
+const loadCompetitorsForever = () => new Promise<null>(() => {});
+const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
   const shown =
@@ -414,10 +425,13 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
               : channel,
           ),
         };
+  // One function per state, so the watch list loads once, not on every render.
   const loadCompetitors =
     state === "loading"
-      ? () => new Promise<null>(() => {})
-      : async () => (state === "empty" ? noCompetitors : competitors);
+      ? loadCompetitorsForever
+      : state === "empty"
+        ? loadNoCompetitors
+        : fixtureActions.competitors.loadCompetitors;
   const loadTrendWatchlist =
     state === "loading"
       ? () => new Promise<never>(() => {})

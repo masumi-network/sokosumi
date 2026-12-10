@@ -29,7 +29,9 @@ const setAvatarCodeRoute = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
-    409: jsonErrorResponse("Another bot already has this look"),
+    409: jsonErrorResponse(
+      "Another bot already has this look, or Cuso is managed by CMO",
+    ),
     422: jsonErrorResponse("Not a valid avatar code"),
   },
 });
@@ -44,6 +46,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       select: { id: true },
     });
     if (!bot) throw notFound("Soko Bot not found");
-    return ok(c, await setSokoBotAvatarCode(bot.id, c.req.valid("json").code));
+    return ok(
+      c,
+      await setSokoBotAvatarCode(bot.id, c.req.valid("json").code, {
+        refuseLiveCuso: true,
+      }),
+    );
   });
 }

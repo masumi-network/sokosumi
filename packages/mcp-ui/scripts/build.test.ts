@@ -60,7 +60,7 @@ describe("buildViews", () => {
   afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
   it("finds the views and nothing else in src/views", () => {
-    expect(ids).toContain("hello");
+    expect(ids).toContain("tasks-board");
     expect(ids.every((id) => !id.startsWith("."))).toBe(true);
   });
 

@@ -68,7 +68,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
-import { useMediaQuery } from "@/hooks/effects/use-media-query";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 

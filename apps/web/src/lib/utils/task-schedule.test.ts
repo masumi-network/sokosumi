@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import {
   hasTaskScheduleChanged,
   isValidCronExpression,
   parseTaskScheduleSelection,
-  schedulableRunAtLocalIso,
   taskScheduleRuleToSelection,
 } from "@/lib/utils/task-schedule";
 
@@ -190,78 +188,6 @@ describe("parseTaskScheduleSelection", () => {
         firstRunLocalIso: "2026-02-31T09:00",
       }),
     ).toBeNull();
-  });
-});
-
-describe("schedulableRunAtLocalIso", () => {
-  it("keeps a future Run at", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-08T16:01:43.868Z"));
-
-    expect(schedulableRunAtLocalIso("2026-09-08T19:00", "Europe/Prague")).toBe(
-      "2026-09-08T19:00",
-    );
-  });
-
-  it("snaps a past Prague slot to five minutes from now", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-08T16:01:43.868Z"));
-
-    expect(schedulableRunAtLocalIso("2026-09-08T18:00", "Europe/Prague")).toBe(
-      "2026-09-08T18:06",
-    );
-  });
-
-  it("keeps the snapped time in the future after two minutes", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-08T16:01:43.868Z"));
-
-    const snapped = schedulableRunAtLocalIso(
-      "2026-09-08T18:00",
-      "Europe/Prague",
-    );
-    vi.advanceTimersByTime(2 * 60 * 1000);
-
-    const runAt = zonedDateTimeLocalToUtc(snapped, "Europe/Prague");
-    expect(runAt).toEqual(new Date("2026-09-08T16:06:00.000Z"));
-    expect(runAt?.getTime()).toBeGreaterThan(Date.now());
-  });
-
-  it("snaps past midnight and noon slots on the same day", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-08T16:01:43.868Z"));
-
-    for (const localIso of ["2026-09-08T00:00", "2026-09-08T12:00"]) {
-      expect(schedulableRunAtLocalIso(localIso, "Europe/Prague")).toBe(
-        "2026-09-08T18:06",
-      );
-    }
-  });
-
-  it("keeps future ambiguous and nonexistent local times", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-
-    for (const localIso of ["2026-03-08T02:30", "2026-11-01T01:30"]) {
-      expect(schedulableRunAtLocalIso(localIso, "America/New_York")).toBe(
-        localIso,
-      );
-    }
-  });
-
-  it("does not snap a malformed Run at", () => {
-    expect(schedulableRunAtLocalIso("not-a-datetime", "UTC")).toBe(
-      "not-a-datetime",
-    );
-  });
-
-  it("does not snap or throw for an invalid timezone", () => {
-    expect(() =>
-      schedulableRunAtLocalIso("2026-09-08T18:00", "Not/AZone"),
-    ).not.toThrow();
-    expect(schedulableRunAtLocalIso("2026-09-08T18:00", "Not/AZone")).toBe(
-      "2026-09-08T18:00",
-    );
   });
 });
 

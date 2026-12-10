@@ -173,10 +173,10 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       },
     });
     projectId = project.id;
-    const grant = await prisma.transaction.create({
+    const grant = await scope.networkDb.transaction.create({
       data: { userId, amount: convertCreditsToCents(300) },
     });
-    await prisma.creditBucket.create({
+    await scope.networkDb.creditBucket.create({
       data: { userId, amount: grant.amount, sourceTransactionId: grant.id },
     });
   });

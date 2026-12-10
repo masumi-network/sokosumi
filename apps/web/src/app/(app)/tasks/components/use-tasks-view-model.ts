@@ -306,6 +306,7 @@ export function useTasksBoardModel({
     itemsRef,
     listCursorRef,
     isLoadingListMoreRef,
+    loadingColumnIdsRef,
     resetBoard: (board) => setBoardData(board),
     mergeBoard: (merge) => setBoardData(merge),
     resetListCursor: (cursor) => setListCursor(cursor),
@@ -437,6 +438,7 @@ export function useTasksBoardModel({
       labels.loadMoreError,
       routeFilters,
       pagingContext,
+      pagingContextRef,
     ],
   );
 
@@ -479,6 +481,7 @@ export function useTasksBoardModel({
     labels.loadMoreError,
     routeFilters,
     pagingContext,
+    pagingContextRef,
   ]);
 
   return {

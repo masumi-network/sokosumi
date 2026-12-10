@@ -100,6 +100,8 @@ async function JobLayoutInner({
   if (!session) {
     return notFound();
   }
+  // Read once per request, by the app frame too.
+  const workspacesRead = userService.getMyWorkspaces();
 
   const { agentId } = await params;
   const [coreAgent, t] = await Promise.all([
@@ -112,8 +114,7 @@ async function JobLayoutInner({
   const [agentJobsPage, workspaces, canRate, existingRating, lastKnownName] =
     await Promise.all([
       getCachedMyJobs(agentId),
-      // Read once per request, by the app frame too.
-      userService.getMyWorkspaces(),
+      workspacesRead,
       coreAgent
         ? agentService.canUserRateAgent(agentId)
         : Promise.resolve(false),
@@ -164,7 +165,7 @@ async function JobLayoutInner({
          */}
         <div data-jobs-panes className="w-full md:@container/jobs-panes">
           <div className="flex w-full flex-col gap-4 @4xl/jobs-panes:flex-row @4xl/jobs-panes:items-start">
-            <div className="w-full px-4 @4xl/jobs-panes:sticky @4xl/jobs-panes:top-16 @4xl/jobs-panes:h-[calc(100dvh-4rem)] @4xl/jobs-panes:w-72 @4xl/jobs-panes:flex-none">
+            <div className="w-full px-4 @4xl/jobs-panes:sticky @4xl/jobs-panes:top-[calc(4rem+var(--app-strip-height,0px))] @4xl/jobs-panes:h-[calc(100dvh-4rem-var(--app-strip-height,0px))] @4xl/jobs-panes:w-72 @4xl/jobs-panes:flex-none">
               <JobsList
                 key={agentId}
                 jobs={agentJobsPage.jobs}

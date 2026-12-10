@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChatRoom, ChatRoomMessage } from "@sokosumi/core-client";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 interface ReopenActiveStreamThreadParams {
   isCoworkerStreamRoom: boolean;
@@ -25,6 +25,8 @@ export function useRoomsClientReopenActiveStreamThread({
   topLevelRoomMessages,
   loadThreadMessages,
 }: ReopenActiveStreamThreadParams): void {
+  const reopenThread = useEffectEvent(loadThreadMessages);
+
   useEffect(() => {
     if (
       !isCoworkerStreamRoom ||
@@ -43,7 +45,7 @@ export function useRoomsClientReopenActiveStreamThread({
     if (!parent) {
       return;
     }
-    loadThreadMessages(parent);
+    reopenThread(parent);
   }, [
     isCoworkerStreamRoom,
     selectedRoom,

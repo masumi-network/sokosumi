@@ -37,6 +37,9 @@ export const SOKO_BOT_CAPABILITIES = [
   "find_agents",
   "get_agent_input_schema",
   "hire_agent",
+  "list_x402_resources",
+  "quote_x402_resource",
+  "call_x402_resource",
   "get_job_status",
   "provide_job_input",
   "read_memory",
@@ -462,6 +465,8 @@ export const SOKO_BOT_DIRECT_READ_CAPABILITIES = [
   // could this cost?" is answerable below the hire route's bar. The input
   // schema stays on the hire route: fetching it calls the seller's server.
   "find_agents",
+  // Reads the registry-validated spec copy Core holds; calls no seller.
+  "list_x402_resources",
 ] as const satisfies readonly SokoBotCapability[];
 
 const DIRECT_READ_CAPABILITIES = SOKO_BOT_DIRECT_READ_CAPABILITIES;
@@ -687,7 +692,15 @@ const OWNER_BASE_CAPABILITIES = [
 
 export const SOKO_BOT_ROUTE_CAPABILITIES = {
   // A question that needs an app not connected yet waits for it (app_connected).
-  DIRECT_RESPONSE: [...OWNER_BASE_CAPABILITIES, "wait_for"],
+  // A question may buy one small piece of paid data (an x402 resource) to
+  // answer it; Core limits a question turn to one such call under the
+  // unattended ceiling, and to the bot's daily credit limit.
+  DIRECT_RESPONSE: [
+    ...OWNER_BASE_CAPABILITIES,
+    "wait_for",
+    "quote_x402_resource",
+    "call_x402_resource",
+  ],
   CLARIFY: [...OWNER_BASE_CAPABILITIES],
   DELEGATE_TASK: [
     ...SOKO_BOT_SEO_WRITE_CAPABILITIES,
@@ -717,6 +730,9 @@ export const SOKO_BOT_ROUTE_CAPABILITIES = {
     "update_memory",
     "get_agent_input_schema",
     "hire_agent",
+    "list_x402_resources",
+    "quote_x402_resource",
+    "call_x402_resource",
     "provide_job_input",
   ],
   MANAGE_WORK: [

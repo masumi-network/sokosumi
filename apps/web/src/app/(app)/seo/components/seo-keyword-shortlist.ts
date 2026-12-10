@@ -1,6 +1,17 @@
+import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { contentPlanningIdeas } from "./seo-content-planning-model";
+import {
+  orderKeywordIdeas,
+  SEO_IDEA_SORT_OPTIONS,
+  type SeoIdeaSort,
+  type SeoIdeaSortKey,
+} from "./seo-keyword-idea-sort";
 import { seoClickGain } from "./seo-keyword-map-model";
 import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
+import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
+import { normalizeQuery } from "./seo-search-model";
+import { seasonalIdeaTiming } from "./seo-seasonal-ideas-model";
 
 /**
  * Extra clicks a month at position 3 an idea must bring to be recommended. An absolute floor, the same for
@@ -34,21 +45,261 @@ export type ShortlistCause =
   | "competition"
   | "demand";
 
-/** Recommended: a high chance to convert, low competition, and at least MIN_GAIN_AT_3 more clicks at #3. */
-export function assessKeywordIdeas(ideas: SeoKeywordGroup[]) {
+export type ActiveSeasonalStatus = "now" | "upcoming";
+
+/** Maps normalized active (non-passed) seasonal keywords to whether preparation starts now or is upcoming. */
+export function activeSeasonalStatusByKeyword(
+  seasonalIdeas: ProjectSeoWorkspace["seasonalIdeas"] | undefined,
+  now: Date,
+): ReadonlyMap<string, ActiveSeasonalStatus> {
+  const byKeyword = new Map<string, ActiveSeasonalStatus>();
+  if (!seasonalIdeas?.length) return byKeyword;
+  for (const idea of seasonalIdeas) {
+    const timing = seasonalIdeaTiming(idea, now);
+    if (timing.passed) continue;
+    const key = normalizeQuery(idea.keyword);
+    const status: ActiveSeasonalStatus = timing.upcoming.includes(
+      timing.currentMonth,
+    )
+      ? "now"
+      : "upcoming";
+    if (byKeyword.get(key) !== "now") {
+      byKeyword.set(key, status);
+    }
+  }
+  return byKeyword;
+}
+
+/** Computes content move and active seasonal matches for the Ideas table and its Actions handoff strip. */
+export function seoIdeaMovesSummary(
+  ideas: SeoKeywordGroup[],
+  seasonalIdeas: ProjectSeoWorkspace["seasonalIdeas"] | undefined,
+  now: Date,
+) {
+  const seasonalByKeyword = activeSeasonalStatusByKeyword(seasonalIdeas, now);
+  const seasonalKeywords = new Set(seasonalByKeyword.keys());
+  const contentPlans = contentPlanningIdeas(ideas);
+  const contentMoveIds = new Set(contentPlans.map((plan) => plan.idea.id));
+  const activeSeasonalCount = (seasonalIdeas ?? []).filter(
+    (item) => !seasonalIdeaTiming(item, now).passed,
+  ).length;
+  const activeSeasonalIdeaCount = ideas.filter((group) =>
+    seasonalByKeyword.has(normalizeQuery(group.lead.keyword)),
+  ).length;
+  return {
+    seasonalByKeyword,
+    seasonalKeywords,
+    contentMoveIds,
+    contentMovesCount: contentPlans.length,
+    activeSeasonalCount,
+    activeSeasonalIdeaCount,
+    totalMovesCount: contentPlans.length + activeSeasonalCount,
+  };
+}
+
+/** Export filename prefix matching the active Ideas bucket filter. */
+export function seoIdeaExportName(filter: SeoIdeaFilter) {
+  if (filter === "all") return "keyword-ideas";
+  if (filter === "recommended") return "keyword-ideas-recommended";
+  if (filter === "needsAssessment") return "keyword-ideas-needs-assessment";
+  return "keyword-ideas-other";
+}
+
+/** Evaluates empty-shortlist cause, difficult-topic status, and missing click estimates for the Ideas header. */
+export function seoIdeaShortlistState(
+  assessments: ReadonlyMap<string, IdeaAssessment>,
+  comparisonIdeas: SeoKeywordGroup[],
+  seasonalKeywords: ReadonlySet<string>,
+  priorityCount: number,
+) {
+  const cause = priorityCount ? null : shortlistCause(assessments);
+  const audit = priorityCount
+    ? null
+    : shortlistCause(assessKeywordIdeas(comparisonIdeas, seasonalKeywords));
+  const difficult = Boolean(
+    cause &&
+      cause !== "needsAssessment" &&
+      audit &&
+      audit !== "needsAssessment",
+  );
+  const unmeasured =
+    cause === "demand" &&
+    ![...assessments.values()].some(
+      ({ reason }) => reason === "noGain" || reason === "smallGain",
+    );
+  return { cause, difficult, unmeasured };
+}
+
+/** Builds the clickable content/seasonal move pill descriptors for one Ideas table row. */
+export function seoIdeaRowMovePills(
+  hasContentMove: boolean,
+  seasonalStatus: ActiveSeasonalStatus | null,
+) {
+  return [
+    ...(hasContentMove
+      ? [
+          {
+            key: "content" as const,
+            tooltipKey: "actions.contentMovesDescription" as const,
+            labelKey: "keywords.ideas.contentMoveTag" as const,
+            className: "bg-secondary text-secondary-foreground",
+            dot: false,
+          },
+        ]
+      : []),
+    ...(seasonalStatus
+      ? [
+          {
+            key: "seasonal" as const,
+            tooltipKey:
+              seasonalStatus === "now"
+                ? ("tooltips.seasonalPrepare" as const)
+                : ("tooltips.seasonalUpcoming" as const),
+            labelKey:
+              seasonalStatus === "now"
+                ? ("keywords.ideas.seasonalNowTag" as const)
+                : ("keywords.ideas.seasonalUpcomingTag" as const),
+            className:
+              "border-chart-2 bg-card-background text-foreground border",
+            dot: true,
+          },
+        ]
+      : []),
+  ];
+}
+
+/** Scrolls smoothly to Actions' Content & seasonal moves section after the Actions tab renders. */
+export function scrollToSeoContentMoves() {
+  const scroll = () =>
+    document
+      .getElementById("seo-content-moves")
+      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  requestAnimationFrame(() => {
+    if (document.getElementById("seo-content-moves")) scroll();
+    else requestAnimationFrame(scroll);
+  });
+}
+/** Determines which metric columns appear in the Ideas table from the full comparison set and active sort. */
+export function seoIdeaShownColumns(
+  comparisonIdeas: SeoKeywordGroup[],
+  sortKey: string | undefined,
+) {
+  return {
+    volume:
+      sortKey === "volume" ||
+      comparisonIdeas.some((group) => group.volume !== null),
+    difficulty:
+      sortKey === "difficulty" ||
+      comparisonIdeas.some((group) => group.difficulty !== null),
+    gain:
+      sortKey === "gain" ||
+      comparisonIdeas.some((group) => group.clicks != null),
+  };
+}
+
+/** Builds the mobile sort dropdown items from the currently shown Ideas columns. */
+export function seoIdeaSortEntries(
+  sortColumns: Record<SeoIdeaSortKey, string | null>,
+) {
+  return SEO_IDEA_SORT_OPTIONS.flatMap(({ value, sort: option, order }) => {
+    const column = sortColumns[option.key];
+    if (column === null) return [];
+    const key =
+      order === "highest"
+        ? ("queries.sortHighest" as const)
+        : order === "lowest"
+          ? ("queries.sortLowest" as const)
+          : (`keywords.sort.${order}` as const);
+    return [{ value, key, column }];
+  });
+}
+
+/** Computes the derived Ideas table state (ordered/filtered/folded rows, shortlist status, columns, and scales). */
+export function seoIdeaTableView(options: {
+  ideas: SeoKeywordGroup[];
+  comparisonIdeas: SeoKeywordGroup[];
+  seasonalKeywords: ReadonlySet<string>;
+  sort: SeoIdeaSort | null;
+  requestedFilter: SeoIdeaFilter;
+  expanded: boolean;
+  keywordSearch: string;
+}) {
+  const {
+    ideas,
+    comparisonIdeas,
+    seasonalKeywords,
+    sort,
+    requestedFilter,
+    expanded,
+    keywordSearch,
+  } = options;
+  const assessments = assessKeywordIdeas(ideas, seasonalKeywords);
+  const ordered = orderKeywordIdeas(ideas, assessments, sort);
+  const counts = ideaFilterCounts(ordered, assessments);
+  const priorityCount = counts.recommended;
+  const offered = offeredIdeaFilters(counts);
+  const filter: SeoIdeaFilter = offered.includes(requestedFilter)
+    ? requestedFilter
+    : "all";
+  const listed = filterIdeasByBucket(ordered, assessments, filter);
+  const visible =
+    filter === "all" && priorityCount > 0
+      ? Math.min(priorityCount, SEO_LIST_PAGE_SIZE)
+      : SEO_LIST_PAGE_SIZE;
+  const rows = expanded || keywordSearch ? listed : listed.slice(0, visible);
+  const shortlist = seoIdeaShortlistState(
+    assessments,
+    comparisonIdeas,
+    seasonalKeywords,
+    priorityCount,
+  );
+  const shown = seoIdeaShownColumns(comparisonIdeas, sort?.key);
+  const mostSearched = Math.max(0, ...rows.map((group) => group.volume ?? 0));
+  const manyMarkets =
+    new Set(ideas.map(({ lead }) => `${lead.countryCode}:${lead.languageCode}`))
+      .size > 1;
+  return {
+    assessments,
+    ordered,
+    counts,
+    priorityCount,
+    offered,
+    filterable: offered.length > 1,
+    filter,
+    listed,
+    visible,
+    rows,
+    ...shortlist,
+    shown,
+    mostSearched,
+    manyMarkets,
+  };
+}
+
+/** Recommended: a high chance to convert, low competition, and at least MIN_GAIN_AT_3 more clicks at #3, or active seasonal. */
+export function assessKeywordIdeas(
+  ideas: SeoKeywordGroup[],
+  seasonalKeywords?: ReadonlySet<string>,
+) {
   const assessments = new Map<string, IdeaAssessment>();
   for (const [order, idea] of ideas.entries()) {
     const gain = seoClickGain(idea.clicks);
     const extra = gain?.top10 ?? null;
     const gain3 = gain?.top3 ?? null;
+    const isSeasonal = Boolean(
+      seasonalKeywords?.has(normalizeQuery(idea.lead.keyword)),
+    );
     let reason: Reason = "priority";
-    if (!idea.conversion) reason = "needsAssessment";
-    else if (idea.conversion !== "high") reason = idea.conversion;
-    else if (idea.difficulty === null) reason = "difficultyUnknown";
-    else if (idea.difficulty >= MEDIUM_DIFFICULTY_FROM) reason = "competition";
-    else if (gain3 === null) reason = "gainUnknown";
-    else if (gain3 === 0) reason = "noGain";
-    else if (gain3 < MIN_GAIN_AT_3) reason = "smallGain";
+    if (!isSeasonal) {
+      if (!idea.conversion) reason = "needsAssessment";
+      else if (idea.conversion !== "high") reason = idea.conversion;
+      else if (idea.difficulty === null) reason = "difficultyUnknown";
+      else if (idea.difficulty >= MEDIUM_DIFFICULTY_FROM)
+        reason = "competition";
+      else if (gain3 === null) reason = "gainUnknown";
+      else if (gain3 === 0) reason = "noGain";
+      else if (gain3 < MIN_GAIN_AT_3) reason = "smallGain";
+    }
     assessments.set(idea.lead.id, { reason, extra, gain3, order });
   }
   return assessments;
@@ -73,6 +324,73 @@ export function shortlistCause(
   if (high.every((r) => r === "competition" || r === "difficultyUnknown"))
     return "competition";
   return "demand";
+}
+
+export const SEO_IDEA_FILTERS = [
+  "recommended",
+  "needsAssessment",
+  "other",
+  "all",
+] as const;
+export type SeoIdeaFilter = (typeof SEO_IDEA_FILTERS)[number];
+
+export function ideaFilterCounts(
+  ideas: SeoKeywordGroup[],
+  assessments: ReadonlyMap<string, IdeaAssessment>,
+): Record<SeoIdeaFilter, number> {
+  let recommended = 0;
+  let needsAssessment = 0;
+  let other = 0;
+  for (const group of ideas) {
+    const reason = assessments.get(group.lead.id)?.reason;
+    if (reason === "priority") recommended += 1;
+    else if (reason === "needsAssessment") needsAssessment += 1;
+    else other += 1;
+  }
+  return {
+    recommended,
+    needsAssessment,
+    other,
+    all: ideas.length,
+  };
+}
+
+export function offeredIdeaFilters(
+  counts: Record<SeoIdeaFilter, number>,
+): SeoIdeaFilter[] {
+  return SEO_IDEA_FILTERS.filter(
+    (key) => key === "all" || (counts[key] > 0 && counts[key] < counts.all),
+  );
+}
+
+export function defaultIdeaFilter(
+  counts: Record<SeoIdeaFilter, number>,
+): SeoIdeaFilter {
+  return counts.recommended > 0 && counts.recommended < counts.all
+    ? "recommended"
+    : "all";
+}
+
+export function filterIdeasByBucket(
+  ideas: SeoKeywordGroup[],
+  assessments: ReadonlyMap<string, IdeaAssessment>,
+  filter: SeoIdeaFilter,
+) {
+  if (filter === "all") return ideas;
+  if (filter === "recommended") {
+    return ideas.filter(
+      (group) => assessments.get(group.lead.id)?.reason === "priority",
+    );
+  }
+  if (filter === "needsAssessment") {
+    return ideas.filter(
+      (group) => assessments.get(group.lead.id)?.reason === "needsAssessment",
+    );
+  }
+  return ideas.filter((group) => {
+    const reason = assessments.get(group.lead.id)?.reason;
+    return reason !== "priority" && reason !== "needsAssessment";
+  });
 }
 
 export function priorityFirst(a?: IdeaAssessment, b?: IdeaAssessment) {

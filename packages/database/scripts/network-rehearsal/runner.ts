@@ -37,18 +37,29 @@ import {
   roleMemberships,
   sequenceChecksum,
   sokoBotCatchUpGate,
+  sokoBotDelegationTagsGate,
   sokoBotScheduleTagsGate,
   statusCounts,
   summarizeTable,
   type TriggerProbeEvidence,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   triggerFiringChecks,
   triggerProbeKey,
   validatedKeysGate,
   writeSmoke,
 } from "./checks.js";
+import {
+  checkPublicCrossingKeys,
+  crossingKeyManifest,
+} from "./crossing-keys.js";
 import { rehearsalDestination } from "./destination.js";
+import {
+  adjustedCursorSummary,
+  networkCursorKeys,
+  renameCounts,
+} from "./keys.js";
 import {
   CommitRolledBack,
   checkPendingMove,
@@ -68,7 +79,8 @@ type Phase = "before" | "after" | "rollback";
 type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
-export { taskPaymentClaimsGate };
+export { renameCursorKeys } from "./keys.js";
+export { crossingKeyManifest, networkCursorKeys, taskPaymentClaimsGate };
 
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
@@ -87,7 +99,11 @@ export function guardedUrl(input: string | undefined, hosts: string[]) {
   return rehearsalDestination(input, hosts).url.href;
 }
 
-function connection(config: ClientConfig, readOnly = false, bounded = false) {
+export function connection(
+  config: ClientConfig,
+  readOnly = false,
+  bounded = false,
+) {
   const timeouts = bounded
     ? "idle_session_timeout=360000 -c transaction_timeout=900000"
     : "idle_session_timeout=0 -c transaction_timeout=0";
@@ -108,7 +124,7 @@ function connection(config: ClientConfig, readOnly = false, bounded = false) {
   return client;
 }
 
-async function disconnect(db: Client) {
+export async function disconnect(db: Client) {
   const deadline = globalThis.setTimeout(
     () => db.connection.stream.destroy(),
     5_000,
@@ -364,6 +380,7 @@ function compareMetrics(
   rows: CatalogEntry[],
   reverse: boolean,
   alreadyFailed = new Set<string>(),
+  keys?: MoveDelta["keys"],
 ): Check[] {
   const checks: Check[] = [];
   for (const row of rows) {
@@ -380,7 +397,10 @@ function compareMetrics(
       before.tables[source] &&
       !alreadyFailed.has(`Rows and checksum ${target}`)
     ) {
-      const expected = before.tables[source];
+      const expected =
+        keys && target === qualified("shared", "sync_metadata")
+          ? adjustedCursorSummary(before.tables[source], keys)
+          : before.tables[source];
       const actual = after.tables[target];
       const pass = equivalent(expected, actual);
       checks.push({
@@ -658,13 +678,19 @@ function renderReport(
   expectedWayBackTables: number,
   verdictRead: boolean,
   baselineSchemas: string[] | undefined,
+  locksFile: string,
 ) {
   const all = [...foreignKeys, ...comparisons, ...gates];
   const wayBackOk = wayBackPassed(all, expectedWayBackTables);
   const pass = all.every(({ pass }) => pass) && (!reverse || wayBackOk);
   const drift = all.filter(({ pass, wayBack }) => !pass && !wayBack);
   const longest = locks
-    .toSorted((a, b) => b.last - b.first - (a.last - a.first))
+    .toSorted(
+      (a, b) =>
+        Number(b.mode === "AccessExclusiveLock") -
+          Number(a.mode === "AccessExclusiveLock") ||
+        b.last - b.first - (a.last - a.first),
+    )
     .slice(0, 10);
   const secs = (ms: number) => (ms / 1000).toFixed(3);
   const rowRead = timings.find((r) => r.name === "Read recorded rows");
@@ -709,6 +735,7 @@ function renderReport(
     ),
     "\n## Longest observed locks\n",
     "The sampler polls every 10 ms plus query time. Durations are lower bounds from first to last observation.\n",
+    `Ranked with AccessExclusiveLock first, then by duration. Full observations (${locks.length}): \`${locksFile}\`.\n`,
     table(
       ["Relation or lock type", "Mode", "State", "Observed ms", "Samples"],
       longest.map((row) => [
@@ -741,8 +768,8 @@ function renderReport(
       : []),
     "- Schema-scoped default privileges of roles the mover is not a member of stay with public, are not copied, and are compared after COMMIT.",
     "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
-    "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
-    "- NOT CHECKED: Ticket 33 share cutover, cursor and lock key changes, and ticket 18 fresh baselines and Prisma drift.",
+    "- NOT CHECKED: Application-level delete paths for crossing keys (covered by Core's crossing-key deletion tests). The move verifies the native crossing-key manifest, validation and zero orphans.",
+    "- NOT CHECKED: Ticket 18 baseline registration and three-schema Prisma drift (network-deploy, after the move). Not part of the move: the share table stays in shared (owner O1, 2026-12-06), and lock keys keep their names (ruling K-3).",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
     "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
     ...(!foreignKeys.length
@@ -818,25 +845,6 @@ function parseArguments(args: string[]): Arguments {
   return { mode, hosts, directory, roles: [...roles] };
 }
 
-function crossingInventory(
-  before: CatalogObject[],
-  expected: readonly CrossingKey[],
-): Check {
-  const live = crossingKeys(before).map(({ table, details }) =>
-    JSON.stringify([
-      table,
-      details.reference?.sourceColumns,
-      details.reference?.table,
-    ]),
-  );
-  const reviewed = expected.map((key) => JSON.stringify(key));
-  return {
-    name: "Crossing keys match the reviewed Core inventory",
-    pass: equivalent(live.toSorted(), reviewed.toSorted()),
-    detail: `${live.length} catalogued links, ${reviewed.length} reviewed links.`,
-  };
-}
-
 function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
   const native = new Set(
     after.filter((row) => row.kind === "foreign key").map(objectKey),
@@ -848,7 +856,7 @@ function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
     return {
       name: `${schema}.${row.table}.${row.name}`,
       pass,
-      detail: `${pass ? "Native in the rehearsal; ticket 54 undecided" : "Missing native constraint"}.
+      detail: `${pass ? "Native constraint present (manifest asserted before commit)" : "Missing native constraint"}.
         References ${ref && tableDestination(ref.table)}.${ref?.table}. ON DELETE ${ref?.onDelete}. ON UPDATE ${ref?.onUpdate}.`,
     };
   });
@@ -864,7 +872,7 @@ export async function rehearse(
     probes,
   }: {
     historyGate: HistoryGate;
-    expectedCrossingKeys: readonly CrossingKey[];
+    expectedCrossingKeys?: readonly CrossingKey[];
     runMove?: Move;
     probes?: () => ProbeSet;
   },
@@ -920,6 +928,7 @@ export async function rehearse(
     directory,
     reverse ? `rollback-report${attempt}.md` : "report.md",
   );
+  const locksFile = reverse ? `locks.rollback${attempt}.json` : "locks.json";
   // Reserve the report before any mutation. A retry cannot overwrite
   // earlier evidence or reverse a database without a place for its report.
   await writeFile(filename, "# Network rehearsal — incomplete\n", {
@@ -1013,12 +1022,14 @@ export async function rehearse(
           gates.push(
             await taskPaymentClaimsGate(db, layouts.public),
             await taskEventTagsGate(db, layouts.public),
+            await sokoBotDelegationTagsGate(db, layouts.public),
             await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
+            await taskHistoryAmountsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
             await validatedKeysGate(db),
-            crossingInventory(before, expectedCrossingKeys),
+            ...checkPublicCrossingKeys(before, expectedCrossingKeys),
           );
         });
       });
@@ -1152,7 +1163,7 @@ export async function rehearse(
     );
     const phase = reverse ? "rollback" : "after";
     let forwardCatalog: CatalogEntry[] = [];
-    await readOnly(db, async () => {
+    const capturedMetrics = await readOnly(db, async () => {
       stage = `Capture catalog ${phase}`;
       const after = await time(stage, () => catalog(db, phase));
       triggerCatalog = reverse
@@ -1211,17 +1222,18 @@ export async function rehearse(
         join(directory, `metrics.${phase}${attempt}.json`),
         afterMetrics,
       );
-      comparisons.push(
-        ...compareMetrics(
-          baselineMetrics,
-          afterMetrics,
-          baselineCatalog,
-          reverse,
-          new Set(comparisons.map(({ name }) => name)),
-        ),
-      );
-      if (reverse) verdictRead = true;
-      if (!reverse) {
+      if (reverse) {
+        comparisons.push(
+          ...compareMetrics(
+            baselineMetrics,
+            afterMetrics,
+            baselineCatalog,
+            true,
+            new Set(comparisons.map(({ name }) => name)),
+          ),
+        );
+        verdictRead = true;
+      } else {
         stage = "Compare role memberships";
         comparisons.push(
           membershipCheck(
@@ -1239,6 +1251,7 @@ export async function rehearse(
             ({ kind, schema }) => kind === "table" && schema === "preprod",
           );
           gates.push(
+            await taskHistoryAmountsGate(db, layouts.split),
             await nonemptyPreprodGate(db, preprod),
             await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
             await linkNetworkCheckGate(
@@ -1258,6 +1271,7 @@ export async function rehearse(
           );
         });
       }
+      return afterMetrics;
     });
     if (!reverse) {
       stage = "Check placement record";
@@ -1282,11 +1296,21 @@ export async function rehearse(
           catalogChecks.push({
             name: stage,
             pass: true,
-            detail: "Pending for this move.",
+            detail: `Pending for this move. ${renameCounts(checked.keys.length)}`,
           });
           return checked;
         });
       } finally {
+        comparisons.push(
+          ...compareMetrics(
+            baselineMetrics,
+            capturedMetrics,
+            baselineCatalog,
+            false,
+            undefined,
+            delta?.keys,
+          ),
+        );
         catalogChecks.push(
           ...compareInventory(
             baselineCatalog,
@@ -1372,7 +1396,9 @@ export async function rehearse(
     recorded.length,
     verdictRead,
     baselineSchemas,
+    locksFile,
   );
+  await writeJson(join(directory, locksFile), locks);
   if (reverse) {
     await writeFile(`${filename}.final`, report + unresolvedRows, {
       mode: 0o600,

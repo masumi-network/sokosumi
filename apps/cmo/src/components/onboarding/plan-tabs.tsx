@@ -16,7 +16,11 @@ import { useMemo, useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { foldCopies, formatDay, planWeeks } from "../../lib/calendar";
 import { formatMedia } from "../../lib/channels";
-import { calendarIsExamples } from "../../lib/strategy";
+import {
+  calendarIsExamples,
+  describeStageMeasure,
+  isUnmeasuredText,
+} from "../../lib/strategy";
 import { brandStyle, Section } from "../brand-profile";
 import { businessDisplayName } from "../business-mark";
 import { ChannelIcon } from "../channel-icon";
@@ -41,7 +45,6 @@ import {
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
 type Card = ReturnType<typeof foldCopies<Entry>>[number];
-type Measure = NonNullable<Strategy["funnel"]>[number]["measure"];
 
 export type ConnectMeasurement = (
   provider: CmoOverview["measurement"][number]["provider"],
@@ -413,20 +416,6 @@ export function MonthPanel({
   );
 }
 
-function measureLine(measure: Measure): string {
-  if (measure?.basis === "measured") {
-    return `${measure.value ?? "Measured"}${measure.source ? `, from ${measure.source}` : ""}`;
-  }
-  if (measure?.basis === "estimated") {
-    if (!measure.value) return "My estimate";
-    // Cuso often says so himself: "(estimate; not measured)".
-    return /estimat/i.test(measure.value)
-      ? measure.value
-      : `${measure.value} (my estimate)`;
-  }
-  return "Not counted yet";
-}
-
 /** What Cuso does on his own schedule; it matches his daily, weekly and monthly runs. */
 const RHYTHM = [
   {
@@ -489,9 +478,14 @@ interface ResultsPanelProps {
   strategy: Strategy;
   /** The plan is approved: the numbers are connected on Results. */
   approved: boolean;
+  hasShopify?: boolean;
 }
 
-export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
+export function ResultsPanel({
+  strategy,
+  approved,
+  hasShopify,
+}: ResultsPanelProps) {
   const { objective, measurement } = strategy;
   const stages = strategy.funnel ?? [];
   const rules = measurement?.rules ?? [];
@@ -520,8 +514,12 @@ export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
         {objective?.target ? (
           <p className="note">
             Target: {objective.target}
-            {objective.baseline ? `. Today: ${objective.baseline}` : ""}
-            {objective.baselineBasis === "assumption"
+            {objective.baseline && !isUnmeasuredText(objective.baseline)
+              ? `. Today: ${objective.baseline}`
+              : ""}
+            {objective.baseline &&
+            !isUnmeasuredText(objective.baseline) &&
+            objective.baselineBasis === "assumption"
               ? " (my estimate until you tell me the real number)"
               : ""}
             .
@@ -539,7 +537,15 @@ export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
                 {stage.target ? (
                   <span className="note">{stage.target}</span>
                 ) : null}
-                <span className="note">{measureLine(stage.measure)}</span>
+                <span className="note">
+                  {
+                    describeStageMeasure(stage, {
+                      hasShopify,
+                      sourceOfTruth: measurement?.sourceOfTruth,
+                      approved,
+                    }).value
+                  }
+                </span>
               </li>
             ))}
           </ol>

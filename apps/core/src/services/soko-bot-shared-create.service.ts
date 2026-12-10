@@ -41,6 +41,14 @@ export interface CreateSharedSokoBotInput {
    * built on Soko Bots (CMO's Cuso) create their bot.
    */
   versionId?: string;
+  /** Optional channel display name for the shared room; defaults to `name`. */
+  roomName?: string;
+  /**
+   * Optional subset of organization member user IDs to add to the room on
+   * creation (always includes `callerUserId`). When omitted, all current
+   * organization members are added.
+   */
+  initialRoomMemberIds?: readonly string[];
 }
 
 async function requireOrganizationId(
@@ -98,6 +106,10 @@ export async function createSharedSokoBot(
   const name = input.name.trim();
   if (!name || name.length > 80) {
     throw new SokoBotValidationError("Soko Bot name must be 1-80 characters");
+  }
+  const roomName = (input.roomName ?? name).trim();
+  if (!roomName || roomName.length > 80) {
+    throw new SokoBotValidationError("Room name must be 1-80 characters");
   }
   const organizationId = await requireOrganizationId(input.workspaceId, client);
   const markdown = renderSokoBotMemory(createEmptySokoBotMemory());
@@ -202,13 +214,20 @@ export async function createSharedSokoBot(
           source: "created",
         },
       });
-      const userIds = members.map((member) => member.userId);
+      const initialMemberSet = input.initialRoomMemberIds
+        ? new Set([...input.initialRoomMemberIds, input.callerUserId])
+        : null;
+      const userIds = initialMemberSet
+        ? members
+            .map((member) => member.userId)
+            .filter((userId) => initialMemberSet.has(userId))
+        : members.map((member) => member.userId);
       const room = await tx.chatRoom.create({
         data: {
           organizationId,
           createdByUserId: input.callerUserId,
-          name,
-          slug: channelSlugWithId(name, bot.id, "bot"),
+          name: roomName,
+          slug: channelSlugWithId(roomName, bot.id, "bot"),
           // Public, so a member who left the room can join it again.
           discoverability: "public",
           userMembers: {

@@ -5,6 +5,7 @@ import {
   isDismissedIdea,
   parkedByChannel,
   parkedEntryIds,
+  parkedPostsNote,
 } from "./parked";
 import { monthEntries, monthMade } from "./today";
 
@@ -127,5 +128,49 @@ describe("parked channels and active month counts", () => {
         new Set(["linkedin"]),
       ),
     ).toBe(true);
+  });
+
+  it("formats a plain parked-posts note listing unconnected channels", () => {
+    expect(parkedPostsNote(base)).toBe("+ 2 more when you connect Instagram");
+    const multi = cmoOverview({
+      ...base,
+      approvedStrategy: {
+        ...base.approvedStrategy!,
+        channels: [
+          { channel: "linkedin", cadence: "2 a week" },
+          { channel: "instagram", cadence: "2 a week" },
+          { channel: "facebook", cadence: "1 a week" },
+          { channel: "youtube", cadence: "1 a week" },
+        ],
+        calendar: [
+          ...calendar,
+          {
+            id: "yt-1",
+            date: "2026-11-15",
+            time: "12:00",
+            channel: "youtube",
+            format: "short_video",
+            title: "Parked YouTube Short",
+            status: "idea" as const,
+          },
+        ],
+        dismissedChannels: [],
+      },
+      production: {
+        ...base.production,
+        parkedForChannel: ["ig-1", "ig-2", "fb-1", "yt-1"],
+      },
+    });
+    expect(parkedPostsNote(multi)).toBe(
+      "+ 4 more when you connect Instagram, Facebook, and YouTube",
+    );
+    expect(
+      parkedPostsNote(
+        cmoOverview({
+          ...base,
+          production: { ...base.production, parkedForChannel: [] },
+        }),
+      ),
+    ).toBeNull();
   });
 });

@@ -1,0 +1,533 @@
+import { randomInt } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import sharp from "sharp";
+import Tesseract from "tesseract.js";
+import {
+  type Evidence,
+  entryPoints,
+  hash,
+} from "./studio-image-evals-data.mjs";
+
+const require = createRequire(import.meta.url);
+const esc = (x: unknown) =>
+  String(x ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+function local(dir: string, name: string) {
+  if (!name || name !== basename(name) || name === "." || name === "..")
+    throw Error("Invalid artifact name");
+  return join(dir, name);
+}
+type Check = { name: string; pass: boolean | null; detail: string };
+export function exactText(
+  expected: string[],
+  actual: string[],
+  noText: boolean,
+  allowed: string[] = [],
+) {
+  if (noText) return actual.length === 0;
+  return (
+    JSON.stringify(actual.filter((line) => !allowed.includes(line))) ===
+    JSON.stringify(expected)
+  );
+}
+async function ocr(path: string): Promise<string[]> {
+  const langPath = join(
+    dirname(require.resolve("@tesseract.js-data/eng/package.json")),
+    "4.0.0_best_int",
+  );
+  const worker = await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
+    langPath,
+    cacheMethod: "none",
+  });
+  try {
+    await worker.setParameters({
+      tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
+    });
+    const { data } = await worker.recognize(path);
+    return data.text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  } finally {
+    await worker.terminate();
+  }
+}
+export async function inspect(r: Evidence, dir: string) {
+  const checks: Check[] = [];
+  const add = (name: string, pass: boolean | null, detail: string) =>
+    checks.push({ name, pass, detail });
+  if (r.status !== "completed") {
+    add("Delivery", false, r.error ?? r.status);
+    if (!r.jobs.length && !r.artifacts.length) return checks;
+  }
+  const e = r.case.expected;
+  add(
+    "Entry point",
+    r.entryPoint === entryPoints[r.case.surface],
+    r.entryPoint,
+  );
+  add(
+    "Image job count",
+    r.jobs.length >= e.jobs[0] && r.jobs.length <= e.jobs[1],
+    String(r.jobs.length),
+  );
+  add(
+    "Tool routing",
+    e.tools.every((t) => r.tools.includes(t)),
+    r.tools.join(", "),
+  );
+  const selected = r.jobs.find((j) => j.id === r.finalJobId);
+  add(
+    "Delivered model",
+    Boolean(selected && e.models.includes(selected.model)),
+    selected?.model ?? "Missing",
+  );
+  const calls = r.provider as {
+    model: string;
+    payload: {
+      references?: { name: string; sha256?: string }[];
+      image_size?: { width?: number; height?: number };
+    };
+  }[];
+  add(
+    "Live provider evidence",
+    Boolean(selected && calls.some((c) => c.model === selected.endpoint)),
+    selected?.endpoint ?? "Missing",
+  );
+  if (r.case.surface === "studio-chat")
+    add(
+      "Router observed",
+      Boolean((r.router as { model?: string } | undefined)?.model),
+      JSON.stringify(r.router),
+    );
+  if (e.parent)
+    add(
+      "Selected parent",
+      Boolean(r.parentId && selected?.parentId === r.parentId),
+      selected?.parentId ?? "Missing",
+    );
+  const refIds = r.references.map((x) => x.id);
+  if (refIds.length)
+    add(
+      "Reference order",
+      Boolean(
+        selected &&
+          refIds.every(Boolean) &&
+          JSON.stringify(selected.references) === JSON.stringify(refIds),
+      ),
+      JSON.stringify(selected?.references),
+    );
+  const submissions = calls.filter((x) => x.model === selected?.endpoint);
+  if (refIds.length) {
+    const matched = submissions.some(
+      (x) =>
+        x.payload.references?.length === refIds.length &&
+        x.payload.references.every((ref, index) => {
+          const expected = r.references[index];
+          const id = ref.name.replace(/^(layout|style)-/, "").split(".")[0];
+          return (
+            id === expected.id &&
+            (expected.role === "layout" ||
+              expected.role === "logo" ||
+              ref.sha256 === expected.hash)
+          );
+        }),
+    );
+    add(
+      "Submitted reference bytes and order",
+      matched,
+      "Matched the actual fal upload sequence to fixture IDs",
+    );
+  }
+  for (const ref of r.references)
+    add(
+      "Reference hash " + ref.role,
+      hash(await readFile(local(dir, ref.file))) === ref.hash,
+      ref.file,
+    );
+  add(
+    "Requested resolution",
+    selected?.settings.resolution === e.resolution,
+    String(selected?.settings.resolution ?? "Missing"),
+  );
+  add(
+    "Prompt snapshot",
+    Boolean(
+      (selected?.snapshot as { finalPrompt?: string } | undefined)?.finalPrompt,
+    ),
+    "Effective submitted text",
+  );
+  if (r.case.surface === "cuso") {
+    add(
+      "Style selection",
+      Boolean(
+        r.pick?.chosenJobId &&
+          r.pick.chosenJobId === r.finalJobId &&
+          r.pick.candidateJobIds.length >= 3,
+      ),
+      r.pick?.reason ?? "Missing",
+    );
+    add(
+      "Delivered export",
+      r.artifacts.some((a) => a.role === "export"),
+      "Post attachment",
+    );
+  }
+  const finals = r.artifacts.filter(
+    (a) =>
+      a.role === "export" ||
+      (a.role === "source" && a.file.startsWith(r.finalJobId + "-")),
+  );
+  add(
+    "Image evidence",
+    finals.length > 0,
+    finals.map((x) => x.role).join(", "),
+  );
+  const review = r.artifacts.filter(
+    (a) =>
+      finals.includes(a) || (r.case.surface === "cuso" && a.role === "source"),
+  );
+  for (const a of review) {
+    const job = r.jobs.find((j) => a.file.startsWith(j.id + "-")) ?? selected;
+    const label =
+      a.role === "source" && job && job.id !== r.finalJobId
+        ? "candidate " + job.id
+        : a.role;
+    const path = local(dir, a.file);
+    try {
+      if (a.sha256)
+        add(
+          label + " checksum",
+          hash(await readFile(path)) === a.sha256,
+          "Captured bytes",
+        );
+      const image = sharp(path);
+      const m = await image.metadata();
+      const stats = await image.removeAlpha().stats();
+      add(
+        label + " non-stub",
+        stats.channels.some((ch) => ch.max > ch.min),
+        "Decoded pixel range",
+      );
+      const minimumEdge = { "0.5K": 512, "1K": 1024, "2K": 2048 }[e.resolution];
+      add(
+        label + " resolution tier",
+        Math.max(m.width, m.height) >= minimumEdge,
+        Math.max(m.width, m.height) + "px long edge",
+      );
+      add(label + " format", m.format === e.format, m.format ?? "Unknown");
+      const [w, h] = e.aspectRatio.split(":").map(Number);
+      add(
+        label + " aspect",
+        Math.abs(m.width / m.height / (w / h) - 1) <= 0.011,
+        m.width + " × " + m.height,
+      );
+      if (e.parent && a.role === "source") {
+        const parent = r.references.find((ref) => ref.role === "parent");
+        const geometry = parent
+          ? await sharp(local(dir, parent.file)).metadata()
+          : undefined;
+        add(
+          "Parent pixel dimensions",
+          geometry?.width === m.width && geometry?.height === m.height,
+          m.width + " × " + m.height,
+        );
+        add(
+          "Delivered lineage",
+          Boolean(r.parentId && a.parentId === r.parentId),
+          a.parentId ?? "Missing",
+        );
+      }
+      const size = calls.find((c) => c.model === job?.endpoint)?.payload
+        .image_size;
+      if (size?.width && size.height)
+        add(
+          label + " exact provider canvas",
+          size.width === m.width && size.height === m.height,
+          size.width + " × " + size.height,
+        );
+      add(
+        label + " placement ≥1080px",
+        null,
+        Math.min(m.width, m.height) >= 1080
+          ? "Ready"
+          : "Below placement minimum (informational)",
+      );
+      const lines = stats.channels.some((ch) => ch.max > ch.min)
+        ? await ocr(path).catch(() => undefined)
+        : [];
+      add(
+        label + " exact copy",
+        lines ? exactText(e.lines, lines, e.noText, e.allowedText) : false,
+        lines ? JSON.stringify(lines) : "Bundled English OCR failed",
+      );
+    } catch {
+      add(label + " decode", false, "Missing or invalid image");
+    }
+  }
+  return checks;
+}
+const css =
+  "body{margin:2rem auto;padding:0 1rem;max-width:84rem;font:16px/1.5 system-ui;color:#18342c;background:#fafbf8}h1,h2{line-height:1.15}section{border-top:1px solid #becbc0;padding:1.4rem 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%}td,th{padding:.55rem;text-align:left;border-bottom:1px solid #c6d3ca}.images,.pair{display:flex;flex-wrap:wrap;gap:1rem}.pair>div{flex:1;min-width:min(100%,16rem)}figure{margin:.5rem 0}img{background:#e8ebe7;max-width:100%;width:18rem;max-height:24rem;object-fit:contain}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto}label,button{display:inline-block;margin:.4rem;padding:.3rem}.failed{color:#982e1c}";
+const page = (title: string, body: string) =>
+  '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' +
+  esc(title) +
+  "</title><style>" +
+  css +
+  "</style><main><h1>" +
+  esc(title) +
+  "</h1>" +
+  body +
+  "</main></html>";
+const details = (label: string, value: unknown) =>
+  "<details><summary>" +
+  esc(label) +
+  "</summary><pre>" +
+  esc(JSON.stringify(value, null, 2)) +
+  "</pre></details>";
+async function figure(dir: string, file: string, label: string) {
+  const bytes = await readFile(local(dir, file));
+  const m = await sharp(bytes).metadata();
+  if (!["png", "jpeg", "webp"].includes(m.format))
+    throw Error("Unsupported raster");
+  const preview = await sharp(bytes)
+    .rotate()
+    .resize(1000, 1000, { fit: "inside", withoutEnlargement: true })
+    .flatten({ background: "white" })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  return (
+    '<figure><img alt="' +
+    esc(label) +
+    '" src="data:image/' +
+    "jpeg;base64," +
+    preview.toString("base64") +
+    '"><figcaption>' +
+    esc(label) +
+    "</figcaption></figure>"
+  );
+}
+async function load(dir: string, score = true) {
+  const manifest = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+  const rows: { r: Evidence; dir: string; checks: Check[] }[] = [];
+  for (const id of manifest.cases) {
+    const folder = local(dir, id);
+    const r: Evidence = JSON.parse(
+      await readFile(join(folder, "result.json"), "utf8"),
+    );
+    rows.push({
+      r,
+      dir: folder,
+      checks: score ? await inspect(r, folder) : [],
+    });
+  }
+  return { manifest, rows };
+}
+async function figures(dir: string, entries: { file: string; role: string }[]) {
+  const html = [];
+  for (const f of entries) {
+    try {
+      html.push(await figure(dir, f.file, f.role));
+    } catch {
+      html.push('<p class="failed">Unreadable ' + esc(f.role) + "</p>");
+    }
+  }
+  return '<div class="images">' + html.join("") + "</div>";
+}
+export async function renderRun(dir: string) {
+  const { manifest, rows } = await load(dir);
+  let cards = "",
+    table = "";
+  for (const { r, dir: folder, checks } of rows) {
+    const failures = checks.filter((c) => c.pass === false);
+    const status =
+      r.status === "completed" ? (failures.length ? "fail" : "pass") : r.status;
+    const judge = r.judge as
+      | {
+          verdict?: {
+            overall: number;
+            criteria?: Record<string, { score: number; reason: string }>;
+          };
+        }
+      | undefined;
+    const rubric = Object.entries(judge?.verdict?.criteria ?? {});
+    const review = rubric.length
+      ? "<h3>Visual review · " +
+        esc(judge?.verdict?.overall) +
+        " / 5</h3><dl>" +
+        rubric
+          .map(
+            ([dimension, grade]) =>
+              "<dt><strong>" +
+              esc(dimension.replaceAll("_", " ")) +
+              " · " +
+              esc(grade.score) +
+              "/5</strong></dt><dd>" +
+              esc(grade.reason) +
+              "</dd>",
+          )
+          .join("") +
+        "</dl>"
+      : "";
+    const cells = [
+      r.case.id,
+      r.case.surface,
+      r.jobs.map((j) => j.model).join(", "),
+      status,
+      r.status === "completed" ? String(failures.length) : "—",
+      judge?.verdict?.overall ?? "—",
+      r.elapsedMs === undefined ? "—" : (r.elapsedMs / 1000).toFixed(1),
+      r.reservedUsd?.toFixed(4) ?? "—",
+    ];
+    table +=
+      "<tr>" +
+      cells
+        .map((v, i) =>
+          i === 0
+            ? '<th scope="row">' + esc(v) + "</th>"
+            : "<td>" + esc(v) + "</td>",
+        )
+        .join("") +
+      "</tr>";
+    cards +=
+      "<section><h2>" +
+      esc(r.case.brand ? r.case.brand.name + " · " + r.case.id : r.case.id) +
+      "</h2><p>" +
+      esc(r.case.prompt) +
+      "</p>" +
+      (await figures(folder, [...r.references, ...r.artifacts])) +
+      review +
+      "<ul>" +
+      checks
+        .map(
+          (c) =>
+            '<li class="' +
+            (c.pass === false ? "failed" : "") +
+            '">' +
+            esc(
+              (c.pass === null ? "Info" : c.pass ? "Pass" : "Fail") +
+                " · " +
+                c.name +
+                " · " +
+                c.detail,
+            ) +
+            "</li>",
+        )
+        .join("") +
+      "</ul>" +
+      details("Provider prompts, settings and lineage", r.jobs) +
+      details("Provider requests and budget reservations", r.provider) +
+      details("Tool and model events", r.events) +
+      details("Visual rubric", r.judge ?? "Unscored") +
+      "</section>";
+    await writeFile(
+      join(folder, "checks.json"),
+      JSON.stringify(checks, null, 2),
+    );
+  }
+  const heads = [
+    "Case",
+    "Surface",
+    "Image models",
+    "Status",
+    "Failed checks",
+    "Rubric / 5",
+    "Seconds",
+    "Reserved USD",
+  ];
+  await writeFile(
+    join(dir, "report.html"),
+    page(
+      "Studio visual evaluations",
+      "<p>" +
+        esc(manifest.label) +
+        " · " +
+        esc(manifest.sha) +
+        " · " +
+        esc(manifest.mode) +
+        "</p><p>" +
+        esc(manifest.preflight) +
+        '</p><div class="scroll" tabindex="0" role="region" aria-label="Case summary"><table><thead><tr>' +
+        heads.map((h) => '<th scope="col">' + h + "</th>").join("") +
+        "</tr></thead><tbody>" +
+        table +
+        "</tbody></table></div>" +
+        cards,
+    ),
+  );
+  return rows.every(
+    ({ r, checks }) =>
+      r.status === "completed" && checks.every((check) => check.pass !== false),
+  );
+}
+export async function compare(a: string, b: string, out: string) {
+  const [left, right] = await Promise.all([load(a, false), load(b, false)]);
+  const key: Record<string, string[]> = {};
+  let body = "";
+  for (const l of left.rows) {
+    const r = right.rows.find((x) => x.r.case.id === l.r.case.id);
+    if (!r) continue;
+    const order = randomInt(2) ? [l, r] : [r, l];
+    key[l.r.case.id] = order.map((x) => (x === l ? a : b));
+    const panels = [];
+    for (const [i, x] of order.entries()) {
+      const final =
+        x.r.artifacts.find((f) => f.role === "export") ??
+        x.r.artifacts.find((f) =>
+          f.file.startsWith(x.r.finalJobId + "-source"),
+        );
+      panels.push(
+        "<div><h3>" +
+          "AB"[i] +
+          "</h3>" +
+          (final
+            ? await figure(x.dir, final.file, "Delivered image")
+            : "No delivered image") +
+          "</div>",
+      );
+    }
+    body +=
+      '<section data-id="' +
+      esc(l.r.case.id) +
+      '"><h2>' +
+      esc(l.r.case.id) +
+      "</h2><p>" +
+      esc(l.r.case.prompt) +
+      "</p>" +
+      (await figures(l.dir, l.r.references)) +
+      '<div class="pair">' +
+      panels.join("") +
+      '</div><label>Preference <select><option value="">Unreviewed</option><option>A</option><option>B</option><option>Tie</option><option>Neither</option></select></label><label>Reason <input></label></section>';
+  }
+  if (!Object.keys(key).length) throw Error("No matching case IDs");
+  const script =
+    '<button id="save">Export verdicts</button><script>const key=' +
+    JSON.stringify(key).replaceAll("<", "\\u003c") +
+    ';document.getElementById("save").onclick=()=>{const verdicts=Array.from(document.querySelectorAll("section"),s=>({id:s.dataset.id,pick:s.querySelector("select").value,reason:s.querySelector("input").value,arms:key[s.dataset.id]}));const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(verdicts,null,2)],{type:"application/json"}));a.download="verdicts.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};</script>';
+  await writeFile(out, page("Blind visual comparison", body + script));
+}
+if (
+  process.argv[1] &&
+  pathToFileURL(resolve(process.argv[1])).href === import.meta.url
+) {
+  const [mode, a, b, out] = process.argv.slice(2);
+  if (mode === "--compare" && a && b)
+    await compare(
+      resolve(a),
+      resolve(b),
+      resolve(out ?? join(a, "comparison.html")),
+    );
+  else if (mode && !a) await renderRun(resolve(mode));
+  else
+    throw Error(
+      "Pass a run directory or --compare runA runB [comparison.html]",
+    );
+}

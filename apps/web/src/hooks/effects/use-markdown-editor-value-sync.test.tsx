@@ -136,6 +136,38 @@ describe("useMarkdownEditorValueSync", () => {
     unmount();
   });
 
+  it("preserves the caret and pending internal edit until the controlled value changes", () => {
+    const isInternalChange = { current: false };
+    const convert = vi.fn((text: string) => `<p>${text}</p>`);
+    const props = { isInternalChange, convertMarkdownToHtml: convert };
+    const { rerender } = render(<EditorSyncHarness {...props} value="Hello" />);
+    const editor = screen.getByTestId("editor");
+    const text = document.createTextNode("Typed locally");
+    editor.replaceChildren(text);
+    editor.focus();
+    const selection = window.getSelection();
+    const caret = document.createRange();
+    caret.setStart(text, 5);
+    caret.collapse(true);
+    selection?.removeAllRanges();
+    selection?.addRange(caret);
+
+    isInternalChange.current = true;
+    rerender(<EditorSyncHarness {...props} value="Hello" />);
+
+    expect(isInternalChange.current).toBe(true);
+    expect(selection?.anchorNode).toBe(text);
+    expect(selection?.anchorOffset).toBe(5);
+
+    rerender(<EditorSyncHarness {...props} value="Typed locally" />);
+
+    expect(isInternalChange.current).toBe(false);
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(editor.firstChild).toBe(text);
+    expect(selection?.anchorNode).toBe(text);
+    expect(selection?.anchorOffset).toBe(5);
+  });
+
   it("counts exact innerHTML writes across StrictMode replay and Activity hide/reveal", () => {
     const writes: string[] = [];
     const isInternalChange = { current: false };

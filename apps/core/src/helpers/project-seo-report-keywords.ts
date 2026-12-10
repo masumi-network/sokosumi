@@ -2,18 +2,18 @@ import { z } from "@hono/zod-openapi";
 import {
   SEO_AUDIT_IDEA_LIMIT,
   seoConversionSchema,
-  seoDeviceSchema,
 } from "@/schemas/project-seo.schema";
 import {
   seoEstimateReasonFields,
   seoFitSchema,
   seoIntentClassSchema,
 } from "@/schemas/project-seo-keyword-estimate.schema";
+import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import type { LegacySeoReport } from "./project-seo-legacy-report";
 import { omitUndefinedProperties } from "./project-seo-public-report";
 import type { PublicSeoPayload } from "./project-seo-report";
 
-export const FEATURE_CHARS = 200;
+const FEATURE_CHARS = 200;
 // DataForSEO keyword_difficulty: 0 to 100. A value Core cannot read is dropped: it must not fail the import.
 export const difficulty = z
   .number()

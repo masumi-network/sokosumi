@@ -24,9 +24,15 @@ Record the new provenance below whenever a snapshot changes.
 | File                    | Source                                     | Version | Recorded   |
 | ----------------------- | ------------------------------------------ | ------- | ---------- |
 | `payment.openapi.json`  | `https://payment.masumi.network/api-docs`  | 1.0.0   | 2026-11-09 |
-| `registry.openapi.json` | `https://registry.masumi.network/api-docs` | 0.1.2   | 2026-11-09 |
+| `registry.openapi.json` | `https://registry.masumi.network/api-docs` | 0.1.2   | 2026-12-09 |
 
-Last refresh: 2026-11-09 — both deployments had moved while holding their
+Registry refresh: 2026-12-09, registry only. Taken from the registry repo's
+committed `src/utils/swagger-generator/openapi-docs.json` at main 5dcb064,
+because the deployed `/api-docs` served HTML to the fetch. It adds
+`specFormat` (OpenApi, X402Manifest, X402Discovery, A2AAgentCard) to the
+registry entry and `/registry-entry-spec/` responses. Paths are unchanged.
+
+Last full refresh: 2026-11-09 — both deployments had moved while holding their
 versions. Payment adds 17 paths (more `/hydra/**` operations, manual-action
 acknowledgement, `/release-status`, `/security-status`, `/wallet/consolidate`)
 and removes none. Registry adds `/registry-entry-purchases/` and

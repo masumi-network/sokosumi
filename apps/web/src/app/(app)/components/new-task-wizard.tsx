@@ -1,7 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { hashKey, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 
 import { loadNewTaskWizardOptions } from "@/app/tasks/actions";
 import {
@@ -10,7 +11,7 @@ import {
   type NewTaskCopyPrefill,
   useCreateTaskModal,
 } from "@/app/tasks/components/create-task-modal";
-import { useNewTaskWizardLoadError } from "@/hooks/effects/use-new-task-wizard-load-error";
+import { useQueryErrorReport } from "@/hooks/effects/use-query-error-report";
 
 type NewTaskWizardData = Awaited<ReturnType<typeof loadNewTaskWizardOptions>>;
 
@@ -73,9 +74,18 @@ function NewTaskWizardModal({
 }: Pick<NewTaskWizardProps, "instance" | "defaultProjectId">) {
   const { handleClose } = useCreateTaskModal();
   const tTasksErrors = useTranslations("App.Tasks.Errors");
-  const { data: options, isError } = useQuery({
-    // Keyed per open so the lists always belong to the current workspace.
-    queryKey: ["new-task-wizard-options", instance, defaultProjectId],
+  // Keyed per open so the lists always belong to the current workspace.
+  const queryKey = [
+    "new-task-wizard-options",
+    instance,
+    defaultProjectId,
+  ] as const;
+  const {
+    data: options,
+    error,
+    errorUpdateCount,
+  } = useQuery({
+    queryKey,
     queryFn: () => loadNewTaskWizardOptions(defaultProjectId),
     select: toWizardOptions,
     gcTime: 0,
@@ -83,7 +93,10 @@ function NewTaskWizardModal({
     retry: false,
   });
 
-  useNewTaskWizardLoadError(isError, handleClose, tTasksErrors);
+  useQueryErrorReport(hashKey(queryKey), error, errorUpdateCount, () => {
+    toast.error(tTasksErrors("loadCreateTask"));
+    handleClose();
+  });
 
   return (
     <CreateTaskModal

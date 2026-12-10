@@ -5,6 +5,7 @@ import { requireJobShareCollaboration } from "@/helpers/access-control.job-share
 import { badRequest } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
@@ -61,6 +62,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (parentTask?.visibility === TaskVisibility.PRIVATE) {
         throw badRequest("Private tasks cannot be shared publicly");
       }
+    }
+
+    if (!networkUsesSharedSchema()) {
+      const share = await prisma.publicShare.upsert({
+        where: { jobId: id },
+        create: {
+          jobId: id,
+          allowSearchIndexing,
+          token: crypto.randomUUID(),
+        },
+        update: {
+          allowSearchIndexing,
+        },
+      });
+
+      return ok(c, jobShareSchema.parse(share));
     }
 
     const share = await prisma.publicShare.upsert({

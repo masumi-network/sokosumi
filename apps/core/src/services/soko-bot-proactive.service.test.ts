@@ -81,6 +81,18 @@ vi.mock("@/services/soko-bot-integrations.service", () => ({
 vi.mock("@/services/contacts-context.service", () => ({
   calendarPeopleBlock: calendarPeopleBlockMock,
 }));
+vi.mock(
+  "@/services/soko-bot-meeting-evidence.service",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/services/soko-bot-meeting-evidence.service")
+    >()),
+    meetingsInWindow: meetingsInWindowMock,
+    meetingEvidence: async () => ({
+      lines: ["### 16:00 Pilot kickoff", "- Nina Keller (Acme)"],
+    }),
+  }),
+);
 vi.mock("@/lib/soko-bot/mail-triage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/mail-triage")>()),
   triageMail: triageMailMock,
@@ -102,7 +114,9 @@ const {
   listChatOpenLoopsMock,
   activityStatsMock,
   calendarPeopleBlockMock,
+  meetingsInWindowMock,
 } = vi.hoisted(() => ({
+  meetingsInWindowMock: vi.fn(),
   sokoBotNudgeUpdateManyMock: vi.fn(),
   workspaceFindUniqueMock: vi.fn(),
   listChatOpenLoopsMock: vi.fn(),
@@ -705,5 +719,56 @@ describe("findAttentionItems ownership", () => {
       projectId: "project-1",
     });
     expect(where).not.toHaveProperty("ownerId");
+  });
+});
+
+describe("buildSystemBeatMessage stand-up meeting prep", () => {
+  const beat = () =>
+    buildSystemBeatMessage({
+      bot: {
+        id: ALICE_BOT_ID,
+        userId: ALICE_USER_ID,
+        workspaceId: ALICE_WORKSPACE_ID,
+        ingestTimezone: "Europe/Vienna",
+        followWholeBoard: true,
+      },
+      key: "standup",
+      prompt: "Daily stand-up.",
+      now: new Date("2026-09-16T06:00:00.000Z"),
+    });
+
+  beforeEach(async () => {
+    const integrations = await import(
+      "@/services/soko-bot-integrations.service"
+    );
+    vi.mocked(integrations.activeIntegrationsForBot).mockResolvedValue([]);
+    taskFindManyMock.mockResolvedValue([]);
+    meetingsInWindowMock.mockReset();
+    meetingsInWindowMock.mockResolvedValue({ events: [], people: {} });
+  });
+
+  it("preps the rest of today's meetings when the owner keeps it on", async () => {
+    botFindUniqueMock.mockResolvedValue({ meetingPrepInBrief: true });
+    const { message, meetingPrep } = await beat();
+    expect(message).toContain(
+      "## Meeting prep (today's meetings with outside guests)",
+    );
+    expect(message).toContain("### 16:00 Pilot kickoff");
+    expect(meetingPrep).toBeDefined();
+    // From now to the end of the Vienna day.
+    expect(meetingsInWindowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ALICE_BOT_ID }),
+      new Date("2026-09-16T06:00:00.000Z"),
+      new Date("2026-09-16T22:00:00.000Z"),
+      25,
+    );
+  });
+
+  it("leaves it out when the owner turned it off", async () => {
+    botFindUniqueMock.mockResolvedValue({ meetingPrepInBrief: false });
+    const { message, meetingPrep } = await beat();
+    expect(message).not.toContain("## Meeting prep");
+    expect(meetingPrep).toBeUndefined();
+    expect(meetingsInWindowMock).not.toHaveBeenCalled();
   });
 });

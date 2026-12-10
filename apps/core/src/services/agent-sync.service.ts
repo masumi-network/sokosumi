@@ -21,7 +21,7 @@ import {
   emitCoreWarning,
   logCoreWarning,
 } from "@/lib/evlog";
-import { networkKey } from "@/lib/network";
+import { networkCursorKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getEnvSecrets, redactSecrets } from "@/lib/secret-redaction";
 
@@ -739,7 +739,7 @@ async function syncRegistryAgents(
 ): Promise<void> {
   requireSameMasumiNetwork(scope, registry);
   const run: RegistrySyncRun = {
-    metadataKey: networkKey(scope.network, metadataKey),
+    metadataKey: networkCursorKey(scope.network, metadataKey),
     cursorReset: false,
     batches: 0,
     processed: 0,

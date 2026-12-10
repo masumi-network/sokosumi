@@ -1,0 +1,193 @@
+"use client";
+
+import { Play } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
+import {
+  type SeoAdvancedView,
+  seoAdvanced,
+  seoAdvancedViewParam,
+} from "./seo-advanced-model";
+import { SeoArticleDates } from "./seo-article-dates";
+import { SeoAuditResearch } from "./seo-audit-research";
+import { SeoIndexStatus } from "./seo-index-status";
+import { SeoPageDetails } from "./seo-page-details";
+import { SeoEmpty } from "./seo-shared";
+import { SeoSiteCrawl } from "./seo-site-crawl";
+import { SeoCrawlNextButton } from "./seo-site-crawl-next";
+import { SeoSiteSpeed } from "./seo-site-speed";
+import {
+  SeoStrategicPlanning,
+  seoBriefPriorities,
+} from "./seo-strategic-planning";
+import { SeoSummaryTiles } from "./seo-summary-tiles";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+/**
+ * The Advanced tab (URL value `health`): the full diagnostics for expert readers, one sub tab per subject:
+ * Crawl, Speed, Indexing, Pages and Content. Failing speed, crawl and research items also surface inside
+ * Actions as rows that open their sub tab here, so owners never miss them.
+ */
+export function SeoSiteHealthTab({
+  model,
+  openPage = () => {},
+  jumpTarget = null,
+  onJumpHandled,
+}: {
+  model: SeoWorkspaceModel;
+  openPage?: (pageId: string) => void;
+  /** The sub tab a row of Actions opens ("View in Advanced"); the tab scrolls into view. */
+  jumpTarget?: SeoSiteHealthJumpTarget | null;
+  onJumpHandled?: () => void;
+}) {
+  const t = useTranslations("App.Seo");
+  const [choice, setChoice] = useQueryState(
+    "advancedView",
+    seoAdvancedViewParam,
+  );
+  // The brief ranks pages too: a page with a priority and no open action shows it only here.
+  const { views, overview, discovery } = seoAdvanced(
+    model.data,
+    seoBriefPriorities(model).length > 0,
+  );
+  const [first] = views;
+  const wanted = jumpTarget ?? choice;
+  // A link to a sub tab whose section has no data now opens the first sub tab with data.
+  const view = wanted && views.includes(wanted) ? wanted : first;
+  const urlValue = (next: SeoAdvancedView) => (next === first ? null : next);
+
+  function bindJumpAnchor(node: HTMLElement | null) {
+    if (!node || !jumpTarget) return;
+    onJumpHandled?.();
+    // The URL keeps the sub tab of the jump, so it stays open once the jump is done. Replace: the jump already
+    // pushed its tab, and one Back returns to Actions.
+    if (view && choice !== urlValue(view))
+      void setChoice(urlValue(view), { history: "replace" });
+    requestAnimationFrame(() => {
+      node.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  if (!view) {
+    return (
+      <SeoEmpty
+        title={t("health.empty")}
+        body={t(
+          model.data.availableActions.canRequestAnalysis
+            ? "health.emptyBody"
+            : "health.emptyBodyOff",
+        )}
+      >
+        {model.data.availableActions.canRequestAnalysis ? (
+          <Button variant="outline" onClick={() => model.setDialog("analysis")}>
+            <Play />
+            {t("runAnalysis")}
+          </Button>
+        ) : null}
+      </SeoEmpty>
+    );
+  }
+
+  const sections: Record<SeoAdvancedView, ReactNode> = {
+    crawl: (
+      <>
+        <SeoSiteCrawl
+          workspace={model.data}
+          openPage={openPage}
+          action={<SeoCrawlNextButton model={model} />}
+        />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["site"]}
+        />
+      </>
+    ),
+    // Experts read the whole table, also when every page passes.
+    speed: (
+      <>
+        <SeoSiteSpeed workspace={model.data} />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["speed"]}
+        />
+      </>
+    ),
+    indexing: (
+      <>
+        <SeoIndexStatus workspace={model.data} />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["console"]}
+        />
+      </>
+    ),
+    // The tests tile dates the last check.
+    pages: (
+      <>
+        <SeoSummaryTiles workspace={model.data} filters={model.filters} />
+        <SeoStrategicPlanning model={model} prioritiesOnly />
+        <SeoPageDetails model={model} overview={overview} />
+        <SeoAuditResearch
+          workspace={model.data}
+          discovery={discovery}
+          rows={["checks"]}
+        />
+      </>
+    ),
+    content: <SeoArticleDates workspace={model.data} />,
+  };
+  const labels: Record<SeoAdvancedView, string> = {
+    crawl: t("health.views.crawl"),
+    speed: t("health.views.speed"),
+    indexing: t("health.views.indexing"),
+    pages: t("health.views.pages"),
+    content: t("health.views.content"),
+  };
+
+  return (
+    <div
+      ref={bindJumpAnchor}
+      id="seo-advanced"
+      data-testid="seo-advanced"
+      className="scroll-mt-20"
+    >
+      {views.length < 2 ? (
+        <div className="space-y-5">{sections[view]}</div>
+      ) : (
+        // Selecting writes the URL, so arrow keys only move focus and Enter or Space selects.
+        <Tabs
+          value={view}
+          onValueChange={(next) =>
+            void setChoice(urlValue(next as SeoAdvancedView))
+          }
+          activationMode="manual"
+          className="gap-4"
+        >
+          <TabsList
+            aria-label={t("health.views.label")}
+            // Five tabs pass a phone's width: the row scrolls on its own, never the page.
+            className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+          >
+            {views.map((item) => (
+              <TabsTrigger key={item} value={item} className="flex-none px-3">
+                {labels[item]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {views.map((item) => (
+            <TabsContent key={item} value={item} className="space-y-5">
+              {sections[item]}
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
+    </div>
+  );
+}

@@ -12,9 +12,10 @@ export function useTaskSubtaskMoveFocus(
   order: string,
 ): void {
   // Runs when the order changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: DOM focus cannot run in render, move() commits rows asynchronously via React Query onMutate after the handler returns, and keying the list would remount rows and drop drag/focus state; order re-runs focus once the moved row commits
   useEffect(() => {
     // React moves the row's node, which can drop focus on the way.
     if (movedId.current) handles.current.get(movedId.current)?.focus();
     movedId.current = null;
-  }, [order]);
+  }, [order, handles, movedId]);
 }

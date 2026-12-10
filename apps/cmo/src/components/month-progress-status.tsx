@@ -108,7 +108,10 @@ function MonthProgressContent({ progress }: { progress: LiveMonthGeneration }) {
           <b>{progress.title}</b>
         </span>
         {progress.countLabel ? (
-          <span className="live-gen-count num">{progress.countLabel}</span>
+          <span className="live-gen-count num">
+            {progress.countLabel}
+            {progress.parkedNote ? ` (${progress.parkedNote})` : ""}
+          </span>
         ) : null}
       </div>
       <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
@@ -152,14 +155,15 @@ export function MonthStatusLine({ status }: { status: MonthStatus }) {
 }
 
 interface MonthProgressStripProps {
-  status: MonthStatus;
+  status: LiveMonthGeneration;
   view: View;
   onOpen: (view: View) => void;
 }
 
 /**
- * The month on top of every page but Today while it is not made yet, live or
- * stopped, so the owner always sees how far it is.
+ * The month on top of every page but Today while Core makes it, so the owner
+ * sees how far it is. A stopped month stays on Today and in the chat's card:
+ * the owner can do nothing about it, so it does not head every page.
  */
 export function MonthProgressStrip({
   status,
@@ -167,16 +171,16 @@ export function MonthProgressStrip({
   onOpen,
 }: MonthProgressStripProps) {
   return (
-    <div
-      className="month-strip"
-      role="status"
-      data-paused={status.stage === "paused" ? "" : undefined}
-    >
+    <div className="month-strip" role="status">
       <span className="live-gen-dot" aria-hidden="true" />
       <span className="month-strip-text">
         <b>{status.title}</b>
         {status.countLabel ? (
-          <span className="muted num"> · {status.countLabel}</span>
+          <span className="muted num">
+            {" "}
+            · {status.countLabel}
+            {status.parkedNote ? ` (${status.parkedNote})` : ""}
+          </span>
         ) : null}
       </span>
       <ProgressTrack progress={status} />

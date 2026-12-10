@@ -11,9 +11,10 @@ runs:
   using: composite
   steps:
     - name: Install pnpm
-      uses: pnpm/setup@v2
+      uses: pnpm/setup@v3.2.0
       with:
         install: false
+        node-version-file: false
 
     # No pnpm store cache, on purpose. Across 30 Biome/Typecheck jobs a
     # restored ~514 MB store made Setup slower (25.6s) than installing from
