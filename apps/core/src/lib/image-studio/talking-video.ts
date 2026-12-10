@@ -389,6 +389,11 @@ export interface TalkingVideoSettings extends VideoSettings {
   siteCaptureAttempts?: number;
   /** When Core's edit first threw: the clip ships without it once this is old. */
   editFailedAt?: string;
+  /**
+   * When Core's edit first started. An edit that runs the instance out of
+   * memory never throws, so this, not `editFailedAt`, starts its clock then.
+   */
+  editStartedAt?: string;
   /** The cut-out or caption request was attempted, so it is never sent again. */
   secondStepAttempted?: true;
 }
@@ -471,6 +476,9 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
       : {}),
     ...(typeof raw.editFailedAt === "string"
       ? { editFailedAt: raw.editFailedAt }
+      : {}),
+    ...(typeof raw.editStartedAt === "string"
+      ? { editStartedAt: raw.editStartedAt }
       : {}),
     ...(raw.secondStepAttempted === true || raw.secondStepRefused === true
       ? { secondStepAttempted: true }
