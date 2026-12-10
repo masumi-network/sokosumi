@@ -66,7 +66,9 @@ import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 
 export const CMO_STORY_BANK_MODEL = "deepseek/deepseek-v4.1-flash";
 const STORY_BANK_PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
-export const CMO_STORY_BANK_TIMEOUT_MS = 55_000;
+/** Reasoning headroom for DeepSeek V4.1 Flash structured Story Bank JSON (2026-12-10). */
+export const CMO_STORY_BANK_MAX_OUTPUT_TOKENS = 16_000;
+export const CMO_STORY_BANK_TIMEOUT_MS = 75_000;
 /** Minimum remaining calendar wall-clock budget required to run a fresh Pass A call. */
 export const CMO_STORY_BANK_MIN_REMAINING_MS = 120_000;
 /** Hard input ceiling so Pass A never bloats token spend or latency. */
@@ -903,7 +905,11 @@ export function buildCmoStoryBankPacket(input: {
 export const CMO_STORY_BANK_SYSTEM = `You are the Chief Editorial Strategist for this business. Synthesize high-conviction Big Ideas that real buyers actually care about before individual channel posts are written.
 
 Rules:
-1. Ruthlessly reject dry micro-trivia into rejectedTrivia (e.g., UTM casing hygiene, 64-byte string chunking edge cases, two-click ad checks, obscure QA chores). Every Big Idea must address a real buyer decision, economic tradeoff, workflow bottleneck, concrete product capability, or market shift.
+1. Ruthlessly reject dry micro-trivia, off-scope ecosystems, and unrelated regional trivia into rejectedTrivia:
+   - Reject dry micro-trivia (e.g., UTM casing hygiene, 64-byte string chunking edge cases, two-click ad checks, obscure QA chores).
+   - Reject ANY industry research or news item tied solely to an unsupported ecosystem, platform, blockchain, token standard, fee model, or developer toolchain outside the business's supported scope (keep universal buyer lessons, but drop competing-platform specifics the business does not support).
+   - Reject narrow foreign/regional regulatory fees or registries outside the buyer's market, and NEVER glue an unrelated external fee or stat onto our product pricing as a non sequitur.
+   Every Big Idea must address a real buyer decision, economic tradeoff, workflow bottleneck, concrete product capability, or market shift inside the business's real supported scope.
 2. Mine Crawled Site Pages as first-class product proof: showcase real pages, features, pricing, workflows, and offers from the website instead of generic category advice.
 3. Ground EVERY fact verbatim: groundedFacts (max 2 short facts per idea) may contain ONLY exact numbers, prices, features, or claims directly stated in the input packet. Never invent numbers, prices, metrics, or capabilities.
 4. Use ONLY exact pillar names from Strategy.pillars (character-for-character).
@@ -1170,7 +1176,7 @@ export async function persistCmoStoryBank(input: {
 /**
  * Resolves the month's Editorial Story Bank: reuses a persisted bank for the
  * strategy version when present, otherwise runs two small parallel Pass A calls
- * (`openai/gpt-6.2-sol`, `reasoningEffort: "low"`, 30 s cap, 1 attempt each)
+ * (`deepseek/deepseek-v4.1-flash`, 16k output tokens, 75 s cap, 1 attempt each)
  * covering Track A (`educational`: market/news/competitor/search) and Track B
  * (`product-led` + `promotional`: Crawled Site Pages + offer). Always returns
  * the actual Pass A `costUsd` even when sanitized output has `< 4` ideas.
@@ -1250,7 +1256,7 @@ export async function resolveCmoStoryBank(input: {
       system: CMO_STORY_BANK_SYSTEM,
       prompt: `${directive}\n\n${packet.prompt}`,
       output: Output.object({ schema: cmoStoryBankOutputSchema }),
-      maxOutputTokens: 6_000,
+      maxOutputTokens: CMO_STORY_BANK_MAX_OUTPUT_TOKENS,
       abortSignal: AbortSignal.timeout(timeoutMs),
     }).catch(rethrowAiGatewayFailure);
 
