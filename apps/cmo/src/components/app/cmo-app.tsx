@@ -16,6 +16,7 @@ import { useAnalytics, useAppEvents } from "../../hooks/effects/use-analytics";
 import { useCmoAppInitialUrl } from "../../hooks/effects/use-cmo-app-initial-url";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
+import { useLatestRef } from "../../hooks/effects/use-latest-ref";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
@@ -347,7 +348,7 @@ export function CmoApp({
   mayHire = false,
   actions: untracked,
 }: CmoAppProps) {
-  const [overview, setOverview] = useState(initialOverview);
+  const [overview, setRenderedOverview] = useState(initialOverview);
   useAnalytics(overview);
   usePreloadWhenIdle(preloadViewsInTurn);
   const actions = useAppEvents(untracked, overview);
@@ -419,10 +420,20 @@ export function CmoApp({
   const sendingNow = useRef(false);
   const queuedView = useRef<View | null>(null);
   const pollEpoch = useRef(0);
-  const overviewRef = useRef(overview);
-  overviewRef.current = overview;
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  const overviewRef = useRef(initialOverview);
+  const viewRef = useLatestRef(view);
+  const actionsRef = useLatestRef(actions);
+  const commitOverview = useCallback((next: CmoOverview) => {
+    overviewRef.current = next;
+    setRenderedOverview(next);
+  }, []);
+  const setOverview = useCallback(
+    (next: CmoOverview) => {
+      pollEpoch.current += 1;
+      commitOverview(next);
+    },
+    [commitOverview],
+  );
   // The overview whose revisions the last poll named. Revisions apply only
   // while that overview is still on screen, so an overview an action handed
   // back since is never swapped for an older one.
@@ -438,27 +449,25 @@ export function CmoApp({
         }
       : null,
   );
-  const refreshRef = useRef<(targetView?: View) => Promise<void>>(
-    async () => {},
-  );
 
-  const refresh = useCallback(
-    async (targetView?: View) => {
-      if (reading.current || sendingNow.current) {
-        if (targetView !== undefined) queuedView.current = targetView;
-        return;
-      }
+  const runRefresh = useCallback(
+    async function runRefresh(targetView?: View, polling = false) {
+      if (targetView !== undefined && !polling) queuedView.current = targetView;
+      if (reading.current || sendingNow.current) return;
+      const explicitView = queuedView.current;
+      const activeView = explicitView ?? (polling ? targetView : undefined);
+      if (activeView === undefined) return;
+      queuedView.current = null;
       reading.current = true;
       const startedOverview = overviewRef.current;
       const startedEpoch = pollEpoch.current;
       try {
-        const activeView = targetView ?? viewRef.current;
         const held =
           named.current?.overview === startedOverview ? named.current : null;
         const brandBrainUpdatedAt = startedOverview.brandBrainUpdatedAt
           ? new Date(startedOverview.brandBrainUpdatedAt).toISOString()
           : null;
-        const state = await actions
+        const state = await actionsRef.current
           .loadApp({
             view: activeView,
             calendarRevision: held?.calendarRevision,
@@ -466,17 +475,13 @@ export function CmoApp({
             brandBrainUpdatedAt,
           })
           .catch(() => null);
-        // Fence in-flight poll results: if a mutation or send landed while
-        // this poll was awaiting, discard the stale snapshot rather than
-        // overwriting newer state.
-        if (
-          !state?.overview ||
-          overviewRef.current !== startedOverview ||
-          pollEpoch.current !== startedEpoch ||
-          sendingNow.current
-        ) {
+        // A send or a committed mutation can overtake a read. Retry explicit
+        // reads after that write, keeping any more recent navigation request.
+        if (pollEpoch.current !== startedEpoch) {
+          queuedView.current ??= explicitView;
           return;
         }
+        if (!state?.overview) return;
         const next = withHeldMonth(state.overview, startedOverview);
         const calendarRevision =
           state.overview.monthRevision ?? state.overview.calendarRevision;
@@ -485,8 +490,7 @@ export function CmoApp({
           calendarRevision || updatesRevision
             ? { overview: next, calendarRevision, updatesRevision }
             : null;
-        overviewRef.current = next;
-        setOverview(next);
+        commitOverview(next);
         if (state.messages !== undefined) setMessages(state.messages);
         if (state.work !== undefined) setWork(state.work);
         setAwaitingReply((since) =>
@@ -501,16 +505,15 @@ export function CmoApp({
         );
       } finally {
         reading.current = false;
-        const pendingView = queuedView.current;
-        if (pendingView !== null && !sendingNow.current) {
-          queuedView.current = null;
-          void refreshRef.current(pendingView);
-        }
+        await runRefresh();
       }
     },
-    [actions],
+    [actionsRef, commitOverview],
   );
-  refreshRef.current = refresh;
+  const refresh = useCallback(
+    (targetView?: View) => runRefresh(targetView ?? viewRef.current),
+    [runRefresh, viewRef],
+  );
 
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
@@ -567,7 +570,7 @@ export function CmoApp({
 
   /** Poll only while the document is visible and refresh when visibility returns. */
   function poll() {
-    if (document.visibilityState === "visible") void refresh();
+    if (document.visibilityState === "visible") void runRefresh(view, true);
   }
   useInterval(poll, POLL_MS, { resetKey: overview });
   useEventListener("document", "visibilitychange", poll);
@@ -678,11 +681,7 @@ export function CmoApp({
       } finally {
         sendingNow.current = false;
         setPending(null);
-        const pendingView = queuedView.current;
-        if (pendingView !== null && !reading.current) {
-          queuedView.current = null;
-          void refreshRef.current(pendingView);
-        }
+        void runRefresh();
       }
     });
   }

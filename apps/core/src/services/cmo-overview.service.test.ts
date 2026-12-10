@@ -236,6 +236,7 @@ describe("readCmoCalendarRevision", () => {
     channels: [{ provider: "LINKEDIN", status: "ACTIVE" }],
     subscribed: true,
     level: "growth",
+    timeZone: "UTC",
     now: new Date("2026-11-01T09:10:00.000Z"),
   });
 
@@ -263,6 +264,12 @@ describe("readCmoCalendarRevision", () => {
       subscribed: false,
     });
     expect(pausedChanged).not.toBe(baseline);
+
+    const zoneChanged = await readCmoCalendarRevision({
+      ...baseInput(),
+      timeZone: "America/New_York",
+    });
+    expect(zoneChanged).not.toBe(baseline);
 
     // Turn state change
     const turnChanged = await readCmoCalendarRevision({

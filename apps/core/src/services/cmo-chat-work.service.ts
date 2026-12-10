@@ -381,6 +381,7 @@ const NOT_HANDED = {
  */
 export async function listCmoChatWork(
   input: CusoTarget,
+  slim = false,
 ): Promise<CmoChatWorkItem[]> {
   const cuso = await requireCuso(input);
   const [calls, chatRecords, seoWork] = await Promise.all([
@@ -402,7 +403,7 @@ export async function listCmoChatWork(
       select: CALL_SELECT,
     }) as Promise<WorkCall[]>,
     listCmoChatRecords(cuso),
-    listCmoChatSeoWork(cuso),
+    listCmoChatSeoWork(cuso, undefined, slim),
   ]);
   const records = [
     ...chatRecords.map(

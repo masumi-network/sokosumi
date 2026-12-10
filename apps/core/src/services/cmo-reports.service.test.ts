@@ -198,7 +198,10 @@ describe("report_update", () => {
     expect(messageUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: MESSAGE_ID },
-        data: expect.objectContaining({ content: "Video and X draft ready" }),
+        data: expect.objectContaining({
+          editedAt: expect.any(Date),
+          content: "Video and X draft ready",
+        }),
       }),
     );
     expect(record).toMatchObject({ id: MESSAGE_ID, turnId: "turn-1" });
@@ -873,6 +876,7 @@ describe("weekly change and revert", () => {
     );
 
     const dbStub = {
+      sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
       chatRoomMessage: {
         count: vi.fn().mockResolvedValue(2),
         findFirst: vi

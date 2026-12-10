@@ -15,9 +15,6 @@ vi.mock("@/services/cmo-seo-rankings.service", () => ({
 vi.mock("@/services/cmo-seo-audit.service", () => ({
   listCmoSeoAuditRuns: audits,
 }));
-vi.mock("@/services/cmo-seo.service", () => ({
-  toSuggestion: (row: object) => row,
-}));
 
 import { listCmoChatSeoWork, readCmoChatSeoText } from "./cmo-chat-seo.service";
 
@@ -200,7 +197,12 @@ describe("saved suggestions", () => {
           : [],
     );
     db.projectSeoSuggestion.findMany.mockResolvedValue([
-      { id: SAVED, kind: "page_change", title: "Homepage title" },
+      {
+        id: SAVED,
+        kind: "page_change",
+        title: "Homepage title",
+        createdAt: now,
+      },
     ]);
     const work = await listCmoChatSeoWork(cuso, now);
     expect(work).toEqual([
@@ -224,7 +226,7 @@ describe("saved suggestions", () => {
     expect(await listCmoChatSeoWork(cuso, now)).toEqual([]);
   });
 
-  it("returns slim hasDraft boolean with empty evidence array for old-CMO rollout compatibility and omits full draft/body/sources", async () => {
+  it("defaults to the legacy SEO DTO and omits full draft/body/sources only for slim requests", async () => {
     const SAVED = "01a1f0eb-1488-76ff-835f-5d99fc1b0003";
     db.sokoBotToolCall.findMany.mockImplementation(
       async (query: { where: { capability: string } }) =>
@@ -250,12 +252,27 @@ describe("saved suggestions", () => {
         newText: null,
         currentText: null,
         element: null,
-        draft: "# Full 5,000 word article draft...",
+        draft: "# Full article draft",
+        source: "cuso",
+        status: "open",
+        body: "Article outline",
+        evidence: [],
         createdAt: now,
       },
     ]);
 
-    const work = await listCmoChatSeoWork(cuso, now);
+    const legacy = await listCmoChatSeoWork(cuso, now);
+    expect(legacy[0]?.suggestions?.[0]).toMatchObject({
+      draft: "# Full article draft",
+      source: "cuso",
+      status: "open",
+      body: "Article outline",
+      evidence: [],
+      sources: [],
+      createdAt: now.toISOString(),
+    });
+
+    const work = await listCmoChatSeoWork(cuso, now, true);
     const suggestion = work[0]?.suggestions?.[0];
     expect(suggestion).toEqual({
       id: SAVED,
@@ -267,8 +284,6 @@ describe("saved suggestions", () => {
       newText: null,
       currentText: null,
       element: null,
-      evidence: [],
-      createdAt: now.toISOString(),
       hasDraft: true,
     });
     expect(suggestion).not.toHaveProperty("draft");

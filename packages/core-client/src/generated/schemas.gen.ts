@@ -77049,7 +77049,7 @@ export const CmoChatWorkItemSchema = {
             items: {
                 $ref: '#/components/schemas/CmoChatSeoSuggestion'
             },
-            description: 'seo_saved: compact summary of what Cuso saved to the SEO page.'
+            description: 'seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.'
         }
     },
     required: [
@@ -77116,90 +77116,123 @@ export const CmoChatSeoSuggestionSchema = {
                 'landing_page'
             ]
         },
+        source: {
+            type: 'string',
+            enum: [
+                'audit',
+                'cuso'
+            ]
+        },
         title: {
             type: 'string'
         },
         keyword: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'string',
+                'null'
             ]
         },
         pageUrl: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'string',
+                'null'
             ]
         },
         why: {
             type: 'string'
         },
+        body: {
+            type: 'string'
+        },
         newText: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'string',
+                'null'
             ]
         },
         currentText: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'string',
+                'null'
             ]
         },
         element: {
-            anyOf: [
-                {
-                    type: 'string',
-                    enum: [
-                        'title',
-                        'description',
-                        'heading',
-                        'text'
-                    ]
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'title',
+                'description',
+                'heading',
+                'text',
+                null
             ]
+        },
+        draft: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sources: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    text: {
+                        type: 'string'
+                    },
+                    sourceUrl: {
+                        type: 'string'
+                    },
+                    quote: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'text',
+                    'sourceUrl',
+                    'quote'
+                ]
+            }
         },
         evidence: {
             type: 'array',
-            items: {}
+            items: {
+                $ref: '#/components/schemas/CmoSeoEvidence'
+            }
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'open',
+                'done',
+                'verified',
+                'dismissed'
+            ]
         },
         createdAt: {
             type: 'string',
-            format: 'date-time',
-            example: '2021-01-01T00:00:00.000Z'
+            format: 'date-time'
         },
-        draft: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ]
+        doneAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        verifiedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
         },
         hasDraft: {
             type: 'boolean',
-            description: 'Whether Cuso has already written a full article draft for this suggestion.'
+            description: 'Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.'
         }
     },
     required: [
@@ -77212,6 +77245,60 @@ export const CmoChatSeoSuggestionSchema = {
         'newText',
         'currentText',
         'element'
+    ]
+} as const;
+
+export const CmoSeoEvidenceSchema = {
+    type: 'object',
+    properties: {
+        metric: {
+            type: 'string',
+            enum: [
+                'searchVolume',
+                'difficulty',
+                'intent',
+                'position',
+                'clicks',
+                'impressions',
+                'ctr',
+                'auditIssue'
+            ]
+        },
+        keyword: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        pageUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        value: {
+            type: 'string'
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'keyword_research',
+                'search_console',
+                'weekly_audit'
+            ]
+        },
+        observedAt: {
+            type: 'string',
+            format: 'date-time'
+        }
+    },
+    required: [
+        'metric',
+        'keyword',
+        'pageUrl',
+        'value',
+        'source',
+        'observedAt'
     ]
 } as const;
 
@@ -79048,60 +79135,6 @@ export const CmoSeoSuggestionSchema = {
         'createdAt',
         'doneAt',
         'verifiedAt'
-    ]
-} as const;
-
-export const CmoSeoEvidenceSchema = {
-    type: 'object',
-    properties: {
-        metric: {
-            type: 'string',
-            enum: [
-                'searchVolume',
-                'difficulty',
-                'intent',
-                'position',
-                'clicks',
-                'impressions',
-                'ctr',
-                'auditIssue'
-            ]
-        },
-        keyword: {
-            type: [
-                'string',
-                'null'
-            ]
-        },
-        pageUrl: {
-            type: [
-                'string',
-                'null'
-            ]
-        },
-        value: {
-            type: 'string'
-        },
-        source: {
-            type: 'string',
-            enum: [
-                'keyword_research',
-                'search_console',
-                'weekly_audit'
-            ]
-        },
-        observedAt: {
-            type: 'string',
-            format: 'date-time'
-        }
-    },
-    required: [
-        'metric',
-        'keyword',
-        'pageUrl',
-        'value',
-        'source',
-        'observedAt'
     ]
 } as const;
 

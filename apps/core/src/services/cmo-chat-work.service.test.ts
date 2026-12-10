@@ -714,6 +714,8 @@ describe("records in the chat work list", () => {
 
     expect(seoWork).toHaveBeenCalledWith(
       expect.objectContaining({ sokoBotId: "bot-1", projectId: "project-1" }),
+      undefined,
+      false,
     );
     expect(items.map((item) => item.id)).toEqual([run.id, "s1", "audit-a1"]);
     expect(items[1]).toEqual({

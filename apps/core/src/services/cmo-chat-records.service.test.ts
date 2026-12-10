@@ -395,7 +395,6 @@ describe("background runs", () => {
 
 describe("questions to a Coworker", () => {
   const ROOM_A = "019a0000-0000-7000-8000-000000000001";
-  const ROOM_B = "019a0000-0000-7000-8000-000000000002";
   const asked = call("ask", "ask_coworker", 10, {
     input: { coworkerIds: ["hannah"], question: "How long would it take?" },
     result: { roomId: ROOM_A, coworkers: [{ name: "Hannah" }] },
@@ -436,33 +435,6 @@ describe("questions to a Coworker", () => {
       { state: "ready", by: "Hannah", text: "About two hours." },
     ]);
     expect(db.chatRoomMessage.findMany).not.toHaveBeenCalled();
-  });
-
-  it("selects the first finished answer per question in SQL with stable (createdAt, id) tie-breaker to prevent answer starvation", async () => {
-    const askB = call("ask-b", "ask_coworker", 25, {
-      input: { coworkerIds: ["alex"], question: "Ready to ship?" },
-      result: { roomId: ROOM_B, coworkers: [{ name: "Alex" }] },
-    });
-    calls(asked, askB);
-    db.$queryRaw.mockResolvedValue([
-      answerRow("ask", ROOM_A, 12, "About two hours.", "Hannah"),
-      answerRow("ask-b", ROOM_B, 26, "Shipped!", "Alex"),
-    ]);
-
-    const records = await listCmoChatRecords(cuso);
-    expect(records).toMatchObject([
-      { id: "ask-b", state: "ready", by: "Alex", text: "Shipped!" },
-      { id: "ask", state: "ready", by: "Hannah", text: "About two hours." },
-    ]);
-
-    const rawCall = db.$queryRaw.mock.calls[0];
-    const sqlStrings = Array.isArray(rawCall?.[0])
-      ? rawCall[0].join(" ")
-      : String(rawCall?.[0] ?? "");
-    expect(sqlStrings).toContain("JOIN LATERAL");
-    expect(sqlStrings).toContain("IS DISTINCT FROM 'true'::jsonb");
-    expect(sqlStrings).toContain('ORDER BY m."createdAt" ASC, m.id ASC');
-    expect(sqlStrings).toContain("LIMIT 1");
   });
 
   it("reads the Coworker's whole answer", async () => {

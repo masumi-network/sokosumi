@@ -33,6 +33,7 @@ import {
   requireCuso,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
+import { readCmoReportAttachmentsRevision } from "@/services/cmo-drafts.service";
 import {
   approvedMarketingStrategy,
   approveMarketingStrategy,
@@ -105,7 +106,7 @@ export async function readCmoUpdatesRevision(
   db: Prisma.TransactionClient = prisma,
 ): Promise<string> {
   const where = cmoReportMessageWhere(sokoBotId);
-  const [count, latest, latestEdited] = await Promise.all([
+  const [count, latest, latestEdited, attachments] = await Promise.all([
     db.chatRoomMessage.count({ where }),
     db.chatRoomMessage.findFirst({
       where,
@@ -117,8 +118,9 @@ export async function readCmoUpdatesRevision(
       orderBy: [{ editedAt: "desc" }, { id: "desc" }],
       select: { id: true, editedAt: true },
     }),
+    readCmoReportAttachmentsRevision(sokoBotId, db),
   ]);
-  return `${count}:${latest?.id ?? ""}:${latest?.createdAt.toISOString() ?? ""}:${latestEdited?.id ?? ""}:${latestEdited?.editedAt?.toISOString() ?? ""}`;
+  return `${count}:${latest?.id ?? ""}:${latest?.createdAt.toISOString() ?? ""}:${latestEdited?.id ?? ""}:${latestEdited?.editedAt?.toISOString() ?? ""}:${attachments}`;
 }
 
 /**
@@ -264,7 +266,7 @@ export async function reportCmoUpdate(
   const message = earlier
     ? await db.chatRoomMessage.update({
         where: { id: earlier.id },
-        data: written,
+        data: { ...written, editedAt: at },
         select,
       })
     : await db.chatRoomMessage.upsert({

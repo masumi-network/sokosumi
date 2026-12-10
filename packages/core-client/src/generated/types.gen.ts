@@ -18397,7 +18397,7 @@ export type CmoChatWorkItem = {
      */
     turnId: string | null;
     /**
-     * seo_saved: compact summary of what Cuso saved to the SEO page.
+     * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */
     suggestions?: Array<CmoChatSeoSuggestion>;
 };
@@ -18414,20 +18414,39 @@ export type CmoChatTable = {
 export type CmoChatSeoSuggestion = {
     id: string;
     kind: 'article' | 'page_change' | 'landing_page';
+    source?: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
     pageUrl: string | null;
     why: string;
+    body?: string;
     newText: string | null;
     currentText: string | null;
     element: 'title' | 'description' | 'heading' | 'text' | null;
-    evidence?: Array<unknown>;
-    createdAt?: Date;
     draft?: string | null;
+    sources?: Array<{
+        text: string;
+        sourceUrl: string;
+        quote: string;
+    }>;
+    evidence?: Array<CmoSeoEvidence>;
+    status?: 'open' | 'done' | 'verified' | 'dismissed';
+    createdAt?: Date;
+    doneAt?: Date | null;
+    verifiedAt?: Date | null;
     /**
-     * Whether Cuso has already written a full article draft for this suggestion.
+     * Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.
      */
     hasDraft?: boolean;
+};
+
+export type CmoSeoEvidence = {
+    metric: 'searchVolume' | 'difficulty' | 'intent' | 'position' | 'clicks' | 'impressions' | 'ctr' | 'auditIssue';
+    keyword: string | null;
+    pageUrl: string | null;
+    value: string;
+    source: 'keyword_research' | 'search_console' | 'weekly_audit';
+    observedAt: Date;
 };
 
 export type CmoPictures = {
@@ -18881,15 +18900,6 @@ export type CmoSeoSuggestion = {
     createdAt: Date;
     doneAt: Date | null;
     verifiedAt: Date | null;
-};
-
-export type CmoSeoEvidence = {
-    metric: 'searchVolume' | 'difficulty' | 'intent' | 'position' | 'clicks' | 'impressions' | 'ctr' | 'auditIssue';
-    keyword: string | null;
-    pageUrl: string | null;
-    value: string;
-    source: 'keyword_research' | 'search_console' | 'weekly_audit';
-    observedAt: Date;
 };
 
 export type CmoKeywordSearch = {
@@ -103255,7 +103265,9 @@ export type GetCmoChatWorkForProjectData = {
     path: {
         projectId: string;
     };
-    query?: never;
+    query?: {
+        projection?: 'slim';
+    };
     url: '/cmo/projects/{projectId}/chat-work';
 };
 

@@ -700,6 +700,9 @@ describe("the app's poll", () => {
 
   it("polls /shell and skips /calendar while calendarRevision is unchanged", async () => {
     const first = await loadApp("project-1");
+    expect(forProject.getCmoChatWorkForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { projection: "slim" } }),
+    );
     expect(forProject.getCmoOverviewShellForProject).toHaveBeenCalledTimes(1);
     expect(forProject.getCmoCalendarForProject).toHaveBeenCalledTimes(1);
     expect(getCmoOverviewForProject).not.toHaveBeenCalled();

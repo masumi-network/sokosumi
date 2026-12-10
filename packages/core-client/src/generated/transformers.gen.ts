@@ -6415,9 +6415,23 @@ export const getCmoBrandMediaForProjectResponseTransformer = async (data: any): 
     return data;
 };
 
+const cmoSeoEvidenceSchemaResponseTransformer = (data: any) => {
+    data.observedAt = new Date(data.observedAt);
+    return data;
+};
+
 const cmoChatSeoSuggestionSchemaResponseTransformer = (data: any) => {
+    if (data.evidence) {
+        data.evidence = data.evidence.map((item: any) => cmoSeoEvidenceSchemaResponseTransformer(item));
+    }
     if (data.createdAt) {
         data.createdAt = new Date(data.createdAt);
+    }
+    if (data.doneAt) {
+        data.doneAt = new Date(data.doneAt);
+    }
+    if (data.verifiedAt) {
+        data.verifiedAt = new Date(data.verifiedAt);
     }
     return data;
 };
@@ -6743,11 +6757,6 @@ const cmoSearchConsoleSchemaResponseTransformer = (data: any) => {
     if (data.observedAt) {
         data.observedAt = new Date(data.observedAt);
     }
-    return data;
-};
-
-const cmoSeoEvidenceSchemaResponseTransformer = (data: any) => {
-    data.observedAt = new Date(data.observedAt);
     return data;
 };
 

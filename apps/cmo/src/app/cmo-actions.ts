@@ -722,6 +722,7 @@ export async function loadChatWork(projectId: string): Promise<ChatWork[]> {
   const { data } = await getCmoChatWorkForProject({
     ...core,
     path: { projectId },
+    query: { projection: "slim" },
   });
   return data?.data.items ?? [];
 }

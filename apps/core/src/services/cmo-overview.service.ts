@@ -450,6 +450,10 @@ export async function getCmoOverview(
     if (strategies.approved !== null) return false;
     return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
+  const timeZone =
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? limit(() => planTimeZone(cuso.projectId), "high")
+      : Promise.resolve("UTC");
   // Read revision tokens strictly before payload queries so a concurrent write
   // can never pair stale payload data with a newer revision token.
   const calendarRevisionRead = Promise.all([
@@ -469,6 +473,7 @@ export async function getCmoOverview(
           subscribed: loadedSubscribed,
           level: loadedBilling.level,
           videoSettings,
+          timeZone,
           now,
         }),
       "high",
@@ -483,10 +488,6 @@ export async function getCmoOverview(
     calendarRevisionRead,
   ]).then(([{ approved }]) => {
     if (!approved) return null;
-    const timeZone =
-      typeof prisma.sokoBotSchedule?.findMany === "function"
-        ? limit(() => planTimeZone(approved.projectId), "high")
-        : Promise.resolve("UTC");
     const posts = limit(
       () => listMarketingStrategyPosts(approved, prisma, timeZone),
       "high",
@@ -1025,6 +1026,7 @@ export interface CmoCalendarRevisionInput {
   subscribed: boolean;
   level: string;
   videoSettings?: CmoVideoSettings;
+  timeZone: string | Promise<string>;
   now: Date;
 }
 
@@ -1040,7 +1042,7 @@ export async function readCmoCalendarRevision(
   const { projectId, sokoBotId, strategies, channels, subscribed, level, now } =
     input;
   const approvedId = strategies.approved?.id ?? null;
-  const [postsAgg, filesAgg, jobsAgg, turnsAgg] = await Promise.all([
+  const [postsAgg, filesAgg, jobsAgg, turnsAgg, timeZone] = await Promise.all([
     approvedId && typeof prisma.socialPost?.aggregate === "function"
       ? prisma.socialPost.aggregate({
           where: { projectId, marketingStrategyId: approvedId },
@@ -1072,6 +1074,7 @@ export async function readCmoCalendarRevision(
           _max: { updatedAt: true },
         })
       : null,
+    input.timeZone,
   ]);
   const activeChannels = channels
     .filter((channel) => channel.status === "ACTIVE")
@@ -1106,6 +1109,7 @@ export async function readCmoCalendarRevision(
     subscribed ? "1" : "0",
     level,
     JSON.stringify(input.videoSettings ?? null),
+    timeZone,
     today,
     graceElapsed ? "1" : "0",
     timeBucket,
@@ -1160,6 +1164,10 @@ export async function getCmoOverviewShell(
     "high",
   );
   const channelsRead = limit(() => listCmoChannels(cuso.projectId), "high");
+  const timeZone =
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? limit(() => planTimeZone(cuso.projectId), "high")
+      : Promise.resolve("UTC");
   const schedulesRead = limit(
     () =>
       mainnetSchedules().sokoBotSchedule.findMany({
@@ -1255,6 +1263,7 @@ export async function getCmoOverviewShell(
             subscribed: loadedSubscribed,
             level: loadedBilling.level,
             videoSettings,
+            timeZone,
             now,
           }),
         ),
@@ -1455,6 +1464,10 @@ export async function getCmoCalendar(
     if (strategies.approved !== null) return false;
     return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
+  const timeZone =
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? limit(() => planTimeZone(cuso.projectId), "high")
+      : Promise.resolve("UTC");
   // Read calendarRevision before posts/files/jobs/turns so a concurrent write
   // never pairs stale calendar data with a newer token.
   const calendarRevisionRead = Promise.all([
@@ -1474,6 +1487,7 @@ export async function getCmoCalendar(
           subscribed: loadedSubscribed,
           level: loadedBilling.level,
           videoSettings,
+          timeZone,
           now,
         }),
       "high",
@@ -1484,10 +1498,6 @@ export async function getCmoCalendar(
     calendarRevisionRead,
   ]).then(([{ approved }]) => {
     if (!approved) return null;
-    const timeZone =
-      typeof prisma.sokoBotSchedule?.findMany === "function"
-        ? limit(() => planTimeZone(approved.projectId), "high")
-        : Promise.resolve("UTC");
     const posts = limit(
       () => listMarketingStrategyPosts(approved, prisma, timeZone),
       "high",

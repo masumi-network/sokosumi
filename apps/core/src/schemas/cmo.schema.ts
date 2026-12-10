@@ -10,6 +10,7 @@ import {
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
+import { cmoSeoSuggestionSchema } from "@/schemas/cmo-seo.schema";
 import { marketingStrategyVersionSchema } from "@/schemas/marketing-strategy.schema";
 import { socialAccountChoiceSchema } from "@/schemas/project-social-connection.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
@@ -425,29 +426,24 @@ export const cmoChatTableSchema = z
   })
   .openapi("CmoChatTable");
 
-export const cmoChatSeoSuggestionSchema = z
-  .object({
-    id: z.string().uuid(),
-    kind: z.enum(["article", "page_change", "landing_page"]),
-    title: z.string(),
-    keyword: z.union([z.string(), z.null()]),
-    pageUrl: z.union([z.string(), z.null()]),
-    why: z.string(),
-    newText: z.union([z.string(), z.null()]),
-    currentText: z.union([z.string(), z.null()]),
-    element: z.union([
-      z.enum(["title", "description", "heading", "text"]),
-      z.null(),
-    ]),
-    // Kept as [] on new Core so old CMO's generated evidence.map decoder never crashes during rollout.
-    evidence: z.array(z.unknown()).optional(),
-    createdAt: dateTimeSchema.optional(),
-    draft: z.union([z.string(), z.null()]).optional(),
+export const cmoChatSeoSuggestionSchema = cmoSeoSuggestionSchema
+  .partial({
+    source: true,
+    body: true,
+    draft: true,
+    sources: true,
+    evidence: true,
+    status: true,
+    createdAt: true,
+    doneAt: true,
+    verifiedAt: true,
+  })
+  .extend({
     hasDraft: z
       .boolean()
       .optional()
       .describe(
-        "Whether Cuso has already written a full article draft for this suggestion.",
+        "Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.",
       ),
   })
   .openapi("CmoChatSeoSuggestion");
@@ -536,7 +532,7 @@ export const cmoChatWorkItemSchema = z
       .array(cmoChatSeoSuggestionSchema)
       .optional()
       .describe(
-        "seo_saved: compact summary of what Cuso saved to the SEO page.",
+        "seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.",
       ),
   })
   .openapi("CmoChatWorkItem");
