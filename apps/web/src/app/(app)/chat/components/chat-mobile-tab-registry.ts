@@ -75,7 +75,8 @@ export function chatMobileComposerSafeAreaPbClass(
  * Height shell when the mobile tab bar spacer is present.
  * Mobile fills the flex slot above the spacer; desktop keeps the dvh shell.
  * Apple float inset lives on the spacer, not here.
- * `4rem` matches header row; subtract top safe-area under cover.
+ * `4rem` matches header row; subtract top safe-area under cover
+ * and the optional Preprod strip.
  * Full static class strings so Tailwind JIT sees them.
  */
 export const CHAT_MOBILE_HEIGHT_SHELL_CLASS =
