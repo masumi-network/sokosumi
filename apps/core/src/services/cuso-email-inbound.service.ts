@@ -46,7 +46,6 @@ import {
   type CusoFixedReplyInbound,
   sendCusoFixedReply,
 } from "@/services/cuso-email-fixed-reply.service";
-import { cusoSharedRoomId } from "@/services/cuso-room-message.service";
 
 /** One `inbox.email.received` event for Cuso's inbox (ADR 0094). */
 export interface CusoInboundEvent {
@@ -590,8 +589,8 @@ async function chooseBusiness(
 }
 
 /**
- * Posts the thread's other inbound emails that pass the checks again, oldest
- * first, without labels or replies. Posting is idempotent, so a retry of the
+ * Posts the thread's other inbound emails that pass the checks again and
+ * were never posted, oldest first, without labels or replies. Posting is idempotent, so a retry of the
  * choosing email runs the same list again.
  */
 async function postHeldEmails(
@@ -609,12 +608,13 @@ async function postHeldEmails(
         email.direction === "inbound" && email.id !== row.choiceEmailId,
     )
     .map((email) => email.id);
-  const roomId = await cusoSharedRoomId(row.sokoBotId);
+  // Any room: a thread routed again after its Cuso left keeps the emails
+  // that Cuso already answered where they are.
   const posted = new Set(
     (
       await prisma.chatRoomMessage.findMany({
         where: {
-          roomId,
+          senderUserId: row.userId,
           clientMessageId: { in: emails.map((id) => `email:${id}`) },
         },
         select: { clientMessageId: true },

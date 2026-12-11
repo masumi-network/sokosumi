@@ -16,7 +16,6 @@ import {
 const USER_ID = "user-ada";
 const BOT_A = "019b0a6e-0000-7000-8000-00000000000a";
 const BOT_B = "019b0a6e-0000-7000-8000-00000000000b";
-const ROOM_A = "room-a";
 const CONFIG = {
   webhookSecret: "whsec_test",
   fromAddress: "cuso@sandbox.cmo.xyz",
@@ -108,9 +107,6 @@ vi.mock("@/services/cuso-email-chat.service", () => ({
 }));
 vi.mock("@/services/cuso-email-fixed-reply.service", () => ({
   sendCusoFixedReply: m.sendFixedReply,
-}));
-vi.mock("@/services/cuso-room-message.service", () => ({
-  cusoSharedRoomId: vi.fn(async () => ROOM_A),
 }));
 vi.mock("@/lib/db/prisma", () => {
   const select = (row: ThreadRow) => ({
@@ -575,6 +571,20 @@ describe("the business choice", () => {
       { kind: "choose_business", userId: USER_ID },
       expect.objectContaining({ emailId: "e1" }),
     );
+  });
+
+  it("never posts again an email an earlier Cuso of the thread answered", async () => {
+    // Routed again after its Cuso left: e1 was posted to that Cuso's room.
+    thread({ state: "NEEDS_CHOICE", sokoBotId: null });
+    receive(email("e1"));
+    m.posted.add("email:e1");
+    receive(email("question", { direction: "outbound" }));
+    receive(email("e2", { text: "One more thing" }));
+    const answer = receive(email("e3", { text: "2" }));
+
+    await handleCusoInboundEmail(answer, CONFIG);
+
+    expect(m.post.mock.calls.map(([, value]) => value.id)).toEqual(["e2"]);
   });
 
   it("runs the same list again on a retry of the answer", async () => {

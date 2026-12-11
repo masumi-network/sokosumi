@@ -399,30 +399,37 @@ export interface InboxThreadEmail {
   receivedAt: string;
 }
 
-/** Far more emails than a thread of Cuso's holds. */
 const INBOX_THREAD_PAGE = 100;
 
-/** A Resend Inbox thread's emails, oldest first. */
+/** A Resend Inbox thread's emails, oldest first, every page of them. */
 export async function listInboxThreadEmails(
   inboxId: string,
   threadId: string,
 ): Promise<InboxThreadEmail[]> {
-  const { data, error } = await resend().inboxes.threads.emails.list({
-    inboxId,
-    threadId,
-    limit: INBOX_THREAD_PAGE,
-  });
-  if (error) throwResendError(error);
-  return (data?.data ?? [])
-    .map((email) => ({
-      id: email.id,
-      direction: email.direction,
-      receivedAt: email.received_at,
-    }))
-    .toSorted(
-      (a, b) =>
-        a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
-    );
+  const emails: InboxThreadEmail[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const { data, error } = await resend().inboxes.threads.emails.list({
+      inboxId,
+      threadId,
+      limit: INBOX_THREAD_PAGE,
+      ...(after ? { after } : {}),
+    });
+    if (error) throwResendError(error);
+    const page = data?.data ?? [];
+    for (const email of page)
+      emails.push({
+        id: email.id,
+        direction: email.direction,
+        receivedAt: email.received_at,
+      });
+    after = page.at(-1)?.id;
+    if (!data?.has_more || !after) break;
+  }
+  return emails.toSorted(
+    (a, b) =>
+      a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
+  );
 }
 
 /** The labels of a Resend Inbox, by name. */

@@ -772,3 +772,53 @@ describe("Cuso's Resend Inbox", () => {
     );
   });
 });
+
+describe("listInboxThreadEmails pages", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("follows the cursor until Resend has no more", async () => {
+    inboxThreadEmailsListMock
+      .mockResolvedValueOnce({
+        data: {
+          object: "list",
+          has_more: true,
+          data: [
+            {
+              id: "b",
+              direction: "inbound",
+              received_at: "2026-12-11T10:05:00Z",
+            },
+          ],
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          object: "list",
+          has_more: false,
+          data: [
+            {
+              id: "a",
+              direction: "inbound",
+              received_at: "2026-12-11T10:00:00Z",
+            },
+          ],
+        },
+        error: null,
+      });
+    const { listInboxThreadEmails } = await import("./email.client");
+
+    const emails = await listInboxThreadEmails("inbox-1", "thread-1");
+
+    expect(emails.map((email) => email.id)).toEqual(["a", "b"]);
+    expect(inboxThreadEmailsListMock).toHaveBeenLastCalledWith({
+      inboxId: "inbox-1",
+      threadId: "thread-1",
+      limit: 100,
+      after: "b",
+    });
+  });
+});
