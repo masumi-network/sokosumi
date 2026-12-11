@@ -61,6 +61,7 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
       "cmo-v31",
       "cmo-v32",
       "cmo-v33",
+      "cmo-v34",
     ]);
   });
 
