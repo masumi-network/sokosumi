@@ -63,6 +63,7 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
@@ -863,6 +864,32 @@ function WorkspaceCalendarView({
     onHideMeeting: (item) => void hideMeeting(item),
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
+    // A follow-up belongs to no Calendar slot: the Calendar's project, else the Workspace.
+    onFollowUpMeeting: (item, when) => {
+      // The detail may close under the modal; then focus returns to the entry.
+      const opener =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
+      handleOpenWithDefaults({
+        projectId,
+        followUp: followUpTask(item, when, {
+          untitled: t("followUp.untitled"),
+          name: (title) => t("followUp.name", { title }),
+          from: (title, at) => t("followUp.from", { title, when: at }),
+          guests: t("detail.guests"),
+          notes: t("detail.notes"),
+          event: t("followUp.event"),
+        }),
+        returnFocus: () =>
+          opener?.isConnected
+            ? opener
+            : document.querySelector<HTMLElement>(
+                `[data-entry-id="${CSS.escape(item.id)}"]`,
+              ),
+      });
+    },
     onDeleteMeeting: setDeleting,
   };
 

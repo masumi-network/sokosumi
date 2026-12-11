@@ -13152,6 +13152,7 @@
         "join": "Unirse",
         "edit": "Editar",
         "duplicate": "Duplicar",
+        "followUp": "Dar seguimiento",
         "delete": "Eliminar",
         "more": "Más"
       },
@@ -13307,7 +13308,13 @@
         "sokoBot": "Lo que ejecutan tus Soko Bots y cuándo",
         "social": "Publicaciones programadas y publicadas"
       },
-      "offline": "Sin conexión. Los cambios no se guardarán hasta que vuelvas a estar en línea."
+      "offline": "Sin conexión. Los cambios no se guardarán hasta que vuelvas a estar en línea.",
+      "followUp": {
+        "untitled": "Reunión",
+        "name": "Seguimiento: {title}",
+        "from": "Seguimiento de la reunión «{title}» del {when}.",
+        "event": "Evento"
+      }
     },
     "You": {
       "Metadata": {
