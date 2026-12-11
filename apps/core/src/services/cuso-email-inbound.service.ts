@@ -8,6 +8,7 @@ import {
 import { getEnv } from "@/config/env";
 import { parseAddress } from "@/lib/contacts/capture-provider";
 import { newEmailText } from "@/lib/cuso-email/body";
+import { businessChoices, pickBusiness } from "@/lib/cuso-email/choice";
 import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
 import {
   type AlignedDkimResult,
@@ -24,19 +25,39 @@ import { threadIdFromReplyAddress } from "@/lib/cuso-email/reply-token";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { listCusosForUser } from "@/services/cmo-cuso.service";
+import {
+  type CusoListItem,
+  listCusosForUser,
+} from "@/services/cmo-cuso.service";
 import { postCusoInboundEmail } from "@/services/cuso-email-chat.service";
+import {
+  type CusoFixedReply,
+  type CusoFixedReplyInbound,
+  sendCusoFixedReply,
+} from "@/services/cuso-email-fixed-reply.service";
 
-export type CusoInboundDropReason =
-  | LoopGuardReason
+/** A drop that earns a fixed reply when today's slot is free. */
+type RepliedDropReason =
   | "unknown_sender"
   | "unverified_sender"
   | "dkim_fail"
-  | "not_member"
+  | "not_member";
+
+export type CusoInboundDropReason =
+  | LoopGuardReason
+  | RepliedDropReason
+  /**
+   * It earned a fixed reply, but the daily cap had already spent today's
+   * slot for that kind and address: Core chose not to answer. Kept apart
+   * from a drop that never earned one (no DKIM pass), which ops can't trust.
+   */
+  | `${RepliedDropReason}_reply_capped`
   | `rate_limited_${Exclude<InboundRateLimitScope, "unavailable">}`
   | "empty"
   | "rate_limit_unavailable"
-  | "retry_exhausted";
+  | "retry_exhausted"
+  /** The member's answer to "which business?": it routed the thread. */
+  | "business_chosen";
 
 export type CusoInboundOutcome =
   | { outcome: "skipped" }
@@ -44,7 +65,7 @@ export type CusoInboundOutcome =
   | {
       outcome: "dropped";
       reason: CusoInboundDropReason;
-      /** The fixed reply this email earned and claimed (SOKD-704 sends it). */
+      /** The fixed reply this email earned and claimed; Core tried to send it. */
       fixedReply: CusoFixedReplyKind | null;
     }
   | {
@@ -339,6 +360,13 @@ async function decide(
   const log: Record<string, unknown> = {
     resendVerdict: email.authentication,
   };
+  const answering = (sender: string): CusoFixedReplyInbound => ({
+    id: messageId,
+    fromAddress: sender,
+    subject: email.subject,
+    messageIdHeader: email.messageId,
+    references: threading.references,
+  });
   const dropped = async (
     sender: string,
     drop: Drop,
@@ -350,6 +378,8 @@ async function decide(
       { ...threading, ...fields },
       sender,
     );
+    if (recorded.outcome === "dropped" && recorded.fixedReply)
+      await sendFixedReply({ kind: recorded.fixedReply }, answering(sender));
     return {
       outcome: recorded,
       log: {
@@ -392,9 +422,8 @@ async function decide(
       verified,
     );
   }
-  const cusoIds = (await listCusosForUser(user.id)).map(
-    (cuso) => cuso.sokoBotId,
-  );
+  const cusos = await listCusosForUser(user.id);
+  const cusoIds = cusos.map((cuso) => cuso.sokoBotId);
   if (dkim.verdict === "FAIL") {
     return dropped(
       sender,
@@ -408,7 +437,7 @@ async function decide(
   if (cusoIds.length === 0) {
     return dropped(
       sender,
-      { reason: "not_member", fixedReply: "unknown_sender" },
+      { reason: "not_member", fixedReply: "no_cuso" },
       verified,
     );
   }
@@ -427,6 +456,16 @@ async function decide(
     throw new RateLimitUnavailableError("Redis cannot count inbound email");
   if (limited)
     return dropped(sender, { reason: `rate_limited_${limited}` }, verified);
+  if (route.existingThreadId && route.state === "NEEDS_CHOICE")
+    return chooseBusiness({
+      messageId,
+      threadId: route.existingThreadId,
+      email,
+      cusos,
+      fields: { ...threading, ...verified },
+      inbound: answering(sender),
+      log,
+    });
 
   let threadId: string;
   try {
@@ -472,10 +511,138 @@ async function decide(
   };
   if (route.state === "ROUTED")
     return postRoutedEmail(messageId, email, routed);
+  if (route.existingThreadId === null)
+    await sendFixedReply(
+      { kind: "choose_business", threadId },
+      answering(sender),
+    );
   return {
     outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
     log: { ...routed, outcome: "awaiting_choice" },
   };
+}
+
+/**
+ * An email in a thread that asks which business (ADR 0093 decision 4). One
+ * that names a business routes the thread to that Cuso and posts the emails
+ * it held, oldest first; it is never posted itself: it only chose. Any other
+ * is held too, as it may be a real message, and the question goes again.
+ */
+async function chooseBusiness(input: {
+  messageId: string;
+  threadId: string;
+  email: ReceivedEmail;
+  cusos: CusoListItem[];
+  fields: Prisma.CusoEmailMessageUpdateManyMutationInput;
+  inbound: CusoFixedReplyInbound;
+  log: Record<string, unknown>;
+}): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
+  const { messageId, threadId } = input;
+  const log = { ...input.log, threadId, threadState: "NEEDS_CHOICE" };
+  const picked = pickBusiness(
+    newEmailText(input.email.text, input.email.html),
+    businessChoices(input.cusos),
+  );
+  if (!picked) {
+    const { count } = await prisma.cusoEmailMessage.updateMany({
+      where: { id: messageId, ...UNDECIDED },
+      data: {
+        ...input.fields,
+        threadId,
+        status: "AWAITING_CHOICE",
+        reason: "choice_unclear",
+      },
+    });
+    if (count === 0) return { outcome: { outcome: "skipped" }, log: {} };
+    await sendFixedReply({ kind: "choose_business", threadId }, input.inbound);
+    return {
+      outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
+      log: { ...log, outcome: "awaiting_choice", reason: "choice_unclear" },
+    };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.cusoEmailMessage.updateMany({
+        where: { id: messageId, ...UNDECIDED },
+        data: {
+          ...input.fields,
+          threadId,
+          status: "DROPPED",
+          reason: "business_chosen",
+        },
+      });
+      if (count === 0) throw new AlreadyDecidedError();
+      // A thread another answer routed first keeps its Cuso.
+      await tx.cusoEmailThread.updateMany({
+        where: { id: threadId, state: "NEEDS_CHOICE" },
+        data: { state: "ROUTED", sokoBotId: picked.sokoBotId },
+      });
+      await tx.cusoEmailMessage.updateMany({
+        where: { threadId, direction: "IN", status: "AWAITING_CHOICE" },
+        data: { status: "RECEIVED", reason: null },
+      });
+    });
+  } catch (error) {
+    if (error instanceof AlreadyDecidedError)
+      return { outcome: { outcome: "skipped" }, log: {} };
+    throw error;
+  }
+
+  // Posted here, or by the retry cron if this attempt stops: they are
+  // RECEIVED in a routed thread now.
+  const held = await prisma.cusoEmailMessage.findMany({
+    where: { threadId, direction: "IN", status: "RECEIVED" },
+    select: { id: true, providerEmailId: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const chosen = { ...log, sokoBotId: picked.sokoBotId };
+  let result: { outcome: CusoInboundOutcome; log: Record<string, unknown> } = {
+    outcome: {
+      outcome: "dropped",
+      reason: "business_chosen",
+      fixedReply: null,
+    },
+    log: { ...chosen, outcome: "business_chosen" },
+  };
+  for (const row of held) {
+    result = await postRoutedEmail(
+      row.id,
+      await getReceivedEmail(row.providerEmailId),
+      chosen,
+    );
+  }
+  return result;
+}
+
+/**
+ * Sends a fixed reply the email earned. A failure is logged, not thrown: the
+ * email's outcome is already recorded, a refusal is a courtesy that silence
+ * may replace, and the retry cron asks a question that never went out.
+ */
+async function sendFixedReply(
+  reply: CusoFixedReply,
+  inbound: CusoFixedReplyInbound,
+): Promise<void> {
+  try {
+    await sendCusoFixedReply(reply, inbound);
+  } catch (error) {
+    emitCoreWarning(
+      {
+        operation: "cuso_email_fixed_reply",
+        cusoEmail: { id: inbound.id, fixedReply: reply.kind },
+      },
+      {
+        message: "Could not send a fixed reply to an email to Cuso",
+        why: "Resend refused it or Core could not record it",
+        fix:
+          reply.kind === "choose_business"
+            ? "The cuso-email-inbound cron asks a thread's first question again for a day."
+            : "None needed: the sender gets no reply this time, and silence is the safe side.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+  }
 }
 
 async function postRoutedEmail(
@@ -494,32 +661,46 @@ async function postRoutedEmail(
 /**
  * Records a drop unless another attempt already settled this email (where
  * `pending` says what still counts as unsettled). An
- * email that earned a fixed reply and got today's slot is REFUSED (SOKD-704
- * sends it); one whose slot was taken is DROPPED.
+ * email that earned a fixed reply and got today's slot is REFUSED (its
+ * caller sends the reply); one whose slot was taken is DROPPED with its
+ * reason marked `_reply_capped`.
  */
 async function recordDrop(
   messageId: string,
   drop: Drop,
-  fields: Prisma.CusoEmailMessageUpdateManyMutationInput,
+  fields: Prisma.CusoEmailMessageUncheckedUpdateManyInput,
   sender: string | null,
   pending: typeof UNDECIDED | typeof UNSETTLED = UNDECIDED,
 ): Promise<Extract<CusoInboundOutcome, { outcome: "dropped" | "skipped" }>> {
-  const fixedReply =
-    drop.fixedReply &&
-    sender &&
-    (await claimFixedReply(drop.fixedReply, sender))
-      ? drop.fixedReply
+  const claimed =
+    drop.fixedReply && sender
+      ? await claimFixedReply(drop.fixedReply, sender)
       : null;
+  const fixedReply = claimed ? (drop.fixedReply ?? null) : null;
+  const reason = claimed === false ? cappedReason(drop.reason) : drop.reason;
   const { count } = await prisma.cusoEmailMessage.updateMany({
     where: { id: messageId, ...pending },
     data: {
       ...fields,
       status: fixedReply ? "REFUSED" : "DROPPED",
-      reason: drop.reason,
+      reason,
     },
   });
   if (count === 0) return { outcome: "skipped" };
-  return { outcome: "dropped", reason: drop.reason, fixedReply };
+  return { outcome: "dropped", reason, fixedReply };
+}
+
+/** The reason for a drop whose fixed reply the daily cap held back. */
+function cappedReason(reason: CusoInboundDropReason): CusoInboundDropReason {
+  switch (reason) {
+    case "unknown_sender":
+    case "unverified_sender":
+    case "dkim_fail":
+    case "not_member":
+      return `${reason}_reply_capped`;
+    default:
+      return reason;
+  }
 }
 
 /** The bare, lowercased address of a header value such as `Name <a@b.c>`. */

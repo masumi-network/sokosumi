@@ -41,7 +41,8 @@ function withoutRawHtml(markdown: string): string {
   return out;
 }
 
-function replySubject(threadSubject: string, fallback: string): string {
+/** The thread's subject as a reply: `Re:` once, or a name for an empty one. */
+export function replySubject(threadSubject: string, fallback: string): string {
   const subject = toSingleLineSubject(threadSubject);
   if (!subject) return `Re: ${fallback}`;
   return /^re:/i.test(subject) ? subject : `Re: ${subject}`;
