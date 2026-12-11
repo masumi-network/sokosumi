@@ -109,9 +109,13 @@ export function DailyAutopilotCard({
       ? `${repliedComments} answered in the last 3 days${
           waitingComments > 0 ? ` · ${waitingComments} waiting for you` : ""
         }`
-      : dailyNext
-        ? `No comments waiting · next check ${dailyNext}`
-        : "Checks connected accounts every morning.";
+      : (overview.commentsTotal ?? 0) > 0
+        ? `${overview.commentsTotal} handled in total${
+            dailyNext ? ` · next check ${dailyNext}` : ""
+          }`
+        : dailyNext
+          ? `No comments waiting · next check ${dailyNext}`
+          : "Checks connected accounts every morning.";
 
   const weeklyStatus = weeklyNext
     ? `Next review: ${weeklyNext}`

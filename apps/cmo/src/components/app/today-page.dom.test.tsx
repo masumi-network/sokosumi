@@ -13,7 +13,7 @@ import {
   cmoStrategy,
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
-import { TodayPage } from "./today-page";
+import { CommentsList, TodayPage } from "./today-page";
 import { preloadViewsInTurn } from "./view-chunks";
 
 // The app's pages load on their own chunks; here they are in before the first
@@ -506,4 +506,220 @@ it("shows Next 7 days and Every day on autopilot details when future posts wait 
     routinesBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   expect(open).toHaveBeenCalledWith("settings");
+});
+
+it("expands Comments on Today to load full history, filter by status and channel, load more, and collapse back to 4", async () => {
+  const recent = Array.from({ length: 6 }, (_, index) => ({
+    id: `recent-${index + 1}`,
+    network: index % 2 === 0 ? "x" : "linkedin",
+    status: (index === 1 ? "owner" : "replied") as "replied" | "owner",
+    author: `User ${index + 1}`,
+    text: `Recent comment ${index + 1}`,
+    reply: index === 1 ? null : `Reply ${index + 1}`,
+    note: index === 1 ? "Needs founder reply" : null,
+    handledAt: `2026-11-0${9 - index}T08:00:00.000Z`,
+    postUrl: `https://example.com/post/${index + 1}`,
+  }));
+
+  const page1 = [
+    ...recent,
+    {
+      id: "older-7",
+      network: "instagram",
+      status: "replied" as const,
+      author: "ig_fan",
+      text: "Older Instagram question from last week",
+      reply: "Happy to help!",
+      note: null,
+      handledAt: "2026-10-28T11:30:00.000Z",
+      postUrl: "https://instagram.com/p/7",
+    },
+  ];
+  const page2 = [
+    {
+      id: "older-8",
+      network: "tiktok",
+      status: "owner" as const,
+      author: "tt_buyer",
+      text: "Do you ship to Europe?",
+      reply: null,
+      note: "Shipping inquiry",
+      handledAt: "2026-10-20T14:15:00.000Z",
+      postUrl: "https://tiktok.com/@acme/video/8",
+    },
+  ];
+  const allNetworks = ["instagram", "linkedin", "tiktok", "x"];
+
+  const loadComments = vi.fn(
+    async (options?: {
+      limit?: number;
+      cursor?: string;
+      network?: string;
+      status?: "replied" | "owner";
+    }) => {
+      const combined = [...page1, ...page2];
+      if (!options?.network && !options?.status) {
+        if (!options?.cursor) {
+          return {
+            data: {
+              comments: page1,
+              total: combined.length,
+              hasMore: true,
+              nextCursor:
+                "2026-10-28T11:30:00.000Z_77777777-7777-4777-8777-777777777777",
+              networks: allNetworks,
+            },
+            error: null,
+          };
+        }
+        return {
+          data: {
+            comments: page2,
+            total: combined.length,
+            hasMore: false,
+            nextCursor: null,
+            networks: allNetworks,
+          },
+          error: null,
+        };
+      }
+      const filtered = combined.filter(
+        (item) =>
+          (!options.network || item.network === options.network) &&
+          (!options.status || item.status === options.status),
+      );
+      return {
+        data: {
+          comments: filtered,
+          total: filtered.length,
+          hasMore: false,
+          nextCursor: null,
+          networks: allNetworks,
+        },
+        error: null,
+      };
+    },
+  );
+
+  await act(async () =>
+    root.render(
+      <CommentsList
+        comments={recent}
+        commentsTotal={8}
+        loadComments={loadComments}
+      />,
+    ),
+  );
+
+  // Collapsed: shows only the latest 4 comments.
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(4);
+  expect(container.querySelector(".today-cmts .note")?.textContent).toBe(
+    "5 answered in 3 days",
+  );
+  const expandBtn = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "See all comments",
+  );
+  expect(expandBtn?.getAttribute("aria-expanded")).toBe("false");
+
+  // Expand: fetches full history and renders page 1 with timestamps.
+  await act(async () => expandBtn?.click());
+  expect(loadComments).toHaveBeenCalledWith({ limit: 50 });
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(7);
+  expect(container.querySelector(".today-cmts .note")?.textContent).toBe(
+    "8 comments",
+  );
+  expect(container.querySelector(".cmts-row time")).not.toBeNull();
+  expect(container.textContent).toContain("Older Instagram question");
+
+  // Load more: requests page 2 with cursor and appends row 8.
+  const loadMoreBtn = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Load more",
+  );
+  expect(loadMoreBtn).toBeDefined();
+  await act(async () => loadMoreBtn?.click());
+  expect(loadComments).toHaveBeenLastCalledWith({
+    limit: 50,
+    cursor: "2026-10-28T11:30:00.000Z_77777777-7777-4777-8777-777777777777",
+  });
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(8);
+  expect(container.textContent).toContain("Do you ship to Europe?");
+
+  // Filter by status: Left for you.
+  const ownerChip = [
+    ...container.querySelectorAll<HTMLButtonElement>(".cmts-filters .chip"),
+  ].find((btn) => btn.textContent?.trim() === "Left for you");
+  await act(async () => ownerChip?.click());
+  expect(loadComments).toHaveBeenLastCalledWith({
+    limit: 50,
+    status: "owner",
+  });
+  expect(ownerChip?.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(2);
+
+  // Filter by channel: TikTok (combined with status=owner).
+  const tiktokChip = [
+    ...container.querySelectorAll<HTMLButtonElement>(".cmts-filters .chip"),
+  ].find((btn) => btn.textContent?.trim() === "TikTok");
+  await act(async () => tiktokChip?.click());
+  expect(loadComments).toHaveBeenLastCalledWith({
+    limit: 50,
+    status: "owner",
+    network: "tiktok",
+  });
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(1);
+  expect(container.textContent).toContain("Shipping inquiry");
+
+  // Collapse back to 4 rows.
+  const collapseBtn = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Show less",
+  );
+  await act(async () => collapseBtn?.click());
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(4);
+  expect(container.querySelector(".cmts-filters")).toBeNull();
+});
+
+it("still offers See all comments when no comments came in the last 3 days but older history exists", async () => {
+  const loadComments = vi.fn(async () => ({
+    data: {
+      comments: [
+        {
+          id: "old-1",
+          network: "youtube",
+          status: "replied" as const,
+          author: "Sam",
+          text: "Great walkthrough!",
+          reply: "Glad it helped!",
+          note: null,
+          handledAt: "2026-10-15T12:00:00.000Z",
+          postUrl: "https://youtube.com/watch?v=1",
+        },
+      ],
+      total: 1,
+      hasMore: false,
+      nextCursor: null,
+      networks: ["youtube"],
+    },
+    error: null,
+  }));
+
+  await act(async () =>
+    root.render(
+      <CommentsList
+        comments={[]}
+        commentsTotal={1}
+        loadComments={loadComments}
+      />,
+    ),
+  );
+
+  expect(container.querySelector(".today-cmts")).not.toBeNull();
+  expect(container.querySelector(".today-cmts .note")?.textContent).toBe(
+    "1 handled",
+  );
+  const expandBtn = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "See all comments",
+  );
+  await act(async () => expandBtn?.click());
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(1);
+  expect(container.textContent).toContain("Great walkthrough!");
 });

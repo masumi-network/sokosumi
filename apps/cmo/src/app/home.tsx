@@ -64,6 +64,7 @@ import {
   loadChatWork,
   loadChatWorkTable,
   loadChatWorkText,
+  loadComments,
   loadCompetitors,
   loadCusos,
   loadMessages,
@@ -441,6 +442,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
         sendMessage: sendMessage.bind(null, projectId, room),

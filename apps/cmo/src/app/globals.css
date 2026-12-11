@@ -5726,6 +5726,43 @@ button.cal-card.cal-placeholder:hover {
   white-space: nowrap;
 }
 
+.cmts[data-expanded] .cmts-said,
+.cmts[data-expanded] .cmts-reply {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.cmts-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.cmts-time {
+  margin-left: auto;
+}
+
+.cmts-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.cmts-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.cmts-empty {
+  padding: 14px 16px;
+}
+
 .cmts-reply {
   color: var(--muted);
 }
@@ -5735,13 +5772,13 @@ button.cal-card.cal-placeholder:hover {
   font-weight: 600;
 }
 
-.today-cmts .today-section-head .note {
+.today-cmts .today-section-head .note:last-child {
   margin-left: auto;
 }
 
-/* A short laptop screen keeps two, so what needs the owner stays in view. */
+/* A short laptop screen keeps two while collapsed, so what needs the owner stays in view. */
 @media (min-width: 861px) and (max-height: 820px) {
-  .cmts-row:nth-child(n + 3) {
+  .cmts:not([data-expanded]) .cmts-row:nth-child(n + 3) {
     display: none;
   }
 }
