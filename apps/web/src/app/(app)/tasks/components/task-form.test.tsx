@@ -1252,7 +1252,10 @@ describe("TaskForm", () => {
       kind: "user",
     });
 
-    function renderCopy(initialValues: Record<string, unknown>) {
+    function renderCopy(
+      initialValues: Record<string, unknown>,
+      options = [...coworkerOptions, bob],
+    ) {
       const client = new QueryClient({
         defaultOptions: {
           queries: { gcTime: Number.POSITIVE_INFINITY },
@@ -1264,7 +1267,7 @@ describe("TaskForm", () => {
           mode="create"
           showCancel={false}
           labels={baseLabels}
-          coworkerOptions={[...coworkerOptions, bob]}
+          coworkerOptions={options}
           projectOptions={projectOptions}
           initialValues={{
             copyOfTaskId: "source-task",
@@ -1539,6 +1542,23 @@ describe("TaskForm", () => {
       );
       await user.click(screen.getByRole("option", { name: "Bob" }));
       await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assigneeUserId: null,
+          visibility: "PRIVATE",
+        }),
+      );
+    });
+
+    it("opens a form opened Private unassigned, never on a teammate listed first", async () => {
+      const user = userEvent.setup();
+      renderCopy({ copyOfTaskId: undefined, visibility: "PRIVATE" }, [
+        bob,
+        coworkerOptions[0],
+      ]);
+
       await user.click(screen.getByRole("button", { name: "Create Task" }));
 
       expect(createTask).toHaveBeenCalledWith(

@@ -206,6 +206,11 @@ export function useTaskFormModel(
     if (fromTask) {
       return fromTask;
     }
+    // A form opened Private (a meeting follow-up) starts unassigned: the first
+    // option can be a teammate, which would publish owner-only details.
+    if (initialValues?.visibility === "PRIVATE") {
+      return "";
+    }
     const elenaCoworker = coworkerOptions.find(
       (option) =>
         option.slug.trim().toLowerCase() === "elena" ||
@@ -219,6 +224,7 @@ export function useTaskFormModel(
     initialValues?.assigneeId,
     initialValues?.assigneeSokoBotId,
     initialValues?.assigneeUserId,
+    initialValues?.visibility,
   ]);
 
   const knownSokoBotId = useMemo(
