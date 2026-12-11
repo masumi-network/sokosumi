@@ -14369,6 +14369,8 @@
       "noList": "Lege in Kontakte eine Kontaktliste mit dem Namen „Investors“ an und füge die Investoren hinzu, mit denen du sprichst. Die Runde läuft über diese Liste.",
       "emptyTitle": "Noch niemand auf der Liste",
       "empty": "Füge in Kontakte Investoren zur Liste „Investors“ hinzu. Jeder erscheint hier mit Phase, Verantwortlichem und seiner Aktivität im Datenraum.",
+      "stageEmpty": "Noch niemand bei {stage}.",
+      "showAll": "Alle Investoren zeigen",
       "unassigned": "Niemand",
       "noNextStep": "Nächsten Schritt eintragen",
       "noTouch": "Noch kein Kontakt",

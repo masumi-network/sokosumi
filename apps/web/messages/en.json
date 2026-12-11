@@ -14369,6 +14369,8 @@
       "noList": "Make a contact list named “Investors” in Contacts and add the investors you talk to. The raise runs over that list.",
       "emptyTitle": "Nobody on the list yet",
       "empty": "Add investors to the Investors list in Contacts. Each one shows up here with a stage, an owner and what they did in the data room.",
+      "stageEmpty": "Nobody at {stage} yet.",
+      "showAll": "Show all investors",
       "unassigned": "Unassigned",
       "noNextStep": "Add a next step",
       "noTouch": "No touch yet",
