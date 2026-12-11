@@ -91,6 +91,8 @@ export default defineConfig({
     ],
   },
   test: {
+    mockReset: true,
+    restoreMocks: true,
     passWithNoTests: true,
     /**
      * Leave the machine half its cores. Vitest otherwise takes all but one,
@@ -110,7 +112,12 @@ export default defineConfig({
      * rules: `src/test/setup.ts` and `AGENTS.md` ("App-Specific Testing").
      */
     isolate: false,
-    sequence: { shuffle: { files: true } },
+    sequence: {
+      shuffle: {
+        files: true,
+        tests: process.env.VITEST_SHUFFLE_TESTS === "true",
+      },
+    },
     /**
      * Vitest 5 dropped `environmentMatchGlobs`. Two projects is the
      * equivalent: pure `.test.ts` files stay in node; `.tsx` and DOM/hook
@@ -146,10 +153,12 @@ export default defineConfig({
           environment: "happy-dom",
           // 21.x turns iframe page loading off (SSRF). Print and PDF tests
           // write into iframe.contentDocument, so the harness opts back in.
+          // Navigation stays off: an iframe `src` would be a real network request.
           environmentOptions: {
             happyDOM: {
               settings: {
                 enableIframePageLoading: true,
+                navigation: { disableChildFrameNavigation: true },
               },
             },
           },

@@ -27,7 +27,7 @@ vi.mock("ai", async (importOriginal) => ({
   experimental_evaluate: jevEvaluate,
 }));
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: true }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
 }));
 vi.mock("@/services/soko-bot-runtime.service", () => ({
   sokoBotRuntimeService: { resolveDecision },
@@ -40,37 +40,52 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: turnFindUnique,
       findMany: turnFindMany,
       update: turnUpdate,
-      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateMany: sokoBotTurnUpdateManyMock,
     },
     sokoBotToolCall: { findUnique: toolFindUnique, upsert: toolUpsert },
-    sokoBot: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    sokoBot: { updateMany: sokoBotUpdateManyMock },
   },
 }));
 vi.mock("@/lib/soko-bot/action-response", () => ({
-  buildActionResponse: vi.fn().mockResolvedValue({
-    answerText: "Created task (task-1).",
-    appliedReceiptIds: ["receipt-1"],
-    observations: [],
-    unfulfilledActions: [],
-  }),
+  buildActionResponse: buildActionResponseMock,
 }));
 vi.mock("@/services/soko-bot-outcome.service", () => ({
   assessSokoBotIntentOutcome: vi.fn(),
   invalidateSokoBotIntentOutcomes: vi.fn(),
-  sokoBotOutcomeNote: vi.fn().mockReturnValue(null),
-  sokoBotOutcomeSummary: vi.fn().mockReturnValue(null),
+  sokoBotOutcomeNote: sokoBotOutcomeNoteMock,
+  sokoBotOutcomeSummary: sokoBotOutcomeSummaryMock,
 }));
 vi.mock("@/services/soko-bot-delivery.service", () => ({
   enqueueSokoBotDelivery: vi.fn(),
-  deliverSokoBotTurnOutbox: vi.fn().mockResolvedValue(undefined),
+  deliverSokoBotTurnOutbox: deliverSokoBotTurnOutboxMock,
 }));
 vi.mock("@/services/soko-bot-billing.service", () => ({
-  recordSokoBotTurnUsage: vi.fn().mockResolvedValue({ shortfall: false }),
+  recordSokoBotTurnUsage: recordSokoBotTurnUsageMock,
   requireSokoBotTurnFunding: vi.fn(),
 }));
 
 import prisma from "@/lib/db/prisma";
 import { SokoBotControlPlane } from "./soko-bot-control-plane.service";
+
+const {
+  getSokoBotAvailabilityMock,
+  sokoBotTurnUpdateManyMock,
+  sokoBotUpdateManyMock,
+  buildActionResponseMock,
+  sokoBotOutcomeNoteMock,
+  sokoBotOutcomeSummaryMock,
+  deliverSokoBotTurnOutboxMock,
+  recordSokoBotTurnUsageMock,
+} = vi.hoisted(() => ({
+  getSokoBotAvailabilityMock: vi.fn(),
+  sokoBotTurnUpdateManyMock: vi.fn(),
+  sokoBotUpdateManyMock: vi.fn(),
+  buildActionResponseMock: vi.fn(),
+  sokoBotOutcomeNoteMock: vi.fn(),
+  sokoBotOutcomeSummaryMock: vi.fn(),
+  deliverSokoBotTurnOutboxMock: vi.fn(),
+  recordSokoBotTurnUsageMock: vi.fn(),
+}));
 
 function confirmation() {
   return {
@@ -117,6 +132,19 @@ function confirmation() {
 
 // Jev answers every classification; tests that need another route script it.
 beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: true });
+  sokoBotTurnUpdateManyMock.mockResolvedValue({ count: 1 });
+  sokoBotUpdateManyMock.mockResolvedValue({ count: 1 });
+  buildActionResponseMock.mockResolvedValue({
+    answerText: "Created task (task-1).",
+    appliedReceiptIds: ["receipt-1"],
+    observations: [],
+    unfulfilledActions: [],
+  });
+  sokoBotOutcomeNoteMock.mockReturnValue(null);
+  sokoBotOutcomeSummaryMock.mockReturnValue(null);
+  deliverSokoBotTurnOutboxMock.mockResolvedValue(undefined);
+  recordSokoBotTurnUsageMock.mockResolvedValue({ shortfall: false });
   jevEvaluate.mockResolvedValue(jevRoute("DIRECT_RESPONSE"));
 });
 

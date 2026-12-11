@@ -3,6 +3,10 @@ import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig } from "vitest/config";
 
+import postgresScheduling from "./src/test/postgres-scheduling.json" with {
+  type: "json",
+};
+
 /**
  * Every Core test runs in UTC, as CI's runner does: set here, before Vitest
  * starts a worker, so no test file sees another zone. `pg` sends a JavaScript
@@ -182,16 +186,21 @@ const shuffleFiles =
  * off the split layout, so a Preprod test cannot skip there.
  */
 const splitLayoutRun = process.env.SPLIT_LAYOUT_RUN;
-// Loaded only in that job and by URL, so an ordinary run imports no local
-// module, as before (Vite's native config loader needs file extensions).
-const pendingFiles: string[] =
+// The pending globs are computed only in that job. Vite's native config
+// loader needs the file extension when importing the helper by URL.
+const { literalGlob, splitLayoutPendingGlobs } = (await import(
+  new URL("./src/test/split-layout-pending.ts", import.meta.url).href
+)) as typeof import("./src/test/split-layout-pending");
+const pendingFiles =
   splitLayoutRun === undefined
     ? []
-    : (
-        (await import(
-          new URL("./src/test/split-layout-pending.ts", import.meta.url).href
-        )) as typeof import("./src/test/split-layout-pending")
-      ).splitLayoutPendingGlobs(splitLayoutRun, process.env);
+    : splitLayoutPendingGlobs(splitLayoutRun, process.env);
+
+// PostgreSQL retains predicate locks from these high-volume Serializable writes
+// while another Serializable transaction is open, even on a different worker's
+// database. Run these files alone so a lock-holding fixture cannot pin them.
+// The parallel list records the other suites reviewed for this risk.
+const serialPostgresFiles = postgresScheduling.serial.map(literalGlob);
 
 export default defineConfig({
   resolve: {
@@ -207,6 +216,8 @@ export default defineConfig({
     },
   },
   test: {
+    mockReset: true,
+    restoreMocks: true,
     environment: "node",
     exclude: [
       ...configDefaults.exclude,
@@ -224,7 +235,12 @@ export default defineConfig({
         ? ["src/test/postgres-worker-databases.ts"]
         : [],
     // The log prints the seed; `--sequence.seed=<seed>` replays the order.
-    sequence: { shuffle: { files: shuffleFiles, tests: false } },
+    sequence: {
+      shuffle: {
+        files: shuffleFiles,
+        tests: process.env.VITEST_SHUFFLE_TESTS === "true",
+      },
+    },
     /** Same cap as web, for the same reason — see `apps/web/vitest.config.mts`. */
     maxWorkers: process.env.CI ? undefined : "50%",
     projects: [
@@ -236,6 +252,7 @@ export default defineConfig({
             splitLayoutRun === "pending" ? pendingFiles : ["src/**/*.test.ts"],
           exclude: [
             ...isolatedFiles,
+            ...serialPostgresFiles,
             // The guard exercises the shared-worker setup installed below.
             ...(optInDbRun ? ["src/test/reset-per-file.test.ts"] : []),
           ],
@@ -259,6 +276,22 @@ export default defineConfig({
           name: "integration",
           include: isolatedFiles,
           setupFiles: ["src/test/setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "postgres-serial",
+          include:
+            splitLayoutRun === "pending"
+              ? serialPostgresFiles.filter((file) =>
+                  pendingFiles.includes(file),
+                )
+              : serialPostgresFiles,
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
+          setupFiles: ["src/test/setup.ts"],
+          testTimeout: 50_000,
         },
       },
     ],

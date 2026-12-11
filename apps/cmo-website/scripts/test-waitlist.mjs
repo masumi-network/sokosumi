@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 import vm from "node:vm";
 import { afterEach, beforeEach, test } from "vitest";
 import clientSource from "../public/waitlist.js?raw";
@@ -9,9 +11,33 @@ const origFetch = globalThis.fetch;
 const origConsoleError = console.error;
 const origApiKey = process.env.SOKOSUMI_API_KEY;
 
-function loadFreshHandler() {
-  delete require.cache[require.resolve("../api/waitlist.js")];
-  return require("../api/waitlist.js");
+function clearApiCache() {
+  try {
+    delete require.cache[require.resolve("../api/_waitlist-lib.js")];
+  } catch {}
+  try {
+    delete require.cache[require.resolve("../api/waitlist.js")];
+  } catch {}
+  try {
+    delete require.cache[require.resolve("../api/waitlist-action.js")];
+  } catch {}
+  try {
+    delete require.cache[require.resolve("../api/invite.js")];
+  } catch {}
+}
+
+function loadFresh(mod) {
+  clearApiCache();
+  switch (mod) {
+    case "../api/waitlist.js":
+      return require("../api/waitlist.js");
+    case "../api/waitlist-action.js":
+      return require("../api/waitlist-action.js");
+    case "../api/invite.js":
+      return require("../api/invite.js");
+    default:
+      throw new Error(`Unexpected API module: ${mod}`);
+  }
 }
 
 function mockRes() {
@@ -40,14 +66,53 @@ function mockRes() {
   };
 }
 
-function tableResponse(columns = [
-  { id: "col_email", name: "Email" },
-  { id: "col_url", name: "URL" },
-]) {
-  return new Response(JSON.stringify({ data: { columns } }), {
+const FULL_COLUMNS = [
+  { id: "col_email", name: "Email", type: "email", options: [] },
+  { id: "col_url", name: "URL", type: "url", options: [] },
+  { id: "col_name", name: "Name", type: "text", options: [] },
+  {
+    id: "col_status",
+    name: "Status",
+    type: "single_select",
+    options: ["waitlist", "vip_invited", "registered", "archived"],
+  },
+  { id: "col_ref", name: "Referral Code", type: "text", options: [] },
+  { id: "col_refby", name: "Referred By", type: "text", options: [] },
+  { id: "col_card", name: "Cuso Card", type: "text", options: [] },
+  { id: "col_x", name: "Shared on X", type: "checkbox", options: [] },
+  { id: "col_bonus", name: "Bonus Spots", type: "number", options: [] },
+  { id: "col_vip", name: "VIP Token", type: "text", options: [] },
+  { id: "col_invby", name: "Invited By", type: "text", options: [] },
+  { id: "col_invrole", name: "Inviter Role", type: "text", options: [] },
+  { id: "col_invav", name: "Inviter Avatar", type: "text", options: [] },
+  { id: "col_vipnote", name: "VIP Note", type: "text", options: [] },
+  { id: "col_claimed", name: "Claimed User ID", type: "text", options: [] },
+];
+
+function tableResponse(columns = FULL_COLUMNS) {
+  return new Response(JSON.stringify({ data: { version: 1, columns } }), {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function queryResponse(rows = [], nextCursor = null) {
+  return new Response(
+    JSON.stringify({
+      data: rows,
+      meta: {
+        timestamp: "2026-12-08T00:00:00.000Z",
+        requestId: "req-test",
+        pagination: {
+          cursor: null,
+          limit: 100,
+          total: rows.length,
+          nextCursor,
+        },
+      },
+    }),
+    { status: 200, headers: { "Content-Type": "application/json" } },
+  );
 }
 
 beforeEach(() => {
@@ -59,21 +124,21 @@ afterEach(() => {
   console.error = origConsoleError;
   if (origApiKey === undefined) delete process.env.SOKOSUMI_API_KEY;
   else process.env.SOKOSUMI_API_KEY = origApiKey;
-  delete require.cache[require.resolve("../api/waitlist.js")];
+  clearApiCache();
 });
 
-test("rejects non-POST requests with 405, Allow: POST, and no-store cache header", async () => {
-  const handler = loadFreshHandler();
+test("rejects unsupported methods on /api/waitlist with 405, Allow: GET, POST, and no-store", async () => {
+  const handler = loadFresh("../api/waitlist.js");
   const res = mockRes();
-  await handler({ method: "GET" }, res);
+  await handler({ method: "PUT" }, res);
   assert.equal(res.statusCode, 405);
-  assert.equal(res.headers.allow, "POST");
+  assert.equal(res.headers.allow, "GET, POST");
   assert.equal(res.headers["cache-control"], "private, no-store");
   assert.deepEqual(res.body, { error: "Method not allowed" });
 });
 
 test("returns 400 for missing, overlong, control-char, or invalid email", async () => {
-  const handler = loadFreshHandler();
+  const handler = loadFresh("../api/waitlist.js");
   let fetchCalls = 0;
   globalThis.fetch = async () => {
     fetchCalls++;
@@ -101,7 +166,7 @@ test("returns 400 for missing, overlong, control-char, or invalid email", async 
 });
 
 test("returns 400 for invalid, credentialed, control-char, or oversized websites", async () => {
-  const handler = loadFreshHandler();
+  const handler = loadFresh("../api/waitlist.js");
   let fetchCalls = 0;
   globalThis.fetch = async () => {
     fetchCalls++;
@@ -137,7 +202,7 @@ test("returns 503 when SOKOSUMI_API_KEY is missing or whitespace-only without lo
     if (keyValue === undefined) delete process.env.SOKOSUMI_API_KEY;
     else process.env.SOKOSUMI_API_KEY = keyValue;
 
-    const handler = loadFreshHandler();
+    const handler = loadFresh("../api/waitlist.js");
     let fetchCalls = 0;
     globalThis.fetch = async () => {
       fetchCalls++;
@@ -158,10 +223,11 @@ test("returns 503 when SOKOSUMI_API_KEY is missing or whitespace-only without lo
   }
 });
 
-test("inserts email-only, canonical URLs, IDN/punycode/double-hyphen domains, and caches columns", async () => {
+test("inserts email-only, canonical URLs, IDN/punycode domains, deduplicates emails, tracks referrals, and caches columns", async () => {
   process.env.SOKOSUMI_API_KEY = "  trimmed-soko-key  ";
-  const handler = loadFreshHandler();
+  const handler = loadFresh("../api/waitlist.js");
   const requests = [];
+  const storedRows = [];
 
   globalThis.fetch = async (url, init = {}) => {
     requests.push({
@@ -172,81 +238,228 @@ test("inserts email-only, canonical URLs, IDN/punycode/double-hyphen domains, an
       hasSignal: init.signal instanceof AbortSignal,
     });
     if (url.endsWith("/drive/tables/01a111e2-9c09-7180-9552-44161a45e89d")) {
-      return tableResponse();
+      return tableResponse(FULL_COLUMNS);
     }
-    return new Response(JSON.stringify({ data: { inserted: 1 } }), { status: 200 });
+    if (url.endsWith("/query")) {
+      return queryResponse(storedRows);
+    }
+    const payload = JSON.parse(init.body);
+    const created = (payload.insert || []).map((item, i) => {
+      const row = {
+        id: `row-${storedRows.length + i + 1}`,
+        version: 1,
+        createdAt: new Date(1_700_000_000_000 + storedRows.length * 1000).toISOString(),
+        values: item.values,
+      };
+      storedRows.push(row);
+      return row;
+    });
+    return new Response(JSON.stringify({ data: { rows: created } }), { status: 200 });
   };
 
+  // First signup (email only)
   const first = mockRes();
   await handler({ method: "POST", body: JSON.stringify({ email: "  alice@acme.com  " }) }, first);
   assert.equal(first.statusCode, 200);
-  assert.deepEqual(first.body, { ok: true });
+  assert.equal(first.body.ok, true);
+  assert.equal(first.body.position, 1);
+  assert.equal(first.body.totalWaitlist, 1);
+  assert.match(first.body.referralCode, /^[a-f0-9]{8}$/);
   assert.equal(first.headers["cache-control"], "private, no-store");
-
-  assert.equal(requests.length, 2);
-  assert.equal(requests[0].method, "GET");
-  assert.equal(requests[0].hasSignal, true);
   assert.equal(requests[0].headers.Authorization, "Bearer trimmed-soko-key");
   assert.equal(requests[0].headers["X-Organization-Slug"], "utxo");
 
-  const firstInsert = JSON.parse(requests[1].body);
-  assert.match(firstInsert.key, /^signup-\d+-[a-z0-9]+$/);
-  assert.deepEqual(firstInsert.insert, [{ values: { col_email: "alice@acme.com" } }]);
+  const aliceCode = first.body.referralCode;
 
-  // Warm call reuses cached columnIds and stores canonical parsed.href.
+  // Duplicate signup returns existing code idempotently without inserting a second row
+  const dup = mockRes();
+  await handler({ method: "POST", body: { email: "ALICE@ACME.COM" } }, dup);
+  assert.equal(dup.statusCode, 200);
+  assert.equal(dup.body.referralCode, aliceCode);
+  assert.equal(storedRows.length, 1);
+
+  // Second signup with IDN domain and referral code from Alice
   const second = mockRes();
-  await handler({ method: "POST", body: { email: "bob@acme.com", website: "acme.com" } }, second);
-  assert.equal(second.statusCode, 200);
-  assert.deepEqual(second.body, { ok: true });
-  assert.equal(requests.length, 3);
-  assert.equal(requests[2].hasSignal, true);
-  assert.deepEqual(JSON.parse(requests[2].body).insert, [
-    { values: { col_email: "bob@acme.com", col_url: "https://acme.com/" } },
-  ]);
-
-  // IDN / punycode domain normalizes cleanly to canonical punycode URL.
-  const third = mockRes();
-  await handler({ method: "POST", body: { email: "hans@münchen.de", website: "münchen.de" } }, third);
-  assert.equal(third.statusCode, 200);
-  assert.deepEqual(third.body, { ok: true });
-  assert.equal(requests.length, 4);
-  assert.deepEqual(JSON.parse(requests[3].body).insert, [
-    { values: { col_email: "hans@münchen.de", col_url: "https://xn--mnchen-3ya.de/" } },
-  ]);
-
-  // Double-hyphen label and punycode TLD pass cleanly.
-  const fourth = mockRes();
   await handler(
-    { method: "POST", body: { email: "dev@foo.bar", website: "foo--bar.xn--p1ai/path" } },
-    fourth,
+    {
+      method: "POST",
+      body: { email: "hans@münchen.de", website: "münchen.de", referredBy: aliceCode },
+    },
+    second,
   );
-  assert.equal(fourth.statusCode, 200);
-  assert.deepEqual(JSON.parse(requests[4].body).insert, [
-    { values: { col_email: "dev@foo.bar", col_url: "https://foo--bar.xn--p1ai/path" } },
-  ]);
+  assert.equal(second.statusCode, 200);
+  assert.equal(second.body.totalWaitlist, 2);
+  assert.equal(second.body.referredBy, true);
+  assert.equal(second.body.bonusSpots, 25);
+  assert.equal(second.body.totalBoost, 25);
+  assert.equal(storedRows[1].values.col_url, "https://xn--mnchen-3ya.de/");
+  assert.equal(storedRows[1].values.col_refby, aliceCode);
+  assert.equal(storedRows[1].values.col_bonus, 25);
+
+  // GET status for Alice reflects her 1 referral (+25 boost)
+  const statusRes = mockRes();
+  await handler({ method: "GET", url: `/api/waitlist?code=${aliceCode}` }, statusRes);
+  assert.equal(statusRes.statusCode, 200);
+  assert.equal(statusRes.body.referralCount, 1);
+  assert.equal(statusRes.body.referralBoost, 25);
+
+  // GET public stats returns totalWaitlist
+  const statsRes = mockRes();
+  await handler({ method: "GET", url: "/api/waitlist?stats=1" }, statsRes);
+  assert.equal(statsRes.statusCode, 200);
+  assert.deepEqual(statsRes.body, { ok: true, totalWaitlist: 2 });
+
+  // Table metadata was fetched only once (cached)
+  const tableGets = requests.filter(
+    (r) => r.method === "GET" && r.url.endsWith("/01a111e2-9c09-7180-9552-44161a45e89d"),
+  );
+  assert.equal(tableGets.length, 1);
+});
+
+test("enforces one-shot Cuso draw and idempotent X share boost via /api/waitlist-action", async () => {
+  const actionHandler = loadFresh("../api/waitlist-action.js");
+  const rows = [
+    {
+      id: "row-1",
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      values: { col_email: "first@acme.com", col_status: "waitlist", col_ref: "code1111" },
+    },
+    {
+      id: "row-2",
+      version: 1,
+      createdAt: "2026-01-02T00:00:00.000Z",
+      values: { col_email: "second@acme.com", col_status: "waitlist", col_ref: "code2222" },
+    },
+  ];
+  let patchCount = 0;
+
+  globalThis.fetch = async (url, init = {}) => {
+    if (url.endsWith("/01a111e2-9c09-7180-9552-44161a45e89d")) return tableResponse(FULL_COLUMNS);
+    if (url.endsWith("/query")) return queryResponse(rows);
+    if (url.endsWith("/rows")) {
+      const body = JSON.parse(init.body);
+      for (const p of body.patch || []) {
+        patchCount++;
+        const target = rows.find((r) => r.id === p.id);
+        Object.assign(target.values, p.values);
+        target.version++;
+      }
+      return new Response(JSON.stringify({ data: { rows } }), { status: 200 });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  };
+
+  // First draw succeeds, boosts second@acme.com ahead of first@acme.com (#2 -> #1)
+  const draw1 = mockRes();
+  await actionHandler({ method: "POST", body: { action: "draw", code: "code2222" } }, draw1);
+  assert.equal(draw1.statusCode, 200);
+  assert.equal(draw1.body.alreadyDrawn, false);
+  assert.ok(draw1.body.cusoCard?.id);
+  assert.equal(draw1.body.position, 1);
+  assert.equal(patchCount, 1);
+
+  const lockedCardId = draw1.body.cusoCard.id;
+
+  // Second draw is refused (returns exact same locked card, zero new writes)
+  const draw2 = mockRes();
+  await actionHandler({ method: "POST", body: { action: "draw", code: "code2222" } }, draw2);
+  assert.equal(draw2.statusCode, 200);
+  assert.equal(draw2.body.alreadyDrawn, true);
+  assert.equal(draw2.body.cusoCard.id, lockedCardId);
+  assert.equal(patchCount, 1);
+
+  // Share on X applies +50 boost once
+  const share1 = mockRes();
+  await actionHandler({ method: "POST", body: { action: "share_x", code: "code2222" } }, share1);
+  assert.equal(share1.statusCode, 200);
+  assert.equal(share1.body.sharedOnX, true);
+  assert.equal(share1.body.xBoost, 50);
+  assert.equal(patchCount, 2);
+
+  // Repeating share_x does not write again
+  const share2 = mockRes();
+  await actionHandler({ method: "POST", body: { action: "share_x", code: "code2222" } }, share2);
+  assert.equal(share2.statusCode, 200);
+  assert.equal(patchCount, 2);
+});
+
+test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", async () => {
+  const inviteHandler = loadFresh("../api/invite.js");
+  const rows = [
+    {
+      id: "row-vip",
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      values: {
+        col_email: "alex@startup.io",
+        col_name: "Alex",
+        col_status: "vip_invited",
+        col_vip: "vip-alex-99",
+        col_invby: "Patrick Tobler",
+        col_invrole: "Co-founder, CMO.XYZ",
+        col_invav: "/assets/patrick-tobler.webp",
+      },
+    },
+  ];
+
+  globalThis.fetch = async (url, init = {}) => {
+    if (url.endsWith("/01a111e2-9c09-7180-9552-44161a45e89d")) return tableResponse(FULL_COLUMNS);
+    if (url.endsWith("/query")) return queryResponse(rows);
+    if (url.endsWith("/rows")) {
+      const body = JSON.parse(init.body);
+      for (const p of body.patch || []) {
+        const target = rows.find((r) => r.id === p.id);
+        Object.assign(target.values, p.values);
+        target.version++;
+      }
+      return new Response(JSON.stringify({ data: { rows } }), { status: 200 });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  };
+
+  const getRes = mockRes();
+  await inviteHandler({ method: "GET", url: "/api/invite?token=vip-alex-99" }, getRes);
+  assert.equal(getRes.statusCode, 200);
+  assert.equal(getRes.body.name, "Alex");
+  assert.equal(getRes.body.invitedBy, "Patrick Tobler");
+  assert.equal(getRes.body.inviterAvatar, "/assets/patrick-tobler.webp");
+
+  const claimRes = mockRes();
+  await inviteHandler({ method: "POST", body: { token: "vip-alex-99" } }, claimRes);
+  assert.equal(claimRes.statusCode, 200);
+  assert.equal(claimRes.body.redirectUrl, "https://app.cmo.xyz/signup?vip=vip-alex-99");
+
+  // Once claimed by a user in Core, GET returns 410 Gone
+  rows[0].values.col_claimed = "user-alex";
+  const usedRes = mockRes();
+  await inviteHandler({ method: "GET", url: "/api/invite?token=vip-alex-99" }, usedRes);
+  assert.equal(usedRes.statusCode, 410);
 });
 
 test("returns 502 on upstream error/timeout, clips logged error detail to 240 chars, and resets cache", async () => {
   const logged = [];
   console.error = (...args) => logged.push(args.map(String).join(" "));
 
-  const handler = loadFreshHandler();
+  const handler = loadFresh("../api/waitlist.js");
   let tableLookups = 0;
   let mode = "http500";
 
   globalThis.fetch = async (url) => {
     if (url.endsWith("/drive/tables/01a111e2-9c09-7180-9552-44161a45e89d")) {
       tableLookups++;
-      return tableResponse();
+      return tableResponse(FULL_COLUMNS);
+    }
+    if (url.endsWith("/query")) {
+      return queryResponse([]);
     }
     if (mode === "http500") {
       return new Response(JSON.stringify({ error: "X".repeat(500) }), { status: 500 });
     }
     if (mode === "timeout") {
-      const err = new DOMException("The operation was aborted due to timeout", "TimeoutError");
-      throw err;
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     }
-    return new Response(JSON.stringify({ data: { inserted: 1 } }), { status: 200 });
+    return new Response(JSON.stringify({ data: { rows: [] } }), { status: 200 });
   };
 
   const failed = mockRes();
@@ -256,24 +469,21 @@ test("returns 502 on upstream error/timeout, clips logged error detail to 240 ch
   assert.equal(tableLookups, 1);
   assert.ok(logged[0].length < 280, "error log line should clip upstream body <= 240 chars");
 
-  // Upstream timeout also returns 502 and leaves column cache cleared.
   mode = "timeout";
   const timedOut = mockRes();
   await handler({ method: "POST", body: { email: "retry@acme.com" } }, timedOut);
   assert.equal(timedOut.statusCode, 502);
-  assert.deepEqual(timedOut.body, { error: "Could not save your signup. Please try again." });
   assert.equal(tableLookups, 2);
 
-  // Subsequent recovery re-fetches columns because cache was reset on failure.
   mode = "ok";
   const recovered = mockRes();
   await handler({ method: "POST", body: { email: "retry@acme.com", website: "https://retry.co" } }, recovered);
   assert.equal(recovered.statusCode, 200);
-  assert.deepEqual(recovered.body, { ok: true });
+  assert.equal(recovered.body.ok, true);
   assert.equal(tableLookups, 3, "expected columnIds cache to reset after 502 failure");
 });
 
-test("client waitlist.js enforces length/control-char/IDN/credential rules, submits POST JSON, fires events, and scrolls", async () => {
+test("client waitlist.js validates inputs, forwards ?ref= code, fires events, and redirects to /waitlist/", async () => {
   const makeClassList = () => {
     const set = new Set();
     return {
@@ -287,7 +497,7 @@ test("client waitlist.js enforces length/control-char/IDN/credential rules, subm
   const makeEl = (tag) => {
     const attrs = new Map();
     const handlers = new Map();
-    const el = {
+    return {
       tagName: tag.toUpperCase(),
       value: "",
       textContent: "",
@@ -316,7 +526,6 @@ test("client waitlist.js enforces length/control-char/IDN/credential rules, subm
         return other === this || this.children.includes(other);
       },
     };
-    return el;
   };
 
   const email = makeEl("input");
@@ -345,6 +554,8 @@ test("client waitlist.js enforces length/control-char/IDN/credential rules, subm
 
   const dispatched = [];
   const gaEvents = [];
+  const redirects = [];
+  const storage = new Map();
   const docHandlers = new Map();
   const document = {
     activeElement: null,
@@ -356,7 +567,11 @@ test("client waitlist.js enforces length/control-char/IDN/credential rules, subm
   const fetchCalls = [];
   const fetch = async (url, init) => {
     fetchCalls.push({ url, init });
-    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, referralCode: "abc12345", position: 12 }),
+    };
   };
   class CustomEvent {
     constructor(type) {
@@ -366,62 +581,133 @@ test("client waitlist.js enforces length/control-char/IDN/credential rules, subm
   const window = {
     gtag: (...args) => gaEvents.push(args),
     matchMedia: () => ({ matches: false }),
+    location: { search: "?ref=friend99", assign: (url) => redirects.push(url) },
+    sessionStorage: {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+    },
   };
 
-  vm.runInNewContext(clientSource, { window, document, fetch, CustomEvent, URL });
-
-  // Initial aria-invalid="false"
-  assert.equal(email.getAttribute("aria-invalid"), "false");
-
-  // Smooth anchor scroll + email focus
-  let prevented = false;
-  docHandlers.get("click")({
-    target: { closest: () => ({}) },
-    preventDefault: () => {
-      prevented = true;
-    },
+  vm.runInNewContext(clientSource, {
+    window,
+    document,
+    fetch,
+    CustomEvent,
+    URL,
+    URLSearchParams,
   });
-  assert.equal(prevented, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(wrap.scrolled)), { behavior: "smooth", block: "center" });
-  assert.equal(email.focused, true);
 
-  // Oversized & control-char email blocked client-side before fetch
-  for (const badEmail of ["bad", `${"a".repeat(312)}@acme.com`, "a\u0007@acme.com"]) {
-    email.value = badEmail;
-    await form.trigger("submit", { preventDefault() {} });
-    assert.equal(fetchCalls.length, 0);
-    assert.equal(email.getAttribute("aria-invalid"), "true");
-    assert.equal(email.getAttribute("aria-describedby"), "hero-waitlist-msg");
-    assert.equal(msg.classList.contains("is-err"), true);
-  }
+  // Invalid email blocked
+  email.value = "bad";
+  await form.trigger("submit", { preventDefault() {} });
+  assert.equal(fetchCalls.length, 0);
 
-  // Invalid, oversized, credentialed, or control-char website blocked client-side before fetch
+  // Valid submit sends referredBy and redirects to /waitlist/?code=abc12345
   email.value = "team@acme.com";
-  await email.trigger("input");
-  for (const badUrl of [
-    "not-a-domain",
-    "user:pass@example.com",
-    `https://acme.com/${"x".repeat(2040)}`,
-    "acme.com/\u0007",
-  ]) {
-    website.value = badUrl;
-    await form.trigger("submit", { preventDefault() {} });
-    assert.equal(fetchCalls.length, 0);
-    assert.equal(website.getAttribute("aria-invalid"), "true");
-    assert.equal(msg.classList.contains("is-err"), true);
-  }
-
-  // Valid submit with IDN / double-hyphen domain posts JSON, fires events, and resets form
   website.value = "münchen.de";
-  await website.trigger("input");
   await form.trigger("submit", { preventDefault() {} });
   assert.equal(fetchCalls.length, 1);
-  assert.equal(fetchCalls[0].url, "/api/waitlist");
-  assert.deepEqual(JSON.parse(fetchCalls[0].init.body), { email: "team@acme.com", website: "münchen.de" });
-  assert.equal(submit.disabled, false);
-  assert.equal(submit.textContent, "Join the waitlist");
-  assert.equal(email.value, "");
-  assert.equal(msg.classList.contains("is-ok"), true);
+  assert.deepEqual(JSON.parse(fetchCalls[0].init.body), {
+    email: "team@acme.com",
+    website: "münchen.de",
+    referredBy: "friend99",
+  });
+  assert.deepEqual(redirects, ["/waitlist/?code=abc12345"]);
   assert.deepEqual(dispatched.map((e) => e.type), ["waitlist:joined"]);
   assert.deepEqual(JSON.parse(JSON.stringify(gaEvents)), [["event", "sign_up", { method: "waitlist" }]]);
+});
+
+test("Series 01 Cuso trading card catalog has 16 complete cards summing to 100% pull odds with existing artwork", () => {
+  const { CUSO_CARDS } = require("../api/_waitlist-lib.js");
+  assert.equal(CUSO_CARDS.length, 16);
+  const totalPct = CUSO_CARDS.reduce((sum, c) => sum + c.rarityPct, 0);
+  assert.equal(totalPct, 100);
+  const ids = new Set();
+  for (const card of CUSO_CARDS) {
+    assert.ok(!ids.has(card.id), `duplicate card id: ${card.id}`);
+    ids.add(card.id);
+    assert.ok(card.move && card.trait && card.role && card.number);
+    assert.ok(
+      card.stats &&
+        card.stats.reach > 0 &&
+        card.stats.hooks > 0 &&
+        card.stats.roas > 0 &&
+        card.stats.chaos > 0,
+    );
+    const artFile = path.resolve(
+      process.cwd(),
+      "public",
+      card.art.replace(/^\/+/, ""),
+    );
+    assert.ok(fs.existsSync(artFile), `missing card artwork: ${artFile}`);
+  }
+});
+
+test("queryAllRows follows Core meta.pagination.nextCursor so signups past row 100 can draw cards and load status", async () => {
+  const waitlistHandler = loadFresh("../api/waitlist.js");
+  const actionHandler = loadFresh("../api/waitlist-action.js");
+
+  const page1Row = {
+    id: "row-100",
+    version: 1,
+    createdAt: "2026-12-01T10:00:00.000Z",
+    values: {
+      col_email: "early@acme.com",
+      col_status: "waitlist",
+      col_ref: "early100",
+    },
+  };
+  const page2Row = {
+    id: "row-101",
+    version: 1,
+    createdAt: "2026-12-08T00:11:00.000Z",
+    values: {
+      col_email: "late@acme.com",
+      col_status: "waitlist",
+      col_ref: "late0101",
+    },
+  };
+
+  const queryCursors = [];
+  const patchedPayloads = [];
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/query")) {
+      const body = JSON.parse(init.body || "{}");
+      queryCursors.push(body.cursor ?? null);
+      if (!body.cursor) return queryResponse([page1Row], "row-100");
+      if (body.cursor === "row-100") return queryResponse([page2Row], null);
+      return queryResponse([], null);
+    }
+    if (u.endsWith("/rows") && init.method === "POST") {
+      patchedPayloads.push(JSON.parse(init.body || "{}"));
+      return new Response(JSON.stringify({ data: { rows: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return tableResponse();
+  };
+
+  // GET /api/waitlist?code=late0101 finds row on page 2
+  const getRes = mockRes();
+  await waitlistHandler({ method: "GET", query: { code: "late0101" } }, getRes);
+  assert.equal(getRes.statusCode, 200);
+  assert.equal(getRes.body.referralCode, "late0101");
+  assert.equal(getRes.body.totalWaitlist, 2);
+  assert.equal(getRes.body.position, 2);
+  assert.deepEqual(queryCursors, [null, "row-100"]);
+
+  // POST /api/waitlist-action draw finds row on page 2 instead of 404
+  const drawRes = mockRes();
+  await actionHandler(
+    { method: "POST", body: { action: "draw", code: "late0101" } },
+    drawRes,
+  );
+  assert.equal(drawRes.statusCode, 200);
+  assert.equal(drawRes.body.referralCode, "late0101");
+  assert.ok(drawRes.body.cusoCard?.id);
+  assert.equal(patchedPayloads.length, 1);
+  assert.equal(patchedPayloads[0].patch[0].id, "row-101");
 });

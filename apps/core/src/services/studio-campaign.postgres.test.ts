@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { convertCreditsToCents, productBrief } from "@sokosumi/utils";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const external = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -165,13 +173,15 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       },
     });
     projectId = project.id;
-    const grant = await prisma.transaction.create({
+    const grant = await scope.networkDb.transaction.create({
       data: { userId, amount: convertCreditsToCents(300) },
     });
-    await prisma.creditBucket.create({
+    await scope.networkDb.creditBucket.create({
       data: { userId, amount: grant.amount, sourceTransactionId: grant.id },
     });
+  });
 
+  beforeEach(async () => {
     const blobs = new Map<
       string,
       { bytes: Uint8Array<ArrayBuffer>; contentType: string }

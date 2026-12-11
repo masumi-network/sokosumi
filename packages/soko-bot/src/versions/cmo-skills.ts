@@ -10,6 +10,7 @@ import { CMO_BRAND_SECTIONS, CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import { CMO_APPLY_CHANGES } from "./cmo-apply-changes-skill.js";
+import { CMO_META_ADS_SKILL_DEFINITION } from "./cmo-meta-ads-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
 import { CMO_READ_LINKS } from "./cmo-read-links-skill.js";
@@ -18,6 +19,7 @@ import {
   everyNetworkStrategy,
 } from "./cmo-strategy-every-network.js";
 import { weeklyStrategy } from "./cmo-strategy-weekly.js";
+import { CMO_TREND_WATCHLIST_SKILL_DEFINITION } from "./cmo-trend-watchlist-skill.js";
 import {
   CMO_VARIED_PRODUCTION_SKILL,
   claimsStrategy,
@@ -57,6 +59,7 @@ import {
   CMO_ASKS_BEFORE_CHANGE,
   CMO_COMPACT_PRODUCTION,
 } from "./cmo-v26-skills.js";
+import { CMO_DAILY_WATCH_V32 } from "./cmo-v32-skills.js";
 import { CMO_VIDEO_SHAPES } from "./cmo-video-shapes-skill.js";
 import type { SokoBotSkill } from "./skills.js";
 
@@ -823,4 +826,7 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_VIDEO_SHAPES,
   CMO_COMPACT_PRODUCTION,
   CMO_ASKS_BEFORE_CHANGE,
+  CMO_TREND_WATCHLIST_SKILL_DEFINITION,
+  CMO_META_ADS_SKILL_DEFINITION,
+  CMO_DAILY_WATCH_V32,
 ];

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { CmoSeo } from "@sokosumi/core-client";
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -21,6 +21,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -50,6 +51,39 @@ async function render(page: SeoActions) {
     root.render(<SeoPage actions={page} timeZone="Europe/Berlin" />),
   );
 }
+
+it("refreshes on mount, every 20s, and immediately on Activity reveal", async () => {
+  vi.useFakeTimers();
+  const initial = actions(null);
+  const replacement = actions(null);
+  const renderPage = (page: SeoActions, mode: "visible" | "hidden") =>
+    act(async () =>
+      root.render(
+        <Activity mode={mode}>
+          <SeoPage actions={page} timeZone="Europe/Berlin" />
+        </Activity>,
+      ),
+    );
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  await renderPage(initial, "visible");
+  expect(initial.loadSeo).toHaveBeenCalledTimes(1);
+  await advance(19_999);
+  expect(initial.loadSeo).toHaveBeenCalledTimes(1);
+  await advance(1);
+  expect(initial.loadSeo).toHaveBeenCalledTimes(2);
+
+  await renderPage(replacement, "visible");
+  expect(replacement.loadSeo).toHaveBeenCalledTimes(1);
+  await renderPage(replacement, "hidden");
+  await advance(40_000);
+  expect(initial.loadSeo).toHaveBeenCalledTimes(2);
+  expect(replacement.loadSeo).toHaveBeenCalledTimes(1);
+  await renderPage(replacement, "visible");
+  expect(replacement.loadSeo).toHaveBeenCalledTimes(2);
+});
 
 it("shows the weekly audit with its cost, the numbers behind each suggestion and their source", async () => {
   await render(actions(seo));

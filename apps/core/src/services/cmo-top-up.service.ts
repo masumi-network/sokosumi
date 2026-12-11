@@ -37,7 +37,11 @@ export async function startCmoTopUpCheckout(
     "top-up",
     async (cuso) => {
       const subscription = await prisma.polarSubscription.findFirst({
-        where: { projectId: cuso.projectId, status: "active", endedAt: null },
+        where: {
+          projectId: cuso.projectId,
+          status: { in: ["active", "trialing"] },
+          endedAt: null,
+        },
         select: { id: true },
       });
       if (!subscription) {

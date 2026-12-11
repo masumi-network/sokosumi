@@ -1,14 +1,3 @@
-import en from "../../messages/en.json";
-
-const APP_FEATURE_EXCLUSIONS = new Set(["SokoBot", "Admin"]);
-
-function appMessagePathsExcluding(exclusions: ReadonlySet<string>): string[] {
-  const app = (en as { App?: Record<string, unknown> }).App ?? {};
-  return Object.keys(app)
-    .filter((key) => !exclusions.has(key))
-    .map((key) => `App.${key}`);
-}
-
 /** Root client provider — global chrome + 404. */
 export const GLOBAL_MESSAGE_PATHS = [
   "Components",
@@ -17,6 +6,14 @@ export const GLOBAL_MESSAGE_PATHS = [
   // The cookie banner renders on every route, including auth and error pages,
   // so its copy has to ship with the global bundle or it renders raw keys.
   "CookieConsent",
+] as const;
+
+/** Public auth pages inherit Library and Components from the root provider. */
+export const AUTH_PAGE_MESSAGE_PATHS = [
+  "Auth",
+  "App.Account.OAuthCallback",
+  "App.Account.OAuthConsent",
+  "App.Error",
 ] as const;
 
 /** Auth + invitation/join flows + workspace gate shell. */
@@ -48,89 +45,254 @@ export const SETUP_ASSISTANT_MESSAGE_PATHS = [
 ] as const;
 
 /**
- * App shell chrome for nested Soko Bot/Admin providers.
- * Widened beyond the minimal sketch where sidebar/header overlays need keys.
+ * What the `(app)` frame's client components read: sidebar, header, dialogs
+ * and the global new-task and new-project flows. Every `(app)` page ships it,
+ * so a feature's own copy belongs in `ROUTE_MESSAGE_PATHS`, not here.
  */
 export const APP_SHELL_MESSAGE_PATHS = [
-  "Components",
-  "Library",
-  // Account Legal drill reopens the banner; nested app/Soko Bot/Admin
-  // boundaries replace the global bag, so CookieConsent must travel with them.
-  "CookieConsent",
-  // Header switcher create dialog reuses WorkspaceGate.Identity cards.
-  "WorkspaceGate",
-  "App.Sidebar",
-  "App.Header",
-  "App.PageSearch",
-  "App.Error",
-  "App.EmailVerificationNotice",
-  "App.LowCreditsNotice",
-  "App.NoticeDialog",
-  "App.HistorySearchDialog",
-  "App.TransactionHistory",
-  // SOK-1202 project scope switcher lives in the sidebar and header.
-  "App.ProjectScope",
-  "App.Projects.column.activity",
-  "App.Metadata",
-  "App.enabled",
-  "App.disabled",
-  "App.delete",
-  "App.cancel",
-  "App.save",
-  "App.DesignMd",
-  "App.Subscriptions",
-  "App.Account",
+  "App.Agents",
   "App.Billing",
+  "App.Channels.Actions",
+  "App.Channels.Browse",
+  "App.Channels.CreateWizard",
+  "App.Channels.Dialog",
+  "App.Channels.Draft",
+  "App.Channels.Empty",
+  "App.Channels.External",
+  "App.Channels.GroupName",
+  "App.Channels.MentionAll",
+  "App.Channels.Metadata",
+  "App.Channels.MobileNav",
+  "App.Channels.NoOrganization",
   "App.Channels.Presence",
-  "App.Coworkers",
+  "App.Channels.RoomMentions",
+  "App.Channels.RoomRoster",
+  "App.Channels.RoomUnread",
+  "App.Channels.SectionLimit",
+  "App.Channels.SelfDirect",
+  "App.Channels.Signals.catchUp",
+  "App.Channels.Signals.needsYouCount",
+  "App.Channels.Signals.needsYouSection",
+  "App.Channels.ThreadRows",
+  "App.Channels.UnreadNav",
+  "App.Channels.Visibility",
+  "App.Channels.archivedChannels",
+  "App.Channels.coworkerBadge",
+  "App.Channels.createChannel",
+  "App.Channels.directMessages",
+  "App.Channels.editChannel",
+  "App.Channels.inWorkspace",
+  "App.Channels.loading",
+  "App.Channels.personalAssistantBadge",
+  "App.Channels.pinned",
+  "App.Channels.reorderPinned",
+  "App.Channels.reorderPinnedDone",
+  "App.Channels.title",
+  "App.Contacts.grid",
+  "App.Contacts.panel.automatic",
+  "App.Contacts.replyStates",
+  "App.Contacts.stages",
+  "App.DesignMd",
   "App.Developer",
-  "App.MCP",
-  // Admin and Soko Bot routes render `TaskDetailView`, whose client pieces
-  // read these task namespaces.
-  "App.Tasks.Detail",
+  "App.Drive.breadcrumbNavLabel",
+  "App.Drive.folder",
+  "App.Drive.fromDrive",
+  "App.Drive.fromTable",
+  "App.Drive.loadFilesError",
+  "App.Drive.myDrive",
+  "App.Drive.noMatchTitle",
+  "App.Drive.organizationDriveFallback",
+  "App.Drive.pickerEmptyMessage",
+  "App.Drive.searchPlaceholder",
+  "App.Drive.selectDescription",
+  "App.Drive.selectTitle",
+  "App.Drive.uploadFile",
+  "App.EmailVerificationNotice",
+  "App.Error",
+  "App.Header",
+  "App.HistorySearchDialog",
+  "App.LowCreditsNotice",
+  "App.Metadata",
+  "App.Network.LinkPrompt",
+  "App.Network.MainnetOnly",
+  "App.Network.Notice",
+  "App.Network.Strip",
+  "App.NoticeDialog",
+  "App.PageSearch",
+  "App.ProjectScope",
+  "App.Projects.Briefing",
+  "App.Projects.Detail.errors",
+  "App.Projects.NewProject",
+  "App.Projects.Wizard",
+  "App.Projects.column",
+  "App.Sidebar",
+  "App.Tables.attach",
+  "App.Tasks.Actions",
+  "App.Tasks.AgentBrief",
+  "App.Tasks.Away",
+  "App.Tasks.Composer",
+  "App.Tasks.Detail.personalWorkspace",
   "App.Tasks.Due",
-  "App.Tasks.Filters.statusOptions",
-  "App.Tasks.Priority.levels",
-  "App.Tasks.RunAt.badge",
-  "App.Tasks.StatusAge",
+  "App.Tasks.Errors",
+  "App.Tasks.Filters",
+  "App.Tasks.NewTask",
+  "App.Tasks.Priority",
+  "App.Tasks.RunAt",
+  "App.Tasks.SimilarTasks",
   "App.Tasks.Tags",
-  // Chat result cards name a Soko Bot follow-up's recurrence with the Task
-  // schedule labels, and Soko Bot routes render those cards too.
-  "App.Tasks.Schedule.option",
+  "WorkspaceGate.Identity",
+  // Notification rows read Core-stored keys under `notifications.*`.
+  "notifications",
 ] as const;
 
-/** Default authenticated app bag — all App.* except SokoBot/Admin. */
-export const APP_MESSAGE_PATHS = [
+/** Chat result cards, rendered by chat rooms, Soko Bot consoles and admin. */
+const CHAT_RESULT_MESSAGE_PATHS = [
+  "App.Projects.SocialPosts.preview",
+  "App.Projects.SocialPosts.quote",
+  "App.Projects.SocialPosts.thread",
   "App.SokoBot.Chat.decision",
   "App.SokoBot.Chat.tools",
-  "Components",
-  "Library",
-  "CookieConsent",
-  "WorkspaceGate",
-  "notifications",
-  ...appMessagePathsExcluding(APP_FEATURE_EXCLUSIONS),
+  "App.Tasks.Detail.noAssignee",
+  "App.Tasks.Detail.privateBadge",
+  "App.Tasks.StatusAge",
+  "App.Tasks.Subtasks",
+  "App.Tasks.inResult",
+  "App.Tasks.noTitle",
+  "App.Tasks.unansweredMention",
 ] as const;
 
-export const SOKO_BOT_MESSAGE_PATHS = [
-  ...APP_SHELL_MESSAGE_PATHS,
-  "App.SokoBot",
-  // The Settings / Agents tabs above the console.
-  "App.Agents.Tabs",
-  // An archived shared bot's page (`/soko-bots/[id]`) offers Restore.
-  "App.SokoBots.Shared.Archived",
-  // The console's Archive shares its dialog with the Soko Bots list.
-  "App.SokoBots.Archive",
-  "App.Projects.SocialPosts.preview",
-  // The console's New schedule form reuses the Task schedule "When" picker.
-  "App.Tasks.Schedules.Dialog.When",
-] as const;
-
-export const ADMIN_MESSAGE_PATHS = [
-  ...APP_SHELL_MESSAGE_PATHS,
-  "App.Admin",
-  // A turn's "How I got this" dialog is the chat's.
-  "App.Chat.SokoBot.Conversation",
-] as const;
+/**
+ * Each `(app)` segment's own client copy, added on top of
+ * `APP_SHELL_MESSAGE_PATHS` by the segment's layout.
+ * `src/i18n/__tests__/client-message-coverage.test.ts` fails when a client
+ * component under a segment reads a path its bags do not ship.
+ */
+export const ROUTE_MESSAGE_PATHS = {
+  account: ["App.Account", "App.AdDataConsent", "App.TeamStandup"],
+  admin: [
+    ...CHAT_RESULT_MESSAGE_PATHS,
+    "App.Admin",
+    "App.Channels",
+    "App.Chat",
+    "App.Coworkers",
+    "App.SokoBot.Avatar",
+    "App.SokoBot.AvatarStudio",
+    "App.Tables",
+    "App.Tasks.Detail",
+    "App.Tasks.Schedules.Dialog",
+    "App.Tasks.personalAssistant",
+  ],
+  ads: ["App.Ads"],
+  agents: ["App.Chat", "App.Network.NotFound", "App.SokoBots"],
+  billing: ["App.Credits", "App.Organizations", "App.Subscriptions"],
+  calendar: [
+    "App.Calendar",
+    "App.Company",
+    "App.Projects.ProjectSocialAccounts",
+    "App.Projects.SocialPosts",
+    "App.Tasks.Schedules.Dialog",
+  ],
+  chat: [
+    ...CHAT_RESULT_MESSAGE_PATHS,
+    "App.Channels",
+    "App.Chat.Chat",
+    "App.Chat.Landing",
+    "App.Chat.SokoBot",
+    "App.Tables",
+  ],
+  company: [
+    "App.Calendar",
+    "App.Company",
+    "App.Drive.DataRoom",
+    "App.Drive.Files.retry",
+    "App.Fundraising",
+    "App.Organizations",
+    "App.Projects.SocialPosts.status",
+    "App.Projects.SocialPosts.toasts",
+  ],
+  competitors: ["App.Competitors"],
+  connections: ["App.Connections", "App.MCP"],
+  contacts: [
+    "App.Contacts",
+    "App.Fundraising",
+    "App.Tasks.Detail.workspaceSwitchPrompt",
+  ],
+  developer: [
+    "App.Account.ApiKeys",
+    "App.Account.OAuthClients",
+    "App.Channels.AddLink",
+    "App.Channels.Toolbar",
+    "App.Coworkers",
+    "App.Tasks.Detail",
+    "App.Tasks.Schedules.Dialog",
+    "App.Tasks.StatusAge",
+    "App.Tasks.Subtasks",
+    "App.Tasks.personalAssistant",
+  ],
+  documents: ["App.Documents", "App.Drive.Share"],
+  drive: ["App.Documents", "App.Drive", "App.Tables"],
+  fundraising: ["App.Fundraising"],
+  history: ["App.TransactionHistory"],
+  newsletter: [
+    "App.Projects.Newsletter",
+    "App.Projects.SocialPosts.composer.schedulePicker",
+    "App.Tasks.Schedules.Dialog",
+    "PublicNewsletter.Signup",
+    "PublicNewsletter.subscribe",
+  ],
+  organization: ["App.AdDataConsent", "App.Organizations", "App.TeamStandup"],
+  organizations: ["App.AdDataConsent", "App.Organizations", "App.TeamStandup"],
+  "soko-bot": [
+    ...CHAT_RESULT_MESSAGE_PATHS,
+    "App.SokoBot",
+    "App.SokoBots",
+    "App.Tasks.Schedules.Dialog",
+  ],
+  projects: [
+    "App.Projects.Detail",
+    "App.Projects.createProjectFab",
+    "App.Projects.list",
+    "App.SokoBots",
+  ],
+  schedules: [
+    "App.Seo.analysis.coverage",
+    "App.Tasks.Detail.privateBadge",
+    "App.Tasks.Schedule",
+    "App.Tasks.Schedules",
+  ],
+  seo: [
+    "App.Seo",
+    "App.Tasks.Detail.workspaceSwitchPrompt",
+    "App.Tasks.Schedules.Dialog",
+    "App.Tasks.Schedules.state",
+  ],
+  social: [
+    "App.Calendar",
+    "App.Company",
+    "App.Projects.PostingInstructions",
+    "App.Projects.ProjectSocialAccounts",
+    "App.Projects.SocialPosts",
+    "App.Social",
+    "App.Tasks.Schedules.Dialog",
+  ],
+  studio: [
+    "App.Drive.uploadButton",
+    "App.Projects.Detail.brand",
+    "App.Projects.Detail.brandCard",
+    "App.Studio",
+  ],
+  tables: ["App.Tables"],
+  tasks: ["App.Channels.AddLink", "App.Channels.Toolbar", "App.Tasks"],
+  "tiktok-studio": [
+    "App.Projects.ProjectSocialAccounts",
+    "App.Projects.SocialPosts",
+    "App.Studio.creditsCount",
+    "App.Studio.productPhotoDuplicate",
+    "App.Tasks.Schedules.Dialog",
+    "App.TikTokStudio",
+  ],
+  you: ["App.You"],
+} as const satisfies Record<string, readonly string[]>;
 
 export const SHARE_MESSAGE_PATHS = [
   "Share",
@@ -139,6 +301,9 @@ export const SHARE_MESSAGE_PATHS = [
   "Auth",
   // A shared Task's Files section offers Download all; its toasts are in Components.FilesArchive.
   "App.Tasks.Detail.downloadAll",
+  // A shared Job renders the Job page's header and legal footer.
+  "App.Agents.Jobs.Footer",
+  "App.Agents.Jobs.Header",
 ] as const;
 
 export const PUBLIC_NEWSLETTER_MESSAGE_PATHS = [

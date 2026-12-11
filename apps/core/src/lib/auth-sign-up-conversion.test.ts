@@ -226,7 +226,7 @@ describe("oauthSignUpOptions", () => {
       where: {
         identifier: expect.stringMatching(/^sign-up-conversion-redirect:/),
         expiresAt: { gt: NOW },
-        value: { in: ["google", "microsoft"] },
+        value: { in: ["google", "microsoft", "twitter"] },
       },
     });
   });

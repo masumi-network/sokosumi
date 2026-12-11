@@ -261,7 +261,7 @@ function jobRow(overrides: Record<string, unknown> = {}) {
 
 describe("image studio job submission", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
     getEnvMock.mockReturnValue({
       FAL_KEY: "k",
       BLOB_READ_WRITE_TOKEN: "shared-public-store-token",
@@ -624,6 +624,21 @@ describe("image studio job submission", () => {
       fetchQueueStatusMock.mockReset();
     });
 
+    it("keeps an opted-in Studio chat request off the self-QA lane", async () => {
+      vi.stubEnv("STUDIO_IMAGE_SELF_QA", "1");
+      try {
+        await createImageJob({
+          ...BASE_INPUT,
+          studioQaBrief: "A product photo.",
+        });
+        expect(
+          jobCreateMock.mock.calls[0]?.[0].data.settings,
+        ).not.toHaveProperty("studioQaBrief");
+        expect(submitToQueueMock).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
     it("queues an image job on the stub, never on fal", async () => {
       await createImageJob(BASE_INPUT);
       expect(submitToQueueMock).not.toHaveBeenCalled();

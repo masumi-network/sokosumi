@@ -19,7 +19,7 @@ export default function mount(app: Hono) {
       c,
       SOKO_BOT_SCHEDULES_SYNC_LOCK_KEY,
       async (context) => {
-        // shortcut: the cron registers per Network in 30-5
+        // Schedules are Mainnet's: this cron runs and purges Mainnet's schedules.
         const scope = createNetworkScope("mainnet");
         const result = await sokoBotSchedulesSyncService.syncDueSchedules(
           scope,

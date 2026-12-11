@@ -14,7 +14,6 @@ import {
   VIDEO_SHAPES,
   type VideoShape,
 } from "@sokosumi/utils";
-import sharp from "sharp";
 
 import {
   type SpokenWord,
@@ -388,6 +387,15 @@ export interface TalkingVideoSettings extends VideoSettings {
   siteDesktopPagePathname: string | null;
   /** Consecutive failed site captures while preparing an extra video shape. */
   siteCaptureAttempts?: number;
+  /** When Core's edit first threw: the clip ships without it once this is old. */
+  editFailedAt?: string;
+  /**
+   * When Core's edit first started. An edit that runs the instance out of
+   * memory never throws, so this, not `editFailedAt`, starts its clock then.
+   */
+  editStartedAt?: string;
+  /** The cut-out or caption request was attempted, so it is never sent again. */
+  secondStepAttempted?: true;
 }
 
 function readShape(value: unknown): VideoShape | null {
@@ -466,6 +474,15 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
     raw.siteCaptureAttempts > 0
       ? { siteCaptureAttempts: Math.floor(raw.siteCaptureAttempts) }
       : {}),
+    ...(typeof raw.editFailedAt === "string"
+      ? { editFailedAt: raw.editFailedAt }
+      : {}),
+    ...(typeof raw.editStartedAt === "string"
+      ? { editStartedAt: raw.editStartedAt }
+      : {}),
+    ...(raw.secondStepAttempted === true || raw.secondStepRefused === true
+      ? { secondStepAttempted: true }
+      : {}),
   };
 }
 
@@ -480,6 +497,7 @@ export async function fitVideoPicture(
   shape: VideoShape,
 ): Promise<Uint8Array> {
   const { width, height } = VIDEO_SHAPE_FRAMES[shape];
+  const { default: sharp } = await import("sharp");
   const source = sharp(bytes).rotate();
   const meta = await sharp(await source.clone().toBuffer()).metadata();
   const pictureAspect = (meta.width ?? width) / (meta.height ?? height);
@@ -508,6 +526,7 @@ export async function fitVideoPicture(
 
 /** A picture kept as it was taken, only made small enough for any frame. */
 export async function keepVideoPicture(bytes: Uint8Array): Promise<Uint8Array> {
+  const { default: sharp } = await import("sharp");
   return await sharp(bytes)
     .rotate()
     .resize(2160, 2160, { fit: "inside", withoutEnlargement: true })
@@ -523,6 +542,7 @@ export async function keepVideoPicture(bytes: Uint8Array): Promise<Uint8Array> {
 export async function frameTalkingVideoPresenter(
   bytes: Uint8Array,
 ): Promise<Uint8Array> {
+  const { default: sharp } = await import("sharp");
   return await sharp(bytes)
     .rotate()
     .resize(FRAME.width, FRAME.height, { fit: "cover", position: "attention" })

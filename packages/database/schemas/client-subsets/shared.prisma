@@ -1077,11 +1077,14 @@ model ContactPeopleSearch {
   transactionId   String?             @unique
   costUsdMicros   Int                 @default(0)
   createdByUserId String?
+  /// The Soko Bot that ran the lookup; null when a member ran it by hand.
+  sokoBotId       String?             @db.Uuid
   createdAt       DateTime            @default(now())
   suggestions     ContactSuggestion[]
 
   @@index([listId, createdAt])
   @@index([contactId])
+  @@index([sokoBotId, createdAt])
   @@map("contact_people_search")
 }
 
@@ -2267,6 +2270,7 @@ model Account {
   issuer                String?
   accountId             String
   providerId            String
+  providerHandle        String?
   userId                String
   user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   accessToken           String?
@@ -2280,6 +2284,7 @@ model Account {
   updatedAt             DateTime  @updatedAt
 
   @@index([userId])
+  @@unique([accountId], map: "account_twitter_accountId_key", where: { providerId: "twitter" })
   @@map("account")
 }
 
@@ -2755,6 +2760,9 @@ model Project {
   presenterFileId         String?                 @db.Uuid
   /// When the owner confirmed they may use that photo in videos.
   presenterConsentAt      DateTime?
+  /// Owner preferences for Cuso's talking and short videos:
+  /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
+  cmoVideoSettings        Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?
@@ -3583,6 +3591,23 @@ model RateLimit {
 }
 
 
+/// Which of an agent's inputs a Coworker can work out itself, as Jev judged
+/// them, so a Task brief does not ask for them. Keyed by a hash of the inputs
+/// Jev saw: every agent with that schema shares the row, and a changed schema
+/// is a new row. Never expires. Shared, because a schema is the same on every
+/// Network.
+model AgentInputInference {
+  /// sha256 hex of the question version and the inputs Jev was shown.
+  schemaHash        String   @id @db.VarChar(64)
+  /// Positions of the inputs Jev was shown (`input0`), not their ids: agents
+  /// that share a hash can name their inputs differently.
+  inferableInputIds String[]
+  createdAt         DateTime @default(now())
+
+  @@map("agent_input_inference")
+}
+
+
 model Lock {
   id        String    @id @default(uuid(7))
   createdAt DateTime  @default(now())
@@ -4351,6 +4376,17 @@ model SokoBot {
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
   proactiveDailyLimit Int       @default(20)
+  /// The morning brief preps today's meetings with outside guests.
+  meetingPrepInBrief  Boolean   @default(true)
+  /// Before the brief, research today's outside guests (Contacts web
+  /// enrichment, then x402 resources) within `meetingResearchCredits`.
+  meetingGuestResearch Boolean  @default(true)
+  /// Credits one brief may spend on guest research: 20, 50 or 100.
+  meetingResearchCredits Int    @default(50)
+  /// Optional limit on the credits this bot may spend in any 24 hours:
+  /// model turns, x402 calls, hires, Contacts lookups and media. Null: no
+  /// limit beyond the balance and the workspace x402 cap.
+  dailyCreditCap       Int?
   /// Each mail check marks the mail Jev tags bulk as read in the owner's
   /// mailbox; urgent and notable mail stays unread for them.
   mailAutoRead        Boolean   @default(false)
@@ -5573,9 +5609,11 @@ model CalendarInvalidationOutbox {
   attempts      Int       @default(0)
   nextAttemptAt DateTime  @default(now())
   publishedAt   DateTime?
+  failedAt      DateTime?
   lastError     String?
 
   @@index([publishedAt, nextAttemptAt])
+  @@index([nextAttemptAt, id], map: "calendar_invalidation_outbox_pending_idx", where: { publishedAt: null, failedAt: null })
   @@index([workspaceId, calendarRevision])
   @@index([projectId, calendarRevision])
   @@map("calendar_invalidation_outbox")

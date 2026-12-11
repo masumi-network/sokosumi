@@ -11,6 +11,12 @@ import {
 } from "@/app/drive/components/drive-view-layout";
 import { DocumentViewer } from "@/components/ui/document-viewer";
 import { ImageViewer } from "@/components/ui/image-viewer";
+import { recordOpen } from "@/hooks/use-recent-opens";
+import { useSession } from "@/lib/auth/auth.client";
+import {
+  isDocumentFile,
+  openDocumentByPathname,
+} from "@/lib/documents/is-document";
 import type { FilesViewMode } from "@/lib/ui-preferences/files-view-mode";
 import { cn } from "@/lib/utils";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
@@ -115,6 +121,8 @@ interface DriveFilePreviewProps {
   sizeBytes: number | null;
   /** The file's detail view, when the catalog knows the file. */
   detailsHref: string | null;
+  /** The Drive pathname, for a file the catalog has no id for. */
+  pathname?: string;
   /** Extra image viewer toolbar buttons, for an image. */
   imageActions?: ReactNode;
   /** Shown under the player of a recording, such as its transcript. */
@@ -161,6 +169,7 @@ export function DriveFilePreview({
   fileUrl,
   sizeBytes,
   detailsHref,
+  pathname,
   imageActions,
   mediaFooter,
   children,
@@ -172,9 +181,31 @@ export function DriveFilePreview({
   const [openImageSrc, setOpenImageSrc] = useState<string | null>(null);
   const [isDocumentViewerOpen, setIsDocumentViewerOpen] = useState(false);
   const [isMediaDialogOpen, setIsMediaDialogOpen] = useState(false);
+  const { data: session } = useSession();
 
   function activate() {
-    if (isImage) {
+    // A Document records itself on its own page.
+    const resourceId = /^\/drive\/files\/([^/?#]+)$/.exec(
+      detailsHref ?? "",
+    )?.[1];
+    if (resourceId && session && !isDocumentFile({ displayName: name })) {
+      recordOpen(
+        { kind: "file", id: decodeURIComponent(resourceId) },
+        {
+          userId: session.user.id,
+          organizationId: session.session.activeOrganizationId ?? null,
+        },
+      );
+    }
+    if (isDocumentFile({ displayName: name }) && detailsHref) {
+      // A Markdown or text file opens as a Document, which the file page
+      // redirects to.
+      window.location.assign(detailsHref);
+    } else if (isDocumentFile({ displayName: name }) && pathname) {
+      void openDocumentByPathname(pathname).then((opened) => {
+        if (!opened) setIsDocumentViewerOpen(true);
+      });
+    } else if (isImage) {
       setOpenImageSrc(fileUrl);
     } else if (documentKind) {
       setIsDocumentViewerOpen(true);

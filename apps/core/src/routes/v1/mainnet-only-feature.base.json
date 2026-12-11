@@ -13,13 +13,13 @@
     },
     "project_seo_read": {
       "status": 200,
-      "statementCount": 41,
+      "statementCount": 43,
       "providers": [],
       "concurrentReads": true
     },
     "project_seo_write": {
       "status": 200,
-      "statementCount": 66,
+      "statementCount": 67,
       "providers": [],
       "concurrentReads": true
     },
@@ -102,12 +102,12 @@
     },
     "cmo_read": {
       "status": 200,
-      "statementCount": 9,
+      "statementCount": 10,
       "providers": []
     },
     "cmo_write": {
       "status": 200,
-      "statementCount": 13,
+      "statementCount": 10,
       "providers": []
     },
     "admin_cmo_spend_read": {
@@ -233,6 +233,7 @@
       "SELECT \"public\".\"user\"",
       "SELECT \"public\".\"oauthClient\"",
       "SELECT \"public\".\"soko_bot\"",
+      "SELECT \"public\".\"data_table\"",
       "SELECT \"public\".\"project\"",
       "SELECT \"public\".\"workspace\"",
       "SELECT \"public\".\"marketing_strategy\"",

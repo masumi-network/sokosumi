@@ -1,6 +1,10 @@
 import { GOOGLE_EVENTS_AS_OF } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
-import { seoChartEvents, seoTrendModel } from "./seo-trend-model";
+import {
+  seoChartEvents,
+  seoMarkerLayout,
+  seoTrendModel,
+} from "./seo-trend-model";
 
 const days = (values: (number | null)[]) =>
   values.map((value, index) => ({
@@ -346,6 +350,26 @@ describe("seoTrendModel Google update bands", () => {
         .updates,
     ).toEqual([]);
   });
+
+  it("marks clippedStart and clippedEnd accurately and aligns startX/endX to exact plotted days", () => {
+    const model = seoTrendModel(five, "position", [], false, [
+      event("2026-10-01", "2026-10-11"), // started before Oct 10 -> clippedStart
+      event("2026-10-11", "2026-10-13"), // fully inside -> neither clipped
+      event("2026-10-13", "2026-10-20"), // ends after Oct 14 -> clippedEnd
+    ]);
+    expect(
+      model.updates.map(({ clippedStart, clippedEnd, startX, endX }) => ({
+        clippedStart,
+        clippedEnd,
+        startX,
+        endX,
+      })),
+    ).toEqual([
+      { clippedStart: true, clippedEnd: false, startX: 0, endX: 25 },
+      { clippedStart: false, clippedEnd: false, startX: 25, endX: 75 },
+      { clippedStart: false, clippedEnd: true, startX: 75, endX: 100 },
+    ]);
+  });
 });
 
 describe("seoChartEvents", () => {
@@ -399,5 +423,62 @@ describe("seoTrendModel updatesAsOf", () => {
     expect(seoTrendModel(late, "count", [], false, []).updatesAsOf).toMatch(
       /^\d{4}-\d{2}-\d{2}$/,
     );
+  });
+});
+
+describe("seoMarkerLayout", () => {
+  const icon = 14;
+  const step = 16;
+  const count = (days: number) => Math.max(icon, String(days).length * 8 + 4);
+
+  // Eight marked days in a row stacked their icons at one place on a phone (fix round 2); 90 days on a 10px plot
+  // overflowed it, and on a 0px plot drew 90 icons at one spot (fix round 3).
+  it("keeps markers apart and inside the row, near their days, and places every day once", () => {
+    for (const width of [0, 10, 14, 20, 120, 265, 330, 700, 1200])
+      for (const days of [1, 2, 8, 30, 90])
+        for (const start of [0, 50, 97]) {
+          const xs = Array.from(
+            { length: days },
+            (_, day) => start + (day * (100 - start)) / 90,
+          );
+          const slots = seoMarkerLayout(xs, width, icon, step, count);
+          if (width < icon) {
+            expect(slots).toEqual([]);
+            continue;
+          }
+          if (!slots.length) {
+            // Only a count wider than the row is left out.
+            expect(count(days)).toBeGreaterThan(width);
+            continue;
+          }
+          expect(slots[0].from).toBe(0);
+          expect(slots.at(-1)?.to).toBe(days - 1);
+          for (const [index, slot] of slots.entries()) {
+            expect(slot.left).toBeGreaterThanOrEqual(0);
+            expect(slot.left + slot.width).toBeLessThanOrEqual(width + 1e-9);
+            if (slot.to === slot.from) {
+              expect(slot.width).toBe(icon);
+              const day = (xs[slot.from] / 100) * width;
+              expect(Math.abs(slot.left + icon / 2 - day)).toBeLessThanOrEqual(
+                step + 1e-9,
+              );
+            } else expect(slot.width).toBe(count(slot.to - slot.from + 1));
+            const before = slots[index - 1];
+            if (!before) continue;
+            expect(slot.from).toBe(before.to + 1);
+            expect(
+              slot.left - (before.left + before.width),
+            ).toBeGreaterThanOrEqual(step - icon - 1e-9);
+          }
+        }
+  });
+
+  // Two near days that fit side by side became one "2" (fix round 3).
+  it("draws two near days as two icons where they fit", () => {
+    const slots = seoMarkerLayout([50, 51], 330, icon, step, count);
+    expect(slots.map(({ from, to }) => [from, to])).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
   });
 });

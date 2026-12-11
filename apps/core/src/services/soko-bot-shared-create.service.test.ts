@@ -16,20 +16,26 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/services/soko-bot-version.service", () => ({
-  getDefaultSokoBotVersionId: vi.fn().mockResolvedValue("v1"),
+  getDefaultSokoBotVersionId: getDefaultSokoBotVersionIdMock,
 }));
 
 const { assignCodeMock } = vi.hoisted(() => ({ assignCodeMock: vi.fn() }));
 vi.mock("@/services/soko-bot-avatar-code.service", () => ({
-  giveNewSokoBotAvatar: assignCodeMock.mockResolvedValue(null),
+  giveNewSokoBotAvatar: assignCodeMock,
 }));
 
 vi.mock("@/services/soko-bot-proactive.service", () => ({
-  ensureSystemSchedules: vi.fn().mockResolvedValue(undefined),
+  ensureSystemSchedules: ensureSystemSchedulesMock,
 }));
 
 import { CUSO_FACE_URL } from "@/lib/cuso-face";
 import { createSharedSokoBot } from "./soko-bot-shared-create.service";
+
+const { getDefaultSokoBotVersionIdMock, ensureSystemSchedulesMock } =
+  vi.hoisted(() => ({
+    getDefaultSokoBotVersionIdMock: vi.fn(),
+    ensureSystemSchedulesMock: vi.fn(),
+  }));
 
 const BOT_ID = "01960001-0001-7001-8001-000000000099";
 
@@ -60,6 +66,12 @@ function recordingTx(
     chatRoom: { create: record("chatRoom.create", { id: "room" }) },
   };
 }
+
+beforeEach(() => {
+  assignCodeMock.mockResolvedValue(null);
+  getDefaultSokoBotVersionIdMock.mockResolvedValue("v1");
+  ensureSystemSchedulesMock.mockResolvedValue(undefined);
+});
 
 describe("createSharedSokoBot", () => {
   beforeEach(() => {
@@ -210,5 +222,38 @@ describe("createSharedSokoBot", () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(calls).not.toContain("sokoBot.create");
+  });
+
+  it("uses roomName and restricts initial room members when initialRoomMemberIds is provided", async () => {
+    const tx = recordingTx(["caller", "teammate-1", "teammate-2"]);
+    const createBot = vi.spyOn(tx.sokoBot, "create");
+    const createRoom = vi.spyOn(tx.chatRoom, "create");
+    transactionMock.mockImplementation(async (run) => await run(tx));
+
+    await createSharedSokoBot({
+      callerUserId: "caller",
+      workspaceId: "workspace_1",
+      projectId: "project_1",
+      name: "Cuso",
+      roomName: "Cuso - nmkr.io",
+      initialRoomMemberIds: ["caller"],
+      versionId: CMO_SOKO_BOT_VERSION_ID,
+    });
+
+    expect(createBot).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: "Cuso" }),
+    });
+    expect(createRoom).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        name: "Cuso - nmkr.io",
+        userMembers: {
+          create: [{ userId: "caller", access: "member" }],
+        },
+        readStates: {
+          create: [{ userId: "caller" }],
+        },
+      }),
+      select: { id: true },
+    });
   });
 });

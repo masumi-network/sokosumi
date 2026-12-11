@@ -1,5 +1,4 @@
 import { waitUntil } from "@vercel/functions";
-import sharp from "sharp";
 
 import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
@@ -72,6 +71,7 @@ export function enqueueAdEval(jobId: string): void {
 async function judgeImageBytes(
   bytes: Uint8Array,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const { default: sharp } = await import("sharp");
   const resized = await sharp(bytes, { limitInputPixels: 70_000_000 })
     .rotate()
     .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
@@ -113,6 +113,7 @@ async function evaluateSettledAd(jobId: string): Promise<void> {
   if (!evalId) return;
 
   const bytes = await readAssetBytes(asset.blobPathname);
+  const { default: sharp } = await import("sharp");
   const decoded = sharp(bytes, { limitInputPixels: 70_000_000 });
   const metadata = await decoded.metadata();
   const raw = await decoded

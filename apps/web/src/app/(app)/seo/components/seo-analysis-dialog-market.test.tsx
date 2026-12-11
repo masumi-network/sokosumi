@@ -6,6 +6,7 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -22,7 +23,11 @@ import messages from "../../../../../messages/en.json";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import type { SeoCheckKind } from "./seo-form-model";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
-import { openCheckOptions, seoTestWorkspace } from "./seo-test-fixture";
+import {
+  openCheckOptions,
+  seoTestMetric,
+  seoTestWorkspace,
+} from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
 const { mutate, toastError } = vi.hoisted(() => ({
@@ -145,7 +150,7 @@ function showDialog(
   return screen.getByRole("dialog");
 }
 function optionsOf(dialog: HTMLElement) {
-  return within(dialog).getByRole("button", { name: "Change options" });
+  return within(dialog).getByRole("button", { name: /^Change options/ });
 }
 async function selectCountry(
   user: ReturnType<typeof userEvent.setup>,
@@ -159,6 +164,7 @@ beforeEach(() => {
   mutate.mockResolvedValue({ ok: true, value: null });
 });
 afterEach(() => {
+  localStorage.clear();
   for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
 });
@@ -182,21 +188,19 @@ describe("SEO check defaults", () => {
         messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
       ),
     ).toBeVisible();
-    expect(
-      within(dialog).getByText("1 full audit · approximately 750 credits"),
-    ).toBeVisible();
-    // The line says the pages: no device and no typed keyword are defaults, and the market sits under the fold.
+    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+    expect(within(dialog).getByText("1 full audit")).toBeVisible();
+    // The line says the pages: no device and no typed keyword are defaults, and the market sits on the options button.
     expect(summary).toHaveTextContent(/^All pages/);
     expect(summary).not.toHaveTextContent("Mobile");
     // No Google account is connected here, so no line says who sees its data.
     expect(
       within(dialog).queryByText(messages.App.Seo.analysis.googleShared),
     ).toBeNull();
-    // Under the fold: the sitemap, the market, and one choice for the Google data. No check type, device or keyword.
-    const options = within(dialog).getByRole("button", {
-      name: "Change options",
-    });
+    // Clickable options button shows live market and opens sitemap, market, and Google data fields.
+    const options = optionsOf(dialog);
     expect(options).toHaveAttribute("aria-expanded", "false");
+    expect(options).toHaveTextContent("Germany · German");
     await user.click(options);
     expect(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
@@ -229,10 +233,56 @@ describe("SEO check defaults", () => {
     });
   });
 
+  it.each([false, true])(
+    "sends the saved GA4 property with the Google data of a full audit (monitor: %s), and none without it",
+    async (monitor) => {
+      const data = workspace();
+      data.metrics = [
+        seoTestMetric(),
+        {
+          ...seoTestMetric(),
+          id: "sync:sessions",
+          key: "sessions",
+          source: "ga4",
+          propertyId: "properties/123456",
+        },
+      ];
+      const user = userEvent.setup();
+      const dialog = showDialog(
+        data,
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
+      const start = within(dialog).getByRole("button", {
+        name: monitor
+          ? messages.App.Seo.monitor.schedule.audit_full
+          : "Run full audit",
+      });
+      await user.click(start);
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+      const sent = mutate.mock.calls[0][0].command.body;
+      expect((monitor ? sent.analysis : sent).analyticsPropertyId).toBe(
+        "properties/123456",
+      );
+      await openCheckOptions(user);
+      await user.click(
+        within(dialog).getByRole("checkbox", {
+          name: messages.App.Seo.analysis.includeGoogle,
+        }),
+      );
+      await user.click(start);
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+      const without = mutate.mock.calls[1][0].command.body;
+      expect(monitor ? without.analysis : without).not.toHaveProperty(
+        "analyticsPropertyId",
+      );
+    },
+  );
+
   it("starts with a public sitemap and only the public page hints reviewed from a local XML file", async () => {
     const user = userEvent.setup();
     const dialog = within(showDialog(workspace()));
-    await user.click(dialog.getByRole("button", { name: "Change options" }));
+    await user.click(dialog.getByRole("button", { name: /^Change options/ }));
     const base = "https://example.com/";
     const sitemapUrl = base + "public-map.xml";
     await user.type(
@@ -532,9 +582,8 @@ describe("full-audit price terms", () => {
   it("shows one price estimate and sends no price terms from the browser", async () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
-    expect(
-      within(dialog).getByText("1 full audit · approximately 750 credits"),
-    ).toBeVisible();
+    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+    expect(within(dialog).getByText("1 full audit")).toBeVisible();
     expect(dialog).not.toHaveTextContent(
       /api costs|there is no maximum|for example, usd/i,
     );
@@ -668,6 +717,62 @@ describe("SEO check closed fields", () => {
       within(dialog).getByRole("button", { name: "Run full audit" }),
     ).toBeDisabled();
   });
+
+  it("updates the clickable options button and Search Console visibility note when Google data is toggled", async () => {
+    const user = userEvent.setup();
+    const dialog = showDialog(workspace(), false, undefined, (model) => (
+      <SeoAnalysisDialog
+        model={{
+          ...model,
+          googleConnected: true,
+          brief: {
+            ...model.brief,
+            data: {
+              revision: 0,
+              updatedAt: null,
+              objective: null,
+              outcome: null,
+              audience: null,
+              constraints: null,
+              pages: [],
+              followUps: [],
+              priorities: [],
+            },
+            error: false,
+            retrying: false,
+          },
+        }}
+      />
+    ));
+    const options = optionsOf(dialog);
+    expect(options).toHaveTextContent("Germany · German · Search Console on");
+    expect(
+      within(dialog).getByRole("button", { name: "Add brief" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
+        exact: false,
+      }),
+    ).toHaveLength(1);
+    await user.click(options);
+    // Moving the note under the checkbox avoids duplicating it while options are expanded.
+    expect(
+      within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
+        exact: false,
+      }),
+    ).toHaveLength(1);
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: messages.App.Seo.analysis.includeGoogle,
+      }),
+    );
+    expect(options).toHaveTextContent("Germany · German · Search Console off");
+    expect(
+      within(dialog).queryByText(messages.App.Seo.analysis.googleShared, {
+        exact: false,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("SEO check market selection", () => {
@@ -744,20 +849,25 @@ describe("SEO check market selection", () => {
     expect(
       dialog.queryByText(messages.App.Seo.analysis.fullNeedsOneHost),
     ).toBeNull();
-    // The default focus is the first page that stands alone; the other site goes to the free page check.
-    expect(dialog.getByText("+ 1 page in the free page check")).toBeVisible();
+    // The default focus is the first page that stands alone; the other site goes to additional checks.
+    expect(dialog.getByText("Additional checks")).toBeVisible();
+    expect(dialog.getByText(/1 page \(free\)/)).toBeVisible();
+    expect(dialog.getByText("~750 credits")).toBeVisible();
     expect(
-      dialog.getByText("1 full audit · approximately 750 credits"),
+      dialog.getByText("1 full audit · 1 additional check free"),
     ).toBeVisible();
+    expect(dialog.queryByRole("button", { name: /^Remove / })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Show" }));
+    expect(dialog.getByText(otherPage.url)).toBeVisible();
     await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     expect(
       dialog.getByRole("heading", { name: "Run 2 full audits" }),
     ).toBeVisible();
-    expect(
-      dialog.getByText("2 full audits · approximately 1,500 credits"),
-    ).toBeVisible();
-    expect(dialog.queryByText(/in the free page check/)).toBeNull();
+    expect(dialog.getByText("~1,500 credits")).toBeVisible();
+    expect(dialog.getByText("2 full audits")).toBeVisible();
+    expect(dialog.queryByText("Additional checks")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Remove Blog" })).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
@@ -898,10 +1008,8 @@ describe("SEO check market selection", () => {
     data.scope.pageIds.push("page-de");
     const user = userEvent.setup();
     const dialog = within(showDialog(data));
-    // The name holds the label and the visible text.
-    await user.click(
-      dialog.getByRole("button", { name: "Focus pages Choose focus pages" }),
-    );
+    // The name holds the label and the currently selected focus page text.
+    await user.click(dialog.getByRole("button", { name: "Focus pages Home" }));
     expect(
       await screen.findByRole("combobox", { name: "Search pages" }),
     ).toBeVisible();
@@ -1607,5 +1715,276 @@ describe("Search Console property of a focus page", () => {
     expect(button).toHaveAttribute("aria-busy", "true");
     await user.click(button);
     expect(retry).not.toHaveBeenCalled();
+  });
+});
+
+describe("Run full audit UX follow-ups", () => {
+  function multiHostWorkspace() {
+    const data = workspace();
+    const base = data.pages[0];
+    data.pages = [
+      {
+        ...base,
+        id: "page-home",
+        label: "Home",
+        url: "https://example.com/",
+        relationship: "primary",
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      },
+      {
+        ...base,
+        id: "page-pricing",
+        label: "Pricing",
+        url: "https://example.com/pricing",
+        relationship: "related",
+        relatedToPageId: "page-home",
+        createdAt: new Date("2026-01-02T00:00:00Z"),
+      },
+      {
+        ...base,
+        id: "page-blog",
+        label: "Blog",
+        url: "https://blog.example.com/",
+        relationship: "related",
+        createdAt: new Date("2026-01-03T00:00:00Z"),
+      },
+      {
+        ...base,
+        id: "page-shop",
+        label: "Shop",
+        url: "https://shop.example.com/",
+        relationship: "related",
+        createdAt: new Date("2026-01-04T00:00:00Z"),
+      },
+    ];
+    data.scope.pageIds = data.pages.map((page) => page.id);
+    return data;
+  }
+
+  it("remembers the last-used market and Google data toggle per SEO project across scope changes and submits them", async () => {
+    const user = userEvent.setup();
+    const data = workspace();
+    const openConnected = (ws: ProjectSeoWorkspace, kind?: SeoCheckKind) =>
+      showDialog(ws, false, kind, (model) => (
+        <SeoAnalysisDialog
+          model={{
+            ...model,
+            ...(kind ? { analysisKind: kind } : {}),
+            googleConnected: true,
+          }}
+        />
+      ));
+    const first = openConnected(data);
+    await user.click(optionsOf(first));
+    // Changing only country still saves the complete valid market pair so later keywords cannot mix languages.
+    await selectCountry(user, "GB");
+    const language = within(first).getByLabelText("Search language");
+    await user.clear(language);
+    await user.type(language, "en");
+    await user.click(
+      within(first).getByLabelText("Include Google search data"),
+    );
+    expect(optionsOf(first)).toHaveTextContent(
+      "United Kingdom · English · Search Console off",
+    );
+
+    // Reopening after a scope/page selection change on the same project restores the choices and submits them.
+    cleanup();
+    const rescoped: ProjectSeoWorkspace = {
+      ...data,
+      scope: {
+        ...data.scope,
+        id: "new-scope-id",
+        version: data.scope.version + 1,
+      },
+    };
+    const reopened = openConnected(rescoped);
+    expect(optionsOf(reopened)).toHaveTextContent(
+      "United Kingdom · English · Search Console off",
+    );
+    await user.click(
+      within(reopened).getByRole("button", { name: "Run full audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    expect(mutate.mock.calls[0]?.[0]?.command).toMatchObject({
+      kind: "request_analysis",
+      body: {
+        countryCode: "GB",
+        languageCode: "en",
+      },
+    });
+    expect(mutate.mock.calls[0]?.[0]?.command?.body).not.toHaveProperty(
+      "includePropertyTotals",
+    );
+
+    // A free page check ignores the saved market and sends the project's default market unchanged.
+    cleanup();
+    mutate.mockClear();
+    const freeDialog = openConnected(data, "page_check");
+    await user.click(
+      within(freeDialog).getByRole("button", { name: "Start page check" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
+    expect(mutate.mock.calls[0]?.[0]?.command).toMatchObject({
+      kind: "request_analysis",
+      body: {
+        countryCode: "DE",
+        languageCode: "de",
+      },
+    });
+
+    // A different SEO project starts from its own defaults rather than inheriting another project's choice.
+    cleanup();
+    const otherProject = {
+      ...data,
+      projectId: "99999999-aade-4322-aed5-3f139a34b127",
+    };
+    const otherDialog = openConnected(otherProject);
+    expect(optionsOf(otherDialog)).toHaveTextContent(
+      "Germany · German · Search Console on",
+    );
+  });
+
+  it("supports 1-3 quick-select and Enter toggling with live credit delta without hijacking search or violating bounds", async () => {
+    const user = userEvent.setup();
+    const dialog = showDialog(multiHostWorkspace());
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Focus pages/ }),
+    );
+    const search = screen.getByPlaceholderText("Search pages");
+    expect(search).toBeVisible();
+    expect(within(dialog).getByText(/1–3 or Enter to toggle/)).toBeVisible();
+
+    // Pressing "1" on the sole focus page keeps it selected (cannot leave 0 focus pages).
+    await user.keyboard("1");
+    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+
+    // Modifier chords are ignored and do not toggle.
+    await user.keyboard("{Control>}3{/Control}");
+    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+
+    // Pressing "3" with an empty search toggles the 3rd ordered page (Blog) and updates live credit delta.
+    await user.keyboard("3");
+    expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("~1,500 credits · 2 / 3 selected"),
+    ).toBeVisible();
+    const blogOption = screen.getByRole("option", { name: /Blog/ });
+    expect(blogOption).toHaveAttribute("aria-checked", "true");
+    expect(blogOption).toHaveTextContent("−750 credits");
+
+    // Pressing "2" adds Pricing (3/3 selected), which puts Shop at the cap ("Max 3").
+    await user.keyboard("2");
+    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    const shopOption = screen.getByRole("option", { name: /Shop/ });
+    expect(shopOption).toHaveAttribute("aria-disabled", "true");
+    expect(shopOption).toHaveTextContent("Max 3");
+
+    // Unselect Home ("1"), select Shop via click so 3 pages are selected while #1 is unselected, then verify "1" respects cap.
+    await user.keyboard("1");
+    await user.click(screen.getByRole("option", { name: /Shop/ }));
+    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    await user.keyboard("1");
+    expect(screen.getByRole("option", { name: /Home/ })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+
+    // Pressing "2" removes Pricing and drops back to ~1,500 credits.
+    await user.keyboard("2");
+    expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
+
+    // Typing into search lets digits pass through normally without toggling focus pages.
+    await user.type(search, "shop2");
+    expect(search).toHaveValue("shop2");
+    expect(within(dialog).getByText("~1,500 credits")).toBeVisible();
+
+    // Clearing search and using Enter toggles the active item without closing the popover.
+    await user.clear(search);
+    await user.type(search, "Pricing");
+    await user.keyboard("{Enter}");
+    expect(within(dialog).getByText("~2,250 credits")).toBeVisible();
+    expect(screen.getByPlaceholderText("Search pages")).toBeVisible();
+
+    // A 1-page workspace never swallows "1" in search; a 2-page workspace advertises "1–2 or Enter to toggle".
+    cleanup();
+    const singlePage = showDialog(workspace());
+    await user.click(
+      within(singlePage).getByRole("button", { name: /^Focus pages/ }),
+    );
+    const singleSearch = screen.getByPlaceholderText("Search pages");
+    await user.type(singleSearch, "1");
+    expect(singleSearch).toHaveValue("1");
+
+    cleanup();
+    const twoPageData = multiHostWorkspace();
+    twoPageData.pages = twoPageData.pages.slice(0, 2);
+    twoPageData.scope.pageIds = twoPageData.pages.map((page) => page.id);
+    const twoPageDialog = showDialog(twoPageData);
+    await user.click(
+      within(twoPageDialog).getByRole("button", { name: /^Focus pages/ }),
+    );
+    expect(
+      within(twoPageDialog).getByText(/1–2 or Enter to toggle/),
+    ).toBeVisible();
+  });
+
+  it("opens a Compare cost popover breaking down per-host, same-host, and free additional checks", async () => {
+    const user = userEvent.setup();
+    const dialog = showDialog(multiHostWorkspace());
+    await user.click(
+      within(dialog).getByRole("button", { name: "Compare cost" }),
+    );
+    const breakdownTitle = screen.getByText("Cost breakdown");
+    expect(breakdownTitle).toBeVisible();
+    const popover = breakdownTitle.closest('[data-slot="popover-content"]');
+    expect(popover).toBeInstanceOf(HTMLElement);
+    if (!(popover instanceof HTMLElement)) return;
+    expect(within(popover).getByText("example.com")).toBeVisible();
+    expect(within(popover).getByText(/·\s*2 pages/)).toBeVisible();
+    expect(
+      within(popover).getByText("Additional checks (2 pages)"),
+    ).toBeVisible();
+    expect(within(popover).getByText("Free")).toBeVisible();
+
+    // Adding a second focus page on the same host (Pricing) disambiguates paths; adding Blog updates free checks.
+    await user.keyboard("{Escape}");
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Focus pages/ }),
+    );
+    await user.click(screen.getByRole("option", { name: /Pricing/ }));
+    await user.click(screen.getByRole("option", { name: /Blog/ }));
+    await user.keyboard("{Escape}");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Compare cost" }),
+    );
+    const updatedPopover = screen
+      .getByText("Cost breakdown")
+      .closest('[data-slot="popover-content"]');
+    expect(updatedPopover).toBeInstanceOf(HTMLElement);
+    if (!(updatedPopover instanceof HTMLElement)) return;
+    expect(within(updatedPopover).getByText("example.com/")).toBeVisible();
+    expect(
+      within(updatedPopover).getByText("example.com/pricing"),
+    ).toBeVisible();
+    expect(within(updatedPopover).getByText("blog.example.com")).toBeVisible();
+    expect(
+      within(updatedPopover).getByText("Additional check (1 page)"),
+    ).toBeVisible();
+
+    // Single-host workspace with no unchecked hosts omits the additional-checks row entirely.
+    cleanup();
+    const singleHostDialog = showDialog(workspace());
+    await user.click(
+      within(singleHostDialog).getByRole("button", { name: "Compare cost" }),
+    );
+    const singlePopover = screen
+      .getByText("Cost breakdown")
+      .closest('[data-slot="popover-content"]');
+    expect(singlePopover).toBeInstanceOf(HTMLElement);
+    if (!(singlePopover instanceof HTMLElement)) return;
+    expect(within(singlePopover).getByText("example.com")).toBeVisible();
+    expect(within(singlePopover).queryByText("Free")).toBeNull();
   });
 });

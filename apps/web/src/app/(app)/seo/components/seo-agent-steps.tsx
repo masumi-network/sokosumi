@@ -28,6 +28,7 @@ import { seoActionPlanPriority } from "./seo-report-plan-model";
 import {
   SEO_ROW_ARROW_CLASS,
   SEO_ROW_BUTTON_CLASS,
+  SEO_WRAP_CLASS,
   SeoActionName,
   SeoPriority,
   SeoSeverity,
@@ -93,6 +94,7 @@ export function SeoStepRow({
                 key="sync"
                 size="sm"
                 variant={variant}
+                className={SEO_WRAP_CLASS}
                 onClick={() => model.openStatistics(step.provider)}
               >
                 <Settings2 />
@@ -125,6 +127,7 @@ export function SeoStepRow({
                 key="competitors"
                 size="sm"
                 variant={variant}
+                className={SEO_WRAP_CLASS}
                 onClick={() =>
                   model.setDialog(step.available ? "analysis" : "competitor")
                 }
@@ -167,8 +170,9 @@ export function SeoStepRow({
       <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         <div
           className={cn(
-            "max-w-prose min-w-0 flex-1 basis-48 space-y-0.5",
-            banner && "max-sm:basis-24",
+            "min-w-0 flex-1 basis-48 space-y-0.5",
+            // The banner text cell fills the row, so its button sits at the end; the lines inside keep the measure.
+            banner ? "max-sm:basis-24 *:max-w-prose" : "max-w-prose",
           )}
         >
           {banner ? (
@@ -216,9 +220,12 @@ export function SeoStepRow({
 export function SeoActionsLinkRow({
   model,
   children,
+  toList = false,
 }: {
   model: SeoWorkspaceModel;
   children: ReactNode;
+  /** The row counts other actions, not the strategy group: it leads to the top of the list. */
+  toList?: boolean;
 }) {
   return (
     <li className="content-rise">
@@ -228,7 +235,7 @@ export function SeoActionsLinkRow({
           SEO_ROW_BUTTON_CLASS,
           "text-muted-foreground px-4 py-2.5 text-sm",
         )}
-        onClick={model.showStrategy}
+        onClick={toList ? model.showActions : model.showStrategy}
       >
         <span className="min-w-0 flex-1">{children}</span>
         <ChevronRight className={SEO_ROW_ARROW_CLASS} />
@@ -343,12 +350,15 @@ export function SeoActionDialog({
   model,
   onClose,
   onCloseAutoFocus,
+  onShowInActions,
 }: {
   action: Extract<SeoAgentStep, { kind: "action" }>["action"] | undefined;
   severity: SeoIssueSeverity | null;
   model: SeoWorkspaceModel;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
+  /** Optional button inside the dialog to jump to this action highlighted on the Actions tab. */
+  onShowInActions?: () => void;
 }) {
   return (
     <Dialog
@@ -366,7 +376,12 @@ export function SeoActionDialog({
           // The action is the whole content: no separate description.
           aria-describedby={undefined}
         >
-          <SeoActionDetail action={action} model={model} severity={severity} />
+          <SeoActionDetail
+            action={action}
+            model={model}
+            severity={severity}
+            onShowInActions={onShowInActions}
+          />
         </DialogContent>
       ) : null}
     </Dialog>

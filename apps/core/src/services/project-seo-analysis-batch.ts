@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
-import { seoAuditPlan, seoFullAuditAutoPages } from "@sokosumi/utils";
+import {
+  seoAuditPlan,
+  seoAuditSiteHost,
+  seoFullAuditAutoPages,
+} from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import {
   badRequest,
@@ -21,7 +25,7 @@ import {
   SEO_MAX_PAGES,
   type SeoActor,
 } from "@/schemas/project-seo.schema";
-import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
+import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
 import {
   ANALYSIS_RETRY,
   requestProjectSeoAnalysisInTransaction,
@@ -37,6 +41,7 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
+import { checkAuditGoogleAnalytics } from "./seo-audit-google-analytics";
 import {
   type AuditSearchConsoleProof,
   checkAuditSearchConsole,
@@ -103,14 +108,16 @@ export function seoAnalysisBatchChildren(
     const chosen = input.focusSearchConsoleProperties?.find(
       (entry) => entry.pageId === focusPageId,
     )?.propertyId;
-    const host = pages[0] && new URL(pages[0].url).host;
+    const canonicalHost = (url: string) =>
+      seoAuditSiteHost(url) ?? new URL(url).host.toLowerCase();
+    const host = pages[0] && canonicalHost(pages[0].url);
     // Every page a sibling audit of this host reads, its focus page and the pages it was given: that audit pays for them.
     // An audit that adds no pages gets no list, as its packet sends none.
     const excludePageUrls = seoFullAuditAutoPages(pages.length)
       ? scopePages
           .filter(
             (page) =>
-              !pageIds.includes(page.id) && new URL(page.url).host === host,
+              !pageIds.includes(page.id) && canonicalHost(page.url) === host,
           )
           .map((page) => page.url)
       : [];
@@ -272,6 +279,10 @@ export async function requestProjectSeoAnalysisBatch(
           child.focusPageId,
           await auditSearchConsole(actor, input, child),
         );
+  // One optional GA4 check for the batch. Every full audit in it gets the same grant or none.
+  const analyticsAccess = limited
+    ? undefined
+    : await checkAuditGoogleAnalytics(actor, input.analyticsPropertyId);
   return serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     await hooks.authorize?.(tx);
@@ -305,7 +316,10 @@ export async function requestProjectSeoAnalysisBatch(
         "The selected audit pages changed. Review them before starting.",
       );
     requireSeoFullAuditPriceApproval(input);
-    await requireNoActiveSeoAnalysis(tx, actor);
+    // A Soko Bot can send focus pages too: only a person's batch skips the wait.
+    await requireSeoDispatchSlot(tx, actor, {
+      humanOneOff: !actor.sokoBotId && !actor.automated,
+    });
     const { projectId } = await requireSeoOwner(actor, tx);
     await requireSeoAnalysisBalance(
       tx,
@@ -334,6 +348,7 @@ export async function requestProjectSeoAnalysisBatch(
               searchConsoleAccess: limited
                 ? null
                 : access.get(child.focusPageId),
+              analyticsAccess,
             }),
             pages: child.pages,
             excludePageUrls: child.excludePageUrls,

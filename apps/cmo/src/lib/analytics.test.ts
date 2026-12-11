@@ -7,8 +7,11 @@ import {
   authEvent,
   beginCheckout,
   commonEvents,
+  flushAnalytics,
+  GTM_CONTAINER_ID,
   gaIds,
   milestones,
+  track,
   userProperties,
   viewPlans,
   withEvents,
@@ -209,5 +212,48 @@ describe("gaIds", () => {
     expect(gaIds("GA1.1.123.456", undefined)).toEqual({ clientId: "123.456" });
     expect(gaIds(undefined, "GS2.1.s1")).toBeNull();
     expect(gaIds("junk", undefined)).toBeNull();
+  });
+});
+
+describe("GTM container and dataLayer mirroring", () => {
+  it("uses the shared CMO.xyz GTM container and mirrors GA4 events to dataLayer after consent", () => {
+    expect(GTM_CONTAINER_ID).toBe("GTM-PH85H6XS");
+    const global = globalThis as {
+      gtag?: (...args: unknown[]) => void;
+      dataLayer?: unknown[];
+      cmoAnalyticsQueue?: unknown[][];
+    };
+    const prevGtag = global.gtag;
+    const prevDataLayer = global.dataLayer;
+    const prevQueue = global.cmoAnalyticsQueue;
+    try {
+      global.gtag = undefined;
+      global.dataLayer = undefined;
+      global.cmoAnalyticsQueue = [];
+
+      // Queued before consent: nothing sent yet.
+      track("website_entered", { surface: "onboarding" });
+      expect(global.cmoAnalyticsQueue).toHaveLength(1);
+
+      // Once consent loads gtag + dataLayer, flushing sends to both.
+      const calls: unknown[][] = [];
+      global.dataLayer = [];
+      global.gtag = (...args: unknown[]) => calls.push(args);
+      flushAnalytics();
+      track("strategy_approved", { plan: "growth" });
+
+      expect(calls).toEqual([
+        ["event", "website_entered", { surface: "onboarding" }],
+        ["event", "strategy_approved", { plan: "growth" }],
+      ]);
+      expect(global.dataLayer).toEqual([
+        { event: "website_entered", surface: "onboarding" },
+        { event: "strategy_approved", plan: "growth" },
+      ]);
+    } finally {
+      global.gtag = prevGtag;
+      global.dataLayer = prevDataLayer;
+      global.cmoAnalyticsQueue = prevQueue;
+    }
   });
 });

@@ -1,18 +1,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const { getEnvMock } = vi.hoisted(() => ({
-  getEnvMock: vi.fn(),
-}));
+import app from "./index.js";
 
 vi.mock("@/config/env", () => ({
-  getEnv: getEnvMock,
-}));
-
-vi.mock("@/config/env.js", () => ({
-  getEnv: getEnvMock,
+  getEnv: () => ({ NODE_ENV: "production" }),
 }));
 
 vi.mock("./admin/index.js", () => ({ default: new Hono() }));
@@ -62,18 +56,7 @@ vi.mock("./webhooks/index.js", () => ({ default: new Hono() }));
 vi.mock("./workspaces/index.js", () => ({ default: new Hono() }));
 
 describe("v1 router", () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
-
-    getEnvMock.mockReturnValue({
-      NODE_ENV: "production",
-    });
-  });
-
   it("allows x-request-id on cors preflight from the web app", async () => {
-    const { default: app } = await import("./index.js");
-
     const response = await app.request("http://localhost/v1/drive/files", {
       method: "OPTIONS",
       headers: {
@@ -93,8 +76,6 @@ describe("v1 router", () => {
   });
 
   it("serves openapi.json with cors headers and a relative v1 server url", async () => {
-    const { default: app } = await import("./index.js");
-
     const response = await app.request("http://localhost/openapi.json", {
       headers: {
         Origin: "https://app.sokosumi.com",
@@ -109,10 +90,16 @@ describe("v1 router", () => {
       "true",
     );
     const body = (await response.json()) as {
+      components?: {
+        parameters?: { SokosumiNetwork?: { description?: string } };
+      };
       paths?: Record<string, { get?: { security?: [] } }>;
       servers: Array<{ url: string }>;
     };
     expect(body.servers).toEqual([{ url: "/v1" }]);
+    expect(body.components?.parameters?.SokosumiNetwork?.description).toContain(
+      "while it is off, unless the deployment is configured as Preprod, a Preprod API key gets 403 with `kind: preprod_off` on every operation that authenticates the caller",
+    );
     expect(body.paths?.["/share/{token}"]?.get?.security).toEqual([]);
     expect(
       body.paths?.["/public/newsletters/{publicSlug}"]?.get?.security,
@@ -130,7 +117,6 @@ describe("v1 router", () => {
   });
 
   it("allows any origin on signup preflights without credentials", async () => {
-    const { default: app } = await import("./index.js");
     const response = await app.request(
       "http://localhost/public/newsletters/weekly/subscribe",
       {
@@ -154,10 +140,6 @@ describe("v1 router", () => {
   });
 
   it("includes public CORS headers on the signup acknowledgment", async () => {
-    getEnvMock.mockReturnValue({
-      NODE_ENV: "production",
-    });
-    const { default: app } = await import("./index.js");
     const server = new Hono().route("/v1", app);
     const response = await server.request(
       "http://localhost/v1/public/newsletters/weekly/subscribe",
@@ -186,7 +168,6 @@ describe("v1 router", () => {
     "/public/newsletter/confirm",
     "/public/newsletter/unsubscribe",
   ])("does not widen CORS for %s", async (path) => {
-    const { default: app } = await import("./index.js");
     const response = await app.request(`http://localhost${path}`, {
       method: "OPTIONS",
       headers: {

@@ -2,15 +2,11 @@ import * as Sentry from "@sentry/node";
 import {
   AgentJobStatus,
   type Job,
-  JobType,
   PricingType,
   Prisma,
-  type Transaction,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
-import type { CreditBucketProjectOption } from "@sokosumi/database/helpers";
-import { InsufficientBalanceError } from "@sokosumi/database/repositories";
-import { netType, sharedTable } from "@sokosumi/database/sql-tables";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type JobWithListSummaryRelations,
   jobListSummaryInclude,
@@ -27,24 +23,22 @@ import type {
   StartFreeJobResponseSchemaType,
   StartPaidJobResponseSchemaType,
 } from "@sokosumi/masumi/schemas";
-import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
-import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
+import { convertCreditsToCents } from "@sokosumi/utils";
+import { v4 as uuidv4 } from "uuid";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { isCardanoV2SourceReady, toMasumiAgent } from "@/helpers/agent";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { registerJobPurchase } from "@/helpers/job-purchase-registration";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
-import { creatorFields, type WorkCreator } from "@/helpers/work-creator";
+import { type WorkCreator } from "@/helpers/work-creator";
 import {
   aggregateAmountsByUnit,
   isV2HireAgent,
   MAX_PAYMENT_NODE_PURCHASE_AMOUNTS,
   requireAgentForHire,
 } from "@/lib/agent-catalog/hire";
-import { getBalance } from "@/lib/credits/balance";
 import { chargesCredits } from "@/lib/credits/policy";
-import { spend } from "@/lib/credits/spend";
 import {
   type NetworkScope,
   networkUsesSharedSchema,
@@ -62,15 +56,17 @@ import {
 import type { WorkspaceContext } from "@/middleware/workspace";
 import { flattenJob } from "@/types/job";
 
-import type { AgentCost } from "./agent-cost";
+import { internalServerError, notFound, unprocessableEntity } from "./error";
+import { jobStatusSql, jobStatusWhere } from "./job-status-filter";
 import {
-  badRequest,
-  conflict,
-  internalServerError,
-  notFound,
-  unprocessableEntity,
-} from "./error";
-import { networkStamp, requireOpenPreprod } from "./preprod-control";
+  createFreeJob,
+  createPaidJob,
+  resetDuringHire,
+  resolveCreditProjectId,
+  validateCreditBalance,
+  writeJobOnNetwork,
+} from "./job-write";
+import { requireOpenPreprod } from "./preprod-control";
 import {
   buildCoworkerJobParentTaskSql,
   buildCoworkerJobParentTaskWhere,
@@ -83,451 +79,10 @@ export interface JobContext {
   workspaceContext: WorkspaceContext;
 }
 
-/**
- * Validates that user or organization has sufficient credit balance.
- * `projectId` is the Project the charge will carry: its Project credits
- * count, then the pool. None sees only the pool (ADR 0067).
- */
-async function validateCreditBalance(
-  scope: NetworkScope,
-  userId: string | null,
-  organizationId: string | null,
-  costCents: bigint,
-  tx: Prisma.TransactionClient,
-  options: CreditBucketProjectOption = {},
-): Promise<void> {
-  // A Network that charges no credits has no balance to cover the price.
-  if (costCents <= 0 || !chargesCredits(scope.network)) {
-    return;
-  }
-
-  const centsBalance = await getBalance(
-    scope,
-    userId,
-    organizationId,
-    tx,
-    options,
-  );
-
-  if (centsBalance < costCents) {
-    throw badRequest("Insufficient balance");
-  }
-}
-
-/** The Project a Job charges with: the explicit one, else the Job's own. */
-function resolveCreditProjectId(input: {
-  projectId?: string | null;
-  creditProjectId?: string | null;
-}): string | null {
-  return input.creditProjectId === undefined
-    ? (input.projectId ?? null)
-    : input.creditProjectId;
-}
-
-/** The Job's Creator (ADR 0057). */
-function creatorConnect(creator: WorkCreator) {
-  const fields = creatorFields(creator);
-  return {
-    ...(fields.creatorUserId && {
-      creatorUser: { connect: { id: fields.creatorUserId } },
-    }),
-    ...(fields.creatorCoworkerId && {
-      creatorCoworker: { connect: { id: fields.creatorCoworkerId } },
-    }),
-    ...(fields.creatorSokoBotId && {
-      creatorSokoBot: { connect: { id: fields.creatorSokoBotId } },
-    }),
-  };
-}
-
-/**
- * Creates a paid job (payment records and credit consumption FIFO).
- * Requires a transaction client so the caller controls the transaction boundary.
- */
-async function createPaidJob(
-  scope: NetworkScope,
-  input: {
-    agentId: string;
-    agentBlockchainIdentifier: string;
-    agentApiBaseUrl: string;
-    ownerId: string | null;
-    creator: WorkCreator;
-    organizationId: string | null;
-    workspaceId: string;
-    inputData: InputSchemaType;
-    inputSchema: InputSchemaSchemaType;
-    name: string | null;
-    projectId?: string | null;
-    /** See `CreateAgentJobInput.creditProjectId`. */
-    creditProjectId?: string | null;
-    taskId?: string | null;
-  },
-  cost: AgentCost,
-  agentJobResponse: StartPaidJobResponseSchemaType,
-  identifierFromPurchaser: string,
-  purchaseAmounts: { amount: string; unit: string }[],
-  // Only true when these amounts were also sent to the payment node as the
-  // drift guard. When the guard is omitted (legacy V1 metadata with more
-  // amounts than POST /purchase accepts) the node may lock a drifted price, so
-  // requiring an exact match would make the job-sync backfill refuse the
-  // purchase forever instead of reconciling it.
-  purchaseAmountMatchRequired: boolean,
-  tx: Prisma.TransactionClient,
-): Promise<JobWithListSummaryRelations> {
-  const inputSchemaSnapshot = JSON.stringify(input.inputSchema);
-  // The debit first, then the Job that links it, in the same transaction.
-  const spent = await spend({
-    scope,
-    tx,
-    kind: "job_hire",
-    payer: {
-      // An empty id is no payer: the debit was connected only to a present
-      // owner and Organization, so an empty one is null, for the read and
-      // the write.
-      userId: input.ownerId || null,
-      organizationId: input.organizationId || null,
-      projectId: resolveCreditProjectId(input),
-    },
-    quotedCents: cost.cents,
-    mode: "in_full",
-  });
-  // The balance read just before covered the price, so only a bucket read
-  // that counts otherwise falls short: it throws as that read always did.
-  if (spent.shortfall) {
-    throw new InsufficientBalanceError(cost.cents, spent.availableCents);
-  }
-  // The debit's time is the Job's, its first event's and its input's: one
-  // nested create gave all four one instant, and the history reads the Job's
-  // spend at it.
-  const { transactionId, createdAt } = spent;
-  const at = { createdAt, updatedAt: createdAt };
-
-  const job = await tx.job.create({
-    data: {
-      ...at,
-      agentJobId: agentJobResponse.id,
-      jobType: JobType.PAID,
-      agent: { connect: { id: input.agentId } },
-      ...(input.ownerId && { owner: { connect: { id: input.ownerId } } }),
-      ...creatorConnect(input.creator),
-      ...(input.organizationId && {
-        organization: { connect: { id: input.organizationId } },
-      }),
-      workspace: { connect: { id: input.workspaceId } },
-      ...(input.projectId && {
-        project: { connect: { id: input.projectId } },
-      }),
-      ...(input.taskId && {
-        task: { connect: { id: input.taskId } },
-      }),
-      events: {
-        create: {
-          ...at,
-          status: AgentJobStatus.INITIATED,
-          result: null,
-          inputSchema: inputSchemaSnapshot,
-          input: {
-            create: {
-              ...at,
-              input: JSON.stringify(input.inputData),
-              inputHash: agentJobResponse.input_hash,
-            },
-          },
-        },
-      },
-      transaction: { connect: { id: transactionId } },
-      name: input.name,
-      payByTime: new Date(agentJobResponse.payByTime),
-      externalDisputeUnlockTime: new Date(
-        agentJobResponse.externalDisputeUnlockTime,
-      ),
-      submitResultTime: new Date(agentJobResponse.submitResultTime),
-      unlockTime: new Date(agentJobResponse.unlockTime),
-      blockchainIdentifier: agentJobResponse.blockchainIdentifier,
-      agentBlockchainIdentifier: input.agentBlockchainIdentifier,
-      agentApiBaseUrl: input.agentApiBaseUrl,
-      ...(agentJobResponse.paymentSourceType !== undefined && {
-        paymentSourceType: agentJobResponse.paymentSourceType,
-      }),
-      ...(agentJobResponse.supportedPaymentSourceIndex !== undefined && {
-        supportedPaymentSourceIndex:
-          agentJobResponse.supportedPaymentSourceIndex,
-      }),
-      purchaseAmounts,
-      purchaseAmountMatchRequired,
-      sellerVkey: agentJobResponse.sellerVKey,
-      identifierFromPurchaser,
-    },
-    include: {
-      ...jobListSummaryInclude,
-    },
-  });
-  await tx.agent.update({
-    where: { id: input.agentId },
-    data: { jobCount: { increment: 1 } },
-  });
-  return job;
-}
-
-/**
- * Creates a free job.
- * Requires a transaction client so the caller controls the transaction boundary.
- */
-async function createFreeJob(
-  input: {
-    agentId: string;
-    agentBlockchainIdentifier: string;
-    agentApiBaseUrl: string;
-    ownerId: string | null;
-    creator: WorkCreator;
-    organizationId: string | null;
-    workspaceId: string;
-    inputData: InputSchemaType;
-    inputSchema: InputSchemaSchemaType;
-    name: string | null;
-    projectId?: string | null;
-    taskId?: string | null;
-  },
-  agentJobResponse: StartFreeJobResponseSchemaType,
-  tx: Prisma.TransactionClient,
-): Promise<JobWithListSummaryRelations> {
-  const inputSchemaSnapshot = JSON.stringify(input.inputSchema);
-  const job = await tx.job.create({
-    data: {
-      agentJobId: agentJobResponse.id,
-      jobType: JobType.FREE,
-      agent: { connect: { id: input.agentId } },
-      ...(input.ownerId && { owner: { connect: { id: input.ownerId } } }),
-      ...creatorConnect(input.creator),
-      ...(input.organizationId && {
-        organization: { connect: { id: input.organizationId } },
-      }),
-      workspace: { connect: { id: input.workspaceId } },
-      ...(input.projectId && {
-        project: { connect: { id: input.projectId } },
-      }),
-      ...(input.taskId && {
-        task: { connect: { id: input.taskId } },
-      }),
-      events: {
-        create: {
-          status: AgentJobStatus.INITIATED,
-          result: null,
-          inputSchema: inputSchemaSnapshot,
-          input: {
-            create: {
-              input: JSON.stringify(input.inputData),
-              inputHash: null,
-            },
-          },
-        },
-      },
-      name: input.name,
-      payByTime: null,
-      externalDisputeUnlockTime: null,
-      submitResultTime: null,
-      unlockTime: null,
-      blockchainIdentifier: null,
-      agentBlockchainIdentifier: input.agentBlockchainIdentifier,
-      agentApiBaseUrl: input.agentApiBaseUrl,
-      sellerVkey: null,
-      identifierFromPurchaser: null,
-    },
-    include: {
-      ...jobListSummaryInclude,
-    },
-  });
-  await tx.agent.update({
-    where: { id: input.agentId },
-    data: { jobCount: { increment: 1 } },
-  });
-  return job;
-}
-
-const resetDuringHire = () =>
-  conflict("Preprod was reset during the hire. Please hire again.", {
-    kind: CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT,
-  });
-
-type NewJob = Parameters<typeof createFreeJob>[0] & {
-  creditProjectId?: string | null;
-};
-
-type NewJobStart =
-  | { kind: "free"; response: StartFreeJobResponseSchemaType | null }
-  | {
-      kind: "paid";
-      cost: AgentCost;
-      response: StartPaidJobResponseSchemaType | null;
-      identifierFromPurchaser: string | null;
-      purchaseAmounts: { amount: string; unit: string }[] | null;
-      purchaseAmountMatchRequired: boolean;
-    };
-
-/**
- * The split layout's Job write: the Job, its first event and input and the
- * Agent's counter on the scope's Network tables, in the caller's shared
- * transaction with the debit, so they commit or roll back together. The same
- * rows as `createPaidJob` and `createFreeJob` write on today's layout, which
- * keeps them. The summary is read in the same transaction.
- */
-async function writeJobOnNetwork(
-  scope: NetworkScope,
-  tx: SharedDb,
-  input: NewJob,
-  start: NewJobStart,
-  /** The Preprod generation the hire was admitted under, before the seller. */
-  admittedGeneration: number | undefined,
-): Promise<JobWithListSummaryRelations> {
-  // Preprod's fence (ticket 24), first in the transaction: paused now is a
-  // 503; an operator's pause or raise waits for this commit, or this one
-  // retries and reads it. A Mainnet hire reads nothing.
-  const { preprodGeneration } = await networkStamp(scope.network, tx);
-  if (preprodGeneration !== admittedGeneration) throw resetDuringHire();
-  if (!start.response) {
-    throw unprocessableEntity(
-      start.kind === "free"
-        ? "Free agent job start failed"
-        : "Paid agent job start failed",
-    );
-  }
-  if (
-    start.kind === "paid" &&
-    (!start.identifierFromPurchaser || !start.purchaseAmounts)
-  ) {
-    throw unprocessableEntity("Paid agent job start failed");
-  }
-  const { network, networkTable } = scope;
-  // The ids as Prisma's uuid(7) made them, taken before the row time (the
-  // debit's, sampled in `spend`), so no id's time is after `createdAt`.
-  const jobId = uuidv7();
-  const eventId = uuidv7();
-  const inputId = uuidv7();
-
-  let createdAt: Date;
-  let transactionId: string | null = null;
-  if (start.kind === "paid") {
-    const spent = await spend({
-      scope,
-      tx,
-      kind: "job_hire",
-      payer: {
-        userId: input.ownerId || null,
-        organizationId: input.organizationId || null,
-        projectId: resolveCreditProjectId(input),
-      },
-      quotedCents: start.cost.cents,
-      mode: "in_full",
-    });
-    if (spent.shortfall) {
-      throw new InsufficientBalanceError(
-        start.cost.cents,
-        spent.availableCents,
-      );
-    }
-    ({ transactionId, createdAt } = spent);
-  } else {
-    createdAt = new Date();
-  }
-
-  const paid = start.kind === "paid" ? start : null;
-  const paidResponse = paid
-    ? (start.response as StartPaidJobResponseSchemaType)
-    : null;
-  const creator = creatorFields(input.creator);
-  // Empty ids connect nothing, as the nested create's `&&` did.
-  const row = {
-    id: jobId,
-    createdAt,
-    updatedAt: createdAt,
-    ownerId: input.ownerId || null,
-    creatorUserId: creator.creatorUserId || null,
-    creatorCoworkerId: creator.creatorCoworkerId || null,
-    creatorSokoBotId: creator.creatorSokoBotId || null,
-    organizationId: input.organizationId || null,
-    agentId: input.agentId,
-    agentJobId: start.response.id,
-    jobType: paid ? JobType.PAID : JobType.FREE,
-    blockchainIdentifier: paidResponse?.blockchainIdentifier ?? null,
-    agentBlockchainIdentifier: input.agentBlockchainIdentifier,
-    agentApiBaseUrl: input.agentApiBaseUrl,
-    paymentSourceType: paidResponse?.paymentSourceType ?? null,
-    supportedPaymentSourceIndex:
-      paidResponse?.supportedPaymentSourceIndex ?? null,
-    purchaseAmounts: paid ? JSON.stringify(paid.purchaseAmounts) : null,
-    purchaseAmountMatchRequired: paid?.purchaseAmountMatchRequired ?? false,
-    identifierFromPurchaser: paid?.identifierFromPurchaser ?? null,
-    payByTime: paidResponse ? new Date(paidResponse.payByTime) : null,
-    submitResultTime: paidResponse
-      ? new Date(paidResponse.submitResultTime)
-      : null,
-    unlockTime: paidResponse ? new Date(paidResponse.unlockTime) : null,
-    externalDisputeUnlockTime: paidResponse
-      ? new Date(paidResponse.externalDisputeUnlockTime)
-      : null,
-    sellerVkey: paidResponse?.sellerVKey ?? null,
-    transactionId,
-    name: input.name,
-    workspaceId: input.workspaceId,
-    taskId: input.taskId || null,
-    projectId: input.projectId || null,
-  } satisfies Record<
-    Exclude<keyof typeof Prisma.JobScalarFieldEnum, "refundedTransactionId">,
-    unknown
-  >;
-  // Literal column lists, so CI's prepare step can check this statement.
-  const [job] = await tx.$queryRaw<Job[]>`
-    INSERT INTO ${networkTable("Job")} ("id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "name", "workspaceId", "taskId", "projectId")
-    VALUES (${row.id}, ${row.createdAt}, ${row.updatedAt}, ${row.ownerId}, ${row.creatorUserId}, ${row.creatorCoworkerId}, ${row.creatorSokoBotId}, ${row.organizationId}, ${row.agentId}, ${row.agentJobId}, ${row.jobType}::text::${netType(network, "JobType")}, ${row.blockchainIdentifier}, ${row.agentBlockchainIdentifier}, ${row.agentApiBaseUrl}, ${row.paymentSourceType}, ${row.supportedPaymentSourceIndex}, ${row.purchaseAmounts}::jsonb, ${row.purchaseAmountMatchRequired}, ${row.identifierFromPurchaser}, ${row.payByTime}, ${row.submitResultTime}, ${row.unlockTime}, ${row.externalDisputeUnlockTime}, ${row.sellerVkey}, ${row.transactionId}, ${row.name}, ${row.workspaceId}, ${row.taskId}, ${row.projectId})
-    RETURNING "id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "refundedTransactionId", "name", "workspaceId", "taskId", "projectId"
-  `;
-  if (!job) throw internalServerError("The Job insert returned no row");
-  const [event] = await tx.$queryRaw<
-    { status: AgentJobStatus; createdAt: Date; result: string | null }[]
-  >`
-    INSERT INTO ${networkTable("jobEvent")} ("id", "createdAt", "updatedAt", "jobId", "status", "inputSchema", "result")
-    VALUES (${eventId}, ${createdAt}, ${createdAt}, ${jobId}, ${AgentJobStatus.INITIATED}::text::${netType(network, "AgentJobStatus")}, ${JSON.stringify(input.inputSchema)}, NULL)
-    RETURNING "status", "createdAt", "result"
-  `;
-  const [jobInput] = await tx.$queryRaw<{ id: string }[]>`
-    INSERT INTO ${networkTable("jobInput")} ("id", "createdAt", "updatedAt", "eventId", "input", "inputHash")
-    VALUES (${inputId}, ${createdAt}, ${createdAt}, ${eventId}, ${JSON.stringify(input.inputData)}, ${paidResponse?.input_hash ?? null})
-    RETURNING "id"
-  `;
-  if (!event || !jobInput) {
-    throw internalServerError("The Job event insert returned no row");
-  }
-  const [transaction] =
-    transactionId === null
-      ? [null]
-      : await tx.$queryRaw<Transaction[]>`
-          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId"
-          FROM ${networkTable("Transaction")}
-          WHERE "id" = ${transactionId}
-        `;
-  const [withShared] = await loadJobSharedRelations(tx, [job], true);
-  if (!withShared) throw internalServerError("The new Job was not read back");
-  // Prisma's update clock: the time the counter is written.
-  const counted = await tx.$queryRaw<{ id: string }[]>`
-    UPDATE ${networkTable("Agent")}
-    SET "jobCount" = "jobCount" + 1, "updatedAt" = ${new Date()}
-    WHERE "id" = ${input.agentId}
-    RETURNING "id"
-  `;
-  if (counted.length === 0) {
-    throw internalServerError("The hired Agent's job counter was not found");
-  }
-  return {
-    ...withShared,
-    events: [{ ...event, input: jobInput }],
-    transaction: transaction ?? null,
-    purchase: null,
-  };
-}
-
 interface CreateAgentJobInput {
   /** The Network of the hire: its catalog, Job, charge and purchase. */
   scope: NetworkScope;
+  expectedPreprodGeneration?: number | null;
   owner: JobOwnerContext;
   /** Who hires: the owner themselves, or a Coworker or Soko Bot for them. */
   creator: WorkCreator;
@@ -667,6 +222,12 @@ export async function createAgentJobForUser(
   // and price it buys (503 while paused). Mainnet reads nothing.
   const admission = requireOpenPreprod(scope.network);
   const admittedGeneration = admission && (await admission);
+  if (
+    input.expectedPreprodGeneration !== undefined &&
+    admittedGeneration !== input.expectedPreprodGeneration
+  ) {
+    throw resetDuringHire();
+  }
   const hire = await requireAgentForHire(scope, agentInput.agentId, maxCents);
   const { agent, cardanoV2ReadySources, preparedV2Sources } = hire;
   let cost = hire.cost;
@@ -1281,16 +842,7 @@ async function readSplitJobPage(
     ${agentId ? sql`AND j."agentId" = ${agentId}` : empty}
     ${projectFilter}
     ${sokoBotId ? sql`AND t."assigneeSokoBotId" = ${sokoBotId}::uuid` : empty}
-    ${
-      // Match Prisma's status binding so PostgreSQL can choose the same event index for counts.
-      status
-        ? sql`AND EXISTS (
-      SELECT 1 FROM ${networkTable("jobEvent")} e
-      WHERE e."jobId" = j.id
-        AND e.status = ${status}::text::${netType(networkScope.network, "AgentJobStatus")}
-    )`
-        : empty
-    }
+    ${status ? jobStatusSql(networkScope, status) : empty}
   `;
   const page = sql`
     SELECT j.id ${matching}
@@ -1410,7 +962,7 @@ export async function getUserJobs(
       ...humanParentTaskVisibility,
       ...(agentId ? [{ agentId }] : []),
       ...(projectId !== undefined ? [{ projectId }] : []),
-      ...(status ? [{ events: { some: { status: { equals: status } } } }] : []),
+      ...(status ? [jobStatusWhere(status)] : []),
       // `task` is an optional to-one relation, so this filter requires the job
       // to HAVE a task assigned to this coworker — null-task jobs are excluded.
       ...(coworkerId

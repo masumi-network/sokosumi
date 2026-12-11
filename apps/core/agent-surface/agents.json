@@ -12,6 +12,11 @@
       "cli": "agents input-schema",
       "mcp": "agents_input_schema"
     },
+    "GET /agents/{id}/inferable-inputs": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Feeds the Web Task composer's brief; an agent reads the full input schema with agents input-schema instead."
+    },
     "GET /agents/{id}/jobs": {
       "cli": "agents jobs",
       "mcp": "agents_jobs"
@@ -19,6 +24,11 @@
     "POST /agents/{id}/jobs": {
       "cli": "agents hire",
       "mcp": "agents_hire"
+    },
+    "POST /agents/{id}/x402-jobs": {
+      "cli": "agents x402-hire",
+      "mcp": false,
+      "reason": "Payments: signs a USDC payment on Base and debits credits that are not refunded; a person runs it from the CLI with a required --max-credits cap."
     },
     "GET /agents/{id}/reviews": {
       "cli": "agents reviews",

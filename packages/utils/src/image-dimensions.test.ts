@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { readImageDimensionsFromBytes } from "./image-dimensions.js";
+import {
+  createImageDimensionReader,
+  readImageDimensionsFromBytes,
+} from "./image-dimensions.js";
 
 /**
  * Headers are built by hand here rather than checked in as fixtures, so the test
@@ -84,6 +87,22 @@ function jpeg(width: number, height: number): Uint8Array {
   ];
   return new Uint8Array([0xff, 0xd8, ...app0, ...sof0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }
+
+it("reads a JPEG frame after large metadata segments split across chunks", () => {
+  const segment = new Uint8Array(0xffff + 2);
+  segment.set([0xff, 0xe1, 0xff, 0xff]);
+  const frame = jpeg(1344, 768).subarray(8);
+  const reader = createImageDimensionReader();
+  reader.push(new Uint8Array([0xff, 0xd8]));
+  for (let count = 0; count < 20; count += 1) {
+    reader.push(segment.subarray(0, 3));
+    reader.push(segment.subarray(3));
+  }
+  // JPEG permits repeated 0xff fill bytes immediately before a marker.
+  reader.push(new Uint8Array([0xff]));
+  for (const byte of frame) reader.push(Uint8Array.of(byte));
+  expect(reader.size()).toEqual({ width: 1344, height: 768 });
+});
 
 describe("readImageDimensionsFromBytes", () => {
   it("reads a PNG", () => {

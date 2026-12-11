@@ -80,12 +80,14 @@ vi.mock("@/config/env", async (importOriginal) =>
 const listPolarProducts = vi.hoisted(() => vi.fn());
 vi.mock("@/clients/polar.client", () => ({ listPolarProducts }));
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import {
   CMO_TESTER_CREDITS,
   cmoExecutionRefusal,
   cmoPlanLevel,
   maySkipCmoSubscription,
   readCmoBilling,
+  readCmoBillingAndPaid,
 } from "./cmo-billing.service";
 
 beforeEach(resetCmoServiceMocks);
@@ -291,8 +293,62 @@ describe("how much of the month a plan makes", () => {
     expect(await cmoPlanLevel("project-1", NOW)).toBe("steady");
     expect(polarSubscriptionFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ status: "active", endedAt: null }),
+        where: expect.objectContaining({
+          status: { in: ["active", "trialing"] },
+          endedAt: null,
+        }),
       }),
     );
+  });
+
+  it("derives billing, paid status, and volume level from one overview read", async () => {
+    const scope = createNetworkScope("mainnet");
+    const queryRaw = vi
+      .spyOn(scope.networkDb, "$queryRaw")
+      .mockResolvedValueOnce([
+        { hasTesterCredits: true, testerCreditsLeft: false },
+      ]);
+    polarSubscriptionFindFirst.mockResolvedValue({
+      tier: "starter",
+      interval: "month",
+      status: "active",
+      currentPeriodEnd: new Date("2026-12-19T21:00:00Z"),
+      cancelAtPeriodEnd: true,
+      pendingPolarProductId: null,
+    });
+    const res = await readCmoBillingAndPaid("project-1", NOW, scope);
+    expect(res.billing).toEqual({
+      tier: "starter",
+      interval: "month",
+      status: "active",
+      periodEnd: new Date("2026-12-19T21:00:00Z"),
+      cancelAtPeriodEnd: true,
+      pendingTier: null,
+      hasTesterCredits: true,
+    });
+    expect(res.paid).toEqual({
+      subscribed: true,
+      tier: "starter",
+      testerCreditsLeft: false,
+    });
+    expect(res.level).toBe("steady");
+    expect(res.hasLiveSubscriptionRow).toBe(true);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses preloaded paid state in maySkipCmoSubscription without extra queries", async () => {
+    envOverrides.CMO_SUBSCRIPTION_SKIP_ALLOWLIST = ["lena@harborbikes.com"];
+    userFindUnique.mockResolvedValue({
+      email: "lena@harborbikes.com",
+      emailVerified: true,
+    });
+    expect(
+      await maySkipCmoSubscription("user-1", "project-1", NOW, {
+        subscribed: true,
+        testerCreditsLeft: false,
+      }),
+    ).toBe(false);
+    expect(polarSubscriptionFindFirst).not.toHaveBeenCalled();
+    expect(creditBucketFindMany).not.toHaveBeenCalled();
   });
 });

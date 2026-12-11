@@ -1,5 +1,4 @@
 import { gateway, generateText, Output } from "ai";
-import sharp from "sharp";
 import { z } from "zod";
 
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
@@ -19,13 +18,16 @@ import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
  */
 
 /** The vision model that describes a layout and picks among pictures. */
-export const LAYOUT_MODEL = "anthropic/claude-sonnet-5.5";
+export const LAYOUT_MODEL = "deepseek/deepseek-v4.1-flash";
 
 /** A ChatGPT plan run checks layouts on the plan's model instead of the Gateway. */
 function layoutModel() {
   return localChatGptPlanModel(LAYOUT_MODEL) ?? gateway(LAYOUT_MODEL);
 }
-const PRICE = { input: 2 / 1e6, output: 10 / 1e6 };
+const LAYOUT_GATEWAY_OPTIONS = {
+  gateway: { zeroDataRetention: true, disallowPromptTraining: true },
+};
+const PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
 
 function costOf(result: {
   providerMetadata?: unknown;
@@ -42,6 +44,7 @@ function costOf(result: {
 
 async function jpeg(bytes: Uint8Array, px = 1024): Promise<Buffer> {
   const background = await flattenSurfaceColor(bytes);
+  const { default: sharp } = await import("sharp");
   return sharp(bytes)
     .rotate()
     .flatten({ background })
@@ -56,6 +59,7 @@ async function jpeg(bytes: Uint8Array, px = 1024): Promise<Buffer> {
  * survives; no texture, colour or lettering does.
  */
 export async function layoutBlockMap(bytes: Uint8Array): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
   const { width = 800, height = 1000 } = await sharp(bytes).metadata();
   const cols = 40;
   const rows = Math.max(1, Math.round((cols * height) / Math.max(1, width)));
@@ -97,6 +101,7 @@ export async function describeComposition(
   const result = await generateText({
     telemetry: { functionId: "reference-composition" },
     model: layoutModel(),
+    providerOptions: LAYOUT_GATEWAY_OPTIONS,
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
     messages: [
@@ -113,7 +118,7 @@ export async function describeComposition(
 }
 
 const STYLE_ASK =
-  "Below is a brand's DESIGN.md. Write ONE sentence (at most 60 words) telling an image model how this brand's pictures look: the kind of rendering that fits the brand (for example clean flat vector illustration, crisp editorial photography), its canvas and ink colours as hex, its strongest accent as hex and that it leads, depth (flat or not), what to avoid (gradients, grain, ageing), and the headline type (for example a bold, tightly tracked modern grotesque sans-serif). Only facts the file supports; no brand name, no font file names.";
+  "Below is a brand's DESIGN.md. Write ONE sentence (at most 60 words) telling an image model how this brand's pictures look: the kind of rendering that fits the brand (for example clean flat vector illustration, crisp editorial photography), its canvas and ink colours as hex, its strongest accent as hex and that it leads, depth (flat or not), what to avoid (gradients, grain, ageing, blackletter/gothic lettering unless the file specifies it), and the headline type (for example a bold, tightly tracked modern grotesque sans-serif). Only facts the file supports; no brand name, no font file names.";
 
 /** One sentence on how a brand's pictures look, from its DESIGN.md. */
 export async function describeBrandPictureStyle(
@@ -122,6 +127,7 @@ export async function describeBrandPictureStyle(
   const result = await generateText({
     telemetry: { functionId: "brand-picture-style" },
     model: layoutModel(),
+    providerOptions: LAYOUT_GATEWAY_OPTIONS,
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
     prompt: `${STYLE_ASK}\n\n---\n${designMd.slice(0, 12_000)}`,
@@ -141,7 +147,7 @@ export function fallbackPictureStyle(
     options.medium === "photo"
       ? `Clean, modern photography with crisp framing and ${space}, no paper texture, no grain or ageing`
       : `Clean, modern flat illustration with crisp shapes and ${space}, flat depth, no gradients, no paper texture, no grain or ageing`;
-  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
+  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif (never blackletter, gothic, or fraktur).`;
 }
 
 const pickSchema = z.object({
@@ -166,6 +172,7 @@ export async function pickBestPicture(input: {
   const result = await generateText({
     telemetry: { functionId: "reference-pick" },
     model: layoutModel(),
+    providerOptions: LAYOUT_GATEWAY_OPTIONS,
     output: Output.object({ schema: pickSchema }),
     system: PICK_RUBRIC,
     maxRetries: 1,

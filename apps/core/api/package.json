@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": {
+    "vercel-build": "pnpm --dir .. run vercel-build:sync"
+  }
+}

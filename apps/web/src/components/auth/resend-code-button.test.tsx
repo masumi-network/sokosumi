@@ -19,6 +19,7 @@ describe("ResendCodeButton", () => {
   });
 
   it("waits 30 seconds after a code was sent before offering a new one", () => {
+    const clearInterval = vi.spyOn(globalThis, "clearInterval");
     const onResend = vi.fn();
     render(
       <ResendCodeButton
@@ -41,6 +42,7 @@ describe("ResendCodeButton", () => {
       vi.advanceTimersByTime(1_000);
     });
     expect(screen.getByRole("button")).toHaveTextContent("resend");
+    expect(clearInterval).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button"));
     expect(onResend).toHaveBeenCalledOnce();
   });

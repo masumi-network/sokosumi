@@ -16,6 +16,10 @@ interface CommandResult {
   stderr: string;
 }
 
+// Kills a hung child: Vitest cannot interrupt a blocked synchronous test. Below the
+// 60 s limits of prisma-subsets.test.ts, its only caller, with room for earlier work.
+const RUN_BIN_TIMEOUT_MS = 30_000;
+
 export function runBin(
   bin: string,
   args: string[],
@@ -28,9 +32,13 @@ export function runBin(
       encoding: "utf8",
       env: { ...process.env, ...envOverrides },
       stdio: ["pipe", "pipe", "pipe"],
+      timeout: RUN_BIN_TIMEOUT_MS,
+      killSignal: "SIGKILL",
     });
     return { status: 0, signal: null, stdout, stderr: "" };
   } catch (error) {
+    // A timeout is not a command result: fail the test with Node's ETIMEDOUT error.
+    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw error;
     const failed = error as {
       status?: number | null;
       signal?: NodeJS.Signals | null;

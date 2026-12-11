@@ -1,7 +1,17 @@
 {
   "root": false,
   "extends": "//",
+  "plugins": ["../../biome-plugins/no-dynamic-import-in-try.grit"],
   "overrides": [
+    {
+      "includes": [
+        "src/index.test.ts",
+        "src/routes/**/*.test.ts",
+        "!src/routes/**/*.postgres.test.ts",
+        "!src/routes/**/*.integration.test.ts"
+      ],
+      "plugins": ["../../biome-plugins/core-test-route-imports.grit"]
+    },
     {
       "includes": ["src/**"],
       "linter": {

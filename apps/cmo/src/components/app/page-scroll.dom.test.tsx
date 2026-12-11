@@ -1,10 +1,20 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { FixtureApp } from "../../app/design-system/app/fixture-app";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a page shows in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 let container: HTMLDivElement;
 let root: Root;

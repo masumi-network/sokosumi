@@ -10,6 +10,13 @@ import { MAX_DUE_DATE_MOVES } from "./each-locked-task";
 import mountMoveOverdue from "./move-overdue/post";
 import mountUndo from "./undo/post";
 
+const { lockTaskRowsMock, requireAssignedOrganizationSeatMock } = vi.hoisted(
+  () => ({
+    lockTaskRowsMock: vi.fn(),
+    requireAssignedOrganizationSeatMock: vi.fn(),
+  }),
+);
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -39,10 +46,10 @@ vi.mock("@/helpers/calendar-invalidation", () => ({
 }));
 vi.mock("@/helpers/calendar-locks", () => ({
   lockCalendarScope: mocks.lockCalendarScope,
-  lockTaskRows: vi.fn().mockResolvedValue(true),
+  lockTaskRows: lockTaskRowsMock,
 }));
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: requireAssignedOrganizationSeatMock,
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -114,6 +121,8 @@ function post(path: string, body: unknown, app = createApp()) {
 }
 
 beforeEach(() => {
+  lockTaskRowsMock.mockResolvedValue(true);
+  requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   mocks.transaction.mockImplementation((fn: (client: unknown) => unknown) =>
     fn(tx),

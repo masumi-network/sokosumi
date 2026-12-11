@@ -1,15 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import {
-  ChevronDown,
-  CircleAlert,
-  Clock,
-  Loader2,
-  Play,
-  Plus,
-  RotateCw,
-} from "lucide-react";
+import { ChevronDown, CircleAlert, Play, Plus, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { taskHref } from "@/app/tasks/utils/task-href";
@@ -26,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { SeoGoogleConnection } from "./seo-google-connection";
 import { SeoSetupGoal } from "./seo-setup-goal";
 import {
+  SEO_DISPATCH_PAUSED_ID,
   type SeoSetup,
   type SeoSetupState,
   seoCheckAttentionNote,
@@ -39,7 +32,6 @@ import { SeoStep, SeoStepList, type SeoStepMark } from "./seo-steps";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TITLE_ID = "seo-setup-title";
-const PAUSED_REASON_ID = "seo-setup-paused-reason";
 const MINUTE_MS = 60_000;
 const MARK: Record<SeoSetupState, SeoStepMark> = {
   done: "done",
@@ -148,7 +140,9 @@ export function SeoSetupCard({
   const run = seoRunAction(model.data);
   const full = run?.kind === "audit_full";
   const pausedReason =
-    setup.check === "next" && !model.data.availableActions.canRequestAnalysis
+    // A paused dispatch blocks a new check while one runs, too: the disabled button keeps its reason.
+    (setup.check === "next" || setup.check === "running") &&
+    !model.data.availableActions.canRequestAnalysis
       ? t(
           getEnvPublicConfig().NEXT_PUBLIC_VERCEL_ENV === "preview"
             ? "setup.pausedPreviewReason"
@@ -172,6 +166,8 @@ export function SeoSetupCard({
         <SeoStep
           index={1}
           heading="h4"
+          // No rail below the first step while neither later step shows.
+          last={setup.page !== "done" && setup.check === "waiting"}
           mark={MARK[setup.page]}
           doneLabel={t("setup.done")}
           expandable={setup.page === "done"}
@@ -230,6 +226,7 @@ export function SeoSetupCard({
           <SeoStep
             index={2}
             heading="h4"
+            last={setup.check === "waiting"}
             // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
             mark={
               run?.needsAttention && setup.connection === "next"
@@ -316,39 +313,24 @@ export function SeoSetupCard({
               />
             ) : !run ? null : (
               <div className="flex flex-wrap items-center gap-2">
-                {/* The button stays while its check runs, so keyboard focus stays too. */}
+                {/* The button stays while its check runs, so keyboard focus stays too. A check in flight does not hold back
+                    another, so the button names the check it starts; the badge beside it says what runs. A paused
+                    dispatch disables it in place and points to the reason, so focus stays on a pause as well. */}
                 <Button
                   size="sm"
                   variant={setup.check === "next" ? "primary" : "outline"}
                   // Not the disabled attribute: that drops focus from the button.
-                  aria-disabled={setup.check === "running" || undefined}
+                  aria-disabled={!run.ready || undefined}
+                  aria-describedby={
+                    pausedReason ? SEO_DISPATCH_PAUSED_ID : undefined
+                  }
                   className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
-                    if (setup.check !== "running" && run)
-                      model.openAnalysis(run.kind);
+                    if (run.ready) model.openAnalysis(run.kind);
                   }}
                 >
-                  {run?.needsAttention ? (
-                    <CircleAlert />
-                  ) : run?.queued ? (
-                    <Clock />
-                  ) : setup.check === "running" ? (
-                    <Loader2 className="animate-spin motion-reduce:animate-pulse" />
-                  ) : setup.failed ? (
-                    <RotateCw />
-                  ) : (
-                    <Play />
-                  )}
-                  {/* The button names the check it opens: the run's own label, or the word for a check in flight. */}
-                  {t(
-                    run?.needsAttention
-                      ? "setup.checkAttentionBadge"
-                      : run?.queued
-                        ? "runs.queued"
-                        : setup.check === "running"
-                          ? "setup.checkRunningBadge"
-                          : run.label,
-                  )}
+                  {setup.failed ? <RotateCw /> : <Play />}
+                  {t(run.label)}
                 </Button>
                 <SeoCheckRunning workspace={model.data} />
               </div>
@@ -368,23 +350,26 @@ export function SeoSetupCard({
               // The reason sits right above the button it blocks; its description is the same text.
               <div className="space-y-2">
                 <p
-                  id={PAUSED_REASON_ID}
+                  id={SEO_DISPATCH_PAUSED_ID}
                   role="status"
                   className="text-muted-foreground max-w-prose text-sm"
                 >
                   {pausedReason}
                 </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-disabled="true"
-                  aria-describedby={PAUSED_REASON_ID}
-                  className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
-                >
-                  <Play />
-                  {t("setup.pausedStart")}
-                </Button>
+                {/* A check in flight keeps its run button above, disabled in place: no second start. */}
+                {run ? null : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-disabled="true"
+                    aria-describedby={SEO_DISPATCH_PAUSED_ID}
+                    className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
+                  >
+                    <Play />
+                    {t("setup.pausedStart")}
+                  </Button>
+                )}
               </div>
             ) : null}
           </SeoStep>

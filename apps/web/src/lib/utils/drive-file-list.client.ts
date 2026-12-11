@@ -37,6 +37,7 @@ export function driveWorkspaceRootLabel(
 type ListDriveFilesOptions = DriveWorkspaceStore & {
   q?: string;
   folder?: string;
+  includeCatalogMetadata?: boolean;
   sortBy?: FilesSortBy;
   sortOrder?: FilesSortOrder;
   signal?: AbortSignal;
@@ -53,6 +54,9 @@ export async function listDriveItems(
       client: getBrowserCoreClient(),
       query: {
         scope: options.scope,
+        ...(options.includeCatalogMetadata
+          ? { includeCatalogMetadata: "true" as const }
+          : {}),
         limit: DRIVE_FILES_PAGE_LIMIT,
         ...(options.scope === "org"
           ? { organizationId: options.organizationId }

@@ -11,6 +11,7 @@ import {
   TaskScheduleState,
   TaskStatus,
 } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { computeNextRun } from "@/helpers/cron";
 import { computeIntervalNextRun } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
@@ -367,6 +368,7 @@ export interface TaskScheduleReleaseResult {
   released: number;
   ended: number;
   failed: number;
+  invalidationIds: string[];
 }
 
 /** A schedule changed under the release; its transaction rolls back. */
@@ -377,15 +379,32 @@ class ReleaseClaimLostError extends Error {
   }
 }
 
+async function findReleaseInvalidationId(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+): Promise<string | null> {
+  // The Calendar triggers fold changes in this transaction into this unique key.
+  const [row] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id
+    FROM ${sharedTable("calendar_invalidation_outbox")}
+    WHERE "dedupeKey" = txid_current()::text || ':calendar:' || ${workspaceId}::uuid::text
+  `;
+  return row?.id ?? null;
+}
+
 export interface ReleasedTask {
   id: string;
   ownerId: string | null;
   assigneeUserId: string | null;
 }
 
-interface ScheduleReleaseOutcome {
+interface ScheduleRunOutcome {
   tasks: ReleasedTask[];
   ended: boolean;
+}
+
+interface ScheduleReleaseOutcome extends ScheduleRunOutcome {
+  invalidationId: string | null;
 }
 
 function canContinue(options: TaskScheduleReleaseOptions): boolean {
@@ -508,7 +527,7 @@ async function releaseSchedule(
       const schedule = await tx.taskSchedule.findFirst({
         where: { id, ...releasableWhere(now) },
       });
-      if (!schedule) return { tasks: [], ended: false };
+      if (!schedule) return { tasks: [], ended: false, invalidationId: null };
 
       const tasks = await releaseRuns(tx, schedule, {
         due: { lte: now },
@@ -537,11 +556,18 @@ async function releaseSchedule(
         },
       });
       if (count !== 1) throw new ReleaseClaimLostError();
-      return { tasks, ended };
+      return {
+        tasks,
+        ended,
+        invalidationId: await findReleaseInvalidationId(
+          tx,
+          schedule.workspaceId,
+        ),
+      };
     });
   } catch (error) {
     if (error instanceof ReleaseClaimLostError) {
-      return { tasks: [], ended: false };
+      return { tasks: [], ended: false, invalidationId: null };
     }
     throw error;
   }
@@ -559,7 +585,7 @@ export async function closeTaskScheduleForProject(
   tx: Prisma.TransactionClient,
   scheduleId: string,
   { cutoffAt, limit }: { cutoffAt: Date; limit: number },
-): Promise<ScheduleReleaseOutcome> {
+): Promise<ScheduleRunOutcome> {
   const schedule = await tx.taskSchedule.findUniqueOrThrow({
     where: { id: scheduleId },
   });
@@ -615,6 +641,11 @@ export async function closeTaskScheduleForProject(
 export interface RunAtReleaseResult {
   released: number;
   failed: number;
+  invalidationIds: string[];
+}
+
+interface RunAtReleaseOutcome {
+  invalidationId: string | null;
 }
 
 /**
@@ -623,9 +654,9 @@ export interface RunAtReleaseResult {
  */
 async function releaseRunAt(
   task: ReleasedTask & { runAt: Date | null },
-): Promise<boolean> {
+): Promise<RunAtReleaseOutcome | null> {
   return prisma.$transaction(async (tx) => {
-    const { count } = await tx.task.updateMany({
+    const [claimed] = await tx.task.updateManyAndReturn({
       where: {
         id: task.id,
         status: TaskStatus.QUEUED,
@@ -633,8 +664,9 @@ async function releaseRunAt(
         archivedAt: null,
       },
       data: { status: TaskStatus.READY, runAt: null },
+      select: { workspaceId: true },
     });
-    if (count !== 1) return false;
+    if (!claimed) return null;
     await tx.taskEvent.create({
       data: {
         taskId: task.id,
@@ -643,7 +675,9 @@ async function releaseRunAt(
         userId: task.ownerId,
       },
     });
-    return true;
+    return {
+      invalidationId: await findReleaseInvalidationId(tx, claimed.workspaceId),
+    };
   });
 }
 
@@ -658,6 +692,7 @@ export const taskScheduleReleaseService = {
     let released = 0;
     let ended = 0;
     let failed = 0;
+    const invalidationIds: string[] = [];
     const attempted = new Set<string>();
 
     while (canContinue(options)) {
@@ -694,11 +729,13 @@ export const taskScheduleReleaseService = {
           await announceReleasedTasks(outcome.tasks);
           released += outcome.tasks.length;
           if (outcome.ended) ended += 1;
+          if (outcome.invalidationId)
+            invalidationIds.push(outcome.invalidationId);
         } while (outcome.tasks.length === MAX_RELEASES_PER_TRANSACTION);
       }
     }
 
-    return { released, ended, failed };
+    return { released, ended, failed, invalidationIds };
   },
 
   /**
@@ -710,6 +747,7 @@ export const taskScheduleReleaseService = {
   ): Promise<RunAtReleaseResult> {
     let released = 0;
     let failed = 0;
+    const invalidationIds: string[] = [];
     const attempted = new Set<string>();
 
     while (canContinue(options)) {
@@ -730,7 +768,10 @@ export const taskScheduleReleaseService = {
         if (!canContinue(options)) break;
         attempted.add(task.id);
         try {
-          if (!(await releaseRunAt(task))) continue;
+          const outcome = await releaseRunAt(task);
+          if (!outcome) continue;
+          if (outcome.invalidationId)
+            invalidationIds.push(outcome.invalidationId);
         } catch (error) {
           failed += 1;
           Sentry.captureException(error, {
@@ -744,6 +785,6 @@ export const taskScheduleReleaseService = {
       }
     }
 
-    return { released, failed };
+    return { released, failed, invalidationIds };
   },
 };

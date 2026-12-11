@@ -15,11 +15,12 @@ import {
   TaskStatus,
 } from "@sokosumi/database";
 import {
+  CHAT_MENTION_MESSAGE_KEY,
   JOB_INPUT_REQUIRED_MESSAGE_KEY,
   TASK_FOLLOW_UP_MESSAGE_KEY,
   TASK_INPUT_REQUIRED_MESSAGE_KEY,
 } from "@sokosumi/utils";
-import type { Pool, PoolClient } from "pg";
+import { Client, type Pool, type PoolClient } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -44,11 +45,16 @@ import {
   publishNotificationRow,
 } from "@/helpers/notifications";
 import { createPersonalWorkspace } from "@/helpers/personal-workspace";
+import { ok } from "@/helpers/response";
 import { publishNotificationEvent } from "@/lib/ably/publish";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { NETWORK_HEADER } from "@/middleware/network-scope";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireUserAuthContext } from "@/middleware/auth";
+import { hasPreprodAccess, NETWORK_HEADER } from "@/middleware/network-scope";
 import mountFollowUps from "@/routes/sync/notification-follow-ups/get";
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
+import { recorded } from "@/test/recorded-sql";
 import { onSplitLayout } from "@/test/split-layout";
 import { drainWaitUntil } from "@/test/wait-until";
 import {
@@ -57,6 +63,18 @@ import {
   ORIGIN,
   signIn,
 } from "@/test-fixtures/core-session";
+
+const {
+  hasAppInFrontMock,
+  stripeClientCreateUserCustomerMock,
+  webhookServiceCallAccountCreatedMock,
+  webhookServiceCallUserWebhookMock,
+} = vi.hoisted(() => ({
+  hasAppInFrontMock: vi.fn(),
+  stripeClientCreateUserCustomerMock: vi.fn(),
+  webhookServiceCallAccountCreatedMock: vi.fn(),
+  webhookServiceCallUserWebhookMock: vi.fn(),
+}));
 
 const pushDevice = vi.hoisted(() => ({
   id: "notification-fixture-device",
@@ -94,12 +112,11 @@ vi.mock("@vercel/functions", async (importOriginal) => {
     attachDatabasePool: (pool: Pool) => {
       database.pools.push(pool);
       pool.on("connect", (client: PoolClient) => {
-        const query = client.query.bind(client) as (
-          ...args: unknown[]
-        ) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           database.statements++;
-          return query(...args);
+          return (
+            Client.prototype.query as (...args: unknown[]) => unknown
+          ).apply(client, args);
         };
       });
       actual.attachDatabasePool(pool);
@@ -119,7 +136,7 @@ vi.mock("@/clients/email.client", async (importOriginal) => ({
   ),
 }));
 vi.mock("@/lib/ably/channel-occupancy", () => ({
-  hasAppInFront: vi.fn().mockResolvedValue(true),
+  hasAppInFront: hasAppInFrontMock,
 }));
 
 vi.mock("@/helpers/background-email", () => ({
@@ -132,7 +149,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     ...actual,
     stripeClient: {
       ...actual.stripeClient,
-      createUserCustomer: vi.fn().mockResolvedValue({}),
+      createUserCustomer: stripeClientCreateUserCustomerMock,
     },
   };
 });
@@ -143,8 +160,8 @@ vi.mock("@/services/webhook.service", async (importOriginal) => {
     ...actual,
     webhookService: {
       ...actual.webhookService,
-      callAccountCreated: vi.fn().mockResolvedValue(undefined),
-      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+      callAccountCreated: webhookServiceCallAccountCreatedMock,
+      callUserWebhook: webhookServiceCallUserWebhookMock,
     },
   };
 });
@@ -155,6 +172,13 @@ const enabled =
 
 /** The setup signs in through Core's whole app, past CI's 10 s hook limit. */
 const SETUP_TIMEOUT = 60_000;
+
+beforeEach(() => {
+  hasAppInFrontMock.mockResolvedValue(true);
+  stripeClientCreateUserCustomerMock.mockResolvedValue({});
+  webhookServiceCallAccountCreatedMock.mockResolvedValue(undefined);
+  webhookServiceCallUserWebhookMock.mockResolvedValue(undefined);
+});
 
 describe.skipIf(!enabled)("GET /v1/notifications network", () => {
   let app: ReturnType<typeof createCoreApp>;
@@ -183,6 +207,10 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
 
   beforeEach(async () => {
     getEnv().NETWORK_PREPROD_ENABLED = false;
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { preprodEnabled: false },
+    });
     await prisma.notification.deleteMany({ where: { userId: user.id } });
     vi.clearAllMocks();
   });
@@ -239,6 +267,7 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
     method = "GET",
     input?: object,
     network?: "mainnet" | "preprod",
+    extraHeaders?: Record<string, string>,
   ) {
     return app.request(`${ORIGIN}/v1/notifications${path}`, {
       method,
@@ -247,6 +276,7 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
         cookie,
         "content-type": "application/json",
         ...(network && { [NETWORK_HEADER]: network }),
+        ...extraHeaders,
       },
       ...(input && { body: JSON.stringify(input) }),
     });
@@ -292,6 +322,47 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
     expect(
       Object.fromEntries(body.data.map((item) => [item.id, item.network])),
     ).toEqual({ [jobRowId]: "mainnet", [taskRowId]: null });
+  });
+
+  it("filters Needs Action before limiting the page", async () => {
+    await prisma.notification.createMany({
+      data: [
+        {
+          id: jobRowId,
+          userId: user.id,
+          kind: NotificationKind.JOB,
+          referenceId: jobId,
+          eventId: "job-action",
+          messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+          messageParams: "{}",
+          createdAt: at,
+        },
+        {
+          id: taskRowId,
+          userId: user.id,
+          kind: NotificationKind.TASK,
+          referenceId: "inactive-task",
+          eventId: "task-update",
+          messageKey: "Notifications.Task.completed",
+          messageParams: "{}",
+          createdAt: new Date(at.getTime() + 1),
+        },
+      ],
+    });
+    await request("?needsAction=true&limit=1");
+    const { body, statements } = await recordCursorPage(() =>
+      request("?needsAction=true&limit=1"),
+    );
+    expect(body).toMatchObject({
+      data: [{ id: jobRowId, network: null }],
+      meta: {
+        pagination: { cursor: null, limit: 1, total: 1, nextCursor: null },
+      },
+    });
+    expectCursorPageSql(statements, "notification", 14);
+    expect(statements.map(({ text }) => text)).toContain(
+      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+    );
   });
 
   it("keeps the untagged create and duplicate on the same row and statement budget", async () => {
@@ -374,6 +445,17 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
       }
 
       await call(""); // Warm the session reader before counting.
+      expect((await call("?limit=1")).body).toMatchObject({
+        data: [{ id: "task-notification" }],
+        meta: {
+          pagination: {
+            cursor: null,
+            limit: 1,
+            total: 2,
+            nextCursor: "task-notification",
+          },
+        },
+      });
       expect({
         list: await call(""),
         paged: await call(`?limit=1&cursor=${taskRowId}`),
@@ -554,26 +636,49 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
     });
     expect(await data(await request("/read", "PATCH", job, "preprod"))).toEqual(
       {
-        count: onSplitLayout ? 1 : 0,
+        count: 0,
       },
     );
-    expect(await readIds()).toEqual(onSplitLayout ? [preprodId] : []);
+    expect(await readIds()).toEqual([]);
     expect(
       await data(
         await request("/read", "PATCH", { ...job, kind: "TASK" }, "preprod"),
       ),
     ).toEqual({ count: 1 });
+    expect(await readIds()).toEqual([taskId]);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { preprodEnabled: true },
+    });
+    expect(await data(await request("/read", "PATCH", job, "preprod"))).toEqual(
+      {
+        count: onSplitLayout ? 1 : 0,
+      },
+    );
     expect(await readIds()).toEqual(
       (onSplitLayout ? [taskId, preprodId] : [taskId]).sort(),
     );
   });
 
+  async function ensurePreprodJob(): Promise<NetworkDb> {
+    if (!preprodDb) {
+      preprodDb = createNetworkScope("preprod").networkDb;
+      await seedJob(preprodDb);
+    } else {
+      await preprodDb.jobEvent.updateMany({
+        where: { jobId },
+        data: { status: AgentJobStatus.AWAITING_INPUT },
+      });
+    }
+    return preprodDb;
+  }
+
   it.runIf(onSplitLayout)(
     "looks up the same Job id in both Networks independently",
     async () => {
       getEnv().NETWORK_PREPROD_ENABLED = true;
-      preprodDb = createNetworkScope("preprod").networkDb;
-      await seedJob(preprodDb);
+      const activePreprodDb = await ensurePreprodJob();
       const mainnetId = randomUUID();
       const preprodId = randomUUID();
       await prisma.notification.createMany({
@@ -608,7 +713,7 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
         data: { preprodEnabled: true },
       });
       await assertNeedsAction([mainnetId, preprodId]);
-      await preprodDb.jobEvent.updateMany({
+      await activePreprodDb.jobEvent.updateMany({
         where: { jobId },
         data: { status: AgentJobStatus.COMPLETED },
       });
@@ -736,5 +841,957 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
     });
     await dispatchNotificationEmail(duplicate);
     expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it("returns Mainnet rows only and leaves Preprod rows untouched while Preprod is off", async () => {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { preprodEnabled: true },
+    });
+    const mainnetJobRowId = randomUUID();
+    const mainnetMentionId = randomUUID();
+    const preprodUnreadId = randomUUID();
+    const preprodReadId = randomUUID();
+    await prisma.notification.createMany({
+      data: [
+        {
+          id: mainnetJobRowId,
+          userId: user.id,
+          kind: NotificationKind.JOB,
+          network: "mainnet",
+          referenceId: jobId,
+          eventId: "off-main-job",
+          messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+          messageParams: "{}",
+          createdAt: at,
+        },
+        {
+          id: mainnetMentionId,
+          userId: user.id,
+          kind: NotificationKind.CHAT,
+          network: null,
+          referenceId: randomUUID(),
+          eventId: "off-main-mention",
+          messageKey: CHAT_MENTION_MESSAGE_KEY,
+          messageParams: "{}",
+          createdAt: new Date(at.getTime() + 1),
+        },
+        {
+          id: preprodUnreadId,
+          userId: user.id,
+          kind: NotificationKind.JOB,
+          network: "preprod",
+          referenceId: jobId,
+          eventId: "off-preprod-unread",
+          messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+          messageParams: "{}",
+          createdAt: new Date(at.getTime() + 2),
+        },
+        {
+          id: preprodReadId,
+          userId: user.id,
+          kind: NotificationKind.JOB,
+          network: "preprod",
+          referenceId: jobId,
+          eventId: "off-preprod-read",
+          messageKey: "Notifications.Job.completed",
+          messageParams: "{}",
+          isRead: true,
+          readAt: at,
+          createdAt: new Date(at.getTime() + 3),
+        },
+      ],
+    });
+
+    const listResponse = await request("");
+    expect(listResponse.status).toBe(200);
+    expect(listResponse.headers.get("set-cookie")).toBeNull();
+    expect(listResponse.headers.get(NETWORK_HEADER)).toBeNull();
+    const body = (await listResponse.json()) as {
+      data: { id: string }[];
+      meta: { pagination: { total: number } };
+    };
+    expect(body.data.map((item) => item.id).sort()).toEqual(
+      [mainnetJobRowId, mainnetMentionId].sort(),
+    );
+    expect(body.meta.pagination.total).toBe(2);
+
+    expect(await data(await request("/counts"))).toEqual({
+      unread: 2,
+      needsAction: 1,
+      mentions: 1,
+    });
+    expect((await request(`/${preprodUnreadId}/read`, "PATCH")).status).toBe(
+      404,
+    );
+    expect((await request(`/${preprodReadId}/unread`, "PATCH")).status).toBe(
+      404,
+    );
+    expect(
+      await data(await request("/read", "PATCH", { ids: [preprodUnreadId] })),
+    ).toEqual({ count: 0 });
+    expect(await data(await request("/read-all", "PATCH"))).toEqual({
+      count: 2,
+    });
+    const preprodStates = await prisma.notification.findMany({
+      where: { id: { in: [preprodUnreadId, preprodReadId] } },
+      select: { id: true, isRead: true },
+    });
+    expect(
+      Object.fromEntries(preprodStates.map((row) => [row.id, row.isRead])),
+    ).toEqual({
+      [preprodUnreadId]: false,
+      [preprodReadId]: true,
+    });
+  });
+
+  describe.runIf(onSplitLayout)("active Workspace Preprod visibility", () => {
+    let entitledOrg: { id: string; slug: string };
+    let plainOrg: { id: string; slug: string };
+    let otherUser: Awaited<ReturnType<typeof createPasswordUser>>;
+
+    beforeAll(async () => {
+      const previousPreprod = getEnv().NETWORK_PREPROD_ENABLED;
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      try {
+        await ensurePreprodJob();
+      } finally {
+        getEnv().NETWORK_PREPROD_ENABLED = previousPreprod;
+      }
+      const suffix = randomUUID();
+      [entitledOrg, plainOrg] = await Promise.all([
+        prisma.organization.create({
+          data: {
+            name: "Entitled Notification Org",
+            slug: `notif-entitled-${suffix}`,
+            preprodEnabled: true,
+            members: { create: { userId: user.id, role: "member" } },
+          },
+          select: { id: true, slug: true },
+        }),
+        prisma.organization.create({
+          data: {
+            name: "Plain Notification Org",
+            slug: `notif-plain-${suffix}`,
+            preprodEnabled: false,
+            members: { create: { userId: user.id, role: "member" } },
+          },
+          select: { id: true, slug: true },
+        }),
+      ]);
+      otherUser = await createPasswordUser("Notification peer");
+    }, SETUP_TIMEOUT);
+
+    beforeEach(async () => {
+      await ensurePreprodJob();
+      await prisma.notification.deleteMany({ where: { userId: otherUser.id } });
+    });
+
+    afterAll(async () => {
+      if (otherUser?.id) {
+        await prisma.notification.deleteMany({
+          where: { userId: otherUser.id },
+        });
+        await prisma.subscription.deleteMany({
+          where: { referenceId: otherUser.id },
+        });
+        await prisma.user.deleteMany({ where: { id: otherUser.id } });
+      }
+      await prisma.organization.deleteMany({
+        where: {
+          id: {
+            in: [entitledOrg?.id, plainOrg?.id].filter((id): id is string =>
+              Boolean(id),
+            ),
+          },
+        },
+      });
+    }, SETUP_TIMEOUT);
+
+    async function seedMixedNotifications() {
+      const ids = {
+        mainnetJob: randomUUID(),
+        mainnetMention: randomUUID(),
+        preprodJob: randomUUID(),
+        preprodMention: randomUUID(),
+        preprodRead: randomUUID(),
+      };
+      await prisma.notification.createMany({
+        data: [
+          {
+            id: ids.mainnetJob,
+            userId: user.id,
+            kind: NotificationKind.JOB,
+            network: "mainnet",
+            referenceId: jobId,
+            eventId: "mix-main-job",
+            messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: at,
+          },
+          {
+            id: ids.mainnetMention,
+            userId: user.id,
+            kind: NotificationKind.CHAT,
+            network: null,
+            referenceId: randomUUID(),
+            eventId: "mix-main-mention",
+            messageKey: CHAT_MENTION_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: new Date(at.getTime() + 1),
+          },
+          {
+            id: ids.preprodJob,
+            userId: user.id,
+            kind: NotificationKind.JOB,
+            network: "preprod",
+            referenceId: jobId,
+            eventId: "mix-preprod-job",
+            messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: new Date(at.getTime() + 2),
+          },
+          {
+            id: ids.preprodMention,
+            userId: user.id,
+            kind: NotificationKind.CHAT,
+            network: "preprod",
+            referenceId: randomUUID(),
+            eventId: "mix-preprod-mention",
+            messageKey: CHAT_MENTION_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: new Date(at.getTime() + 3),
+          },
+          {
+            id: ids.preprodRead,
+            userId: user.id,
+            kind: NotificationKind.JOB,
+            network: "preprod",
+            referenceId: jobId,
+            eventId: "mix-preprod-read",
+            messageKey: "Notifications.Job.completed",
+            messageParams: "{}",
+            isRead: true,
+            readAt: at,
+            createdAt: new Date(at.getTime() + 4),
+          },
+        ],
+      });
+      return ids;
+    }
+
+    async function assertVisibleSurface(
+      headers: Record<string, string> | undefined,
+      expected: {
+        list: string[];
+        needsAction: string[];
+        mentions: string[];
+        counts: { unread: number; needsAction: number; mentions: number };
+      },
+    ) {
+      const listResponse = await request(
+        "",
+        "GET",
+        undefined,
+        undefined,
+        headers,
+      );
+      expect(listResponse.status).toBe(200);
+      expect(listResponse.headers.get("set-cookie")).toBeNull();
+      expect(listResponse.headers.get(NETWORK_HEADER)).toBeNull();
+      const listBody = (await listResponse.json()) as {
+        data: { id: string }[];
+        meta: { pagination: { total: number } };
+      };
+      expect(listBody.data.map((row) => row.id).sort()).toEqual(
+        [...expected.list].sort(),
+      );
+      expect(listBody.meta.pagination.total).toBe(expected.list.length);
+
+      const needsActionRows = await data<{ id: string }[]>(
+        await request(
+          "?needsAction=true",
+          "GET",
+          undefined,
+          undefined,
+          headers,
+        ),
+      );
+      expect(needsActionRows.map((row) => row.id).sort()).toEqual(
+        [...expected.needsAction].sort(),
+      );
+
+      const mentionRows = await data<{ id: string }[]>(
+        await request("?mentions=true", "GET", undefined, undefined, headers),
+      );
+      expect(mentionRows.map((row) => row.id).sort()).toEqual(
+        [...expected.mentions].sort(),
+      );
+
+      const counts = await data<{
+        unread: number;
+        needsAction: number;
+        mentions: number;
+      }>(await request("/counts", "GET", undefined, undefined, headers));
+      expect(counts).toEqual(expected.counts);
+    }
+
+    it("includes Mainnet and Preprod rows in the feed and counts when the caller has Preprod access in the active Workspace", async () => {
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      const ids = await seedMixedNotifications();
+      const allVisible = {
+        list: [
+          ids.mainnetJob,
+          ids.mainnetMention,
+          ids.preprodJob,
+          ids.preprodMention,
+          ids.preprodRead,
+        ],
+        needsAction: [ids.mainnetJob, ids.preprodJob],
+        mentions: [ids.mainnetMention, ids.preprodMention],
+        counts: { unread: 4, needsAction: 2, mentions: 2 },
+      };
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: true },
+      });
+      await assertVisibleSurface(undefined, allVisible);
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: false },
+      });
+      await assertVisibleSurface(
+        { "x-organization-slug": entitledOrg.slug },
+        allVisible,
+      );
+
+      const orgHeaders = { "x-organization-slug": entitledOrg.slug };
+      expect(
+        (
+          await request(
+            `/${ids.preprodJob}/read`,
+            "PATCH",
+            undefined,
+            undefined,
+            orgHeaders,
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await request(
+            `/${ids.preprodJob}/unread`,
+            "PATCH",
+            undefined,
+            undefined,
+            orgHeaders,
+          )
+        ).status,
+      ).toBe(200);
+    });
+
+    it("returns Mainnet rows only when the caller lacks Preprod access in the active Workspace or while Preprod is off", async () => {
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      const ids = await seedMixedNotifications();
+      const mainnetOnly = {
+        list: [ids.mainnetJob, ids.mainnetMention],
+        needsAction: [ids.mainnetJob],
+        mentions: [ids.mainnetMention],
+        counts: { unread: 2, needsAction: 1, mentions: 1 },
+      };
+
+      await assertVisibleSurface(undefined, mainnetOnly);
+      expect((await request(`?cursor=${ids.preprodJob}`)).status).toBe(400);
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: true },
+      });
+      await assertVisibleSurface(
+        { "x-organization-slug": plainOrg.slug },
+        mainnetOnly,
+      );
+      expect(
+        (
+          await request(
+            `?cursor=${ids.preprodJob}`,
+            "GET",
+            undefined,
+            undefined,
+            { "x-organization-slug": plainOrg.slug },
+          )
+        ).status,
+      ).toBe(400);
+
+      getEnv().NETWORK_PREPROD_ENABLED = false;
+      await assertVisibleSurface(
+        { "x-organization-slug": entitledOrg.slug },
+        mainnetOnly,
+      );
+    });
+
+    it("marks read and unread only for rows visible to the caller in the active Workspace", async () => {
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      const ids = await seedMixedNotifications();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: true },
+      });
+      const unentitledOrgHeaders = { "x-organization-slug": plainOrg.slug };
+
+      expect(
+        (
+          await request(
+            `/${ids.preprodJob}/read`,
+            "PATCH",
+            undefined,
+            undefined,
+            unentitledOrgHeaders,
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request(
+            `/${ids.preprodRead}/unread`,
+            "PATCH",
+            undefined,
+            undefined,
+            unentitledOrgHeaders,
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        await data(
+          await request(
+            "/read",
+            "PATCH",
+            { ids: [ids.preprodJob, ids.preprodMention] },
+            undefined,
+            unentitledOrgHeaders,
+          ),
+        ),
+      ).toEqual({ count: 0 });
+      expect(
+        await data(
+          await request(
+            "/read",
+            "PATCH",
+            { kind: "JOB", referenceId: jobId },
+            "preprod",
+            unentitledOrgHeaders,
+          ),
+        ),
+      ).toEqual({ count: 0 });
+      expect(
+        await data(
+          await request(
+            "/read-all",
+            "PATCH",
+            undefined,
+            undefined,
+            unentitledOrgHeaders,
+          ),
+        ),
+      ).toEqual({ count: 2 });
+
+      const stored = await prisma.notification.findMany({
+        where: {
+          id: {
+            in: [
+              ids.mainnetJob,
+              ids.mainnetMention,
+              ids.preprodJob,
+              ids.preprodMention,
+              ids.preprodRead,
+            ],
+          },
+        },
+        select: { id: true, isRead: true },
+      });
+      expect(
+        Object.fromEntries(stored.map((row) => [row.id, row.isRead])),
+      ).toEqual({
+        [ids.mainnetJob]: true,
+        [ids.mainnetMention]: true,
+        [ids.preprodJob]: false,
+        [ids.preprodMention]: false,
+        [ids.preprodRead]: true,
+      });
+
+      const peerPreprodUnreadId = randomUUID();
+      const peerPreprodReadId = randomUUID();
+      const peerMainnetId = randomUUID();
+      await prisma.notification.createMany({
+        data: [
+          {
+            id: peerPreprodUnreadId,
+            userId: otherUser.id,
+            kind: NotificationKind.JOB,
+            network: "preprod",
+            referenceId: jobId,
+            eventId: "peer-single-preprod-unread",
+            messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+            messageParams: "{}",
+          },
+          {
+            id: peerPreprodReadId,
+            userId: otherUser.id,
+            kind: NotificationKind.JOB,
+            network: "preprod",
+            referenceId: jobId,
+            eventId: "peer-single-preprod-read",
+            messageKey: "Notifications.Job.completed",
+            messageParams: "{}",
+            isRead: true,
+            readAt: at,
+          },
+          {
+            id: peerMainnetId,
+            userId: otherUser.id,
+            kind: NotificationKind.JOB,
+            network: "mainnet",
+            referenceId: jobId,
+            eventId: "peer-single-mainnet",
+            messageKey: "Notifications.Job.completed",
+            messageParams: "{}",
+            isRead: true,
+            readAt: at,
+          },
+        ],
+      });
+      const entitledOrgHeaders = { "x-organization-slug": entitledOrg.slug };
+      expect(
+        (
+          await request(
+            `/${peerPreprodUnreadId}/read`,
+            "PATCH",
+            undefined,
+            undefined,
+            entitledOrgHeaders,
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request(
+            `/${peerPreprodReadId}/unread`,
+            "PATCH",
+            undefined,
+            undefined,
+            entitledOrgHeaders,
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request(
+            `/${peerMainnetId}/read`,
+            "PATCH",
+            undefined,
+            undefined,
+            entitledOrgHeaders,
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await request(
+            `/${peerMainnetId}/unread`,
+            "PATCH",
+            undefined,
+            undefined,
+            entitledOrgHeaders,
+          )
+        ).status,
+      ).toBe(403);
+    });
+
+    it("executes the same number of SQL statements for Mainnet notification requests with Preprod on as with Preprod off", async () => {
+      const unreadJobRowId = randomUUID();
+      const unreadTaskRowId = randomUUID();
+      const readJobRowId = randomUUID();
+      const taskReferenceId = `mainnet-parity-task-${randomUUID()}`;
+
+      async function measurePass(
+        preprodOn: boolean,
+        headers?: Record<string, string>,
+      ) {
+        getEnv().NETWORK_PREPROD_ENABLED = false;
+        await prisma.notification.deleteMany({ where: { userId: user.id } });
+        await prisma.notification.createMany({
+          data: [
+            {
+              id: unreadJobRowId,
+              userId: user.id,
+              kind: NotificationKind.JOB,
+              network: "mainnet",
+              referenceId: jobId,
+              eventId: "stmt-unread-job",
+              messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+              messageParams: "{}",
+              createdAt: at,
+            },
+            {
+              id: unreadTaskRowId,
+              userId: user.id,
+              kind: NotificationKind.TASK,
+              network: null,
+              referenceId: taskReferenceId,
+              eventId: "stmt-unread-task",
+              messageKey: "Notifications.Task.completed",
+              messageParams: "{}",
+              createdAt: new Date(at.getTime() + 1),
+            },
+            {
+              id: readJobRowId,
+              userId: user.id,
+              kind: NotificationKind.JOB,
+              network: "mainnet",
+              referenceId: jobId,
+              eventId: "stmt-read-job",
+              messageKey: "Notifications.Job.completed",
+              messageParams: "{}",
+              isRead: true,
+              readAt: at,
+              createdAt: new Date(at.getTime() + 2),
+            },
+          ],
+        });
+        getEnv().NETWORK_PREPROD_ENABLED = preprodOn;
+
+        async function countStatements(
+          path: string,
+          method = "GET",
+          input?: object,
+        ) {
+          const recording = await recorded(async () => {
+            const response = await request(
+              path,
+              method,
+              input,
+              undefined,
+              headers,
+            );
+            expect(await drainWaitUntil()).toEqual([]);
+            expect(response.status).toBe(200);
+          });
+          expect(recording.error).toBeUndefined();
+          expect(recording.statements.length).toBeGreaterThan(0);
+          return recording.statements.length;
+        }
+
+        return {
+          list: await countStatements(""),
+          needsAction: await countStatements("?needsAction=true"),
+          counts: await countStatements("/counts"),
+          unread: await countStatements(`/${readJobRowId}/unread`, "PATCH"),
+          readByIds: await countStatements("/read", "PATCH", {
+            ids: [unreadJobRowId],
+          }),
+          readTask: await countStatements("/read", "PATCH", {
+            kind: "TASK",
+            referenceId: taskReferenceId,
+          }),
+          readAll: await countStatements("/read-all", "PATCH"),
+        };
+      }
+
+      expect((await request("")).status).toBe(200);
+
+      for (const [userEnabled, headers] of [
+        [false, undefined],
+        [true, undefined],
+        [true, { "x-organization-slug": plainOrg.slug }],
+        [false, { "x-organization-slug": entitledOrg.slug }],
+      ] as const) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { preprodEnabled: userEnabled },
+        });
+        const withPreprodOff = await measurePass(false, headers);
+        const withPreprodOn = await measurePass(true, headers);
+        expect(withPreprodOn).toEqual(withPreprodOff);
+      }
+
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      const baseline = await recorded(async () => {
+        expect((await request("")).status).toBe(200);
+      });
+      const withPersonalAccessRead = await recorded(async () => {
+        await hasPreprodAccess({
+          actor: "user",
+          userId: user.id,
+          organizationId: null,
+          role: "user",
+          authenticationMethod: "session",
+        });
+        expect((await request("")).status).toBe(200);
+      });
+      const withOrgAccessRead = await recorded(async () => {
+        await hasPreprodAccess({
+          actor: "user",
+          userId: user.id,
+          organizationId: plainOrg.id,
+          role: "user",
+          authenticationMethod: "session",
+        });
+        expect((await request("")).status).toBe(200);
+      });
+      expect(baseline.error).toBeUndefined();
+      expect(withPersonalAccessRead.error).toBeUndefined();
+      expect(withOrgAccessRead.error).toBeUndefined();
+      expect(withPersonalAccessRead.statements.length).toBeGreaterThan(
+        baseline.statements.length,
+      );
+      expect(withOrgAccessRead.statements.length).toBeGreaterThan(
+        baseline.statements.length,
+      );
+    });
+
+    it("reuses a request's Preprod scope only for that request's own authentication context", async () => {
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: true },
+      });
+
+      const probe = new OpenAPIHonoWithAuth();
+      probe.get("/probe", async (c) => {
+        const ownWithContext = await recorded(() =>
+          hasPreprodAccess(c.var.authContext, c),
+        );
+        const ownWithoutContext = await recorded(() =>
+          hasPreprodAccess(c.var.authContext),
+        );
+        const foreignPeer = await hasPreprodAccess(
+          {
+            actor: "user",
+            userId: otherUser.id,
+            organizationId: null,
+            role: "user",
+            authenticationMethod: "session",
+          },
+          c,
+        );
+        const foreignWorkspace = await hasPreprodAccess(
+          {
+            ...requireUserAuthContext(c.var.authContext),
+            organizationId: plainOrg.id,
+          },
+          c,
+        );
+        return ok(c, {
+          shortcutSkipsRead:
+            ownWithContext.error === undefined &&
+            ownWithoutContext.error === undefined &&
+            ownWithContext.statements.length <
+              ownWithoutContext.statements.length,
+          ownAccess: await hasPreprodAccess(c.var.authContext, c),
+          foreignPeer,
+          foreignWorkspace,
+        });
+      });
+
+      const probeApp = createCoreApp();
+      probeApp.route("/v1/preprod-context-probe", probe);
+      const response = await probeApp.request(
+        `${ORIGIN}/v1/preprod-context-probe/probe`,
+        {
+          headers: {
+            origin: ORIGIN,
+            cookie,
+            [NETWORK_HEADER]: "preprod",
+          },
+        },
+      );
+      expect(await data(response)).toEqual({
+        shortcutSkipsRead: true,
+        ownAccess: true,
+        foreignPeer: false,
+        foreignWorkspace: false,
+      });
+    });
+
+    it("selects Needs Action candidates for shared records from rows visible in the active Workspace", async () => {
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { preprodEnabled: true },
+      });
+
+      const sharedTask = await prisma.task.create({
+        data: {
+          ownerId: user.id,
+          creatorUserId: user.id,
+          workspaceId,
+          name: "Shared Needs Action fixture task",
+          status: TaskStatus.INPUT_REQUIRED,
+        },
+      });
+      try {
+        const mainnetAskId = randomUUID();
+        const preprodAskId = randomUUID();
+        await prisma.notification.createMany({
+          data: [
+            {
+              id: mainnetAskId,
+              userId: user.id,
+              kind: NotificationKind.TASK,
+              network: "mainnet",
+              referenceId: sharedTask.id,
+              eventId: "shared-task-main-ask",
+              messageKey: TASK_INPUT_REQUIRED_MESSAGE_KEY,
+              messageParams: "{}",
+              createdAt: at,
+            },
+            {
+              id: preprodAskId,
+              userId: user.id,
+              kind: NotificationKind.TASK,
+              network: "preprod",
+              referenceId: sharedTask.id,
+              eventId: "shared-task-preprod-ask",
+              messageKey: TASK_INPUT_REQUIRED_MESSAGE_KEY,
+              messageParams: "{}",
+              createdAt: new Date(at.getTime() + 1),
+            },
+          ],
+        });
+
+        const plainOrgHeaders = { "x-organization-slug": plainOrg.slug };
+        const plainNeedsAction = await data<{ id: string }[]>(
+          await request(
+            "?needsAction=true",
+            "GET",
+            undefined,
+            undefined,
+            plainOrgHeaders,
+          ),
+        );
+        expect(plainNeedsAction.map((row) => row.id)).toEqual([mainnetAskId]);
+        await expect(
+          findNeedsActionNotificationIds(user.id, undefined, {
+            authContext: {
+              actor: "user",
+              userId: user.id,
+              organizationId: plainOrg.id,
+              role: "user",
+              authenticationMethod: "session",
+            },
+          }),
+        ).resolves.toEqual([mainnetAskId]);
+
+        const entitledOrgHeaders = { "x-organization-slug": entitledOrg.slug };
+        const entitledNeedsAction = await data<{ id: string }[]>(
+          await request(
+            "?needsAction=true",
+            "GET",
+            undefined,
+            undefined,
+            entitledOrgHeaders,
+          ),
+        );
+        expect(entitledNeedsAction.map((row) => row.id)).toEqual([
+          preprodAskId,
+        ]);
+        await expect(
+          findNeedsActionNotificationIds(user.id, undefined, {
+            authContext: {
+              actor: "user",
+              userId: user.id,
+              organizationId: entitledOrg.id,
+              role: "user",
+              authenticationMethod: "session",
+            },
+          }),
+        ).resolves.toEqual([preprodAskId]);
+      } finally {
+        await prisma.task.deleteMany({ where: { id: sharedTask.id } });
+      }
+    });
+
+    it("answers a Mainnet-only user identically with and without other users' Preprod rows present", async () => {
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      const mainnetJobRowId = randomUUID();
+      const mainnetMentionId = randomUUID();
+      await prisma.notification.createMany({
+        data: [
+          {
+            id: mainnetJobRowId,
+            userId: user.id,
+            kind: NotificationKind.JOB,
+            network: "mainnet",
+            referenceId: jobId,
+            eventId: "peer-main-job",
+            messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: at,
+          },
+          {
+            id: mainnetMentionId,
+            userId: user.id,
+            kind: NotificationKind.CHAT,
+            network: null,
+            referenceId: randomUUID(),
+            eventId: "peer-main-mention",
+            messageKey: CHAT_MENTION_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: new Date(at.getTime() + 1),
+          },
+        ],
+      });
+
+      async function captureSurface() {
+        const paths = ["", "?needsAction=true", "?mentions=true", "/counts"];
+        const results = [];
+        for (const path of paths) {
+          const response = await request(path);
+          const body = (await response.json()) as {
+            data: unknown;
+            meta: Record<string, unknown>;
+          };
+          delete body.meta.timestamp;
+          delete body.meta.requestId;
+          const headerNames = [...response.headers.keys()]
+            .filter((name) => name !== "date" && name !== "x-request-id")
+            .sort();
+          results.push({ status: response.status, headerNames, body });
+        }
+        return results;
+      }
+
+      const withoutPeerPreprod = await captureSurface();
+
+      await prisma.notification.createMany({
+        data: [
+          {
+            userId: otherUser.id,
+            kind: NotificationKind.JOB,
+            network: "preprod",
+            referenceId: jobId,
+            eventId: "peer-preprod-job",
+            messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: new Date(at.getTime() + 2),
+          },
+          {
+            userId: otherUser.id,
+            kind: NotificationKind.CHAT,
+            network: "preprod",
+            referenceId: randomUUID(),
+            eventId: "peer-preprod-mention",
+            messageKey: CHAT_MENTION_MESSAGE_KEY,
+            messageParams: "{}",
+            createdAt: new Date(at.getTime() + 3),
+          },
+        ],
+      });
+
+      const withPeerPreprod = await captureSurface();
+      expect(withPeerPreprod).toEqual(withoutPeerPreprod);
+    });
   });
 });

@@ -12,6 +12,8 @@ import {
 import { readAuditPlan, scopedAuditPlan } from "./seo-audit-plan";
 import { scopedReportEvidence } from "./seo-report-plan";
 
+/** seo-bot caps the strategy at 700 characters since plan packet v15 (agent/lib/strategy-plan.ts). */
+const SEO_WORKER_STRATEGY_MAX = 700;
 const step = (over: Record<string, unknown> = {}) => ({
   pageUrl: SEO_TEST_PAGE,
   kind: "fix",
@@ -77,6 +79,11 @@ describe("the SEO worker's audit plan", () => {
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });
 
+  it("keeps a strategy as long as the longest one the SEO worker writes", () => {
+    const strategy = "s".repeat(SEO_WORKER_STRATEGY_MAX);
+    expect(read(page(workerPlan({ strategy })))?.strategy).toBe(strategy);
+  });
+
   it("keeps the plan of a page audit as ordered steps with the action each step cites", () => {
     expect(read(page(workerPlan()))).toStrictEqual({
       summary: "The audit found one issue on the page.",
@@ -103,6 +110,63 @@ describe("the SEO worker's audit plan", () => {
         },
       ],
     });
+  });
+
+  it("keeps the plan when one part of the brief is not readable, and leaves out only that part", () => {
+    const plan = read(
+      page(
+        workerPlan({
+          thesis: "Fix the page title first, then widen the content.",
+          insights: [
+            { fact: "1 of 1 pages has no title", source: "crawl" },
+            { fact: "No number in this fact", source: "crawl" },
+            { fact: "1", source: "crawl" },
+            { fact: "2 of 3 rivals rank", source: "a rumour" },
+            // The same fact with spaces around it is the same fact.
+            { fact: " 1 of 1 pages has no title ", source: "crawl" },
+          ],
+          levers: [
+            { lever: "foundations", status: "in_plan", why: "The title." },
+            { lever: "authority", status: "not_now", why: "Fix first." },
+            { lever: "authority", status: "in_plan", why: "Twice." },
+            { lever: "speed", status: "not_now", why: "Unknown lever." },
+            { lever: "content", status: "in_plan", why: "   " },
+          ],
+          scope: { pages: 0 },
+          keywords: ["x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1)],
+          nextSteps: [
+            step({
+              scope: { pages: 1, sitePages: 1, clicks: 4 },
+              keywords: ["mac charge limiter"],
+              // One over-long phrase drops only itself.
+              queries: [
+                "battery health",
+                "x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1),
+                7,
+              ],
+            }),
+          ],
+        }),
+      ),
+    );
+    expect(plan).toMatchObject({
+      thesis: "Fix the page title first, then widen the content.",
+      insights: [{ fact: "1 of 1 pages has no title", source: "crawl" }],
+      levers: [
+        { lever: "foundations", status: "in_plan", why: "The title." },
+        { lever: "authority", status: "not_now", why: "Fix first." },
+      ],
+    });
+    expect(plan?.steps.map((row) => row.scope)).toEqual([
+      undefined,
+      { pages: 1, sitePages: 1, clicks: 4 },
+    ]);
+    expect(plan?.steps.map((row) => row.keywords)).toEqual([
+      undefined,
+      ["mac charge limiter"],
+    ]);
+    expect(plan?.steps[1]?.queries).toEqual(["battery health"]);
+    expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });
 
   it("keeps an off-site lead in its full audit scope without assigning it to a page", () => {

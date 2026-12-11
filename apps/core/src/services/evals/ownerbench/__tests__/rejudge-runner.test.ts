@@ -27,10 +27,8 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
     const { ownerbenchJudgeMode } = await import("../per-item-judge");
     expect(ownerbenchJudgeMode()).toBe("holistic");
     process.env.SOKO_BOT_RUNTIME_ADAPTER = "in-process";
-    const { effectiveSokoBotRuntimeAdapter } = await import(
-      "@/lib/soko-bot/factory"
-    );
-    expect(effectiveSokoBotRuntimeAdapter()).toBe("in-process");
+    const { getEnv } = await import("@/config/env");
+    expect(getEnv().SOKO_BOT_RUNTIME_ADAPTER).toBe("in-process");
 
     // evals-local.mts must also set in-process before importing per-item-judge on ordinary runs.
     const cliSource = readFileSync(

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  seoCheckBlocking,
   seoRunAction,
   seoRunningCheck,
   seoRunProgress,
@@ -273,7 +272,8 @@ describe("SEO first-run setup", () => {
       late: false,
     });
     expect(seoRunAction(workspace)).toMatchObject({
-      label: "setup.checkAttentionBadge",
+      // The run names the check a press starts; the status says the other one waits.
+      label: "runFullAudit",
       needsAttention: true,
       running: true,
     });
@@ -340,7 +340,7 @@ describe("SEO first-run setup", () => {
   });
 
   it.each(["requested", "running"] as const)(
-    "blocks and polls a %s check after three hours, without estimating progress",
+    "keeps polling a %s check after three hours and lets a new check start, without estimating progress",
     (status) => {
       const workspace = seoTestWorkspace();
       const started = new Date("2026-01-02T12:00:00Z");
@@ -362,8 +362,9 @@ describe("SEO first-run setup", () => {
       const now = new Date(started.getTime() + 180 * 60_000);
       vi.setSystemTime(now);
 
-      expect(seoCheckBlocking(workspace)).toBe(true);
-      expect(seoRunAction(workspace)?.ready).toBe(false);
+      expect(seoRunningCheck(workspace) !== null).toBe(true);
+      // A check in flight does not hold back a check the reader starts.
+      expect(seoRunAction(workspace)?.ready).toBe(true);
       expect(seoRunProgress(workspace, now)).toEqual({
         queued: status === "requested",
         needsAttention: false,
@@ -374,7 +375,7 @@ describe("SEO first-run setup", () => {
       });
       // An authoritative open slot overrides a stale projected analysis.
       workspace.activeCheck = null;
-      expect(seoCheckBlocking(workspace)).toBe(false);
+      expect(seoRunningCheck(workspace) !== null).toBe(false);
       expect(seoRunAction(workspace)?.ready).toBe(true);
     },
   );
@@ -396,7 +397,7 @@ describe("SEO first-run setup", () => {
         createdAt: started,
       },
     ];
-    expect(seoCheckBlocking(workspace)).toBe(false);
+    expect(seoRunningCheck(workspace) !== null).toBe(false);
     expect(seoWorkspacePolls(workspace, now)).toBe(true);
 
     workspace.analyses = [];
@@ -441,8 +442,9 @@ describe("SEO first-run setup", () => {
       needsAttention: false,
     };
 
-    expect(seoCheckBlocking(workspace)).toBe(true);
-    expect(seoRunAction(workspace)?.ready).toBe(false);
+    expect(seoRunningCheck(workspace) !== null).toBe(true);
+    // A check in flight does not hold back a check the reader starts.
+    expect(seoRunAction(workspace)?.ready).toBe(true);
     expect(seoRunningCheck(workspace)).toMatchObject({
       id: "b",
       status: "running",
@@ -461,7 +463,8 @@ describe("SEO first-run setup", () => {
       taskId: "task-b",
       needsAttention: true,
     };
-    expect(seoRunAction(workspace)?.ready).toBe(false);
+    // A check in flight does not hold back a check the reader starts.
+    expect(seoRunAction(workspace)?.ready).toBe(true);
     expect(seoRunningCheck(workspace)).toMatchObject({
       id: "b",
       taskId: "task-b",
@@ -500,9 +503,9 @@ describe("SEO first-run setup", () => {
     };
     expect(seoRunningCheck(workspace)).toMatchObject({ needsAttention: true });
     expect(seoRunAction(workspace)).toMatchObject({
-      label: "setup.checkAttentionBadge",
+      label: "runFullAudit",
       needsAttention: true,
-      ready: false,
+      ready: true,
     });
     expect(
       seoRunProgress(workspace, new Date("2026-01-02T12:05:00Z")),

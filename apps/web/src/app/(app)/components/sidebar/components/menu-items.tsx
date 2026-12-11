@@ -2,11 +2,10 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, Suspense, useState } from "react";
+import { Fragment, Suspense, useId } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
-import { Collapsible } from "@/components/ui/collapsible";
 import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
@@ -15,19 +14,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRowSlot,
+  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
 import {
-  SIDEBAR_ROW_CLASS,
   SIDEBAR_ROW_LABEL_CLASS,
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
-import {
-  SidebarSectionContent,
-  SidebarSectionTrigger,
-} from "@/components/ui/sidebar-section";
 import { cn } from "@/lib/utils";
-import { isPathActive } from "@/lib/utils/is-path-active";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
 import { useSidebarPanel } from "./sidebar-context-panel";
@@ -35,7 +29,55 @@ import {
   SIDEBAR_FEATURE_LABEL_CLASS,
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
-import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
+import {
+  destinationIsActive,
+  destinationTarget,
+  documentOpenFromFiles,
+  type NavSubGroup,
+  type SidebarDestination,
+  visibleSidebarDestinations,
+} from "./sidebar-sections";
+
+interface DestinationSection {
+  key: string;
+  subGroup?: NavSubGroup;
+  items: SidebarDestination[];
+}
+
+function groupDestinationsForDisplay(
+  items: readonly SidebarDestination[],
+): DestinationSection[] {
+  const sections: DestinationSection[] = [];
+
+  for (const item of items) {
+    const last = sections.at(-1);
+    if (item.subGroup) {
+      if (last && last.subGroup === item.subGroup) {
+        last.items.push(item);
+      } else {
+        sections.push({
+          key: item.subGroup,
+          subGroup: item.subGroup,
+          items: [item],
+        });
+      }
+      continue;
+    }
+
+    if (item.dividerBefore && last) {
+      sections.push({ key: item.key, items: [item] });
+      continue;
+    }
+
+    if (last && !last.subGroup) {
+      last.items.push(item);
+    } else {
+      sections.push({ key: item.key, items: [item] });
+    }
+  }
+
+  return sections;
+}
 
 /**
  * `newsletterEnabled` is off by default so the Instant Nav shell, which has
@@ -61,8 +103,6 @@ export default function MenuItems({
   );
 }
 
-const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
-
 function ScopedMenuItems({
   newsletterEnabled,
   companyManage,
@@ -77,44 +117,18 @@ function ScopedMenuItems({
   const searchParams = useSearchParams();
   const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
+  const subGroupIdPrefix = useId();
 
   const { section: group } = useSidebarPanel();
+  if (group === "chats") return null;
 
-  function renderItem({
-    key,
-    href,
-    labelKey,
-    Icon,
-    feature,
-    prefetchContent,
-    exact,
-    query,
-    defaultForHref,
-    alsoActiveOn,
-    hash,
-  }: SidebarDestination) {
+  function renderItem(destination: SidebarDestination) {
+    const { key, href, labelKey, Icon, feature, prefetchContent } = destination;
     const label = t(labelKey);
-    // A query row is one view of its page, so a child path is another row.
-    const onPath =
-      exact || query ? navPathname === href : isPathActive(navPathname, href);
-    const viaOtherPath =
-      alsoActiveOn?.some((path) => isPathActive(navPathname, path)) ?? false;
-    // A row with a query is one view of a shared page: current only for its view.
     const isActive =
-      viaOtherPath ||
-      (onPath &&
-        (!query ||
-          Object.entries(query).every(
-            ([key, value]) =>
-              searchParams.get(key) === value ||
-              (defaultForHref === true && searchParams.get(key) === null),
-          )));
-    const scoped = hrefFor(href);
-    const target = `${
-      query
-        ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
-        : scoped
-    }${hash ? `#${hash}` : ""}`;
+      destinationIsActive(destination, navPathname, searchParams) ||
+      (href === "/drive" && documentOpenFromFiles(navPathname));
+    const target = destinationTarget(destination, hrefFor);
 
     return (
       <SidebarMenuItem key={key}>
@@ -155,56 +169,52 @@ function ScopedMenuItems({
     );
   }
 
-  return (
-    // `px-2` here rather than on the item, so a nav row's `SidebarMenuItem`
-    // is the same box a Chat row's is.
-    <SidebarGroup className="w-full px-2 py-0">
-      {/* 4px over Work, so the first heading sits just under the project
-          title it hangs from. The 8px under the last group stacks on the
-          Chats group's own 8px: that wider gap is what separates the
-          project-scoped nav from the workspace-wide chats from md, where the
-          scope's hairline is gone. */}
-      <SidebarGroupContent className="pt-1 pb-2">
-        {group !== "chats" ? (
-          <MenuGroup key={group} title={t(`groups.${group}`)}>
-            {destinations
-              .filter(
-                (destination) =>
-                  destination.group === group &&
-                  !(isMobile && destination.desktopOnly) &&
-                  (newsletterEnabled || !destination.requiresNewsletter) &&
-                  (companyManage || !destination.requiresCompanyManage),
-              )
-              .map(renderItem)}
-          </MenuGroup>
-        ) : null}
-        {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
-      </SidebarGroupContent>
-    </SidebarGroup>
+  const sections = groupDestinationsForDisplay(
+    visibleSidebarDestinations(
+      { newsletterEnabled, companyManage },
+      isMobile,
+    ).filter((destination) => destination.group === group),
   );
-}
-
-/**
- * A nav group under its heading, which folds it. Open on every load: the
- * state is in memory only, so a group folded away comes back on reload.
- */
-function MenuGroup({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(true);
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <div className={SIDEBAR_ROW_CLASS}>
-        <SidebarSectionTrigger title={title} />
-      </div>
-      <SidebarSectionContent>
-        <SidebarMenu className="gap-0">{children}</SidebarMenu>
-      </SidebarSectionContent>
-    </Collapsible>
+    <nav aria-label={t(`groups.${group}`)}>
+      {/* Keep the padding on the group so destination rows share the
+          same inset and top spacing as the Chats panel's rows. */}
+      <SidebarGroup>
+        <SidebarGroupContent>
+          {sections.map((section, index) => {
+            if (section.subGroup) {
+              const headingId = `${subGroupIdPrefix}-${section.subGroup}`;
+              return (
+                <div
+                  key={section.key}
+                  className={index > 0 ? "mt-3" : undefined}
+                >
+                  <h2
+                    id={headingId}
+                    className="text-muted-foreground px-2 py-1 text-xs font-medium"
+                  >
+                    {t(`subGroups.${section.subGroup}`)}
+                  </h2>
+                  <SidebarMenu className="gap-0" aria-labelledby={headingId}>
+                    {section.items.map(renderItem)}
+                  </SidebarMenu>
+                </div>
+              );
+            }
+
+            return (
+              <Fragment key={section.key}>
+                {index > 0 ? <SidebarSeparator className="my-1.5" /> : null}
+                <SidebarMenu className="gap-0">
+                  {section.items.map(renderItem)}
+                </SidebarMenu>
+              </Fragment>
+            );
+          })}
+          {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </nav>
   );
 }

@@ -24,6 +24,12 @@ import { type CmoAuthConfig, readCmoAuthConfig } from "./auth-config";
 import { personName } from "./person-name";
 import { CMO_SIGN_IN_ERROR } from "./sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./signed-out";
+import {
+  parseReferralCode,
+  parseVipToken,
+  referralSetCookieHeader,
+  vipInviteSetCookieHeader,
+} from "./vip-invite";
 
 /**
  * The Better Auth generic OAuth provider id for Core. It names the callback
@@ -378,22 +384,27 @@ export function getAuth(): CmoAuth {
   const config = readCmoAuthConfig();
   const created = createCmoAuth(config);
   auth = created;
-  created.$context.then((context) => {
-    if (sokosumiProvider(context)) return;
-    // Better Auth discovers Core once per instance. A preview's first request
-    // can beat its branch's Core deploy, so discover again on the next one.
-    if (auth === created) auth = undefined;
-    // Better Auth only says it skipped the provider, not which URL failed.
-    const discoveryUrl = coreDiscoveryUrl(config.coreBaseUrl);
-    fetch(discoveryUrl).then(
-      (response) =>
-        console.error(
-          `Core discovery failed: ${discoveryUrl} answered ${response.status}`,
-        ),
-      (error: unknown) =>
-        console.error(`Core discovery failed: ${discoveryUrl}`, error),
-    );
-  });
+  created.$context
+    .then((context) => {
+      if (sokosumiProvider(context)) return;
+      // Better Auth discovers Core once per instance. A preview's first request
+      // can beat its branch's Core deploy, so discover again on the next one.
+      if (auth === created) auth = undefined;
+      // Better Auth only says it skipped the provider, not which URL failed.
+      const discoveryUrl = coreDiscoveryUrl(config.coreBaseUrl);
+      return fetch(discoveryUrl).then(
+        (response) =>
+          console.error(
+            `Core discovery failed: ${discoveryUrl} answered ${response.status}`,
+          ),
+        (error: unknown) =>
+          console.error(`Core discovery failed: ${discoveryUrl}`, error),
+      );
+    })
+    .catch((error: unknown) => {
+      if (auth === created) auth = undefined;
+      console.error("CMO auth initialization failed", error);
+    });
   return auth;
 }
 
@@ -481,6 +492,22 @@ export async function sokosumiSignInRedirect(
   ) {
     headers.delete("location");
     return new Response(null, { status: 403, headers });
+  }
+  const vipToken = parseVipToken(new URL(request.url).searchParams.get("vip"));
+  if (vipToken) {
+    headers.append(
+      "set-cookie",
+      vipInviteSetCookieHeader(vipToken, request.url),
+    );
+  }
+  const referralCode = parseReferralCode(
+    new URL(request.url).searchParams.get("ref"),
+  );
+  if (referralCode) {
+    headers.append(
+      "set-cookie",
+      referralSetCookieHeader(referralCode, request.url),
+    );
   }
   if (!(await auth.api.getSession({ headers: request.headers }))) {
     // In the link's key order; the first of a repeated parameter wins.

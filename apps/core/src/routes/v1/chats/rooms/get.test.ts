@@ -1,10 +1,14 @@
 import { MemberRole } from "@sokosumi/database";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 
 import mountGetChatRooms from "./get";
 import { membershipVisibleActiveRoomWhere } from "./helpers";
+
+const userFindManyMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -74,7 +78,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: readStateFindManyMock,
     },
     user: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: userFindManyMock,
     },
     $queryRawUnsafe: queryRawUnsafeMock,
     $transaction: prismaTransactionMock,
@@ -88,8 +92,12 @@ const HOST_ORG_ID = "org_host";
 const GUEST_ROOM_ID = "550e8400-e29b-41d4-a716-446655440099";
 const PERSONAL_DIRECT_ID = "550e8400-e29b-41d4-a716-446655440088";
 
-function createApp(organizationId: string | null) {
+function createApp(
+  organizationId: string | null,
+  activeOrganizationRole?: MemberRole,
+) {
   const app = new OpenAPIHonoWithAuth();
+  app.onError(errorHandler);
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", {
@@ -97,6 +105,12 @@ function createApp(organizationId: string | null) {
       userId: USER_ID,
       organizationId,
       role: "user",
+      ...(activeOrganizationRole && {
+        activeOrganizationMembership: {
+          id: "member_1",
+          role: activeOrganizationRole,
+        },
+      }),
     });
     return await next();
   });
@@ -208,6 +222,7 @@ function mockUnreadCounts(
 }
 
 beforeEach(() => {
+  userFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
   organizationFindManyMock.mockResolvedValue([]);
@@ -224,6 +239,69 @@ beforeEach(() => {
 });
 
 describe("GET /chats/rooms", () => {
+  it("starts the active room page and total before the workspace recheck completes", async () => {
+    const checking = Promise.withResolvers<void>();
+    const organization = Promise.withResolvers<{ id: string }>();
+    organizationFindUniqueMock.mockImplementation(() => {
+      checking.resolve();
+      return organization.promise;
+    });
+
+    const response = createApp(ORG_ID).request("/");
+    await checking.promise;
+    const pageReads = roomFindManyMock.mock.calls.length;
+    const totalReads = roomCountMock.mock.calls.length;
+    organization.resolve({ id: ORG_ID });
+
+    expect((await response).status).toBe(200);
+    expect(pageReads).toBe(1);
+    expect(totalReads).toBe(1);
+  });
+
+  it("denies a non-member even when the active room page finds a room", async () => {
+    memberFindUniqueMock.mockResolvedValue(null);
+    roomFindManyMock.mockResolvedValue([guestRoomRow()]);
+    roomCountMock.mockResolvedValue(1);
+
+    const response = await createApp(ORG_ID).request("/");
+    const body = await response.json();
+
+    expect(roomFindManyMock).toHaveBeenCalledOnce();
+    expect(response.status).toBe(403);
+    expect(body).toMatchObject({
+      kind: CORE_API_ERROR_KINDS.ORGANIZATION_MEMBERSHIP_REQUIRED,
+      message: "You are not a member of this organization",
+    });
+    expect(body).not.toHaveProperty("data");
+    expect(body.meta).not.toHaveProperty("pagination");
+    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the page roster for the viewer's pin and mute", async () => {
+    const room = guestRoomRow();
+    const at = new Date("2026-01-03T00:00:00.000Z");
+    roomFindManyMock.mockResolvedValue([
+      {
+        ...room,
+        userMembers: room.userMembers.map((member) => ({
+          ...member,
+          starredAt: at,
+          mutedAt: at,
+        })),
+      },
+    ]);
+    roomCountMock.mockResolvedValue(1);
+
+    const response = await createApp(ORG_ID).request("/");
+    const body = await response.json();
+
+    expect(membershipFindManyMock).not.toHaveBeenCalled();
+    expect(body.data[0]).toMatchObject({
+      starredAt: at.toISOString(),
+      mutedAt: at.toISOString(),
+    });
+  });
+
   it("returns the stored room timestamp when the latest message is older", async () => {
     const room = guestRoomRow();
     roomFindManyMock.mockResolvedValue([room]);
@@ -455,7 +533,9 @@ describe("GET /chats/rooms", () => {
   });
 
   it("returns an empty archived list for a plain member (no creator filter)", async () => {
-    const response = await createApp(ORG_ID).request("/?status=archived");
+    const response = await createApp(ORG_ID, MemberRole.MEMBER).request(
+      "/?status=archived",
+    );
 
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -471,11 +551,13 @@ describe("GET /chats/rooms", () => {
   ])(
     "lists all archived membership rooms for an organization %s",
     async (_label, role) => {
-      memberFindUniqueMock.mockResolvedValue({ role });
-
-      const response = await createApp(ORG_ID).request("/?status=archived");
+      const response = await createApp(ORG_ID, role).request(
+        "/?status=archived",
+      );
 
       expect(response.status).toBe(200);
+      expect(organizationFindUniqueMock).not.toHaveBeenCalled();
+      expect(memberFindUniqueMock).not.toHaveBeenCalled();
       expect(prismaTransactionMock).not.toHaveBeenCalled();
       const where = roomFindManyMock.mock.calls[0]?.[0]?.where as Record<
         string,

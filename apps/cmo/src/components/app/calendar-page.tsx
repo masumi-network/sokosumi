@@ -9,11 +9,12 @@ import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
   connectedNetworks,
+  excerpt,
   formatDay,
+  isSocialProvider,
   pieceMade,
   planWeeks,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
   channelTone,
@@ -21,14 +22,20 @@ import {
   formatHasVideo,
   formatName,
 } from "../../lib/channels";
+import {
+  dismissedChannelSet,
+  isDismissedIdea,
+  parkedByChannel,
+  parkedEntryIds,
+} from "../../lib/parked";
 import { liveMonthGeneration, planningLine } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
 import { dayIn, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
-import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
@@ -102,18 +109,6 @@ function samePillar(named: string | undefined, pillar: string): boolean {
   return named?.trim().toLowerCase() === pillar.trim().toLowerCase();
 }
 
-/** The first words of a piece, without Markdown, for its card. */
-function excerpt(entry: Entry): string {
-  const text = entry.draft ?? entry.brief ?? "";
-  return wholeWords(
-    text
-      .replace(/[#*_>`[\]()]/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-    320,
-  );
-}
-
 /**
  * The month piece by piece: every post, article, ad and email Cuso makes,
  * as cards by week. A made piece opens in full and the sheet steps to the
@@ -124,8 +119,12 @@ export function CalendarPage({
   drafts,
   onAsk,
   loadText,
+  onEditPieceText,
+  onRegenerateVisual,
   pieceExtra,
   onConnect,
+  onConnectChannel,
+  onSetChannelMode,
   initialOpenId = null,
   now,
 }: {
@@ -134,9 +133,23 @@ export function CalendarPage({
   drafts: DraftActions;
   /** Opens Channels, where a network a post waits for is connected. */
   onConnect?: () => void;
+  /** Starts OAuth directly for one unconnected channel, returning an error if any. */
+  onConnectChannel?: (channel: string) => Promise<string | null>;
+  /** Updates an unconnected channel's production mode (manual, dismissed, or parked). */
+  onSetChannelMode?: (
+    channel: string,
+    mode: "manual" | "dismissed" | "parked",
+  ) => Promise<string | null>;
   onAsk: (text: string) => Promise<void>;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
+  /** Saves edited words for a non-social piece kept in Files. */
+  onEditPieceText?: (entryId: string, text: string) => Promise<string | null>;
+  /** Queues a fresh picture or video for an unsent piece. */
+  onRegenerateVisual?: (
+    entryId: string,
+    feedback?: string,
+  ) => Promise<string | null>;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -148,35 +161,56 @@ export function CalendarPage({
   const strategy = overview.approvedStrategy ?? overview.strategy;
   const [channel, setChannel] = useState<string | null>(null);
   const [pillar, setPillar] = useState<string | null>(null);
+  const [showParked, setShowParked] = useState(true);
+  const [connectingChannel, setConnectingChannel] = useState<string | null>(
+    null,
+  );
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   // What the plan bought does not make waits for a bigger plan, off the month.
   const beyond = useMemo(
     () => new Set(overview.production.beyondPlan),
     [overview.production.beyondPlan],
   );
+  const parked = useMemo(() => parkedEntryIds(overview), [overview]);
+  const dismissed = useMemo(() => dismissedChannelSet(overview), [overview]);
+  const connected = useMemo(
+    () => connectedNetworks(overview.channels),
+    [overview.channels],
+  );
+  const today = dayIn(overview.timeZone, now);
   const live = useMemo(
     () =>
       (strategy?.calendar ?? [])
-        .filter((entry) => entry.status !== "skipped" && !beyond.has(entry.id))
+        .filter(
+          (entry) =>
+            entry.status !== "skipped" &&
+            !beyond.has(entry.id) &&
+            !isDismissedIdea(entry, dismissed, connected),
+        )
         .sort(
           (a, b) =>
             a.date.localeCompare(b.date) ||
             (a.time ?? "").localeCompare(b.time ?? ""),
         ),
-    [strategy, beyond],
+    [strategy, beyond, dismissed, connected],
+  );
+  const parkedChannels = useMemo(() => parkedByChannel(overview), [overview]);
+  const parkedTotal = parkedChannels.reduce((sum, item) => sum + item.count, 0);
+  const visible = useMemo(
+    () => (showParked ? live : live.filter((entry) => !parked.has(entry.id))),
+    [live, parked, showParked],
   );
   const channels = useMemo(
-    () => [...new Set(live.map((entry) => entry.channel))],
-    [live],
+    () => [...new Set(visible.map((entry) => entry.channel))],
+    [visible],
   );
-  const shown = live.filter(
+  const shown = visible.filter(
     (entry) =>
       (!channel || entry.channel === channel) &&
       (!pillar || samePillar(entry.pillar, pillar)),
   );
   const pillars = strategy?.pillars ?? [];
-  const weeks = useMemo(() => planWeeks(live), [live]);
-  const today = dayIn(overview.timeZone, now);
+  const weeks = useMemo(() => planWeeks(visible), [visible]);
   const thisWeek = useRef<HTMLElement>(null);
   // The month opens on this week, not on weeks already gone out.
   useScrollIntoViewWhen(thisWeek, true, { block: "start" });
@@ -217,7 +251,7 @@ export function CalendarPage({
   const mediaFor = (entry: Entry) =>
     overview.media.find((item) => item.entryId === entry.id);
   const made = (entry: Entry) => pieceMade(entry, Boolean(mediaFor(entry)));
-  const connected = connectedNetworks(overview.channels);
+  const isParked = (entry: Entry) => parked.has(entry.id) && !made(entry);
   const waits = waitingLine(overview);
   const liveProgress = liveMonthGeneration(overview);
   const planning = planningLine(overview.production);
@@ -232,19 +266,35 @@ export function CalendarPage({
       : [
           `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
         ]),
+    ...(parkedTotal > 0
+      ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
+      : []),
     ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
     ...(beyond.size > 0
       ? [`${beyond.size} more with a bigger plan, in Settings`]
       : []),
   ];
-  const readable = shown.filter(made);
-  const index = readable.findIndex((entry) => entry.id === openId);
-  const open = index >= 0 ? readable[index] : undefined;
+  const openable = shown.filter((entry) => made(entry) || isParked(entry));
+  const index = openable.findIndex((entry) => entry.id === openId);
+  const open = index >= 0 ? openable[index] : undefined;
+  const openParked = open ? isParked(open) : false;
+
+  async function startConnect(target: string): Promise<string | null> {
+    if (onConnectChannel) {
+      setConnectingChannel(target);
+      try {
+        return await onConnectChannel(target);
+      } finally {
+        setConnectingChannel(null);
+      }
+    }
+    onConnect?.();
+    return null;
+  }
 
   return (
     <div className="cal">
       {waiting}
-      {liveProgress ? <MonthProgressBox progress={liveProgress} /> : null}
       <div className="card cal-head">
         {headNotes.length > 0 ? (
           <p className="note num">{headNotes.join(" · ")}</p>
@@ -263,6 +313,45 @@ export function CalendarPage({
               </button>
             ) : null}
           </p>
+        ) : null}
+        {parkedChannels.length > 0 ? (
+          <div className="cal-parked">
+            <div className="cal-parked-channels">
+              {parkedChannels.map((item) => (
+                <button
+                  key={item.channel}
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={connectingChannel !== null}
+                  onClick={() => void startConnect(item.channel)}
+                >
+                  <ChannelIcon channel={item.channel} size={13} />
+                  Connect {channelLabel(item.channel)}
+                  <span className="num">({item.count})</span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              onClick={() => {
+                setShowParked((prev) => !prev);
+                if (
+                  showParked &&
+                  channel &&
+                  parkedChannels.some(
+                    (p) => p.channel === channel.toLowerCase(),
+                  )
+                ) {
+                  setChannel(null);
+                }
+              }}
+            >
+              {showParked
+                ? "Hide unconnected"
+                : `Show unconnected (${parkedTotal})`}
+            </button>
+          </div>
         ) : null}
         <div className="cal-filters" role="group" aria-label="Network">
           <button
@@ -284,7 +373,7 @@ export function CalendarPage({
               <ChannelIcon channel={key} size={13} />
               {channelLabel(key)}
               <span className="num">
-                {live.filter((entry) => entry.channel === key).length}
+                {visible.filter((entry) => entry.channel === key).length}
               </span>
             </button>
           ))}
@@ -310,7 +399,7 @@ export function CalendarPage({
                 {name}
                 <span className="num">
                   {
-                    live.filter((entry) => samePillar(entry.pillar, name))
+                    visible.filter((entry) => samePillar(entry.pillar, name))
                       .length
                   }
                 </span>
@@ -346,11 +435,19 @@ export function CalendarPage({
                 <li key={entry.id}>
                   {made(entry) ? (
                     <PieceCard
+                      overview={overview}
                       entry={entry}
                       media={mediaFor(entry)}
                       open={entry.id === openId}
                       onOpen={() => setOpenId(entry.id)}
                       waitsFor={waitsForNetwork(entry, connected)}
+                      today={entry.date === today}
+                    />
+                  ) : isParked(entry) ? (
+                    <PiecePlaceholder
+                      entry={entry}
+                      open={entry.id === openId}
+                      onOpen={() => setOpenId(entry.id)}
                       today={entry.date === today}
                     />
                   ) : (
@@ -371,36 +468,64 @@ export function CalendarPage({
             media={mediaFor(open)}
             overview={overview}
             state={
-              <PieceState
-                status={open.status}
-                waitsFor={waitsForNetwork(open, connected)}
-                notSent={open.notSent}
-                why
-              />
+              openParked ? undefined : (
+                <PieceState
+                  status={open.status}
+                  waitsFor={waitsForNetwork(open, connected)}
+                  notSent={open.notSent}
+                  why
+                />
+              )
+            }
+            parkedActions={
+              openParked
+                ? {
+                    channelCount:
+                      parkedChannels.find(
+                        (item) => item.channel === open.channel.toLowerCase(),
+                      )?.count ?? 1,
+                    onConnect: () => startConnect(open.channel),
+                    onGenerateManual: onSetChannelMode
+                      ? () => onSetChannelMode(open.channel, "manual")
+                      : undefined,
+                    onTurnOffChannel: onSetChannelMode
+                      ? () => onSetChannelMode(open.channel, "dismissed")
+                      : undefined,
+                  }
+                : undefined
             }
             onEdit={
-              editable(open, overview.postRevisions)
+              !openParked && editable(open, overview.postRevisions)
                 ? (text) =>
                     drafts.edit(
                       open.socialPostId ?? open.id,
                       overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
                       text,
                     )
+                : !openParked && fileEditable(open) && onEditPieceText
+                  ? (text) => onEditPieceText(open.id, text)
+                  : undefined
+            }
+            onRegenerateVisual={
+              !openParked &&
+              onRegenerateVisual &&
+              visualRegenerable(open, mediaFor(open))
+                ? (feedback) => onRegenerateVisual(open.id, feedback)
                 : undefined
             }
             onClose={() => setOpenId(null)}
             onAsk={onAsk}
             loadText={loadText}
             extra={pieceExtra?.(open)}
-            position={{ index, total: readable.length }}
+            position={{ index, total: openable.length }}
             onPrev={
               index > 0
-                ? () => setOpenId(readable[index - 1]?.id ?? null)
+                ? () => setOpenId(openable[index - 1]?.id ?? null)
                 : undefined
             }
             onNext={
-              index < readable.length - 1
-                ? () => setOpenId(readable[index + 1]?.id ?? null)
+              index < openable.length - 1
+                ? () => setOpenId(openable[index + 1]?.id ?? null)
                 : undefined
             }
           />
@@ -419,6 +544,78 @@ function editable(
     Boolean(entry.socialPostId) &&
     (entry.status === "draft" || entry.status === "scheduled") &&
     revisions[entry.socialPostId ?? ""] !== undefined
+  );
+}
+
+/** The owner may edit a non-social Markdown file piece (not structured Google Ads). */
+function fileEditable(entry: Entry): boolean {
+  const channel = entry.channel.toLowerCase();
+  return (
+    !isSocialProvider(channel) &&
+    !entry.socialPostId &&
+    !entry.searchAd &&
+    channel !== "google_ads" &&
+    entry.status !== "published" &&
+    Boolean(entry.fileId || entry.draft)
+  );
+}
+
+/** An unsent piece that carries a generated image or video can be remade in one click. */
+function visualRegenerable(entry: Entry, media?: Media): boolean {
+  if (entry.status === "published") return false;
+  return Boolean(
+    media ||
+      formatHasImage(entry.channel, entry.format) ||
+      formatHasVideo(entry.channel, entry.format),
+  );
+}
+
+/**
+ * A planned post parked for an unconnected channel: shows the planned topic
+ * with quiet skeleton lines instead of raw brief prose so it never reads as
+ * finished post copy; clicking opens the sheet with the full planned brief.
+ */
+function PiecePlaceholder({
+  entry,
+  open,
+  onOpen,
+  today,
+}: {
+  entry: Entry;
+  open: boolean;
+  onOpen: () => void;
+  today: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        open
+          ? "cal-card cal-placeholder card-focus"
+          : "cal-card cal-placeholder"
+      }
+      onClick={onOpen}
+    >
+      <span className="cal-thumb" aria-hidden="true">
+        <ChannelIcon channel={entry.channel} size={26} />
+      </span>
+      <span className="cal-body">
+        <span className="cal-meta">
+          <ChannelIcon channel={entry.channel} size={13} />
+          {formatName(entry.channel, entry.format)}
+          <When entry={entry} today={today} />
+        </span>
+        <span className="cal-title">{entry.title}</span>
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="cal-placeholder-cue">
+          Connect {channelLabel(entry.channel)} to generate
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -448,6 +645,7 @@ function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
 }
 
 function PieceCard({
+  overview,
   entry,
   media,
   open,
@@ -455,6 +653,7 @@ function PieceCard({
   waitsFor,
   today,
 }: {
+  overview: CmoOverview;
   entry: Entry;
   media?: Media;
   open: boolean;
@@ -472,13 +671,20 @@ function PieceCard({
     formatHasImage(entry.channel, entry.format) ||
     formatHasVideo(entry.channel, entry.format);
   const words = excerpt(entry);
+  // On X the card shows the post as the timeline will; a video keeps its frame.
+  const asPost =
+    channelTone(entry.channel) === "x" &&
+    Boolean(words) &&
+    media?.kind !== "video";
   return (
     <button
       type="button"
       className={open ? "cal-card card-focus" : "cal-card"}
       onClick={onOpen}
     >
-      {!visual && words ? (
+      {asPost ? (
+        <XPostThumb overview={overview} words={words} picture={picture} />
+      ) : !visual && words ? (
         <span
           className={`cal-thumb cal-words net-${channelTone(entry.channel)}`}
         >
@@ -516,7 +722,9 @@ function PieceCard({
           <span className="cal-pillar">{entry.pillar}</span>
         ) : null}
         <span className="cal-title">{entry.title}</span>
-        {visual && words ? <span className="cal-excerpt">{words}</span> : null}
+        {visual && words && !asPost ? (
+          <span className="cal-excerpt">{words}</span>
+        ) : null}
         <PieceState
           status={entry.status}
           waitsFor={waitsFor}

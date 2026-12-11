@@ -45,6 +45,9 @@ const { setupViewer } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/actions/seo/action", () => ({ mutateSeo: vi.fn() }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: {
@@ -680,7 +683,7 @@ describe("SEO audit first run", () => {
     expect(primaryButtons(setup)).toEqual([]);
   });
 
-  it("keeps the first running audit controls visible without starting a second check", async () => {
+  it("keeps the first running audit controls visible, and starts a second check from them", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.analyses = [
@@ -698,24 +701,24 @@ describe("SEO audit first run", () => {
     await renderWorkspace(workspace);
     expect(screen.getByRole("group", { name: "Checks" })).toBeVisible();
     const setup = screen.getByTestId("seo-setup");
+    // A check in flight does not hold back another: each run names the check a press starts, not the one that runs.
     const runButtons = screen.getAllByRole("button", {
-      name: copy.setup.checkRunningBadge,
+      name: copy.runFullAudit,
     });
+    expect(
+      screen.queryByRole("button", { name: copy.setup.checkRunningBadge }),
+    ).toBeNull();
     const headerRun = runButtons.find((button) => !setup.contains(button));
     expect(headerRun).toBeDefined();
-    for (const button of runButtons) {
-      expect(button).toHaveAttribute("aria-disabled", "true");
-      button.focus();
-      await user.keyboard("{Enter}");
-    }
-    expect(screen.queryByRole("dialog")).toBeNull();
+    for (const button of runButtons)
+      expect(button).not.toHaveAttribute("aria-disabled");
     await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
     expect(
       screen.getByRole("menuitem", { name: /^Light audit/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     expect(
       screen.getByRole("menuitem", { name: /^Custom check/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     await user.click(
       screen.getByRole("menuitem", { name: copy.monitor.create }),
     );
@@ -726,6 +729,9 @@ describe("SEO audit first run", () => {
       }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(headerRun as HTMLElement);
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("explains automatic collection on Traffic once the account is connected", async () => {
@@ -930,8 +936,18 @@ describe("SEO audit first run", () => {
     running.analyses = [check];
     view.rerender(page(setupCard(running)));
     expect(document.activeElement).toBe(button);
+    expect(button).not.toHaveAttribute("aria-disabled");
+    // The button keeps the name of the check it starts; the badge beside it says one runs.
+    expect(button).toHaveAccessibleName("Run full audit");
+    expect(screen.getByText("Check running")).toBeVisible();
+    // A pause while it runs disables the same button in place: focus stays, and the button points to the reason.
+    const paused = structuredClone(running);
+    paused.availableActions.canRequestAnalysis = false;
+    view.rerender(page(setupCard(paused)));
+    expect(document.activeElement).toBe(button);
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("button", { name: "Check running" })).toBeVisible();
+    expect(button).toHaveAccessibleDescription(copy.setup.pausedReason);
+    view.rerender(page(setupCard(running)));
     // Core gives a start time and no progress. A full audit of one page has the time of that page and of the
     // four pages it adds (30 minutes) and the steps after them (20 minutes): the card says the time left, as an
     // estimate.
@@ -979,7 +995,7 @@ describe("SEO audit first run", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("starts no second check while one runs: the press opens no form", async () => {
+  it("starts a second check while one runs: the press opens the form", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     network(workspace);
@@ -1005,7 +1021,7 @@ describe("SEO audit first run", () => {
     network(running);
     render(page(<SeoWorkspace workspace={running} />, "?tab=actions"));
     await user.click(screen.getByRole("button", { name: "Run a check" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("shows the runs of the site over the tabs, and the page of an older run on a press", async () => {
@@ -1026,7 +1042,7 @@ describe("SEO audit first run", () => {
     expect(
       within(screen.getByRole("group", { name: "Checks" })).getByRole(
         "button",
-        { name: "Nov 12" },
+        { name: "Nov 12 5 rule issues" },
       ),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
@@ -1048,18 +1064,14 @@ describe("SEO audit first run", () => {
     const latestView = render(page(<SeoWorkspace workspace={workspace} />));
     const runs = within(screen.getByRole("group", { name: "Checks" }));
     const newest = runs.getByRole("button", {
-      name: "Nov 12 5 issues in this check",
+      name: /Nov 12 5 rule issues/,
     });
     const older = runs.getByRole("button", {
-      name: "Nov 10 6 issues in this check",
+      name: "Nov 10 6 rule issues",
     });
     expect(newest).toHaveAttribute("aria-pressed", "true");
     expect(older).toHaveAttribute("aria-pressed", "false");
     await user.click(older);
-    expect(older).toHaveAttribute("aria-pressed", "false");
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     expect(newest).toHaveAttribute("aria-pressed", "false");
     // The row shows the pick: the date fields stay closed.
@@ -1071,25 +1083,18 @@ describe("SEO audit first run", () => {
     expect(screen.queryByText(/Earlier check/)).toBeNull();
     // The way back leaves with its line: focus stays in the row.
     expect(newest).toHaveFocus();
-    // A press on an entry picks it too.
+    // A direct press picks an entry and returns to the newest without a second popup click.
     await user.click(older);
-    expect(older).toHaveAttribute("aria-pressed", "false");
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     await user.click(newest);
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 12" }),
-    );
     await waitFor(() => expect(newest).toHaveAttribute("aria-pressed", "true"));
     latestView.unmount();
     await renderWorkspace(workspace, "?to=2026-11-11");
     await user.click(
-      screen.getByRole("button", { name: /Nov 10 6 issues/, pressed: true }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
+      screen.getByRole("button", {
+        name: /Nov 10 6 rule issues/,
+        pressed: true,
+      }),
     );
     expect(await screen.findByText(/Earlier check \(Nov 10\)/)).toBeVisible();
   });
@@ -1274,10 +1279,49 @@ describe("SEO audit first run", () => {
     // Neither the step, a badge, nor the status region says that it runs.
     expect(screen.queryByText(copy.setup.checkRunning)).toBeNull();
     expect(screen.queryByText(copy.setup.checkRunningBadge)).toBeNull();
+    // A queued check does not hold back another: the run names the check it starts.
+    expect(screen.queryByRole("button", { name: copy.runs.queued })).toBeNull();
     for (const button of screen.getAllByRole("button", {
-      name: copy.runs.queued,
+      name: copy.runFullAudit,
     }))
-      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps the setup run closed where no check can start, while one runs", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.availableActions.canRequestAnalysis = false;
+    workspace.analyses = [
+      {
+        id: "first-audit",
+        kind: "audit_full",
+        status: "running",
+        taskId: null,
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: workspace.scope.version,
+        createdAt: new Date(),
+      },
+    ];
+    network(workspace);
+    await renderWorkspace(workspace);
+    // The run is disabled in place and keeps its reason while the other check runs: no second start button.
+    const setup = within(screen.getByTestId("seo-setup"));
+    expect(
+      setup.queryByRole("button", { name: copy.setup.pausedStart }),
+    ).toBeNull();
+    const run = setup.getByRole("button", { name: copy.runFullAudit });
+    expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(run).toHaveAccessibleDescription(copy.setup.pausedReason);
+    expect(setup.getByText(copy.setup.checkRunningBadge)).toBeVisible();
+    // The header run names the check and points to the same reason: the workspace notice gives way to setup.
+    const [header, ...others] = screen
+      .getAllByRole("button", { name: copy.runFullAudit })
+      .filter((button) => !screen.getByTestId("seo-setup").contains(button));
+    expect(others).toEqual([]);
+    expect(header).toHaveAttribute("aria-disabled", "true");
+    expect(header).toHaveAccessibleDescription(copy.setup.pausedReason);
+    await user.click(run);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("ends setup for a filtered view, which keeps the notice", async () => {
@@ -1305,12 +1349,11 @@ describe("SEO audit first run", () => {
       network(workspace);
       await renderWorkspace(workspace, "?tab=rankings");
       expect(screen.getByText(keywords)).toBeVisible();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Competitors" }),
+      await userEvent.click(screen.getByRole("tab", { name: "Competitors" }));
+      expect(screen.getByRole("tab", { name: "Competitors" })).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(
-        screen.getByRole("button", { name: "Competitors" }),
-      ).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByText(competitors)).toBeVisible();
     },
   );
@@ -1675,6 +1718,44 @@ describe("SEO agent chat", () => {
     expect(
       within(sheet).queryByRole("button", { name: copy.agent.prompts.howToDo }),
     ).toBeNull();
+  });
+
+  it("asks a failed question of the reader again from the turn, and leaves a teammate's failed question alone", async () => {
+    const user = userEvent.setup();
+    const workspace = chatWorkspace();
+    const failed = (question: string, authorId: string) => ({
+      ...turn(question, ""),
+      response: null,
+      status: "failed",
+      author: { id: authorId, name: authorId },
+    });
+    const turns: object[] = [
+      failed("Why did clicks fall?", setupViewer.id),
+      failed("Which page is slow?", "teammate"),
+    ];
+    const posts: string[] = [];
+    network(workspace, {
+      chat: (init) => {
+        if (init?.method !== "POST")
+          return Response.json({ sharing: "shared", turns });
+        posts.push(JSON.parse(String(init.body)).question);
+        const answered = turn(posts[0], "Clicks fell on the home page.");
+        turns.push(answered);
+        return Response.json(answered);
+      },
+    });
+    await renderWorkspace(workspace);
+    const sheet = await openChat(user);
+    expect(await within(sheet).findAllByText(copy.chat.failed)).toHaveLength(2);
+    // One button: a re-ask of the teammate's question would carry the reader's name.
+    const again = within(sheet).getByRole("button", {
+      name: copy.chat.askAgain,
+    });
+    await user.click(again);
+    expect(
+      await within(sheet).findByText("Clicks fell on the home page."),
+    ).toBeVisible();
+    expect(posts).toEqual(["Why did clicks fall?"]);
   });
 
   it("opens the sheet on a touch screen with focus on the thread, so no keyboard covers the answer", async () => {

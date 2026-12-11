@@ -204,11 +204,9 @@ it("opens the card with the failed tests now when the earlier check counted no p
   ).toHaveLength(2);
 });
 
-it.each([
-  ["not comparable", diff({ comparable: false, reason: "market" })],
+it("keeps a comparison without issue totals in its fold on the Agent tab", () => {
   // Two ranking checks with no move: no issue total, so no three zeros.
-  ["without issue totals", diff({})],
-])("keeps a comparison %s in its fold on the Agent tab", (_, value) => {
+  const value = diff({});
   show(value, <SeoRunDiffCard diff={value} />);
   expect(screen.queryByTestId("seo-agent-run-diff-card")).toBeNull();
   expect(
@@ -436,4 +434,12 @@ it("shows no last audit's priority where the earlier check wrote no plan", () =>
   });
   show(value, <SeoRunDiffCard diff={value} />);
   expect(screen.queryByText("Last audit\u2019s priority")).toBeNull();
+});
+
+it("leaves out the comparison fold when the runs are not comparable", () => {
+  // The check line says why: the fold would hold that one sentence again.
+  const notComp = diff({ comparable: false, reason: "market" });
+  show(notComp, <SeoRunDiffCard diff={notComp} />);
+  expect(screen.queryByTestId("seo-agent-run-diff")).toBeNull();
+  expect(screen.queryByTestId("seo-agent-run-diff-card")).toBeNull();
 });

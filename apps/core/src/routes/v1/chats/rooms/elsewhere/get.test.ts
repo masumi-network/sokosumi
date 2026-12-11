@@ -6,6 +6,20 @@ import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 
 import mountGetElsewhereChatRooms from "./get";
 
+const {
+  memberFindManyMock,
+  chatRoomMessageGroupByMock,
+  chatRoomMessageFindManyMock,
+  chatRoomPinnedMessageGroupByMock,
+  userFindManyMock,
+} = vi.hoisted(() => ({
+  memberFindManyMock: vi.fn(),
+  chatRoomMessageGroupByMock: vi.fn(),
+  chatRoomMessageFindManyMock: vi.fn(),
+  chatRoomPinnedMessageGroupByMock: vi.fn(),
+  userFindManyMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -36,18 +50,18 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoom: { findMany: roomFindManyMock },
     organization: { findMany: organizationFindManyMock },
-    member: { findMany: vi.fn().mockResolvedValue([]) },
+    member: { findMany: memberFindManyMock },
     chatRoomMessage: {
-      groupBy: vi.fn().mockResolvedValue([]),
-      findMany: vi.fn().mockResolvedValue([]),
+      groupBy: chatRoomMessageGroupByMock,
+      findMany: chatRoomMessageFindManyMock,
     },
-    chatRoomPinnedMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
     notification: {
       findMany: notificationFindManyMock,
     },
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
-    user: { findMany: vi.fn().mockResolvedValue([]) },
+    user: { findMany: userFindManyMock },
     $queryRawUnsafe: queryRawUnsafeMock,
     $transaction: prismaTransactionMock,
   },
@@ -89,7 +103,7 @@ function roomRow(overrides: Record<string, unknown> & { id?: string } = {}) {
         roomId: id,
         userId: USER_ID,
         access: "member",
-        starredAt: null,
+        starredAt: null as Date | null,
         mutedAt: null as Date | null,
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
         user: {
@@ -243,6 +257,14 @@ function arrange({
   markedUnread?: string[];
   pinned?: string[];
 }) {
+  const starredAt = new Date("2026-01-03T00:00:00.000Z");
+  for (const room of rooms) {
+    for (const member of room.userMembers) {
+      if (member.userId === USER_ID && pinned.includes(room.id)) {
+        member.starredAt = starredAt;
+      }
+    }
+  }
   roomFindManyMock.mockImplementation(
     async ({
       where,
@@ -280,7 +302,7 @@ function arrange({
   membershipFindManyMock.mockResolvedValue(
     pinned.map((roomId) => ({
       roomId,
-      starredAt: new Date("2026-01-03T00:00:00.000Z"),
+      starredAt,
       mutedAt: null,
     })),
   );
@@ -341,6 +363,14 @@ async function listElsewhere(authContext = reader) {
   };
   return body.data;
 }
+
+beforeEach(() => {
+  memberFindManyMock.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  chatRoomMessageFindManyMock.mockResolvedValue([]);
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
+  userFindManyMock.mockResolvedValue([]);
+});
 
 describe("GET /chats/rooms/elsewhere", () => {
   beforeEach(() => {

@@ -51,11 +51,10 @@ function stubActions(): CmoAppActions {
   const noopDraft = async () => ({ overview: null, error: null });
   const noopCompetitor = async () => ({ competitors: null, error: null });
   return {
-    loadState: async () => ({ overview: null, messages: [] }),
-    loadChatWork: async () => [],
+    loadApp: async () => ({ overview: null, messages: [], work: [] }),
     loadChatWorkText: noop,
     loadChatWorkTable: async () => null,
-    sendMessage: async () => {},
+    sendMessage: async () => null,
     loadPieceText: noop,
     loadSeo: async () => null,
     searchKeywords: async () => ({ search: null, error: null }),
@@ -85,6 +84,7 @@ function stubActions(): CmoAppActions {
     },
     trends: {
       loadWatchlist: async () => ({ watchlist: null, error: null }),
+      discoverSources: async () => ({ result: null, error: null }),
       addSource: async () => ({ source: null, watchlist: null, error: null }),
       removeSource: async () => ({ removedId: null, error: null }),
       loadBreakouts: async () => ({ data: null, error: null }),
@@ -93,7 +93,6 @@ function stubActions(): CmoAppActions {
     },
     connectChannel: noopConnect,
     changeChannel: noopConnect,
-    addMailingList: async () => ({ overview: null, error: null }),
     connectMeasurement: noopConnect,
     connectAds: noopConnect,
     launchAd: async () => ({ overview: null, error: null }),
@@ -142,7 +141,7 @@ describe("CMO OAuth return errors during hydration", () => {
         root = hydrateRoot(host, element);
       });
 
-      expect(window.location.search).toBe("");
+      expect(window.location.search).toBe("?project=project-1");
       expect(host.querySelector('[role="alert"]')?.textContent).toBe(
         expectedError,
       );
@@ -173,7 +172,7 @@ describe("CMO OAuth return errors during hydration", () => {
       root = hydrateRoot(host, element);
     });
 
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       expectedError,
     );
@@ -209,7 +208,7 @@ describe("CMO OAuth return errors during hydration", () => {
     );
 
     const todayLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] a[href="/"]',
+      'nav[aria-label="Main"] a[href="/?project=project-1"]',
     );
     expect(todayLink).not.toBeNull();
 
@@ -217,6 +216,7 @@ describe("CMO OAuth return errors during hydration", () => {
       todayLink?.click();
     });
     expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?project=project-1");
 
     // Channels opens from the brand's menu at the head of the sidebar.
     await act(async () => {
@@ -227,14 +227,14 @@ describe("CMO OAuth return errors during hydration", () => {
         ?.click();
     });
     const channelsLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] [role="menu"] a[href="/channels"]',
+      'nav[aria-label="Main"] [role="menu"] a[href="/channels?project=project-1"]',
     );
     expect(channelsLink).not.toBeNull();
     await act(async () => {
       channelsLink?.click();
     });
     expect(window.location.pathname).toBe("/channels");
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -267,10 +267,10 @@ describe("CMO OAuth return errors during hydration", () => {
     );
 
     const todayLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] a[href="/"]',
+      'nav[aria-label="Main"] a[href="/?project=project-1"]',
     );
     const resultsLink = host.querySelector<HTMLAnchorElement>(
-      'nav[aria-label="Main"] a[href="/results"]',
+      'nav[aria-label="Main"] a[href="/results?project=project-1"]',
     );
     expect(todayLink).not.toBeNull();
     expect(resultsLink).not.toBeNull();
@@ -279,12 +279,13 @@ describe("CMO OAuth return errors during hydration", () => {
       todayLink?.click();
     });
     expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?project=project-1");
 
     await act(async () => {
       resultsLink?.click();
     });
     expect(window.location.pathname).toBe("/results");
-    expect(window.location.search).toBe("");
+    expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
@@ -371,11 +372,12 @@ describe("measurement on Channels", () => {
 
     await render("connected");
     const [link] = openSeo();
-    expect(link?.getAttribute("href")).toBe("/seo");
+    expect(link?.getAttribute("href")).toBe("/seo?project=project-1");
     await act(async () => {
       (link as HTMLAnchorElement).click();
     });
     expect(window.location.pathname).toBe("/seo");
+    expect(window.location.search).toBe("?project=project-1");
   });
 
   it("keeps the Channels measurement return error visible after hydration strips /channels?measure=failed", async () => {

@@ -51,6 +51,7 @@ import {
 } from "@/lib/actions/soko-bot/action";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
 import { cn } from "@/lib/utils";
+import { CliCard } from "./cli-card.client";
 import { McpCard } from "./mcp-card.client";
 
 const GROUP_SLUGS = [
@@ -330,6 +331,9 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
           <li>
             <McpCard />
           </li>
+          <li>
+            <CliCard />
+          </li>
         </ul>
       </AgentsSection>
 
@@ -426,8 +430,14 @@ function ConnectionTile({
       onOpen={onOpen}
       avatar={
         c.logoUrl ? (
+          // Dark: a light plate, the recipe of the Soko Bot connectors, so a
+          // black mark on a transparent logo stays visible on the dark card.
           // biome-ignore lint/performance/noImgElement: small remote provider logo
-          <img src={c.logoUrl} alt="" className="size-10 rounded-lg" />
+          <img
+            src={c.logoUrl}
+            alt=""
+            className="dark:bg-foreground size-10 rounded-lg object-contain dark:rounded-md dark:p-1"
+          />
         ) : (
           <Plug aria-hidden className="text-muted-foreground size-6" />
         )

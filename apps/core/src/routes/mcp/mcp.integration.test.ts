@@ -14,6 +14,7 @@ import {
   toolsetOf,
 } from "@/lib/sokosumi-mcp/tools";
 import { MCP_UI_TOOLS, type McpUiTool } from "@/lib/sokosumi-mcp/ui-tools";
+import apiV1 from "@/routes/v1/index";
 
 import mcpRouter from "./index";
 
@@ -44,14 +45,13 @@ const { CORE, USER, JOB, FIXTURE_UI_TOOLS, HIRE_AGENT, INPUT_SCHEMA } =
       ],
     },
     /**
-     * An extra UI tool on the package's placeholder `hello` view, in this
-     * file only: its twin needs no database (users_get).
+     * An extra UI tool on a shipped view, in this file only: its twin needs no database (users_get).
      */
     FIXTURE_UI_TOOLS: [
       {
         name: "users_show_profile",
         data: "users_get",
-        ui: "hello",
+        ui: "task-detail",
         description: "Show a user's profile.",
       },
     ] satisfies McpUiTool[],
@@ -164,6 +164,7 @@ vi.mock("@/lib/db/prisma", () => {
     creditCost: { findMany: async () => [] },
     syncMetadata: { findUnique: async () => null },
     $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    $queryRaw: async () => [],
     // An empty Task list: the board test needs a successful tasks_list.
     // No Task by id: tasks_get answers 404 (the Task detail test).
     task: {
@@ -173,6 +174,7 @@ vi.mock("@/lib/db/prisma", () => {
     },
     // One completed Job: the Job status test needs a successful jobs_get.
     job: { findFirst: async () => JOB },
+    taskEvent: { groupBy: async () => [] },
     taskEventMention: { findMany: async () => [] },
   };
   // The list reads its Network's rows through its scope's client.
@@ -197,7 +199,7 @@ vi.mock("@/lib/sokosumi-mcp/ui-tools", async (importOriginal) => {
   };
 });
 
-/** Every view a UI tool uses, real rows first. */
+/** Every view a UI tool uses, in row order. */
 const VIEW_RESOURCES = (
   [
     "tasks-board",
@@ -206,7 +208,6 @@ const VIEW_RESOURCES = (
     "task-detail",
     "agents-browse",
     "social-posts",
-    "hello",
   ] as const
 ).map((id) => ({
   uri: MCP_UI[id].uri,
@@ -217,6 +218,8 @@ const VIEW_RESOURCES = (
 const app = new Hono();
 app.use(requestId());
 app.onError(errorHandler);
+// Core registers the API routes before any MCP handshake can load the server.
+app.route("/v1", apiV1);
 app.route("/mcp", mcpRouter);
 
 const clients: { close(): Promise<void> }[] = [];
@@ -357,7 +360,7 @@ describe("Sokosumi MCP server", () => {
       description: "Show a user's profile.",
       inputSchema: twin?.inputSchema,
       annotations: twin?.annotations,
-      _meta: { ui: { resourceUri: MCP_UI.hello.uri } },
+      _meta: { ui: { resourceUri: MCP_UI["task-detail"].uri } },
     });
     // UI tools sit in their twin's toolset only.
     expect(tools.map((tool) => tool.name)).not.toContain("tasks_show");
@@ -377,7 +380,7 @@ describe("Sokosumi MCP server", () => {
     // The SDK's own `_meta` (server info) stays; the view's is added.
     expect(uiMeta).toEqual({
       ...dataMeta,
-      ui: { resourceUri: MCP_UI.hello.uri },
+      ui: { resourceUri: MCP_UI["task-detail"].uri },
       sokosumi: { webBaseUrl: getWebAppBaseUrl() },
     });
 
@@ -393,22 +396,22 @@ describe("Sokosumi MCP server", () => {
 
     expect((await client.listResources()).resources).toEqual(VIEW_RESOURCES);
     expect(
-      (await client.readResource({ uri: MCP_UI.hello.uri })).contents,
+      (await client.readResource({ uri: MCP_UI["task-detail"].uri })).contents,
     ).toEqual([
       {
-        uri: MCP_UI.hello.uri,
+        uri: MCP_UI["task-detail"].uri,
         mimeType: "text/html;profile=mcp-app",
-        text: MCP_UI.hello.html,
+        text: MCP_UI["task-detail"].html,
       },
     ]);
 
     // A conversation from before a deploy still renders: the id resolves.
-    const old = "ui://sokosumi/hello.00000000.html";
+    const old = "ui://sokosumi/task-detail.00000000.html";
     expect((await client.readResource({ uri: old })).contents).toEqual([
       {
         uri: old,
         mimeType: "text/html;profile=mcp-app",
-        text: MCP_UI.hello.html,
+        text: MCP_UI["task-detail"].html,
       },
     ]);
     await expect(
@@ -422,12 +425,12 @@ describe("Sokosumi MCP server", () => {
     ).toEqual([]);
     expect((await vendors.listResources()).resources).toEqual(VIEW_RESOURCES);
     expect(
-      (await vendors.readResource({ uri: MCP_UI.hello.uri })).contents,
+      (await vendors.readResource({ uri: MCP_UI["task-detail"].uri })).contents,
     ).toEqual([
       {
-        uri: MCP_UI.hello.uri,
+        uri: MCP_UI["task-detail"].uri,
         mimeType: "text/html;profile=mcp-app",
-        text: MCP_UI.hello.html,
+        text: MCP_UI["task-detail"].html,
       },
     ]);
   }, 15_000);
@@ -947,7 +950,6 @@ function listedTask(description: string): Record<string, unknown> {
     priority: "NONE",
     archivedAt: null,
     number: null,
-    _count: { events: 0, jobs: 0 },
     events: [],
     workspace: {
       id: "0196a000-0000-7000-8000-00000000a001",

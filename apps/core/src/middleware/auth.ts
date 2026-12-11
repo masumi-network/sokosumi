@@ -6,9 +6,10 @@ import {
 import type { Context, MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createMiddleware } from "hono/factory";
-import { getWebAppBaseUrl } from "@/config/env";
+import { TIME } from "@/config/constants";
+import { getEnv, getWebAppBaseUrl } from "@/config/env";
 import { resolveAgentApiKeyAuthContext } from "@/helpers/agent-api-key-auth";
-import { forbidden, unauthorized } from "@/helpers/error";
+import { forbidden, tooManyRequests, unauthorized } from "@/helpers/error";
 import {
   hashStoredOAuthToken,
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -19,7 +20,12 @@ import {
   isSokoBotApiKeyToken,
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
-import { isNetworkRoutingEnabled, type Network } from "@/lib/network";
+import {
+  isNetworkRoutingEnabled,
+  isPreprodOn,
+  type Network,
+} from "@/lib/network";
+import { consumeRollingRedisRateLimit } from "@/lib/redis-rate-limit";
 import { networkFromUserApiKeyPrefix } from "@/lib/user-api-key";
 
 import { BEARER_USER_SELECT, isActiveUser } from "./auth-active-user";
@@ -32,6 +38,7 @@ export interface UserAuthenticationContext {
   actor: "user";
   userId: string;
   organizationId: string | null;
+  activeOrganizationMembership?: { id: string; role: string };
   /** Comma-separated roles from `User.role` (Better Auth / Prisma). */
   role: string;
   /** Credential class used to authenticate this request. */
@@ -116,7 +123,11 @@ export type AuthVariables = {
 };
 
 export type AuthEnv = {
-  Variables: AuthVariables;
+  Variables: AuthVariables & {
+    sessionLookup?: Promise<
+      typeof import("@/lib/auth").auth.$Infer.Session | null
+    >;
+  };
 };
 
 export function setAuthContext(c: Context<AuthEnv>, context: AuthVariables) {
@@ -332,7 +343,7 @@ export function requireUserAuthContext(
  * where {@link requireUserContext} would otherwise treat `X-Context-User-Id` as
  * the resource owner (task owner, org owner/admin, etc.).
  */
-export function forbidAgentActor(
+function forbidAgentActor(
   authContext: AuthenticationContext,
   message = "Agent authentication cannot perform this owner action",
 ): void {
@@ -497,6 +508,7 @@ export function requireInteractiveAdminAuthContext(
  * @param token - The API key token to verify
  * @param c - The Hono context
  * @returns `true` if the API key is valid and context was set, `false` otherwise
+ * @throws 403 `preprod_off` when a Preprod API key is used while Preprod is switched off, unless the deployment is configured as Preprod
  */
 async function verifyApiKey(
   token: string,
@@ -507,9 +519,10 @@ async function verifyApiKey(
     body: { configId: "default", key: token },
   });
 
-  if (apiKeyResult.valid && apiKeyResult.key) {
+  const { key } = apiKeyResult;
+  if (apiKeyResult.valid && key) {
     const dbUser = await prisma.user.findUnique({
-      where: { id: apiKeyResult.key.referenceId },
+      where: { id: key.referenceId },
       select: BEARER_USER_SELECT,
     });
 
@@ -519,21 +532,48 @@ async function verifyApiKey(
       return false;
     }
 
+    if (
+      networkFromUserApiKeyPrefix(key.prefix) === "preprod" &&
+      !isPreprodOn() &&
+      getEnv().configuredNetwork !== "Preprod"
+    ) {
+      throw forbidden("Preprod is switched off", {
+        kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+      });
+    }
+
+    if (
+      key.rateLimitEnabled !== false &&
+      key.rateLimitMax != null &&
+      key.rateLimitTimeWindow != null
+    ) {
+      const namespace = auth.options.advanced?.cookiePrefix;
+      const waitMs = await consumeRollingRedisRateLimit(
+        `auth:api-key-rate-limit:${namespace}:${key.id}`,
+        TIME.RATE_LIMIT_WINDOW * 1_000,
+        key.rateLimitMax,
+      );
+      if (typeof waitMs === "number" && waitMs > 0) {
+        throw tooManyRequests("API key rate limit exceeded", {
+          retryAfterSeconds: Math.ceil(waitMs / 1_000),
+        });
+      }
+    }
+
     setAuthContext(c, {
       isAuthenticated: true,
       authContext: {
         actor: "user",
-        userId: apiKeyResult.key.referenceId,
+        userId: key.referenceId,
         organizationId: null,
         role: dbUser.role,
         authenticationMethod: "api_key",
-        // From the row the plugin verified, so no read. While Preprod is off
-        // the prefix is not read: every key is a Mainnet key, as before.
+        // From the row the plugin verified, so no read. While Preprod is
+        // switched off, a Preprod API key is refused with 403 `preprod_off`
+        // unless the deployment is configured as Preprod.
         ...(isNetworkRoutingEnabled()
           ? {
-              apiKeyNetwork: networkFromUserApiKeyPrefix(
-                apiKeyResult.key.prefix,
-              ),
+              apiKeyNetwork: networkFromUserApiKeyPrefix(key.prefix),
             }
           : {}),
       },
@@ -703,9 +743,11 @@ const sessionMiddleware: MiddlewareHandler<AuthEnv> = async (c, next) => {
   // auth module drags better-auth, its plugins and Stripe into suites that
   // never reach a session. Same reason as `middleware/organization.ts`.
   const { auth } = await import("@/lib/auth");
-  const response = await auth.api.getSession({
+  const sessionLookup = auth.api.getSession({
     headers: c.req.raw.headers,
   });
+  c.set("sessionLookup", sessionLookup);
+  const response = await sessionLookup;
 
   if (!response?.session || !response.user) {
     throw unauthorized("Invalid, expired or missing session");

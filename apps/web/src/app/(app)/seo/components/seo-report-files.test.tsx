@@ -77,6 +77,7 @@ function openRuns(
   marketFile?: string,
   expired = false,
   colleague = false,
+  plan = false,
 ) {
   const data = seoTestWorkspace();
   data.observations = [
@@ -84,6 +85,8 @@ function openRuns(
       ...seoTestObservation(data),
       sourceTaskId: "newer",
       observedAt: new Date("2026-11-01T16:35Z"),
+      // A full audit that wrote a plan: the Agent tab opens on it.
+      ...(plan && { kind: "audit_full" as const, planCandidates: [] }),
     },
   ];
   data.analyses = [
@@ -716,6 +719,20 @@ describe("SEO report file versions", () => {
     ]);
   });
 
+  it("opens the PDF of the plan's audit from the menu, and waits for its files only while the menu is open", async () => {
+    const pdf = reportFile("newer", "pdf", "application/pdf");
+    getTaskById.mockImplementation(async (id: string) =>
+      task(id, [reportFile(id, "data.json", "application/json"), pdf]),
+    );
+    const user = openRuns(false, false, [], undefined, false, false, true);
+    expect(getTaskById).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Manage SEO" }));
+    const item = await screen.findByRole("menuitem", { name: "Audit PDF" });
+    expect(item).toHaveAttribute("href", pdf.fileUrl);
+    expect(item).toHaveAttribute("target", "_blank");
+    expect(getTaskById.mock.calls.map(([id]) => id)).toEqual(["newer"]);
+  });
+
   it("restores market data from the exact original JSON for a completed audit", async () => {
     const source = reportFile("newer", "data.json", "application/json");
     const later = reportFile("newer", "json", "application/json", {
@@ -784,8 +801,8 @@ describe("SEO report file versions", () => {
     expect(list.closest("[lang]")).toHaveAttribute("lang", "en");
     const options = within(list).getAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([
-      expect.stringContaining("Task older"),
-      expect.stringContaining("Task newer"),
+      expect.stringContaining("#1"),
+      expect.stringContaining("#2"),
     ]);
   });
 

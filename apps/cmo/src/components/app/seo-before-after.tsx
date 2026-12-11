@@ -34,12 +34,17 @@ function cut(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
 
+type BeforeAfterChange = Pick<
+  CmoSeoSuggestion,
+  "element" | "pageUrl" | "currentText"
+>;
+
 /** How the page shows in a Google result with this title or description. */
 function SearchResult({
   change,
   text,
 }: {
-  change: CmoSeoSuggestion;
+  change: BeforeAfterChange;
   text: string;
 }) {
   const title = change.element === "title";
@@ -63,7 +68,7 @@ export function BeforeAfter({
   change,
   newText,
 }: {
-  change: CmoSeoSuggestion;
+  change: BeforeAfterChange;
   newText: string;
 }) {
   const snippet =

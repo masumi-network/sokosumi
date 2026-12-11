@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>You're on the waitlist · CMO.XYZ</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#100f12" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="/assets/favicon.ico" sizes="any" />
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/apple-icon.png" />
+  <link rel="stylesheet" href="/home.css" />
+  <link rel="stylesheet" href="/waitlist-flow.css" />
+  <link rel="stylesheet" href="/cookie-consent.css" />
+  <script src="/legal-theme.js"></script>
+</head>
+<body>
+  <header class="container">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="/" aria-label="CMO.XYZ home">
+        <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+        <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+      </a>
+      <div class="flow-nav-right">
+        <div class="rank-chip" id="rankChip" hidden>
+          <span>Waitlist spot</span>
+          <strong id="rankNum">#1</strong>
+          <span class="rank-delta" id="rankDelta"></span>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <main class="s3-main">
+    <!-- FULL-PAGE TICKET CELEBRATION OVERLAY -->
+    <div class="ticket-overlay" id="ticketOverlay" role="dialog" aria-modal="true" aria-labelledby="ticketHeading" hidden>
+      <div class="ticket-overlay__rays" aria-hidden="true"></div>
+      <div class="ticket-overlay__confetti" aria-hidden="true">
+        <svg class="t-star t-star--1" viewBox="0 0 24 24" width="40" height="40"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#ffffff" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--2" viewBox="0 0 24 24" width="32" height="32"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--3" viewBox="0 0 24 24" width="38" height="38"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#ffffff" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--4" viewBox="0 0 24 24" width="30" height="30"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--5" viewBox="0 0 24 24" width="44" height="44"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#000000" stroke="#000000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--6" viewBox="0 0 24 24" width="34" height="34"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span class="t-bit t-bit--1"></span>
+        <span class="t-bit t-bit--2"></span>
+        <span class="t-bit t-bit--3"></span>
+        <span class="t-bit t-bit--4"></span>
+        <span class="t-bit t-bit--5"></span>
+        <span class="t-bit t-bit--6"></span>
+        <span class="t-bit t-bit--7"></span>
+        <span class="t-bit t-bit--8"></span>
+      </div>
+
+      <button type="button" class="ticket-overlay__close" id="ticketCloseBtn" aria-label="Continue to card pack">×</button>
+
+      <div class="ticket-overlay__inner" id="ticketCardWrap">
+        <h2 class="ticket-overlay__title display" id="ticketHeading">You're in line!</h2>
+
+        <div class="paper-ticket">
+          <div class="paper-ticket__top">
+            <span>PAPER TICKET</span>
+            <strong>CMO.XYZ</strong>
+          </div>
+          <div class="paper-ticket__no">No.</div>
+          <div class="paper-ticket__num display" id="ticketNumber">1</div>
+
+          <div class="paper-ticket__tear" aria-hidden="true">
+            <span class="paper-ticket__notch paper-ticket__notch--l"></span>
+            <span class="paper-ticket__dash"></span>
+            <span class="paper-ticket__notch paper-ticket__notch--r"></span>
+          </div>
+
+          <div class="paper-ticket__ahead" id="ticketAhead">0 ahead</div>
+          <p class="paper-ticket__sub">Invite friends to jump +25 spots each, or draw your Cuso card right now.</p>
+          <div class="paper-ticket__progress" aria-hidden="true">
+            <span class="paper-ticket__progress-fill" id="ticketProgress"></span>
+          </div>
+        </div>
+
+        <p class="ticket-overlay__note">
+          Ticket's yours. Tear open your Cuso card pack next to claim your card and move up the line.
+        </p>
+
+        <div class="ticket-overlay__actions">
+          <button type="button" class="ticket-btn ticket-btn--white" id="ticketCopyBtn">Copy invite link</button>
+          <button type="button" class="ticket-btn ticket-btn--black" id="ticketDrawBtn">Draw my Cuso card →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loading / Empty fallback -->
+    <section class="stage-panel is-active" id="stageLoading">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso checking your spot" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso checking your spot" />
+      </span>
+      <div class="step-counter">CMO.XYZ Waitlist</div>
+      <h1 class="s3-h1" id="loadingTitle">Loading your spot...</h1>
+      <p class="s3-lead" id="loadingText">Checking your waitlist position with Cuso.</p>
+      <div id="loadingCta" hidden>
+        <a class="cmo-btn" href="/">Join the waitlist</a>
+      </div>
+    </section>
+
+    <!-- STEP 1: Sealed Cuso Card Pack -->
+    <section class="stage-panel" id="stage1">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-idle.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-idle.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/friendly-gs-dark.svg" alt="Cuso waving" />
+      </span>
+      <div class="step-counter">Step 1 of 3</div>
+      <h1 class="s3-h1">You're <span class="s3-hl" id="s1Pos">#1</span> in line.</h1>
+      <p class="s3-lead" id="s1Lead">You're on the list. You don't need to do anything else, and we'll reach out by email when your spot opens. Want to move up a few spots? Open your Cuso card pack.</p>
+      <div class="s1-ref-badge" id="s1RefBadge" hidden>Friend invite applied · +25 spots for you and your friend</div>
+      <div class="mystery-stage">
+        <button type="button" class="mystery-card card-pack" id="capsuleBtn" aria-label="Open my Cuso card pack">
+          <span class="card-pack__crimp card-pack__crimp--top" aria-hidden="true"></span>
+          <span class="card-pack__tear" aria-hidden="true"><span>TEAR TO OPEN</span></span>
+          <span class="mystery-card__inner card-pack__body">
+            <span class="mystery-card__sheen" aria-hidden="true"></span>
+            <span class="mystery-card__top">
+              <span>CMO.XYZ</span>
+              <span>1 CARD</span>
+            </span>
+            <span class="mystery-card__emblem" aria-hidden="true">
+              <img class="card-pack__mascot" src="/assets/cuso/friendly-gs-dark.svg" alt="" width="68" height="68" />
+            </span>
+            <span class="mystery-card__bottom">
+              <span class="mystery-card__label">CUSO CARD PACK</span>
+              <span class="mystery-card__sub">1 OF 16 CUSO CARDS INSIDE</span>
+            </span>
+          </span>
+          <span class="card-pack__crimp card-pack__crimp--bottom" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div>
+        <button type="button" class="cmo-btn cmo-btn--yellow" id="openCapsuleBtn" style="min-width:250px;">Open card pack</button>
+      </div>
+      <p class="flow-err" id="stage1Err" hidden></p>
+    </section>
+
+    <!-- STEP 2: Cuso Card + Share on X -->
+    <section class="stage-panel" id="stage2">
+      <div class="step-counter" id="s2Meta">Step 2 of 3 · Boost unlocked</div>
+      <h1 class="s3-h1" id="s2Title">You got Mad-Scientist Cuso.</h1>
+      <p class="s3-lead" id="s2Lead">Share your card on X to jump another <strong>50 spots</strong>, or skip ahead.</p>
+
+      <div class="tcg-stage">
+        <div class="tcg-tilt" id="tcgTilt">
+          <article class="tcg-card" id="shareCard" data-rarity="rare" aria-label="Your Cuso card">
+            <div class="tcg-foil" aria-hidden="true"></div>
+            <div class="tcg-glare" aria-hidden="true"></div>
+            <div class="tcg-inner">
+              <div class="tcg-header">
+                <span class="tcg-edition" id="cardEdition">CARD #10/16</span>
+                <span class="tcg-role" id="cardRole">STRATEGY</span>
+                <span class="tcg-rarity" id="cardRarity">RARE · 6%</span>
+              </div>
+
+              <div class="tcg-title-row">
+                <h2 class="tcg-name" id="cardName">Mad-Scientist Cuso</h2>
+                <span class="tcg-boost" id="cardBoost">+5 SPOTS</span>
+              </div>
+
+              <div class="tcg-art-frame">
+                <img class="tcg-art" id="cardImg" src="/assets/cuso/cards/idea.jpg" alt="Mad-Scientist Cuso" width="800" height="600" />
+                <div class="tcg-art-sheen" aria-hidden="true"></div>
+                <span class="tcg-art-tag" id="cardArtTag">STRATEGY</span>
+              </div>
+
+              <div class="tcg-ability">
+                <div class="tcg-ability__head">
+                  <span class="tcg-ability__label">SIGNATURE MOVE</span>
+                  <strong class="tcg-ability__move" id="cardMove">30-Day Masterplan</strong>
+                </div>
+                <p class="tcg-ability__trait" id="cardTrait">Ships an entire month of campaigns before espresso.</p>
+              </div>
+
+              <div class="tcg-stats" aria-label="Card stats">
+                <div class="tcg-stat">
+                  <div class="tcg-stat__row">
+                    <span>REACH</span>
+                    <strong id="statReachVal">84</strong>
+                  </div>
+                  <div class="tcg-stat__track"><span class="tcg-stat__fill" id="statReachBar" style="width:84%"></span></div>
+                </div>
+                <div class="tcg-stat">
+                  <div class="tcg-stat__row">
+                    <span>HOOKS</span>
+                    <strong id="statHooksVal">88</strong>
+                  </div>
+                  <div class="tcg-stat__track"><span class="tcg-stat__fill" id="statHooksBar" style="width:88%"></span></div>
+                </div>
+                <div class="tcg-stat">
+                  <div class="tcg-stat__row">
+                    <span>ROAS</span>
+                    <strong id="statRoasVal">82</strong>
+                  </div>
+                  <div class="tcg-stat__track"><span class="tcg-stat__fill" id="statRoasBar" style="width:82%"></span></div>
+                </div>
+                <div class="tcg-stat">
+                  <div class="tcg-stat__row">
+                    <span>CHAOS</span>
+                    <strong id="statChaosVal">85</strong>
+                  </div>
+                  <div class="tcg-stat__track"><span class="tcg-stat__fill" id="statChaosBar" style="width:85%"></span></div>
+                </div>
+              </div>
+
+              <div class="tcg-footer">
+                <span id="cardPos">WAITLIST #393</span>
+                <span class="tcg-pwr" id="cardPwr">PWR 339</span>
+                <span class="tcg-brand">CMO.XYZ</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="flow-actions">
+        <div class="flow-actions-row">
+          <button type="button" class="cmo-btn cmo-btn--dark" id="shareXBtn" style="min-width:250px;">Share on X (+50 spots)</button>
+          <button type="button" class="cmo-btn" id="downloadCardBtn">Download PNG</button>
+        </div>
+        <div class="flow-actions-sub">
+          <button type="button" class="skip-link" id="toggleDeckBtn" aria-expanded="false">See all 16 Cuso cards</button>
+          <span class="flow-dot" aria-hidden="true">·</span>
+          <button type="button" class="skip-link" id="skipXBtn">Skip for now</button>
+        </div>
+      </div>
+
+      <p class="waitlist-reassure">You're all set. You don't need to do anything else, and we'll reach out by email as soon as your spot opens.</p>
+
+      <!-- Optional All 16 Cards Drawer -->
+      <section class="deck-drawer" id="deckDrawer" hidden aria-label="All 16 Cuso cards">
+        <div class="deck-drawer__head">
+          <strong>All 16 Cuso cards</strong>
+          <span id="deckHint">Every waitlist signup gets one Cuso card.</span>
+        </div>
+        <div class="deck-grid" id="deckGrid"></div>
+      </section>
+
+      <p class="flow-err" id="stage2Err" hidden></p>
+    </section>
+
+    <!-- STEP 3: Copy Personal Invite Link -->
+    <section class="stage-panel" id="stage3">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/correct-gs.svg" alt="Cuso celebrating" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso celebrating" />
+      </span>
+      <div class="step-counter" id="s3Meta">Step 3 of 3</div>
+      <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. You're all set.</h1>
+      <p class="s3-lead">You don't need to do anything else. We'll reach out by email as soon as your spot opens. Want to move up faster? Share your invite link and both you and your friend jump <strong>+25 spots</strong>.</p>
+      <div class="s3-invite-tray">
+        <div class="s3-invite-inner">
+          <div class="s3-mini-card" id="s3MiniCard" hidden>
+            <img class="s3-mini-card__img" id="s3CardThumb" src="/assets/cuso/cards/idea.jpg" alt="" />
+            <div class="s3-mini-card__body">
+              <div class="s3-mini-card__top">
+                <strong id="s3CardName">Mad-Scientist Cuso</strong>
+                <span class="s3-mini-card__rarity" id="s3CardRarity">RARE</span>
+              </div>
+              <span class="s3-mini-card__meta" id="s3CardMeta">PWR 339 · +5 spots unlocked</span>
+            </div>
+            <button type="button" class="cmo-btn s3-mini-card__btn" id="viewCardAgainBtn">View card</button>
+          </div>
+
+          <div class="ref-label">Your invite link</div>
+          <div class="ref-box">
+            <code id="refUrl">https://www.cmo.xyz/</code>
+            <button type="button" class="cmo-btn" id="copyRefBtn" style="min-height:38px;padding:0 16px;font-size:13px;">Copy link</button>
+          </div>
+          <div class="s3-foot-meta">
+            <span><strong id="s3RefCount">0 friends joined</strong> (+25 spots each)</span>
+            <span id="s3TotalBoost">+5 total spots climbed</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__top">
+        <a class="brand brand--footer" href="/" aria-label="CMO.XYZ home">
+          <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+          <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="/pricing">Pricing</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/imprint">Imprint</a>
+          <a href="/dpa">DPA</a>
+          <a href="/ai-act">EU AI Act</a>
+          <a href="mailto:business@utxo.ag">Contact</a>
+          <button class="cookie-settings" type="button" data-cookie-settings>
+            <svg class="privacy-icon" width="26" height="12" viewBox="0 0 30 14" aria-hidden="true"><path fill="#fff" d="M7 .5h8l-3.6 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="#06f" d="M15 .5h8a6.5 6.5 0 0 1 0 13h-11.6z"/><path fill="none" stroke="#06f" d="M7 .5h16a6.5 6.5 0 0 1 0 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="none" stroke="#06f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m4.6 7.1 2.1 2.1 3.8-4.3"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="m17.6 4.6 4.6 4.8m0-4.8-4.6 4.8"/></svg>
+            Your Privacy Choices
+          </button>
+        </nav>
+      </div>
+      <div class="footer__bottom">
+        <div class="footer__meta">
+          <span>&copy; 2026 Sumico, Inc.</span>
+          <span class="foot-ai">
+            <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
+            <span>Some content on this site is AI generated.</span>
+          </span>
+        </div>
+        <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/home.js"></script>
+  <script src="/waitlist-flow.js"></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS"></script>
+  <script src="/analytics.js"></script>
+</body>
+</html>

@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import {
   ME_SOKO_BOT,
   memberSokoBot,
@@ -80,9 +81,21 @@ async function handle(
       ...(input.dailyLimit !== undefined
         ? { proactiveDailyLimit: input.dailyLimit }
         : {}),
+      ...(input.dailyCreditCap !== undefined
+        ? { dailyCreditCap: input.dailyCreditCap }
+        : {}),
       ...(input.timezone ? { ingestTimezone: input.timezone } : {}),
       ...(input.mailAutoRead !== undefined
         ? { mailAutoRead: input.mailAutoRead }
+        : {}),
+      ...(input.meetingPrepInBrief !== undefined
+        ? { meetingPrepInBrief: input.meetingPrepInBrief }
+        : {}),
+      ...(input.meetingGuestResearch !== undefined
+        ? { meetingGuestResearch: input.meetingGuestResearch }
+        : {}),
+      ...(input.meetingResearchCredits !== undefined
+        ? { meetingResearchCredits: input.meetingResearchCredits }
         : {}),
     },
   });
@@ -91,6 +104,7 @@ async function handle(
     auth.userId,
     workspace.workspaceId,
     selector,
+    preprodViewerFromAuth(auth),
   );
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }

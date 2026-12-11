@@ -1,29 +1,19 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
-import { notFound } from "@/helpers/error";
 import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
 } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
-import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
   workspaceCalendarEntrySchema,
   workspaceCalendarQuerySchema,
 } from "@/schemas/workspace-calendar.schema";
-import {
-  getCalendarAccessWhere,
-  parseWorkspaceCalendarQuery,
-  readWorkspaceCalendar,
-  requestsFeatures,
-} from "./read.js";
-import { assertCanViewAs } from "./read-meetings.js";
+
+import { readCalendarRequest } from "./read-request.js";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -51,40 +41,9 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const userContext = await requireAuthorizedUserContext(c.var.authContext);
-    const query = c.req.valid("query");
-    if (requestsFeatures(query)) {
-      requireUserAuthContext(c.var.authContext);
-    }
-    const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
-    if (query.viewAs && query.viewAs !== userContext.userId) {
-      await assertCanViewAs(
-        userContext.userId,
-        workspaceContext.organizationId,
-      );
-    }
-    const calendarQuery = parseWorkspaceCalendarQuery(query);
-    const project = query.projectId
-      ? await prisma.project.findFirst({
-          where: {
-            id: query.projectId,
-            workspaceId: workspaceContext.workspaceId,
-          },
-          select: { id: true },
-        })
-      : null;
-    if (query.projectId && !project) {
-      throw notFound("Project not found");
-    }
-    const access = await getCalendarAccessWhere(
-      c.var.authContext,
-      workspaceContext.workspaceId,
-    );
-    const { items, pagination } = await readWorkspaceCalendar(
-      workspaceContext.workspaceId,
-      userContext.userId,
-      calendarQuery,
-      { projectId: project?.id, sourceId: query.sourceId, access },
+    const { items, pagination } = await readCalendarRequest(
+      c.var,
+      c.req.valid("query"),
     );
 
     return ok(c, items, pagination);

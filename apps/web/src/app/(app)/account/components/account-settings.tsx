@@ -27,6 +27,8 @@ import { SignedInDevices } from "./signed-in-devices";
 
 interface AccountSettingsProps {
   accounts: Account[];
+  xSignInEnabled?: boolean;
+  xConnectError?: string;
   billingDetails?: StripeCustomerBillingDetails;
   billingDetailsLoadError?: ReactNode;
   designMdValue?: DesignMdProfileValue;
@@ -53,6 +55,8 @@ interface AccountSettingsProps {
 
 export function AccountSettings({
   accounts,
+  xSignInEnabled,
+  xConnectError,
   billingDetails,
   billingDetailsLoadError,
   designMdValue,
@@ -119,6 +123,8 @@ export function AccountSettings({
       <div className="border-t pt-8">
         <SignInAndApps
           accounts={accounts}
+          xSignInEnabled={xSignInEnabled}
+          xConnectError={xConnectError}
           loadError={credentialAccountsLoadError}
         />
       </div>

@@ -63,7 +63,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -81,6 +81,8 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 
 import app from "../../index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 function makeBotState(overrides: Record<string, unknown> = {}) {
   return {
@@ -105,6 +107,10 @@ function makeBotState(overrides: Record<string, unknown> = {}) {
     leftTeamStandupAt: null,
     shareWorkContextInStandup: true,
     memoryRevisions: [],
+    meetingPrepInBrief: true,
+    meetingGuestResearch: true,
+    meetingResearchCredits: 50,
+    schedules: [],
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
@@ -140,6 +146,10 @@ function put(path: string, body: unknown) {
     body: JSON.stringify(body),
   });
 }
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("PUT /me/team-standup and /{sokoBotId}/team-standup", () => {
   beforeEach(() => {

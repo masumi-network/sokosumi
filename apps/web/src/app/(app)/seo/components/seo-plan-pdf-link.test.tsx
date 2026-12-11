@@ -79,17 +79,20 @@ function renderLink(files: TaskFile[] | null) {
   );
 }
 
-it("links the audit's PDF from the files of its Task", async () => {
+it("links the audit's PDF from the files of its Task as a compact ghost action with full accessible name", async () => {
   renderLink([
     file("json", "application/json"),
     file("pdf", "application/pdf"),
   ]);
-  expect(
-    await screen.findByRole("link", { name: "Open full audit PDF" }),
-  ).toHaveAttribute(
+  const link = await screen.findByRole("link", { name: "Open full audit PDF" });
+  expect(link).toHaveTextContent("Audit PDF");
+  expect(link).toHaveAttribute(
     "href",
     `https://store.public.blob.vercel-storage.com/tasks/${TASK}/seo-report-${TASK}.pdf`,
   );
+  // Keep primary emphasis for sending in chat rather than opening the PDF.
+  expect(link.className).not.toContain("bg-primary");
+  expect(link.className).toContain("hover:bg-accent");
 });
 
 it("says the check has no PDF when its Task has none", async () => {

@@ -176,9 +176,23 @@ describe("getUserJobs", () => {
             },
             humanParentTaskVisibilityWhere,
             {
-              events: {
-                some: { status: { equals: AgentJobStatus.COMPLETED } },
-              },
+              AND: [
+                {
+                  events: {
+                    some: { status: { equals: AgentJobStatus.COMPLETED } },
+                  },
+                },
+                // An interrupted X402 Job reads as FAILED only.
+                {
+                  NOT: {
+                    jobType: "X402",
+                    createdAt: { lt: expect.any(Date) },
+                    events: {
+                      none: { status: { not: AgentJobStatus.INITIATED } },
+                    },
+                  },
+                },
+              ],
             },
           ],
         },

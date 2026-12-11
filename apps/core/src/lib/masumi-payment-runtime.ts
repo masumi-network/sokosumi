@@ -19,10 +19,19 @@ export function logMasumiPaymentRuntime() {
   if (scope[LOGGED]) return;
   scope[LOGGED] = true;
 
-  createCoreLogger({
+  const signals = paymentRuntimeSignals();
+  const log = createCoreLogger({
     operation: "masumi_payment_runtime",
-    ...paymentRuntimeSignals(),
-  }).emit();
+    ...signals,
+  });
+  if (
+    signals.nodeEnvIsProduction &&
+    process.env.VERCEL_ENV === undefined &&
+    signals.ciAbsent
+  ) {
+    log.setLevel("error");
+  }
+  log.emit();
 }
 
 export function mainnetPaymentRefusal() {

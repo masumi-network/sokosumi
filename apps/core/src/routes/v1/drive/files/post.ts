@@ -28,10 +28,12 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { requireProjectAccess } from "@/lib/image-studio/access";
 import {
   createDriveFileUploadSessionRequestSchema,
   driveFileUploadSessionSchema,
 } from "@/schemas/drive-file.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { reserveDriveUploadResource } from "@/services/file-catalog.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -46,7 +48,7 @@ const route = withCoworkerContextHeaderParameters(
       "",
       "Agent / REST:",
       "1. POST this endpoint with `filename`, `contentType`, `size`, and `scope` (+ `organizationId` if scope=org).",
-      "2. PUT raw bytes to `uploadUrl` with `Content-Type` from `headers`.",
+      "2. PUT raw bytes to `uploadUrl` with the headers in `headers` (`Content-Type` and `x-content-type`).",
       "3. Done — file is immediately available via pathname.",
       "",
       `Max size: ${FILE_UPLOAD_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads (including SVG for drive).`,
@@ -145,6 +147,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw conflict("A folder with that name already exists");
     }
 
+    const workspace = await resolveDriveTasksWorkspace({
+      userContext,
+      scope: body.scope,
+      organizationId: body.organizationId,
+    });
+    if (body.projectId) {
+      await requireProjectAccess({
+        projectId: body.projectId,
+        workspaceId: workspace.workspaceId,
+        userId: userContext.userId,
+      });
+      await requireNotCmoProject(body.projectId, workspace.workspaceId);
+    }
+
     const store = await driveWriteStore(pathname);
     const grant = await createBlobUploadGrant({
       pathname,
@@ -159,11 +175,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Reserve the document's identity before any bytes exist, so the
     // finalize callback has something to authenticate against and an
     // abandoned grant is visible rather than invisible.
-    const workspace = await resolveDriveTasksWorkspace({
-      userContext,
-      scope: body.scope,
-      organizationId: body.organizationId,
-    });
     await reserveDriveUploadResource({
       key: {
         workspaceId: workspace.workspaceId,
@@ -186,6 +197,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       method: "PUT" as const,
       headers: {
         "Content-Type": resolvedContentType,
+        "x-content-type": resolvedContentType,
       },
       expiresAt: grant.expiresAt,
       maxSizeBytes: FILE_UPLOAD_MAX_SIZE_BYTES,

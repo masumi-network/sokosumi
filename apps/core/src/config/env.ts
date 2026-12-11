@@ -167,7 +167,7 @@ const baseEnvSchema = z.object({
   // Better Auth
   BETTER_AUTH_SECRET: z.string().min(1),
   // Shared by Production and Preview so production can hand a preview its
-  // Google or Microsoft sign-in. Unset, the proxy uses BETTER_AUTH_SECRET,
+  // Google, Microsoft or X sign-in. Unset, the proxy uses BETTER_AUTH_SECRET,
   // which the two environments no longer share.
   OAUTH_PROXY_SECRET: z.string().min(32).optional(),
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
@@ -186,6 +186,8 @@ const baseEnvSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   MICROSOFT_CLIENT_ID: z.string().min(1),
   MICROSOFT_CLIENT_SECRET: z.string().min(1),
+  X_CLIENT_ID: z.string().trim().optional(),
+  X_CLIENT_SECRET: z.string().trim().optional(),
   RESEND_API_KEY: z.string().min(1),
   RESEND_FROM_EMAIL: z.email().default("noreply@sokosumi.com"),
 
@@ -196,9 +198,26 @@ const baseEnvSchema = z.object({
   // in the same form. Unset or empty means nobody.
   CMO_SUBSCRIPTION_SKIP_ALLOWLIST: emailAllowlistSchema,
 
+  // Sokosumi Drive DataTable storing CMO.XYZ waitlist signups, referrals, and VIP invites.
+  CMO_WAITLIST_TABLE_ID: z
+    .uuid()
+    .default("01a111e2-9c09-7180-9552-44161a45e89d"),
+  CMO_WEBSITE_BASE_URL: z.url().default("https://www.cmo.xyz"),
+  // Polar discount ID applied automatically on monthly plan checkouts for VIP-invited users (100% off first month).
+  CMO_VIP_FREE_MONTH_DISCOUNT_ID: z.string().trim().min(1).optional(),
+
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
   CMO_OAUTH_CLIENT_ID: z.string().trim().min(1).optional(),
+  // First-party `@cmo-xyz/cli` public PKCE OAuth client id: identifies a human
+  // sitting at our own terminal CLI so interactive strategy approval can happen
+  // in-terminal while external MCP agents stay bound to ADR 0077 browser links.
+  // Auto-provisioned in `oauthClient` on first `/oauth2/authorize` request.
+  CMO_CLI_OAUTH_CLIENT_ID: z
+    .string()
+    .trim()
+    .min(1)
+    .default("cmo-cli-first-party"),
 
   // Polar sells CMO plans and Project top-ups (ADR 0068). All three are needed;
   // without them the Polar routes and the Polar webhook answer 503.
@@ -483,6 +502,29 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
+  /**
+   * Most credits Soko Bot x402 calls may charge one workspace in any 24 hours,
+   * member-asked turns included. 500 credits is $5 at 100 credits per USD.
+   */
+  SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
+  /**
+   * Workspaces whose Soko Bot may find and pay x402 resources, comma
+   * separated. Empty (the default) turns x402 off for every bot; `*` turns it
+   * on for every workspace except the eval lanes.
+   */
+  SOKO_BOT_X402_WORKSPACE_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) =>
+      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
+    )
+    .pipe(z.array(z.string().min(1))),
+  /**
+   * Automatic guest research before the daily stand-up (Contacts web
+   * enrichment and one x402 call, within each owner's per-brief budget).
+   * `off` stops it for every bot; the owner's own setting applies on `on`.
+   */
+  SOKO_BOT_MEETING_RESEARCH: z.enum(["on", "off"]).default("on"),
   /** Most credits one hire may commit on a turn no owner asked for. */
   SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS: z.coerce
     .number()
@@ -690,6 +732,7 @@ const envSchema = baseEnvSchema.superRefine((value, context) => {
 });
 
 export type EnvConfig = z.infer<typeof envSchema> & {
+  configuredNetwork?: "Preprod" | "Mainnet";
   missingPreprodMasumiVariables?: string[];
 };
 
@@ -759,6 +802,7 @@ export function resolveWebRelatedProjectFallbackHost(
 }
 
 export function validateEnv(): EnvConfig {
+  const hasConfiguredNetwork = process.env.NETWORK !== undefined;
   const result = envSchema.safeParse(process.env);
 
   if (!result.success) {
@@ -776,6 +820,9 @@ export function validateEnv(): EnvConfig {
   }
 
   const config: EnvConfig = result.data;
+  if (hasConfiguredNetwork) {
+    config.configuredNetwork = result.data.NETWORK;
+  }
   if (config.NETWORK_PREPROD_ENABLED && isProductionEnvironment(config)) {
     const { missing } = masumiConfiguration(result.data, "preprod");
     if (missing) {

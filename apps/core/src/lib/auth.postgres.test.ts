@@ -1,17 +1,27 @@
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import {
+  getCurrentAdapter,
+  runWithTransaction,
+} from "@better-auth/core/context";
 import { AUTH_CAPTCHA_ACTION, AUTH_CAPTCHA_HEADER } from "@sokosumi/utils";
+import type { User } from "better-auth";
 import { hashPassword } from "better-auth/crypto";
+import type { Organization } from "better-auth/plugins/organization";
 import { Hono } from "hono";
 import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
 
+import { errorHandler } from "@/helpers/error-handler";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -19,9 +29,21 @@ import { NETWORKS } from "@/lib/network";
 import { USER_API_KEY_PREFIXES } from "@/lib/user-api-key";
 import { type AuthVariables, authMiddleware } from "@/middleware/auth";
 import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
+import mountCoworkerEvents from "@/routes/v1/coworkers/me/events/get";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
+import { envDefaults } from "@/test/env-defaults";
 import { onSplitLayout } from "@/test/split-layout";
+
+const {
+  stripeClientCreateUserCustomerMock,
+  webhookServiceCallAccountCreatedMock,
+  webhookServiceCallUserWebhookMock,
+} = vi.hoisted(() => ({
+  stripeClientCreateUserCustomerMock: vi.fn(),
+  webhookServiceCallAccountCreatedMock: vi.fn(),
+  webhookServiceCallUserWebhookMock: vi.fn(),
+}));
 
 vi.hoisted(() => {
   vi.stubEnv("NETWORK", "Mainnet");
@@ -37,6 +59,12 @@ vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
 }));
 
+const rateLimitRedis = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: rateLimitRedis,
+}));
+
 vi.mock("@/clients/stripe.client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/clients/stripe.client")>();
@@ -44,7 +72,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     ...actual,
     stripeClient: {
       ...actual.stripeClient,
-      createUserCustomer: vi.fn().mockResolvedValue({}),
+      createUserCustomer: stripeClientCreateUserCustomerMock,
     },
   };
 });
@@ -55,8 +83,8 @@ vi.mock("@/services/webhook.service", async (importOriginal) => {
     ...actual,
     webhookService: {
       ...actual.webhookService,
-      callAccountCreated: vi.fn().mockResolvedValue(undefined),
-      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+      callAccountCreated: webhookServiceCallAccountCreatedMock,
+      callUserWebhook: webhookServiceCallUserWebhookMock,
     },
   };
 });
@@ -168,16 +196,30 @@ async function expectCreateRefused(
   expect(await response.json()).toMatchObject(error);
 }
 
-function requestWithKey(key: string, verify = authMiddleware) {
+function requestWithKey(
+  key: string,
+  verify = authMiddleware,
+  onReached?: () => void,
+) {
   const app = new Hono<{ Variables: AuthVariables }>();
+  app.onError(errorHandler);
   app.use("*", verify);
-  app.get("/", (c) => c.json(c.var.authContext));
+  app.get("/", (c) => {
+    onReached?.();
+    return c.json(c.var.authContext);
+  });
   return app.request("/", { headers: { authorization: `Bearer ${key}` } });
 }
 
 function keyHash(key: string) {
   return createHash("sha256").update(key).digest("base64url");
 }
+
+beforeEach(() => {
+  stripeClientCreateUserCustomerMock.mockResolvedValue({});
+  webhookServiceCallAccountCreatedMock.mockResolvedValue(undefined);
+  webhookServiceCallUserWebhookMock.mockResolvedValue(undefined);
+});
 
 describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -193,6 +235,44 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
     });
     await prisma.$disconnect();
     vi.unstubAllEnvs();
+  });
+
+  it("creates a session with membership visible only inside its auth transaction", async () => {
+    const { adapter, internalAdapter } = await auth.$context;
+    const rollback = new Error("roll back the fixture");
+    await expect(
+      runWithTransaction(adapter, async () => {
+        const db = await getCurrentAdapter(adapter);
+        const now = new Date();
+        const slug = randomUUID();
+        const user = await db.create<User>({
+          model: "user",
+          data: {
+            name: "Session fixture",
+            email: `${slug}@example.test`,
+            emailVerified: true,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        const org = await db.create<Organization>({
+          model: "organization",
+          data: { name: "Session fixture", slug, createdAt: now },
+        });
+        await db.create({
+          model: "member",
+          data: {
+            userId: user.id,
+            organizationId: org.id,
+            role: "member",
+            createdAt: now,
+          },
+        });
+        const session = await internalAdapter.createSession(user.id);
+        expect(session).toMatchObject({ activeOrganizationId: org.id });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("signs in with email and password through the real adapter", async () => {
@@ -293,6 +373,37 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       ],
       sessions: [expect.objectContaining({ userId: user.id })],
     });
+  });
+
+  it("accepts only one concurrent send with a signup captcha pass", async () => {
+    const verify = passCaptcha();
+    const email = `otp-pass-${randomUUID()}@example.test`;
+    try {
+      const status = await post(
+        "/sign-up/email-status",
+        { email },
+        captchaHeaders,
+      );
+      expect(status.status).toBe(200);
+      const { captchaPass } = await status.json();
+      const send = () =>
+        post(
+          "/email-otp/send-verification-otp",
+          { email, type: "sign-in" },
+          { [AUTH_CAPTCHA_HEADER]: captchaPass },
+        );
+
+      const responses = await Promise.all([send(), send()]);
+
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 403,
+      ]);
+      expect(verify).toHaveBeenCalledTimes(1);
+    } finally {
+      await prisma.verification.deleteMany({
+        where: { OR: [{ identifier: { endsWith: email } }, { value: email }] },
+      });
+    }
   });
 
   it("creates a verified user and session with an emailed code", async () => {
@@ -434,13 +545,157 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
         });
         rows.push({ id: row.id, prefix, start: row.start, network });
 
-        const accepted = await requestWithKey(key);
-        expect(accepted.status).toBe(200);
-        expect(await accepted.json()).toMatchObject({
-          actor: "user",
-          userId: apiKeyUserId,
-          authenticationMethod: "api_key",
+        let reached = false;
+        const accepted = await requestWithKey(key, authMiddleware, () => {
+          reached = true;
         });
+        if (network === "preprod") {
+          expect(accepted.status).toBe(403);
+          expect(await accepted.json()).toMatchObject({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          });
+          expect(reached).toBe(false);
+
+          vi.stubEnv("NETWORK", "Preprod");
+          vi.resetModules();
+          try {
+            const { authMiddleware: preprodDeploymentAuth } = await import(
+              "@/middleware/auth"
+            );
+            const preprodAccepted = await requestWithKey(
+              key,
+              preprodDeploymentAuth,
+            );
+            expect(preprodAccepted.status).toBe(200);
+            expect(await preprodAccepted.json()).toEqual({
+              actor: "user",
+              userId: apiKeyUserId,
+              organizationId: null,
+              role: "admin",
+              authenticationMethod: "api_key",
+            });
+          } finally {
+            vi.stubEnv("NETWORK", "Mainnet");
+            vi.resetModules();
+          }
+        } else {
+          expect(accepted.status).toBe(200);
+          expect(await accepted.json()).toMatchObject({
+            actor: "user",
+            userId: apiKeyUserId,
+            authenticationMethod: "api_key",
+          });
+        }
+      }
+
+      const { NETWORK: _defaultNetwork, ...withoutNetwork } = envDefaults;
+      const tsxCli = fileURLToPath(
+        new URL("../../node_modules/tsx/dist/cli.mjs", import.meta.url),
+      );
+      const probeScript = [
+        'import { Hono } from "hono";',
+        'import { getEnv } from "@/config/env";',
+        'import { errorHandler } from "@/helpers/error-handler";',
+        'import prisma from "@/lib/db/prisma";',
+        'import { authMiddleware } from "@/middleware/auth";',
+        "(async () => {",
+        "  const env = getEnv();",
+        '  const keys = JSON.parse(process.env.PROBE_KEYS ?? "[]");',
+        "  const results = [];",
+        "  for (const { prefix, network, key } of keys) {",
+        "    let reached = false;",
+        '    const check = new Hono(); check.onError(errorHandler); check.use("*", authMiddleware);',
+        '    check.get("/", (c) => { reached = true; return c.json(c.get("authContext")); });',
+        '    const res = await check.request("http://localhost/", { headers: { authorization: `Bearer ${key}` } });',
+        "    results.push({ prefix, network, status: res.status, reached, body: await res.json() });",
+        "  }",
+        "  await prisma.$disconnect();",
+        '  process.stdout.write(`PROBE_RESULT:${JSON.stringify({ hasNetworkEnv: "NETWORK" in process.env, network: env.NETWORK, configuredNetwork: env.configuredNetwork ?? null, results })}\\n`);',
+        "})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
+      ].join(" ");
+      const absentProbe = await new Promise<{
+        code: number | null;
+        output: string;
+      }>((resolve) => {
+        const child = spawn(process.execPath, [tsxCli, "-e", probeScript], {
+          cwd: fileURLToPath(new URL("../..", import.meta.url)),
+          env: {
+            PATH: process.env.PATH ?? "",
+            ...withoutNetwork,
+            NODE_ENV: "production",
+            SOKO_BOT_RUNTIME_ADAPTER: "in-process",
+            DATABASE_URL: process.env.DATABASE_URL ?? "",
+            ...(process.env.DATABASE_SCHEMA_SHARED
+              ? { DATABASE_SCHEMA_SHARED: process.env.DATABASE_SCHEMA_SHARED }
+              : {}),
+            ...(process.env.DATABASE_SCHEMA_MAINNET
+              ? { DATABASE_SCHEMA_MAINNET: process.env.DATABASE_SCHEMA_MAINNET }
+              : {}),
+            ...(process.env.DATABASE_SCHEMA_PREPROD
+              ? { DATABASE_SCHEMA_PREPROD: process.env.DATABASE_SCHEMA_PREPROD }
+              : {}),
+            NETWORK_PREPROD_ENABLED: "false",
+            PROBE_KEYS: JSON.stringify(
+              fixtures.map(({ prefix, network }) => ({
+                prefix,
+                network,
+                key: `${prefix ?? ""}${suffix}`,
+              })),
+            ),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let output = "";
+        child.stdout.on("data", (chunk) => {
+          output += chunk;
+        });
+        child.stderr.on("data", (chunk) => {
+          output += chunk;
+        });
+        child.on("close", (code) => resolve({ code, output }));
+      });
+      expect(absentProbe.code).toBe(0);
+      const probeLine = absentProbe.output
+        .split("\n")
+        .find((line) => line.startsWith("PROBE_RESULT:"));
+      const parsedProbe = JSON.parse(
+        probeLine?.slice("PROBE_RESULT:".length) ?? "{}",
+      ) as {
+        hasNetworkEnv: boolean;
+        network: string;
+        configuredNetwork: string | null;
+        results: Array<{
+          prefix: string | null;
+          network: string;
+          status: number;
+          reached: boolean;
+          body: Record<string, unknown>;
+        }>;
+      };
+      expect(parsedProbe.hasNetworkEnv).toBe(false);
+      expect(parsedProbe.network).toBe("Preprod");
+      expect(parsedProbe.configuredNetwork).toBeNull();
+      expect(parsedProbe.results).toHaveLength(fixtures.length);
+      for (const item of parsedProbe.results) {
+        if (item.network === "preprod") {
+          expect(item.status).toBe(403);
+          expect(item.reached).toBe(false);
+          expect(item.body).toMatchObject({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          });
+        } else {
+          expect(item.status).toBe(200);
+          expect(item.reached).toBe(true);
+          expect(item.body).toEqual({
+            actor: "user",
+            userId: apiKeyUserId,
+            organizationId: null,
+            role: "admin",
+            authenticationMethod: "api_key",
+          });
+        }
       }
 
       const response = await listApiKeys(cookie);
@@ -456,6 +711,17 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       for (const key of apiKeys) {
         expect(Object.hasOwn(key, "key")).toBe(false);
       }
+
+      const preprodRow = rows.find((row) => row.network === "preprod");
+      const deleted = await post(
+        "/api-key/delete",
+        { keyId: preprodRow?.id },
+        { cookie },
+      );
+      expect(deleted.status).toBe(200);
+      expect(
+        await prisma.apikey.findUnique({ where: { id: preprodRow?.id } }),
+      ).toBeNull();
     });
 
     it("rejects an unknown API key", async () => {
@@ -465,6 +731,123 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       // Better Auth also catches database errors here. Check the cause of the rejection.
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
     });
+
+    it("returns 401 for an invalid, disabled or banned-owner Preprod API key while Preprod is off", async () => {
+      expectCoreLog("error", "Failed to validate API key:", 2);
+      const preprodLabel = "soko_preprod_";
+      const bannedId = randomUUID();
+      const createdIds: string[] = [];
+      const storePreprod = async (referenceId: string, enabledRow: boolean) => {
+        const value = `${preprodLabel}${randomUUID().replaceAll("-", "")}${"d".repeat(32)}`;
+        const row = await prisma.apikey.create({
+          data: {
+            prefix: preprodLabel,
+            key: keyHash(value),
+            start: value.slice(0, preprodLabel.length + 6),
+            referenceId,
+            enabled: enabledRow,
+            rateLimitEnabled: false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+        createdIds.push(row.id);
+        return value;
+      };
+      try {
+        await createApiKeyUser({
+          id: bannedId,
+          email: `banned-${bannedId}@example.test`,
+          name: "Banned Key Owner",
+          role: "user",
+        });
+        await prisma.user.update({
+          where: { id: bannedId },
+          data: { banned: true },
+        });
+        const disabledCandidate = await storePreprod(apiKeyUserId, false);
+        const bannedCandidate = await storePreprod(bannedId, true);
+        for (const candidate of [
+          `${preprodLabel}${randomUUID()}`,
+          disabledCandidate,
+          bannedCandidate,
+        ]) {
+          expect((await requestWithKey(candidate)).status).toBe(401);
+        }
+      } finally {
+        await prisma.apikey.deleteMany({ where: { id: { in: createdIds } } });
+        await prisma.user.deleteMany({ where: { id: bannedId } });
+      }
+    });
+
+    it(
+      "accepts two hours of steady API-key polling and returns 429 for a burst past the rolling limit",
+      async () => {
+        const minted = await post(
+          "/api-key/create",
+          { name: "Polling key" },
+          { cookie },
+        );
+        expect(minted.status).toBe(200);
+        const { id, key, rateLimitEnabled, rateLimitMax } = await minted.json();
+        expect(rateLimitEnabled).toBe(true);
+        expect(rateLimitMax).toBe(100);
+
+        const timestamps: number[] = [];
+        rateLimitRedis.mockReturnValue({
+          status: "ready",
+          eval: async (
+            _script: string,
+            keyCount: number,
+            storageKey: string,
+            window: number,
+            max: number,
+          ) => {
+            expect(keyCount).toBe(1);
+            expect(storageKey.endsWith(`:${id}`)).toBe(true);
+            expect(window).toBe(60_000);
+            expect(max).toBe(100);
+            while (
+              timestamps[0] !== undefined &&
+              timestamps[0] <= Date.now() - window
+            )
+              timestamps.shift();
+            if (timestamps.length === max)
+              return timestamps[0]! + window - Date.now();
+            timestamps.push(Date.now());
+            return 0;
+          },
+        });
+        const app = new OpenAPIHonoWithAuth();
+        app.onError(errorHandler);
+        mountCoworkerEvents(app);
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+          for (let poll = 0; poll < 480; poll += 1) {
+            expect((await requestWithKey(key)).status).toBe(200);
+            vi.advanceTimersByTime(15_000);
+          }
+
+          vi.advanceTimersByTime(60_000);
+          for (let request = 0; request < 100; request += 1) {
+            expect((await requestWithKey(key)).status).toBe(200);
+            vi.advanceTimersByTime(100);
+          }
+          const response = await app.request("/me/events", {
+            headers: { authorization: `Bearer ${key}` },
+          });
+          expect(response.status).toBe(429);
+          expect(response.headers.get("Retry-After")).toBe("50");
+          expect(await response.json()).toMatchObject({
+            retryAfterSeconds: 50,
+          });
+        } finally {
+          vi.useRealTimers();
+          rateLimitRedis.mockReset();
+        }
+      },
+      SETUP_TIMEOUT,
+    );
 
     it(
       "reserves private Coworker registration for platform admins",

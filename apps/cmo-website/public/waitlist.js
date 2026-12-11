@@ -3,6 +3,26 @@
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const DOMAIN_RE =
     /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i;
+  const REF_CODE_RE = /^[a-z0-9_-]{4,64}$/i;
+  const REF_STORAGE_KEY = "cmo_waitlist_ref_v1";
+  const STATE_STORAGE_KEY = "cmo_waitlist_state_v2";
+
+  function captureReferralCode() {
+    try {
+      const search = window.location?.search || "";
+      const ref = new URLSearchParams(search).get("ref")?.trim() || "";
+      if (ref && REF_CODE_RE.test(ref)) {
+        window.sessionStorage?.setItem(REF_STORAGE_KEY, ref);
+        return ref;
+      }
+      const saved = window.sessionStorage?.getItem(REF_STORAGE_KEY) || "";
+      return saved && REF_CODE_RE.test(saved) ? saved : "";
+    } catch {
+      return "";
+    }
+  }
+
+  captureReferralCode();
 
   function isValidEmail(email) {
     return Boolean(
@@ -111,7 +131,7 @@
         form.setAttribute("aria-busy", "true");
       } else {
         delete submitBtn.dataset.loading;
-        submitBtn.textContent = defaultBtnLabel;
+        submitBtn.textContent = submitBtn.dataset.defaultLabel || defaultBtnLabel;
         form.removeAttribute("aria-busy");
       }
     }
@@ -182,10 +202,12 @@
       setMsg("Adding you to the waitlist...", null);
 
       try {
+        const referredBy = captureReferralCode();
+        const payload = referredBy ? { email, website, referredBy } : { email, website };
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ email, website }),
+          body: JSON.stringify(payload),
         });
         let data = null;
         try {
@@ -202,6 +224,16 @@
           document.dispatchEvent(new CustomEvent("waitlist:joined"));
           if (typeof window.gtag === "function") {
             window.gtag("event", "sign_up", { method: "waitlist" });
+          }
+          if (data && typeof data.referralCode === "string" && data.referralCode) {
+            try {
+              window.sessionStorage?.setItem(STATE_STORAGE_KEY, JSON.stringify(data));
+            } catch {}
+            if (window.location && typeof window.location.assign === "function") {
+              window.location.assign(
+                `/waitlist/?code=${encodeURIComponent(data.referralCode)}`,
+              );
+            }
           }
           return;
         }

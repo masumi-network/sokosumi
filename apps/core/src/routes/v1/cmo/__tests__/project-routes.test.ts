@@ -50,6 +50,7 @@ function botRow(projectId: string) {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: async () => [],
     user: {
       findUnique: async () => ({ preferredOrganizationId: "org-1" }),
     },
@@ -79,8 +80,28 @@ vi.mock("@/lib/db/prisma", () => ({
           : null,
     },
     sokoBot: {
-      findFirst: async ({ where }: { where: { projectId?: string } }) =>
-        where.projectId ? botRow(where.projectId) : null,
+      findFirst: async ({
+        where,
+      }: {
+        where: {
+          projectId?: string;
+          project?: {
+            workspace: {
+              organization: { members: { some: { userId: string } } };
+            };
+          };
+        };
+      }) => {
+        const row = where.projectId ? botRow(where.projectId) : null;
+        const userId =
+          where.project?.workspace.organization.members.some.userId;
+        if (!row || !userId) return row;
+        const { organizationId } = row.project.workspace;
+        return organizationId &&
+          world.memberships.has(`${userId}:${organizationId}`)
+          ? row
+          : null;
+      },
       // The Cusos of every organization the caller belongs to, newest first.
       findMany: async () =>
         Object.keys(world.bots)

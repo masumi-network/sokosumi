@@ -156,7 +156,7 @@ it("says a post didn't go out, and why when it is open", async () => {
   );
 });
 
-it("marks this week and what goes out today, and tints a post's words with its network", async () => {
+it("marks this week and what goes out today, and shows an X post as X does", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   await act(async () =>
     root.render(
@@ -185,7 +185,10 @@ it("marks this week and what goes out today, and tints a post's words with its n
   expect(slipped?.querySelector(".cal-when-today")?.textContent).toBe(
     "Today 09:00",
   );
-  expect(slipped?.querySelector(".cal-words")?.classList).toContain("net-x");
+  // Who posts it, then its words, as the X timeline shows a post.
+  expect(slipped?.querySelector(".x-post-who b")?.textContent).toBeTruthy();
+  expect(slipped?.querySelector(".x-post-text")?.textContent).toBeTruthy();
+  expect(slipped?.querySelector(".cal-words")).toBeNull();
 });
 
 it("says a post X paused is retrying, and never asks the owner to raise a cap", async () => {
@@ -262,13 +265,8 @@ it("shows the live creation banner at the top during planning and active product
       />,
     ),
   );
-  const banner = container.querySelector(
-    ".cal .live-gen-inline[role='status']",
-  );
-  expect(banner).not.toBeNull();
-  expect(banner?.textContent).toContain("Planning your month, topic by topic");
-  expect(banner?.querySelector("ol.live-gen-stages")).not.toBeNull();
-  expect(banner?.querySelector('[role="progressbar"]')).not.toBeNull();
+  // The app's strip on top says the month is being planned, not the page.
+  expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
   expect(container.querySelector(".cal-head")?.textContent).not.toContain(
     "being planned",
   );
@@ -291,4 +289,55 @@ it("shows the live creation banner at the top during planning and active product
     ),
   );
   expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
+});
+
+it("shows skeleton lines instead of raw brief prose on unconnected calendar cards, and reveals the stripped brief when clicked", async () => {
+  const patchCalendar = (
+    calendar: NonNullable<typeof overview.strategy>["calendar"],
+  ) =>
+    calendar.map((entry) =>
+      entry.title === "Why launches slip"
+        ? {
+            ...entry,
+            brief:
+              "To camera, explain how i112 found fragile off-chain storage in a study of over 16 million NFTs.",
+          }
+        : entry,
+    );
+  const parkedOverview = {
+    ...overview,
+    strategy: {
+      ...overview.strategy!,
+      calendar: patchCalendar(overview.strategy!.calendar),
+    },
+    ...(overview.approvedStrategy
+      ? {
+          approvedStrategy: {
+            ...overview.approvedStrategy,
+            calendar: patchCalendar(overview.approvedStrategy.calendar),
+          },
+        }
+      : {}),
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={parkedOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  const card = [...container.querySelectorAll("button.cal-placeholder")].find(
+    (button) => button.textContent?.includes("Why launches slip"),
+  );
+  expect(card).toBeTruthy();
+  expect(card?.querySelectorAll(".cal-placeholder-lines span")).toHaveLength(3);
+  expect(card?.textContent).not.toContain("i112");
+  expect(card?.textContent).not.toContain("fragile off-chain storage");
+
+  await press("Why launches slip");
+  const sheet = container.querySelector(".sheet")?.textContent ?? "";
+  expect(sheet).not.toContain("i112");
+  expect(sheet).toContain("recent research found fragile off-chain storage");
 });

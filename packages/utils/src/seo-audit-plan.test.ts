@@ -32,12 +32,12 @@ describe("seoAuditPlan", () => {
       [
         page("a1", "https://a.example/"),
         page("c1", "https://c.example/"),
-        page("www", "https://www.a.example/"),
+        page("blog", "https://blog.a.example/"),
       ],
       ["a1"],
     );
     expect(plan.audits).toEqual([{ focusPageId: "a1", pageIds: ["a1"] }]);
-    expect(plan.pageCheckPageIds).toEqual(["c1", "www"]);
+    expect(plan.pageCheckPageIds).toEqual(["c1", "blog"]);
   });
 
   it("puts a page with two focus pages on its host under the related one, else the first", () => {
@@ -124,6 +124,23 @@ describe("seoAuditPlan", () => {
     ).toEqual({
       audits: [{ focusPageId: "a1", pageIds: ["a1", "a2"] }],
       pageCheckPageIds: ["c1"],
+    });
+  });
+
+  it("combines www. and apex hosts into the same full audit while keeping other subdomains separate", () => {
+    expect(
+      seoAuditPlan(
+        [
+          page("apex", "https://battery-sensei.app/"),
+          page("www1", "https://www.battery-sensei.app/features"),
+          page("www2", "https://www.battery-sensei.app/guides"),
+          page("docs", "https://docs.battery-sensei.app/help"),
+        ],
+        ["apex"],
+      ),
+    ).toEqual({
+      audits: [{ focusPageId: "apex", pageIds: ["apex", "www1", "www2"] }],
+      pageCheckPageIds: ["docs"],
     });
   });
 

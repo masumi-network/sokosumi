@@ -6,11 +6,47 @@
 - Technical story: follow-up phase to the Masumi payment-node V2 migration
   (PR #3440), which cut the sockets this rail plugs into.
 
-PR 1 (`TaskX402Payment`) is on main. PR 2 (`Job.paymentRail` /
-`JobX402Payment`) is not. Remaining implementer spec:
-[`PR2-SPEC.md`](../wayfinder/x402-evm/PR2-SPEC.md). Nothing external gates
-that build except the future settlement-observation surface (explicitly
-future; does not gate the initial ship).
+PR 1 (`TaskX402Payment`) is on main. PR 2 shipped as SOKD-588:
+`POST /v1/agents/{id}/x402-jobs` and `POST /v1/tasks/{id}/x402-jobs`. Spec:
+[`PR2-SPEC.md`](../wayfinder/x402-evm/PR2-SPEC.md).
+
+**Amendment (SOKD-588).** PR 2 does not follow Decisions 2, 3 and 4 or the
+PR 2 refund bullets below. Those parts planned charge then sign, a
+`paymentRail` column, a `JobX402Payment` table and refunds. The shipped
+design is:
+
+- **Sign first.** Core verifies the 402, checks the balance, has the node
+  sign, and verifies the signed header. Only then does one serializable
+  transaction debit the credits and create the Job.
+- **No refunds.** A failure before the debit charges nothing and creates no
+  Job. After the debit the charge stands, also when the replay fails. There
+  is no `REFUNDED` status, no refund lever and no `EXPIRED_UNUSED`
+  reconciler for x402 Jobs.
+  Amended 2026-12-09: when the payment node reports a Job's payment as never
+  settled (its authorization expired unused), a sync refunds the debit and
+  sets `Job.x402UnsettledAt`. Sokosumi paid nothing, so the charge goes back.
+- **`JobType.X402`** marks the rail, with `Job.x402IdempotencyKey` for
+  idempotency. There is no `paymentRail` column and no `JobX402Payment`
+  table.
+- Core never stores, logs or returns an exact copy of the signed header.
+  It replaces exact text copies of the header value, the signature and the
+  nonce in the stored answer, returns only `type/subtype` as the
+  Content-Type, and calls only https resources. The rule covers exact
+  copies only. An encoded or split copy in the resource's answer is stored
+  and returned as it is. That is an accepted residual risk: a leaked
+  EIP-3009 authorization can only pay `payTo` the debited amount, once.
+- The debit transaction locks the Task, the payer's membership and the
+  Project, then checks the payer again. Admission caps hires per minute
+  (Redis, fails open) and in flight (per process). Two retries can both
+  sign; one header is dropped. An answer at the 5-minute deadline is
+  `FAILED` `timeout`. Details: PR2-SPEC sections 3, 4 and 7.
+- A charged Job never stays `processing`: an answer that cannot be stored is
+  `FAILED` `unsupported_result`, and a Job still `INITIATED` after 5 minutes
+  reads as `failed`. The debit stands in both cases.
+
+The earlier text stays below as the record of the charge-then-sign design.
+It was correct for that design. Signing first removed the reason for the
+lease, the fence and the refund lever.
 
 ## Spent
 
@@ -98,11 +134,16 @@ bookkeeping.
 
 ### 2. `paymentRail` discriminator on Job
 
+> Superseded by the SOKD-588 amendment: `JobType.X402` marks the rail.
+
 `Job` gains a `paymentRail` enum: `CARDANO_ESCROW` (default, backfilled for
 all existing rows) `| X402`. Rail-specific logic branches on this field
 instead of inferring the rail from identifier shapes or agent entry types.
 
 ### 3. `JobX402Payment` as a sibling of `JobPurchase`
+
+> Superseded for PR 2 by the SOKD-588 amendment: no `JobX402Payment`
+> table. `TaskX402Payment` (PR 1) is unchanged.
 
 A dedicated model records the payment leg of an x402 job:
 
@@ -142,6 +183,9 @@ helper, not a table with a nullable parent. `TaskX402Payment` and
 await PR 2.
 
 ### 4. Job flow
+
+> Superseded by the SOKD-588 amendment and PR2-SPEC section 3: Core
+> never stores the header, and it debits only after a verified signature.
 
 1. Call the agent resource; expect `402 Payment Required`.
 2. Normalize and narrow the 402 to one verified requirement. Forward that
@@ -245,6 +289,8 @@ resource server cannot override this signing domain.
 - A funded Purchasing EVM wallet per chain that the sokosumi API key can
   reach, holding both native gas and the chain's priced token.
 - The sokosumi API key's `ChainIdLimit` includes the relevant `eip155:*` ids.
+- For PR 2 Jobs on Base: a `CreditCost` row for Base USDC. See PR2-SPEC
+  section 6.
 - When that key is `usageLimited`, credits for unit
   `eip155:<chainId>:<asset>` on each target chain, granted with
   `PATCH /api/v1/api-key` (masumi ADR 0016).
@@ -305,7 +351,9 @@ settlement has no clawback by construction, Disputable (Masumi) escrow does,
 and by registry design an agent offers exactly one, so the two never compete
 on a single job:
 
-- **PR 2 (masumi jobs on x402): auto-refund only when provably unpaid.**
+- **PR 2 (masumi jobs on x402): superseded by the SOKD-588 amendment. No
+  refunds; sign first, debit after.** The original bullet follows.
+  **Auto-refund only when provably unpaid.**
   Credits return synchronously only when the node's documented refusal status
   and error envelope prove signing never happened. Transport failures,
   gateway statuses, malformed 200s, and lost responses remain ambiguous and

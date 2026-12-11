@@ -60,18 +60,40 @@ it("tracks each delegation access by enclosing function and operation", async ()
   for (const file of productionFiles()) {
     const source = readFileSync(join(root, file), "utf8");
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const aliases = new Map<string, string>();
+    function resolveDelegateObject(object: ts.Expression): string | undefined {
+      if (ts.isPropertyAccessExpression(object)) return object.name.text;
+      if (
+        ts.isElementAccessExpression(object) &&
+        ts.isStringLiteral(object.argumentExpression)
+      ) {
+        return object.argumentExpression.text;
+      }
+      if (ts.isIdentifier(object)) return aliases.get(object.text);
+      return undefined;
+    }
+    function collectAliases(node: ts.Node) {
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer
+      ) {
+        const init = ts.isParenthesizedExpression(node.initializer)
+          ? node.initializer.expression
+          : node.initializer;
+        const target = resolveDelegateObject(init);
+        if (target && delegates.has(target))
+          aliases.set(node.name.text, target);
+      }
+      ts.forEachChild(node, collectAliases);
+    }
+    collectAliases(ast);
     function walk(node: ts.Node) {
       let access: string | undefined;
       if (ts.isCallExpression(node)) {
         const op = node.expression;
         if (ts.isPropertyAccessExpression(op)) {
-          const object = op.expression;
-          const name = ts.isPropertyAccessExpression(object)
-            ? object.name.text
-            : ts.isElementAccessExpression(object) &&
-                ts.isStringLiteral(object.argumentExpression)
-              ? object.argumentExpression.text
-              : undefined;
+          const name = resolveDelegateObject(op.expression);
           if (name && delegates.has(name)) access = `${name}.${op.name.text}`;
         }
         if (ts.isIdentifier(op) && op.text === "delegationJobLink")
@@ -227,18 +249,27 @@ it("checks generated inputs and returns and every delegation argument, including
     file === control
       ? `
     import type {Prisma} from "@sokosumi/database";
+    import type prisma from "@/lib/db/prisma";
     type Skip={readonly skip:unique symbol};
     type Where=Prisma.SokoBotDelegationWhereInput;
     type Exposed=Where & {jobId?:string | Skip};
     declare const prior:{sokoBotDelegation:{findMany(args:unknown):void}};
+    declare const dbA:typeof prisma;
+    declare const dbB:typeof prisma;
+    declare const pick:boolean;
     declare const filter:Where | Exposed | Skip;
     declare const nested:{jobId:string};
     declare const xor:Prisma.XOR<{network:string;job?:never},{job:{id:string};network?:never}>;
     function control<T extends Exposed>(value:T){
+      const aliasDelegation = prior.sokoBotDelegation;
+      const condInput = (pick ? dbA : dbB).jobInput;
       prior.sokoBotDelegation.findMany({where:filter});
       prior.sokoBotDelegation.findMany({where:{OR:[{...nested}]}});
       prior.sokoBotDelegation.findMany({data:xor});
       prior.sokoBotDelegation.findMany({where:value});
+      aliasDelegation.findMany({where:nested});
+      (pick ? dbA : dbB).jobEvent.count();
+      condInput.findMany();
     }
     type Current=Prisma.SokoBotDelegationGetPayload<{}>;
     type Nested=Prisma.SokoBotTurnGetPayload<{include:{delegations:true}}>;
@@ -311,59 +342,139 @@ it("checks generated inputs and returns and every delegation argument, including
         if (ts.isIdentifier(op) && op.text === "delegationJobLink") {
           const arg = node.arguments[0],
             scope = checker.getTypeAtLocation(arg).getProperty("scope");
-          const network =
-            scope &&
-            checker
-              .getTypeOfSymbolAtLocation(scope, arg)
-              .getProperty("network");
-          expect(
-            network &&
-              checker.typeToString(
-                checker.getTypeOfSymbolAtLocation(network, arg),
-              ),
-          ).toBe('"mainnet"');
+          const hireCallback = ts.findAncestor(
+            node,
+            (ancestor) =>
+              ts.isPropertyAssignment(ancestor) &&
+              ts.isIdentifier(ancestor.name) &&
+              ancestor.name.text === "afterLocalJobCreate",
+          );
+          const inputWriter = ts.findAncestor(
+            node,
+            (ancestor) =>
+              ts.isIfStatement(ancestor) &&
+              ts.isBinaryExpression(ancestor.expression) &&
+              ancestor.expression.operatorToken.kind ===
+                ts.SyntaxKind.EqualsEqualsEqualsToken &&
+              ancestor.expression.left.getText() === "decision.toolName" &&
+              ts.isStringLiteral(ancestor.expression.right) &&
+              ancestor.expression.right.text === "provide_job_input",
+          );
+          if (
+            (hireCallback || inputWriter) &&
+            file.endsWith("/decision-apply.ts")
+          ) {
+            const field = scope?.valueDeclaration;
+            const source =
+              field && ts.isPropertyAssignment(field) && field.initializer;
+            expect(
+              source &&
+                ts.isPropertyAccessExpression(source) &&
+                source.name.text === "scope",
+            ).toBe(true);
+            if (source && ts.isPropertyAccessExpression(source)) {
+              const binding = checker.getSymbolAtLocation(
+                source.expression,
+              )?.valueDeclaration;
+              expect(
+                binding &&
+                  ts.isBindingElement(binding) &&
+                  binding.name.getText() === "actionContext" &&
+                  ts.isVariableDeclaration(binding.parent.parent) &&
+                  binding.parent.parent.initializer?.getText() === "context",
+              ).toBe(true);
+            }
+          } else {
+            const network =
+              scope &&
+              checker
+                .getTypeOfSymbolAtLocation(scope, arg)
+                .getProperty("network");
+            expect(
+              network &&
+                checker.typeToString(
+                  checker.getTypeOfSymbolAtLocation(network, arg),
+                ),
+            ).toBe('"mainnet"');
+          }
         }
-        if (ts.isPropertyAccessExpression(op) && node.arguments[0]) {
+        if (ts.isPropertyAccessExpression(op)) {
           const object = op.expression;
-          const name = ts.isPropertyAccessExpression(object)
+          const objType = checker.getTypeAtLocation(object);
+          const objParts = objType.isUnion() ? objType.types : [objType];
+          const propDecls = [
+            ...(checker.getSymbolAtLocation(op.name)?.declarations ?? []),
+            ...objParts.flatMap(
+              (part) => part.getProperty(op.name.text)?.declarations ?? [],
+            ),
+          ];
+          const declaredInModel = (model: string) =>
+            propDecls.some((decl) =>
+              decl
+                .getSourceFile()
+                .fileName.endsWith(`/prisma/models/${model}.ts`),
+            );
+          const syntacticName = ts.isPropertyAccessExpression(object)
             ? object.name.text
             : ts.isElementAccessExpression(object) &&
                 ts.isStringLiteral(object.argumentExpression)
               ? object.argumentExpression.text
               : undefined;
-          const symbol = checker.getSymbolAtLocation(op.name);
-          if (file.includes("/soko-bot-runtime/")) {
+          const aliasInit =
+            ts.isIdentifier(object) &&
+            checker.getSymbolAtLocation(object)?.valueDeclaration &&
+            ts.isVariableDeclaration(
+              checker.getSymbolAtLocation(object)!.valueDeclaration!,
+            )
+              ? (
+                  checker.getSymbolAtLocation(object)!
+                    .valueDeclaration as ts.VariableDeclaration
+                ).initializer
+              : undefined;
+          const aliasName =
+            aliasInit && ts.isPropertyAccessExpression(aliasInit)
+              ? aliasInit.name.text
+              : undefined;
+          const name =
+            syntacticName ??
+            aliasName ??
+            (declaredInModel("SokoBotDelegation")
+              ? "sokoBotDelegation"
+              : undefined);
+          if (file === control || file.includes("/soko-bot-runtime/")) {
             for (const model of ["JobInput", "JobEvent"]) {
-              if (
-                symbol?.declarations?.some((decl) =>
-                  decl
-                    .getSourceFile()
-                    .fileName.endsWith(`/prisma/models/${model}.ts`),
-                )
-              ) {
-                decisionInputs.push(
-                  `${file.split("/").at(-1)} | ${enclosing(node)} | ${model}.${op.name.text}`,
-                );
+              if (declaredInModel(model)) {
+                const entry = `${file.split("/").at(-1)} | ${enclosing(node)} | ${model}.${op.name.text}`;
+                if (file === control) covered.push(entry);
+                else decisionInputs.push(entry);
               }
             }
           }
-          const prisma = symbol?.declarations?.some((decl) =>
+          const prisma = propDecls.some((decl) =>
             decl.getSourceFile().fileName.includes("/prisma/models/"),
           );
-          if (name && (name === "sokoBotDelegation" || prisma)) {
-            const arg = node.arguments[0];
+          const arg = node.arguments[0];
+          if (
+            arg &&
+            (name === "sokoBotDelegation" ||
+              declaredInModel("SokoBotDelegation") ||
+              (name && prisma))
+          ) {
+            const isDelegation =
+              name === "sokoBotDelegation" ||
+              declaredInModel("SokoBotDelegation");
             if (
               carriesColumn(
                 checker,
                 checker.getTypeAtLocation(arg),
                 arg,
-                name === "sokoBotDelegation",
+                isDelegation,
               )
             ) {
               if (file === control) covered.push(arg.getText());
               else
                 sites.push(
-                  `${file} | ${enclosing(node)} | ${name}.${op.name.text} delegation argument`,
+                  `${file} | ${enclosing(node)} | ${name ?? "prisma"}.${op.name.text} delegation argument`,
                 );
             }
           }
@@ -381,7 +492,7 @@ it("checks generated inputs and returns and every delegation argument, including
     "decision-claim.ts | prepareDecision | JobInput.findUnique",
     "decision-claim.ts | prepareDecision | JobInput.findUnique",
   ]);
-  expect(covered).toHaveLength(4);
+  expect(covered).toHaveLength(7);
   expect(sites).toEqual([]);
   await expect(sites.join("\n")).toMatchFileSnapshot(
     "./delegation-job-columns.txt",

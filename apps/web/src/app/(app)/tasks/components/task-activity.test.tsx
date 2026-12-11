@@ -693,32 +693,6 @@ describe("TaskActivitySection", () => {
     expect(screen.queryByText("Fallback Coworker")).not.toBeInTheDocument();
   });
 
-  it("falls back to actor maps when embedded event actors are missing", () => {
-    const events: TaskEvent[] = [
-      createEvent("mapped-user-comment", {
-        createdAt: "2026-01-01T12:00:00.000Z",
-        status: null,
-        comment: "Left a note",
-        userId: "user-2",
-      }),
-    ];
-
-    render(
-      <TaskActivitySection
-        {...baseProps}
-        events={events}
-        userById={{
-          "user-2": {
-            name: "Grace Hopper",
-            image: null,
-          },
-        }}
-      />,
-    );
-
-    expect(screen.getByText("Grace Hopper")).toBeInTheDocument();
-  });
-
   it("renders extracted file and link sources for markdown comments", () => {
     const events: TaskEvent[] = [
       createEvent("latest-comment-with-sources", {
@@ -873,6 +847,63 @@ describe("TaskActivitySection", () => {
     expect(screen.getByText("commented")).toBeInTheDocument();
     expect(screen.getByText("Shared update")).toBeInTheDocument();
     expect(screen.getByText("charged 2 credits")).toBeInTheDocument();
+  });
+
+  it("uses updated status label and hides internal Start reference UUID on RUNNING events", () => {
+    const events: TaskEvent[] = [
+      createEvent("running-with-ref", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.RUNNING,
+        comment:
+          "SEO audit started. A one-page audit takes a few minutes.\n\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a",
+      }),
+      createEvent("completed-with-charge", {
+        createdAt: "2026-01-01T12:30:00.000Z",
+        status: TaskStatus.COMPLETED,
+        comment: "Your SEO audit is ready.",
+        credits: 750,
+        transactionId: "txn_750",
+      }),
+    ];
+
+    render(<TaskActivitySection {...baseProps} events={events} />);
+
+    expect(screen.getAllByText("updated status")).toHaveLength(2);
+    expect(screen.queryByText("commented")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "SEO audit started. A one-page audit takes a few minutes.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Start reference:/)).not.toBeInTheDocument();
+    expect(screen.getByText("Your SEO audit is ready.")).toBeInTheDocument();
+    expect(screen.getByText("charged 750 credits")).toBeInTheDocument();
+  });
+
+  it("hides internal SEO cost-pending worker notices from regular task activity", () => {
+    const events: TaskEvent[] = [
+      createEvent("running-start", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.RUNNING,
+        comment: "SEO audit started.",
+      }),
+      createEvent("cost-pending-internal", {
+        createdAt: "2026-01-01T13:30:00.000Z",
+        status: null,
+        comment:
+          "The audit is finished. We are checking the final cost, then we attach the report. No credits are charged until then.",
+      }),
+    ];
+
+    render(
+      <TaskActivitySection {...baseProps} events={events} commentCount={2} />,
+    );
+
+    expect(screen.getByText("SEO audit started.")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/checking the final cost/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("commented")).not.toBeInTheDocument();
   });
 
   describe("task creation event", () => {
@@ -1988,5 +2019,35 @@ describe("TaskActivitySection", () => {
 
     expect(screen.queryByText("First task comment")).not.toBeInTheDocument();
     expect(screen.getByText("Second task comment")).toBeInTheDocument();
+  });
+
+  it("shows a finalizing notice when a completed SEO task has not attached its report yet", () => {
+    const notice = "Finalizing your SEO report and attaching files…";
+    const doneEvent = createEvent("done-evt", {
+      createdAt: "2026-12-06T14:26:40.343Z",
+      status: TaskEventStatus.COMPLETED,
+      comment: "Your SEO audit is ready.",
+    });
+    const { rerender } = render(
+      <TaskActivitySection
+        {...baseProps}
+        events={[doneEvent]}
+        pendingResultNotice={notice}
+      />,
+    );
+
+    expect(screen.getByTestId("task-pending-result-notice")).toHaveTextContent(
+      notice,
+    );
+
+    rerender(
+      <TaskActivitySection
+        {...baseProps}
+        events={[doneEvent]}
+        pendingResultNotice={undefined}
+      />,
+    );
+
+    expect(screen.queryByTestId("task-pending-result-notice")).toBeNull();
   });
 });

@@ -40,7 +40,6 @@ import "@hono/zod-openapi";
 
 import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
-import { expectConsole } from "@sokosumi/utils/test-console";
 import { err, ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import {
@@ -651,43 +650,58 @@ describe.runIf(enabled)("the Task payment claim cron", () => {
     expect(await rowsOf("mainnet")).toEqual(before);
   });
 
-  it("reports one Mainnet refusal for a pending batch when only CI excludes production", async () => {
-    const policy = await import("@/config/masumi-payment-writes");
-    const actual = await vi.importActual<typeof policy>(
-      "@/config/masumi-payment-writes",
-    );
-    const runtime = vi
-      .spyOn(policy, "isProductionPaymentRuntime")
-      .mockImplementation(actual.isProductionPaymentRuntime);
-    const previous = {
-      node: process.env.NODE_ENV,
-      platform: process.env.VERCEL_ENV,
-      ci: process.env.CI,
-    };
-    try {
-      await seedPayer();
-      await seedClaim({ n: 1 });
-      await seedClaim({ n: 2, attemptCount: 1 });
-      const before = await rowsOf("mainnet");
-      vi.stubEnv("NODE_ENV", "production");
-      vi.stubEnv("VERCEL_ENV", "production");
-      vi.stubEnv("CI", "1");
-      const errors = expectCoreLog(
-        "error",
-        "Mainnet payment writes require production",
-        1,
+  it.each([
+    { runtime: "CI", platform: "production", ci: "1", errorCount: 1 },
+    {
+      runtime: "standalone Core",
+      platform: undefined,
+      ci: undefined,
+      errorCount: 0,
+    },
+  ])(
+    "holds pending Mainnet claims in $runtime",
+    async ({ platform, ci, errorCount }) => {
+      const policy = await import("@/config/masumi-payment-writes");
+      const actual = await vi.importActual<typeof policy>(
+        "@/config/masumi-payment-writes",
       );
-      expect((await tick()).status).toBe(200);
-      expect(errors).toHaveLength(1);
-      expect(node.calls).toEqual([]);
-      expect(await rowsOf("mainnet")).toEqual(before);
-    } finally {
-      vi.stubEnv("NODE_ENV", previous.node);
-      vi.stubEnv("VERCEL_ENV", previous.platform);
-      vi.stubEnv("CI", previous.ci);
-      runtime.mockRestore();
-    }
-  });
+      const runtime = vi
+        .spyOn(policy, "isProductionPaymentRuntime")
+        .mockImplementation(actual.isProductionPaymentRuntime);
+      const previous = {
+        node: process.env.NODE_ENV,
+        platform: process.env.VERCEL_ENV,
+        ci: process.env.CI,
+      };
+      try {
+        await seedPayer();
+        await seedClaim({ n: 1 });
+        await seedClaim({ n: 2, attemptCount: 1 });
+        const before = await rowsOf("mainnet");
+        vi.stubEnv("NODE_ENV", "production");
+        expect(before.claims.map(({ status }) => status)).toEqual([
+          "PENDING",
+          "PENDING",
+        ]);
+        vi.stubEnv("VERCEL_ENV", platform);
+        vi.stubEnv("CI", ci);
+        const errors = expectCoreLog(
+          "error",
+          "Mainnet payment writes require production",
+          errorCount,
+        );
+        expect((await tick()).status).toBe(200);
+        expect(errors).toHaveLength(errorCount);
+        expect(node.calls).toEqual([]);
+        expect(await rowsOf("mainnet")).toEqual(before);
+      } finally {
+        vi.stubEnv("NODE_ENV", previous.node);
+        vi.stubEnv("VERCEL_ENV", previous.platform);
+        vi.stubEnv("CI", previous.ci);
+        runtime.mockRestore();
+      }
+    },
+  );
 
   /** The switch states each layout runs Mainnet's tick under. */
   const variants: { deployment: Deployment; on: boolean }[] = onSplitLayout
@@ -1912,10 +1926,10 @@ describe.runIf(enabled && onSplitLayout)(
 
         state.on = false;
         if (kind === "account") {
-          // The account's Preprod debit cannot go while its claim holds it:
-          // the deletion fails, and nothing of it is kept.
-          expectCoreLog("error", "PrismaClientKnownRequestError");
-          expectConsole("error", "# SERVER_ERROR:");
+          expectCoreLog(
+            "warn",
+            "Account deletion refused by a task payment claim",
+          );
         }
         const response = await core.request(
           kind === "Organization"
@@ -1933,6 +1947,15 @@ describe.runIf(enabled && onSplitLayout)(
             ),
           },
         );
+        if (kind === "account") {
+          // The account's Preprod debit cannot go while its claim holds it:
+          // the deletion fails, and nothing of it is kept.
+          expect(await response.json()).toEqual({
+            code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+            message:
+              "A task payment still depends on this account, so it was not deleted. Try again later or contact support.",
+          });
+        }
         const left = {
           status: response.status,
           owner: await prisma.user.count({ where: { id: owner.id } }),
@@ -1960,7 +1983,7 @@ describe.runIf(enabled && onSplitLayout)(
                 debit: { userId: owner.id, organizationId: null },
               }
             : {
-                status: 500,
+                status: 400,
                 owner: 1,
                 organization: null,
                 claim: { status: "PENDING", reviewRequiredAt: null },

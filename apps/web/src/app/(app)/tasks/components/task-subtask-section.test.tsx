@@ -8,6 +8,9 @@ import { TaskSubtaskSection } from "./task-subtask-section";
 
 const listTasks = vi.hoisted(() => vi.fn());
 
+vi.mock("next/server", () => ({
+  connection: async () => undefined,
+}));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
 }));

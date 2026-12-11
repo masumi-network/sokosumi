@@ -1,6 +1,11 @@
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EnvConfig } from "@/config/env";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
+
+import vercelConfig from "../vercel.json";
+import api from "./api";
+import { fetchSync } from "./sync";
 
 const {
   createMarkdownFromOpenApiMock,
@@ -11,8 +16,11 @@ const {
   serveMock,
 } = vi.hoisted(() => ({
   createMarkdownFromOpenApiMock: vi.fn(),
-  getBetterAuthPublicBaseUrlMock: vi.fn(),
-  getEnvMock: vi.fn(),
+  getBetterAuthPublicBaseUrlMock: vi.fn(() => "http://localhost:8787"),
+  getEnvMock: vi.fn<() => Partial<EnvConfig>>(() => ({
+    NODE_ENV: "development",
+    PORT: 8787,
+  })),
   getOpenAPI31DocumentMock: vi.fn(),
   initSentryMock: vi.fn(),
   serveMock: vi.fn(),
@@ -26,10 +34,6 @@ vi.mock("@scalar/hono-api-reference", () => ({
   Scalar: () => {
     return () => new Response("docs");
   },
-}));
-
-vi.mock("@scalar/openapi-to-markdown", () => ({
-  createMarkdownFromOpenApi: createMarkdownFromOpenApiMock,
 }));
 
 vi.mock("@/config/env", () => ({
@@ -62,7 +66,9 @@ vi.mock("@/routes/auth/index", () => {
 });
 
 vi.mock("@/routes/sync/index", () => {
-  return { default: new Hono() };
+  const app = new Hono();
+  app.get("/jobs", (c) => c.text("sync jobs", 401));
+  return { default: app };
 });
 
 vi.mock("@/routes/mcp/cmo", () => {
@@ -99,6 +105,7 @@ type FetchHandler = (request: Request) => Promise<Response>;
 async function loadFetchHandler(): Promise<FetchHandler> {
   vi.resetModules();
 
+  // biome-ignore lint/plugin/core-test-route-imports: Launcher assertions exercise startup and an empty docs cache under each test's mocks.
   await import("./index");
 
   expect(serveMock).toHaveBeenCalledTimes(1);
@@ -108,14 +115,15 @@ async function loadFetchHandler(): Promise<FetchHandler> {
 }
 
 describe("core index", () => {
+  const loadMarkdownRenderer = vi.fn();
+
   beforeEach(() => {
     vi.clearAllMocks();
+    loadMarkdownRenderer.mockImplementation(() => ({
+      createMarkdownFromOpenApi: createMarkdownFromOpenApiMock,
+    }));
+    vi.doMock("@scalar/openapi-to-markdown", loadMarkdownRenderer);
 
-    getEnvMock.mockReturnValue({
-      NODE_ENV: "development",
-      PORT: 8787,
-    });
-    getBetterAuthPublicBaseUrlMock.mockReturnValue("http://localhost:8787");
     getOpenAPI31DocumentMock.mockReturnValue({
       openapi: "3.1.0",
       info: {
@@ -124,6 +132,10 @@ describe("core index", () => {
       },
     });
     serveMock.mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.doUnmock("@scalar/openapi-to-markdown");
   });
 
   it("logs the payment runtime once during startup before requests", async () => {
@@ -196,6 +208,29 @@ describe("core index", () => {
     expect(await response.json()).toMatchObject({ kind: "route_not_found" });
   });
 
+  it("serves sync only through the cron function or the local launcher", async () => {
+    const request = () => new Request("http://localhost/sync/jobs");
+    expect((await api.fetch(request())).status).toBe(404);
+
+    expect((await fetchSync(request())).status).toBe(401);
+
+    const local = await loadFetchHandler();
+    expect((await local(request())).status).toBe(401);
+  });
+
+  it("routes every scheduled path to the dedicated 300-second Vercel function", () => {
+    const [route] = vercelConfig.routes;
+    expect(route.dest).toBe("/api/sync");
+    const pattern = new RegExp(route.src);
+    for (const { path } of vercelConfig.crons) {
+      expect(path.match(pattern)?.[1]).toBe(path.slice(1));
+    }
+    expect("/v1/agents".match(pattern)).toBeNull();
+    expect(vercelConfig.functions["index.js"].maxDuration).toBe(300);
+    expect(vercelConfig.functions["api/sync.mjs"].maxDuration).toBe(300);
+    expect(vercelConfig.regions).toEqual(["fra1"]);
+  });
+
   it("turns an outdated Apple build away from /v1 but not from /auth", async () => {
     getEnvMock.mockReturnValue({
       NODE_ENV: "development",
@@ -247,6 +282,7 @@ describe("core index", () => {
     );
     expect(openApiResponse.status).toBe(200);
     expect(await openApiResponse.json()).toEqual({ openapi: "3.1.0" });
+    expect(loadMarkdownRenderer).not.toHaveBeenCalled();
   });
 
   it("generates llms markdown on first request and reuses it afterwards", async () => {

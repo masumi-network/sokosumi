@@ -16,7 +16,6 @@ export type CalendarView = (typeof CALENDAR_VIEWS)[number];
  * but posts (ADR 0089).
  */
 export const CALENDAR_PRESETS = ["mine", "team", "all"] as const;
-export type CalendarPreset = (typeof CALENDAR_PRESETS)[number];
 
 /** The layers automation comes from; each folds into one pill per day unless spread. */
 export const FOLDABLE_TYPES = ["tasks", "sokoBot", "social"] as const;
@@ -58,12 +57,6 @@ export function calendarTypeOf(item: WorkspaceCalendarEntry): CalendarType {
   return TYPE_OF_KIND[item.kind];
 }
 
-/** The known types of a comma-separated `types` value, in layer order. */
-export function parseCalendarTypes(value: string | undefined): CalendarType[] {
-  const requested = value?.split(",") ?? [];
-  return CALENDAR_TYPES.filter((type) => requested.includes(type));
-}
-
 /**
  * The layers a workspace offers right now. Matches Core's silent drops:
  * Newsletter only where it has it; Follow-ups, days away and meetings never
@@ -84,23 +77,9 @@ export function availableCalendarTypes(
   });
 }
 
-/** The chosen layers among those offered; none chosen means every one. */
-export function selectedCalendarTypes(
-  requested: readonly CalendarType[] | null | undefined,
-  available: readonly CalendarType[],
-): CalendarType[] {
-  const chosen = available.filter((type) => requested?.includes(type));
-  return chosen.length > 0 ? chosen : [...available];
-}
-
 /** The `types` value Core takes for the selected layers. */
 export function calendarTypesQuery(selected: readonly CalendarType[]): string {
   return selected.join(",");
-}
-
-/** Social posts and nothing else: the view Social plans a feed in. */
-export function isSocialOnly(types: readonly CalendarType[]): boolean {
-  return types.length === 1 && types[0] === "social";
 }
 
 /** What Me always shows: the viewer's connected calendars and days away. */

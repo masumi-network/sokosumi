@@ -57,6 +57,7 @@ interface AuthFlowProps {
   invitationId?: string | undefined;
   /** How this browser signed in or signed up last, from Better Auth's cookie. */
   lastUsedMethod: LastUsedAuthMethod | null;
+  xSignInEnabled?: boolean | undefined;
   /** Shown above the email step, e.g. why a sign-in brought the person back. */
   notice?: ReactNode;
   /** Shown under the methods of both steps, e.g. the terms notice. */
@@ -78,6 +79,7 @@ export default function AuthFlow({
   prefilledEmail,
   invitationId,
   lastUsedMethod,
+  xSignInEnabled,
   notice,
   children,
 }: AuthFlowProps) {
@@ -312,6 +314,7 @@ export default function AuthFlow({
         returnUrl={effectiveReturnUrl}
         lastUsedMethod={lastUsedMethod}
         showPasskey={isSignIn}
+        xSignInEnabled={xSignInEnabled}
         eventType={mode}
         disabled={isEmailPending}
         onPendingChange={setIsProviderPending}

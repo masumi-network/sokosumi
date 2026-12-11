@@ -8,10 +8,12 @@ import prisma from "@/lib/db/prisma";
 
 import {
   type ActionRecheck,
+  contradicts,
   type PriorRecheck,
   type RecheckAudit,
   type RecheckPair,
   type RecheckStatus,
+  readsByIssue,
   recheckSeoAuditActions,
 } from "./project-seo-audit-recheck";
 import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
@@ -271,13 +273,17 @@ async function recheckPendingAudit(
       // This job wrote both fields.
       {
         status: item.status as RecheckStatus,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         pairs: item.pairs as unknown as RecheckPair[],
       } satisfies PriorRecheck,
     ]),
   );
   const prior: Prior = (id, actionId) =>
     statuses.get(JSON.stringify([id, actionId]));
-  const changed = recheckSeoAuditActions(next, earlier, prior).filter((item) =>
+  const newer = await newerReadIssues(tx, owner, row.observedAt);
+  const changed = recheckSeoAuditActions(next, earlier, prior, (issue, read) =>
+    contradicts(newer, issue, read),
+  ).filter((item) =>
     isChangedRecheck(item, prior(item.observationId, item.actionId)),
   );
   if (!changed.length) return;
@@ -293,6 +299,24 @@ async function recheckPendingAudit(
   // A site audit's time is its first page's read. The import came after every page's read.
   const latest = new Date(Math.max(+row.observedAt, +row.createdAt));
   await trackPages(tx, projectId, next, done, latest);
+}
+
+/** The issues the page rule audits captured after `observedAt` read, each with its reads in capture order. */
+export async function newerReadIssues(
+  tx: Prisma.TransactionClient,
+  where: Prisma.ProjectSeoObservationWhereInput,
+  observedAt: Date,
+) {
+  const rows = await tx.projectSeoObservation.findMany({
+    where: {
+      ...where,
+      kind: { in: [...PAGE_RULE_KINDS] },
+      observedAt: { gt: observedAt },
+    },
+    orderBy: [{ observedAt: "asc" }, { id: "asc" }],
+    select: { id: true, observedAt: true, payload: true },
+  });
+  return readsByIssue(rows.flatMap((item) => readAudit(item)?.payload ?? []));
 }
 
 /** Process the imports accepted for recheck in capture order, including any earlier retry. */

@@ -12,6 +12,7 @@ const SESSION_COOKIE =
   "sokosumi-localhost-preprod.session_token=session-token-value";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
 vi.mock("@sentry/nextjs", () => ({
@@ -32,6 +33,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
+  unstable_rethrow: () => undefined,
 }));
 
 vi.mock("@/config/env.secrets", () => ({
@@ -371,6 +373,27 @@ describe("auth.server", () => {
       });
     }
     await expect(getSession({ refresh: true })).resolves.toBeNull();
+  });
+
+  it("reads the render session from Core", async () => {
+    const { getRenderSessionResult } = await import("./auth.server");
+
+    const result = await getRenderSessionResult();
+
+    expect(result.isOk() && result.value?.user.id).toBe("user_123");
+  });
+
+  it("returns a render-session outage as err with its reason", async () => {
+    expectConsole("error", "Failed to fetch session from Core", 2);
+    fetchMock.mockRejectedValue(new Error("Core unreachable"));
+
+    const { getRenderSessionResult } = await import("./auth.server");
+
+    const result = await getRenderSessionResult();
+    expect(result.isErr() && result.error).toMatchObject({
+      path: "/auth/get-session",
+      reason: "network",
+    });
   });
 
   it("returns err, not ok(null), when the fetch rejects", async () => {
@@ -937,5 +960,45 @@ describe("auth.server", () => {
       expect(result.error.reason).toBe("timeout");
       expect(result.error.path).toBe("/auth/oauth2/public-client");
     }
+  });
+
+  describe("isXSignInEnabled", () => {
+    it("returns true when Core reports twitter enabled", async () => {
+      fetchMock.mockResolvedValue(Response.json({ twitter: true }));
+
+      const { isXSignInEnabled } = await import("./auth.server");
+
+      await expect(isXSignInEnabled()).resolves.toBe(true);
+    });
+
+    it("returns false and skips Sentry when Core answers 404", async () => {
+      const consoleWarnSpy = expectConsole(
+        "warn",
+        "Failed to fetch from Core auth",
+      );
+      fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
+
+      const { isXSignInEnabled } = await import("./auth.server");
+
+      await expect(isXSignInEnabled()).resolves.toBe(false);
+      expect(captureMessageMock).not.toHaveBeenCalled();
+      expect(consoleWarnSpy).toContainEqual([
+        "Failed to fetch from Core auth",
+        {
+          path: "/auth/social-providers",
+          status: 404,
+        },
+      ]);
+    });
+
+    it("returns false and reports outage to Sentry on 503", async () => {
+      expectConsole("error", "Failed to fetch from Core auth");
+      fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+
+      const { isXSignInEnabled } = await import("./auth.server");
+
+      await expect(isXSignInEnabled()).resolves.toBe(false);
+      expect(captureMessageMock).toHaveBeenCalled();
+    });
   });
 });

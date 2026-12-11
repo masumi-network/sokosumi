@@ -4,9 +4,12 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import {
   CalendarDays,
   ChartLine,
+  ChevronRight,
+  Gift,
   House,
   type LucideIcon,
   MessageSquare,
+  Plug,
   Settings,
 } from "lucide-react";
 import { needsYou } from "../../lib/today";
@@ -51,6 +54,10 @@ interface SidebarProps {
   manyCusos?: boolean;
   /** Pins the time Cuso's "just filed" report counts from (previews, tests). */
   now?: Date;
+  /** Opens the in-app referral share dialog. */
+  onShare?: () => void;
+  /** Opens the MCP "Connect Cuso to your own agent" modal dialog. */
+  onConnectAgent?: () => void;
 }
 
 /**
@@ -67,6 +74,8 @@ export function Sidebar({
   signOut,
   manyCusos = false,
   now,
+  onShare,
+  onConnectAgent,
 }: SidebarProps) {
   const needs = needsYou(overview).length;
   const link = ([id, label]: Page) => (
@@ -144,6 +153,40 @@ export function Sidebar({
       </header>
       <div className="nav">
         <div className="nav-main">{MAIN.map(link)}</div>
+        <div className="side-ctas">
+          {onConnectAgent ? (
+            <button
+              type="button"
+              className="side-mcp-cta"
+              onClick={onConnectAgent}
+            >
+              <span className="side-mcp-cta-body">
+                <span className="side-mcp-cta-head">
+                  <Plug size={14} aria-hidden="true" />
+                  <span>Connect your own agent</span>
+                </span>
+                <span className="side-mcp-cta-sub">
+                  Claude, Cursor, Codex &amp; MCP
+                </span>
+              </span>
+              <ChevronRight
+                size={14}
+                className="side-mcp-cta-arrow"
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+          {onShare ? (
+            <button
+              type="button"
+              className="button button-small side-share"
+              onClick={onShare}
+            >
+              <Gift size={14} aria-hidden="true" />
+              <span>Share, get 1 month free</span>
+            </button>
+          ) : null}
+        </div>
       </div>
       <CusoStatus overview={overview} view={view} now={now} onOpen={onSelect} />
     </nav>

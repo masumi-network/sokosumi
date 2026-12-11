@@ -88,8 +88,8 @@ vi.mock("@/config/env", () => ({
 vi.mock("@/lib/db/prisma", () => {
   const client = {
     projectImageJob: {
-      aggregate: vi.fn().mockResolvedValue({ _sum: { chargedCents: null } }),
-      count: vi.fn().mockResolvedValue(0),
+      aggregate: projectImageJobAggregateMock,
+      count: projectImageJobCountMock,
       create: jobCreateMock,
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
@@ -99,8 +99,8 @@ vi.mock("@/lib/db/prisma", () => {
     },
     project: { findUnique: projectFindUniqueMock },
     projectImageAsset: {
-      findUnique: vi.fn().mockResolvedValue(null),
-      findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: projectImageAssetFindUniqueMock,
+      findFirst: projectImageAssetFindFirstMock,
       create: assetCreateMock,
     },
   };
@@ -166,6 +166,18 @@ import {
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
 
+const {
+  projectImageJobAggregateMock,
+  projectImageJobCountMock,
+  projectImageAssetFindUniqueMock,
+  projectImageAssetFindFirstMock,
+} = vi.hoisted(() => ({
+  projectImageJobAggregateMock: vi.fn(),
+  projectImageJobCountMock: vi.fn(),
+  projectImageAssetFindUniqueMock: vi.fn(),
+  projectImageAssetFindFirstMock: vi.fn(),
+}));
+
 /** The charge's Network, handed down as the entry point would. */
 const scope = { network: "mainnet" } as MainnetScope;
 
@@ -191,6 +203,12 @@ const BASE_INPUT = {
 let stored: Record<string, unknown> = {};
 
 beforeEach(() => {
+  projectImageJobAggregateMock.mockResolvedValue({
+    _sum: { chargedCents: null },
+  });
+  projectImageJobCountMock.mockResolvedValue(0);
+  projectImageAssetFindUniqueMock.mockResolvedValue(null);
+  projectImageAssetFindFirstMock.mockResolvedValue(null);
   vi.clearAllMocks();
   assetCreateMock.mockImplementation(async ({ data }) => ({
     id: "asset-1",
@@ -637,6 +655,37 @@ describe("the presenter model's video arriving", () => {
     expect(downloadMediaMock).not.toHaveBeenCalled();
   });
 
+  it("records a caption attempt before submitting it and never sends it again", async () => {
+    jobFindUniqueMock.mockResolvedValue(waiting);
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    submitToQueueMock.mockImplementation(async () => {
+      expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            settleLeaseOwner: expect.any(String),
+          }),
+          data: {
+            settings: expect.objectContaining({ secondStepAttempted: true }),
+          },
+        }),
+      );
+      return { kind: "uncertain" };
+    });
+    downloadMediaMock.mockRejectedValue(new Error("stop at the download"));
+    expectCoreLog("warn", "Delivered a talking video without its second step");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    submitToQueueMock.mockClear();
+    jobFindUniqueMock.mockResolvedValue({
+      ...waiting,
+      settings: { ...waiting.settings, secondStepRefused: true },
+    });
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("sends no caption request when another settler holds the lease", async () => {
     jobFindUniqueMock.mockResolvedValue(waiting);
     jobUpdateManyMock.mockResolvedValue({ count: 0 });
@@ -660,6 +709,16 @@ describe("the presenter model's video arriving with word timings", () => {
     pendingMediaUrl: null,
     settings: { durationSeconds: 9, words: WORDS, hookLine: "Stop the scroll" },
     asset: null,
+  };
+  // A job whose edit has been failing for longer than it is retried.
+  const uncutRow = {
+    ...row,
+    model: "heygen/avatar-6/turbo/image-to-video",
+    prompt: SCRIPT,
+    settings: {
+      ...row.settings,
+      editFailedAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+    },
   };
   const SITE = "projects/project-1/image-studio/job-1-site.jpg";
   const COLOUR_URL = "https://v3b.fal.media/files/cutout_color.mp4";
@@ -852,15 +911,80 @@ describe("the presenter model's video arriving with word timings", () => {
     expect(editTalkingVideoMock).toHaveBeenCalledWith(
       expect.not.objectContaining({ broll: expect.anything() }),
     );
-    // 52 for the video and 10 for the music; the clip's 50 are gone.
-    expect(jobUpdateMock).toHaveBeenCalledWith(
+    // The lower charge is taken at delivery, not written ahead of storage.
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { chargedCents: convertCreditsToCents(62) },
+        data: expect.objectContaining({ chargedCents: expect.anything() }),
       }),
     );
   });
 
-  it("stores the clip as it came when the edit fails", async () => {
+  it("leaves the job live for a retry when the edit first fails", async () => {
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    const logged = expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).not.toHaveBeenCalled();
+    // Its own clock starts under the lease, released in the same write.
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          settleLeaseOwner: expect.any(String),
+        }),
+        data: expect.objectContaining({
+          settings: expect.objectContaining({
+            editFailedAt: expect.any(String),
+          }),
+          settleLeaseOwner: null,
+        }),
+      }),
+    );
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("keeps the edit's first failure time while it retries", async () => {
+    const editFailedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      settings: { ...row.settings, editFailedAt },
+    });
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).not.toHaveBeenCalled();
+    // The start checkpoint writes settings on every attempt; none moves the
+    // first failure.
+    for (const [args] of jobUpdateManyMock.mock.calls) {
+      const settings = args.data?.settings;
+      if (settings) expect(settings.editFailedAt).toBe(editFailedAt);
+    }
+  });
+
+  it("stores the clip once the edit kept failing past its deadline", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...uncutRow,
+      // Quoted with its B-roll and music, which both arrived.
+      chargedCents: convertCreditsToCents(112),
+      settings: {
+        ...uncutRow.settings,
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+      },
+    });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: "https://v3b.fal.media/files/extra" }],
+    });
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
     const logged = expectCoreLog(
       "warn",
@@ -874,7 +998,159 @@ describe("the presenter model's video arriving with word timings", () => {
       new Uint8Array([9]),
       expect.anything(),
     );
+    // The debit itself is asserted against PostgreSQL in
+    // image-studio-recovery.postgres.test.ts.
     expect(logged).toHaveLength(1);
+  });
+
+  // SOKOSUMI-CORE-5Z: an edit that runs the instance out of memory never
+  // throws, so the give-up must be decided before the edit runs again.
+  it("ships the clip without running the edit again once its retries are spent", async () => {
+    jobFindUniqueMock.mockResolvedValue(uncutRow);
+    const logged = expectCoreLog(
+      "warn",
+      "Delivered a talking video without its edit",
+    );
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      new Uint8Array([9]),
+      expect.anything(),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("starts the edit's retry clock before the edit runs, so a killed edit still ages out", async () => {
+    let stampedBeforeEdit = false;
+    editTalkingVideoMock.mockImplementation(async () => {
+      stampedBeforeEdit = jobUpdateManyMock.mock.calls.some(
+        ([args]) =>
+          typeof args?.data?.settings?.editStartedAt === "string" &&
+          args.where?.settleLeaseOwner !== undefined,
+      );
+      throw new Error("ffmpeg exited with null");
+    });
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(stampedBeforeEdit).toBe(true);
+  });
+
+  it("ships the clip without editing when only an expired start was recorded", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...uncutRow,
+      settings: {
+        ...row.settings,
+        editStartedAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+      },
+    });
+    expectCoreLog("warn", "Delivered a talking video without its edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      new Uint8Array([9]),
+      expect.anything(),
+    );
+  });
+
+  it("gives up on an expired start even beside an unreadable failure time", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...uncutRow,
+      settings: {
+        ...row.settings,
+        editStartedAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+        editFailedAt: "not a date",
+      },
+    });
+    expectCoreLog("warn", "Delivered a talking video without its edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+  });
+
+  // A retry already carries its start: it must still prove its lease.
+  it.each([
+    ["a first attempt", undefined],
+    [
+      "a retry that recorded its start",
+      new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    ],
+  ])(
+    "does not edit when %s finds its lease taken at the start checkpoint",
+    async (_, editStartedAt) => {
+      jobFindUniqueMock.mockResolvedValue({
+        ...row,
+        settings: { ...row.settings, editStartedAt },
+      });
+      jobUpdateManyMock.mockImplementation(
+        async (args: {
+          data?: { settings?: { editStartedAt?: unknown } };
+        }) => ({
+          count: args.data?.settings?.editStartedAt === undefined ? 1 : 0,
+        }),
+      );
+
+      await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+      expect(editTalkingVideoMock).not.toHaveBeenCalled();
+      expect(putMock).not.toHaveBeenCalled();
+    },
+  );
+
+  // A failed checkpoint write is not a failed edit: no failure stamp, no
+  // give-up, no FAILED shape, and the job stays live for the next claim.
+  it.each(["9:16", "4:5"])(
+    "keeps a %s job live when its start checkpoint write throws",
+    async (shape) => {
+      jobFindUniqueMock.mockResolvedValue({
+        ...row,
+        settings: { ...row.settings, shape },
+      });
+      jobUpdateManyMock.mockImplementation(
+        async (args: { data?: { settings?: { editStartedAt?: unknown } } }) => {
+          if (args.data?.settings?.editStartedAt !== undefined)
+            throw new Error("connection reset");
+          return { count: 1 };
+        },
+      );
+
+      await expect(
+        settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1"),
+      ).rejects.toThrow("connection reset");
+
+      expect(editTalkingVideoMock).not.toHaveBeenCalled();
+      expect(putMock).not.toHaveBeenCalled();
+      for (const [args] of jobUpdateManyMock.mock.calls) {
+        expect(args.data?.status).not.toBe("FAILED");
+        expect(args.data?.settings?.editFailedAt).toBeUndefined();
+      }
+    },
+  );
+
+  it("keeps the recorded start when the first edit throws", async () => {
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    const writes = jobUpdateManyMock.mock.calls.map(([args]) => args);
+    const started = writes.find((args) => args.data?.settings?.editStartedAt)
+      ?.data.settings.editStartedAt;
+    expect(started).toEqual(expect.any(String));
+    expect(writes.at(-1)).toMatchObject({
+      data: {
+        settings: { editStartedAt: started, editFailedAt: expect.any(String) },
+        settleLeaseOwner: null,
+      },
+    });
   });
 
   it("fails another shape whose edit fails, instead of storing the vertical clip", async () => {
@@ -936,6 +1212,66 @@ describe("the presenter model's video arriving with word timings", () => {
     expect(logged).toHaveLength(1);
   });
 
+  it("edits a shape whose settings carry its source's expired edit clock", async () => {
+    // A shape reserved before the clock was stripped from copied settings.
+    const old = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+    jobFindUniqueMock.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        where.id === "job-1"
+          ? {
+              ...row,
+              status: "SUCCEEDED",
+              model: "heygen/avatar-6/turbo/image-to-video",
+            }
+          : {
+              ...row,
+              id: "job-2",
+              falRequestId: null,
+              idempotencyKey: "video-shape:job-1:16:9",
+              chargedCents: 0n,
+              settings: {
+                ...row.settings,
+                shape: "16:9",
+                sourceJobId: "job-1",
+                editFailedAt: old,
+              },
+            },
+    );
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: AVATAR_URL }],
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7,
+    });
+
+    await reconcileJob(scope, "job-2");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({ shape: "16:9" }),
+    );
+  });
+
+  it("does not copy the source's edit clock into the shapes it reserves", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...uncutRow,
+      settings: {
+        ...uncutRow.settings,
+        editStartedAt: uncutRow.settings.editFailedAt,
+        shapes: ["16:9"],
+      },
+    });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    expectCoreLog("warn", "Delivered a talking video without its edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    const [{ data }] = jobCreateManyMock.mock.calls.at(-1)!;
+    expect(data[0].settings).not.toHaveProperty("editFailedAt");
+    expect(data[0].settings).not.toHaveProperty("editStartedAt");
+  });
+
   it("fails a 4:5 video whose edit fails, uncharged, instead of storing the vertical clip", async () => {
     jobFindUniqueMock.mockResolvedValue({
       ...row,
@@ -959,8 +1295,8 @@ describe("the presenter model's video arriving with word timings", () => {
 
   it("keeps the other shapes of a vertical video delivered as its clip after its edit failed", async () => {
     jobFindUniqueMock.mockResolvedValue({
-      ...row,
-      settings: { ...row.settings, shapes: ["16:9"] },
+      ...uncutRow,
+      settings: { ...uncutRow.settings, shapes: ["16:9"] },
     });
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
     putMock.mockImplementation(async (pathname: string) => ({ pathname }));
@@ -1304,6 +1640,19 @@ describe("asking for another shape of a delivered video", () => {
       ],
       skipDuplicates: true,
     });
+  });
+
+  it("starts a cut with its own edit clock, long after its source's edit started", async () => {
+    const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({ shape: "9:16", editStartedAt: old, editFailedAt: old }),
+    );
+
+    await expect(requestVideoShape("job-1", "4:5")).resolves.toBe(true);
+
+    const [{ data }] = jobCreateManyMock.mock.calls.at(-1)!;
+    expect(data[0].settings).not.toHaveProperty("editStartedAt");
+    expect(data[0].settings).not.toHaveProperty("editFailedAt");
   });
 
   it("starts nothing for a video already in that shape, so it is posted itself", async () => {

@@ -357,7 +357,6 @@ export type BrandBrain = z.infer<typeof brandBrainSchema>;
  * existing Brand Brain without re-transcribing untouched fields.
  */
 export const brandBrainPatchSchema = z.object(brandBrainFields).partial();
-export type BrandBrainPatch = z.infer<typeof brandBrainPatchSchema>;
 
 /**
  * The Brand Brain as Core stores and serves it: Cuso's essentials plus what
@@ -396,6 +395,24 @@ export const CMO_CONTENT_APPROACHES = [
   "research-led",
   "promotional",
 ] as const;
+
+/**
+ * Timeless editorial framing angles assigned per slot so a 30-day calendar
+ * varies tension, hooks, and perspective instead of repeating polite checklists,
+ * plus `trend_adapted` when a slot dynamically binds to a live Trend Radar format.
+ */
+export const CMO_POST_ANGLES = [
+  "contrarian",
+  "teardown",
+  "myth_buster",
+  "receipt",
+  "founder_pov",
+  "relatable_hook",
+  "walkthrough",
+  "industry_humor",
+  "trend_adapted",
+] as const;
+export type CmoPostAngle = (typeof CMO_POST_ANGLES)[number];
 
 /** Why people do not buy yet, which decides the mix. */
 export const CMO_BUYING_BARRIERS = [
@@ -447,6 +464,30 @@ export const cmoSearchAdSchema = z.object({
     .optional(),
 });
 export type CmoSearchAd = z.infer<typeof cmoSearchAdSchema>;
+
+/**
+ * Owner-configurable defaults for Cuso's talking and short videos. Null/unset
+ * keeps background music and hook B-roll enabled with automatic presenter/voice.
+ */
+export const cmoVideoSettingsSchema = z.object({
+  music: z.boolean().default(true),
+  broll: z.boolean().default(true),
+  defaultPresenter: z.string().trim().min(1).max(40).nullable().default(null),
+  defaultVoice: z.string().trim().min(1).max(40).nullable().default(null),
+});
+export type CmoVideoSettings = z.infer<typeof cmoVideoSettingsSchema>;
+
+export const DEFAULT_CMO_VIDEO_SETTINGS: CmoVideoSettings = {
+  music: true,
+  broll: true,
+  defaultPresenter: null,
+  defaultVoice: null,
+};
+
+export function parseCmoVideoSettings(raw: unknown): CmoVideoSettings {
+  const parsed = cmoVideoSettingsSchema.safeParse(raw);
+  return parsed.success ? parsed.data : { ...DEFAULT_CMO_VIDEO_SETTINGS };
+}
 
 /** The funnel's four stages, top to bottom: the classic AIDA funnel. */
 export const CMO_AIDA_STAGES = [
@@ -590,10 +631,20 @@ export const cmoCalendarEntrySchema = z.object({
   campaignId: z.string().trim().min(1).max(64).optional(),
   /** The content approach this piece takes, one of the plan's mix. */
   approach: z.enum(CMO_CONTENT_APPROACHES).optional(),
+  /** Editorial angle assigned by Core to vary hooks and tension across the month. */
+  angle: z.enum(CMO_POST_ANGLES).optional(),
+  /** Live Trend Radar format mechanic bound to this slot when `angle` is `trend_adapted`. */
+  trendFormat: z.string().trim().min(1).max(160).optional(),
+  /** Internal industry research provenance ids (e.g. "i112"), kept out of founder-facing briefs. */
+  sourceIds: z.array(z.string().trim().min(1).max(24)).max(6).optional(),
   /** The topic (pillar) it covers. */
   pillar: shortText.optional(),
   /** The funnel step it serves (cmo-v20): every network carries every step. */
   stage: z.enum(CMO_AIDA_STAGES).optional(),
+  /** Incremented by Core when the owner requests a fresh picture or video. */
+  mediaRegenVersion: z.number().int().min(0).max(20).optional(),
+  /** Optional owner direction applied to the next visual remake. */
+  mediaRegenNote: z.string().trim().min(1).max(400).optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
@@ -632,6 +683,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     videoOfTalking: true,
     story: true,
     claim: true,
+    mediaRegenVersion: true,
+    mediaRegenNote: true,
   })
   .extend({
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
@@ -1103,6 +1156,8 @@ export const cmoMonthWriterSchema = z.object({
   costUsd: z.number().min(0).optional(),
   /** When Core raised that the made month fell short of the plan's floor. */
   floorAlertAt: z.string().max(40).optional(),
+  /** When Core emailed the owner that this approved month finished generating. */
+  readyEmailSentAt: z.string().max(40).optional(),
 });
 export type CmoMonthWriter = z.infer<typeof cmoMonthWriterSchema>;
 
@@ -1307,13 +1362,6 @@ export const cmoApplyLogSchema = z.object({
 });
 export type CmoApplyLog = z.infer<typeof cmoApplyLogSchema>;
 
-/** Whether Core writes this strategy's calendar after payment (cmo-v22). */
-export function cmoCalendarAfterPayment(
-  plan: { monthWriter?: unknown } | null | undefined,
-): boolean {
-  return plan?.monthWriter != null;
-}
-
 export const marketingStrategyPlanSchema = z.object({
   /** The month the plan covers, YYYY-MM. */
   month: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM"),
@@ -1372,6 +1420,17 @@ export const marketingStrategyPlanSchema = z.object({
    * Cuso never sends it.
    */
   applyLog: cmoApplyLogSchema.optional(),
+  /**
+   * Unconnected social channels the owner opted into generating as manual
+   * drafts without OAuth. Set by Core; Cuso never sends it.
+   */
+  manualChannels: z.array(channelKey).max(10).optional(),
+  /**
+   * Unconnected social channels the owner turned off so their placeholder
+   * cards stay off Calendar and Today. Cleared automatically if the channel
+   * is later connected. Set by Core; Cuso never sends it.
+   */
+  dismissedChannels: z.array(channelKey).max(10).optional(),
   /**
    * What the last patch changed: each entry it touched, with the entry as it
    * was before (null when the patch added it), so CMO can strike it through.

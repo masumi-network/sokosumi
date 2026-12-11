@@ -1,10 +1,11 @@
 import { membershipAgeOrderBy } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import prisma from "@/lib/db/prisma";
+
 const userFindUniqueMock = vi.fn();
 const userUpdateMock = vi.fn();
 const workspaceFindUniqueMock = vi.fn();
-const memberFindManyMock = vi.fn();
 const memberFindUniqueMock = vi.fn();
 const transactionMock = vi.fn();
 
@@ -19,7 +20,6 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: (...args: unknown[]) => workspaceFindUniqueMock(...args),
     },
     member: {
-      findMany: (...args: unknown[]) => memberFindManyMock(...args),
       findUnique: (...args: unknown[]) => memberFindUniqueMock(...args),
     },
   },
@@ -85,50 +85,42 @@ describe("resolveActiveOrganizationIdForSession", () => {
   it("reads the user, personal workspace and memberships in one round", async () => {
     userFindUniqueMock.mockResolvedValueOnce({
       preferredOrganizationId: "org_pref",
+      workspace: { id: "ws_personal" },
+      members: [{ organizationId: "org_1" }, { organizationId: "org_pref" }],
     });
-    workspaceFindUniqueMock.mockResolvedValueOnce({ id: "ws_personal" });
-    memberFindManyMock.mockResolvedValueOnce([
-      { organizationId: "org_1" },
-      { organizationId: "org_pref" },
-    ]);
 
-    await expect(resolveActiveOrganizationIdForSession("user_1")).resolves.toBe(
-      "org_pref",
-    );
+    await expect(
+      resolveActiveOrganizationIdForSession("user_1", prisma),
+    ).resolves.toBe("org_pref");
     expect(userFindUniqueMock).toHaveBeenCalledWith({
       where: { id: "user_1" },
-      select: { preferredOrganizationId: true },
-    });
-    expect(workspaceFindUniqueMock).toHaveBeenCalledWith({
-      where: { userId: "user_1" },
-      select: { id: true },
-    });
-    expect(memberFindManyMock).toHaveBeenCalledWith({
-      where: { userId: "user_1" },
-      orderBy: [...membershipAgeOrderBy],
-      select: { organizationId: true },
+      select: {
+        preferredOrganizationId: true,
+        workspace: { select: { id: true } },
+        members: {
+          orderBy: [...membershipAgeOrderBy],
+          select: { organizationId: true },
+        },
+      },
     });
   });
 
   it("falls back to the oldest membership for a stale preference without personal", async () => {
     userFindUniqueMock.mockResolvedValueOnce({
       preferredOrganizationId: "org_gone",
+      workspace: null,
+      members: [{ organizationId: "org_2" }],
     });
-    workspaceFindUniqueMock.mockResolvedValueOnce(null);
-    memberFindManyMock.mockResolvedValueOnce([{ organizationId: "org_2" }]);
-
-    await expect(resolveActiveOrganizationIdForSession("user_1")).resolves.toBe(
-      "org_2",
-    );
-  });
-
-  it("keeps personal for a missing user row with a personal workspace", async () => {
-    userFindUniqueMock.mockResolvedValueOnce(null);
-    workspaceFindUniqueMock.mockResolvedValueOnce({ id: "ws_personal" });
-    memberFindManyMock.mockResolvedValueOnce([{ organizationId: "org_1" }]);
 
     await expect(
-      resolveActiveOrganizationIdForSession("user_1"),
+      resolveActiveOrganizationIdForSession("user_1", prisma),
+    ).resolves.toBe("org_2");
+  });
+
+  it("returns no active organization for a missing user", async () => {
+    userFindUniqueMock.mockResolvedValueOnce(null);
+    await expect(
+      resolveActiveOrganizationIdForSession("user_1", prisma),
     ).resolves.toBeNull();
   });
 });

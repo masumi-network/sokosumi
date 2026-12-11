@@ -1,5 +1,7 @@
 import type { Viewport } from "next";
 
+import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
+import { ROUTE_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { APP_VIEWPORT_BASE } from "@/lib/app-viewport";
 
 /**
@@ -16,5 +18,9 @@ export default function StudioLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return children;
+  return (
+    <ClientMessageBoundary paths={ROUTE_MESSAGE_PATHS.studio}>
+      {children}
+    </ClientMessageBoundary>
+  );
 }

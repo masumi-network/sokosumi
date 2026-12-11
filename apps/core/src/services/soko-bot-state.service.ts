@@ -1,5 +1,9 @@
 import type { Prisma } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
+import {
+  filterBotPendingDecisions,
+  type PreprodTurnViewer,
+} from "@/helpers/soko-bot-delegation-job";
 import { canManageSokoBot } from "@/helpers/soko-bot-management";
 import {
   ME_SOKO_BOT,
@@ -121,6 +125,7 @@ export async function getSokoBotState(
   viewerUserId: string,
   workspaceId: string,
   selector: SokoBotSelector = ME_SOKO_BOT,
+  viewer: PreprodTurnViewer | null = { userId: viewerUserId },
 ) {
   const where = await stateWhere(viewerUserId, workspaceId, selector);
   if (!where) return null;
@@ -136,7 +141,7 @@ export async function getSokoBotState(
       take: 10,
     },
   } satisfies Prisma.SokoBotInclude;
-  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  // Schedules are Mainnet's: a bot's schedules are read in Mainnet's tables.
   const scope = createNetworkScope("mainnet");
   const bot = sharedTxAsNetworkDb(scope, scope.sharedDb)
     ? await prisma.sokoBot.findFirst({
@@ -151,9 +156,15 @@ export async function getSokoBotState(
         await prisma.sokoBot.findFirst({ where, include }),
       );
   if (!bot) return null;
+  const pendingDecisions = bot.pendingDecisions
+    ? await filterBotPendingDecisions(bot.pendingDecisions, bot.workspaceId, {
+        viewer,
+      })
+    : bot.pendingDecisions;
   const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
   return {
     ...bot,
+    pendingDecisions,
     ...sokoBotFace(bot),
     memoryHash: memoryRevisions[0]?.hash ?? bot.memoryHash,
     memoryRevisions,

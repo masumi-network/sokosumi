@@ -8,7 +8,6 @@ import type { AuthVariables } from "./auth";
 import {
   authMiddleware,
   denialAuditActor,
-  forbidAgentActor,
   isPersonalSokoBotAuthContext,
   isSharedSokoBotAuthContext,
   type PersonalSokoBotAuthenticationContext,
@@ -24,6 +23,7 @@ import {
   resolveUserContext,
   type SharedSokoBotAuthenticationContext,
 } from "./auth";
+import { BEARER_USER_SELECT } from "./auth-active-user";
 
 const {
   verifyApiKeyMock,
@@ -34,6 +34,10 @@ const {
   oauthAccessTokenFindUniqueMock,
   oauthConsentFindFirstMock,
   userFindUniqueMock,
+  rateLimitRedisMock,
+  rateLimitEvalMock,
+  prismaCalls,
+  networkEnv,
 } = vi.hoisted(() => ({
   verifyApiKeyMock: vi.fn(),
   getSessionMock: vi.fn(),
@@ -43,10 +47,39 @@ const {
   oauthAccessTokenFindUniqueMock: vi.fn(),
   oauthConsentFindFirstMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
+  rateLimitRedisMock: vi.fn(),
+  rateLimitEvalMock: vi.fn(),
+  prismaCalls: [] as string[],
+  networkEnv: {
+    deploymentNetwork: "Preprod" as "Mainnet" | "Preprod" | undefined,
+    preprodOn: false,
+    disabledByMasumi: false,
+  },
 }));
+
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({
+      ...actual.getEnv(),
+      NETWORK: networkEnv.deploymentNetwork ?? "Preprod",
+      configuredNetwork: networkEnv.deploymentNetwork,
+      NETWORK_PREPROD_ENABLED: networkEnv.preprodOn,
+      missingPreprodMasumiVariables: networkEnv.disabledByMasumi
+        ? ["PREPROD_REGISTRY_API_KEY"]
+        : undefined,
+    }),
+  };
+});
 
 vi.mock("@/lib/auth", () => ({
   auth: {
+    options: {
+      advanced: {
+        cookiePrefix: "sokosumi-test",
+      },
+    },
     api: {
       verifyApiKey: verifyApiKeyMock,
       getSession: getSessionMock,
@@ -54,28 +87,46 @@ vi.mock("@/lib/auth", () => ({
   },
 }));
 
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: rateLimitRedisMock,
+}));
+
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const models: Record<
+    string,
+    Record<string, (...args: unknown[]) => unknown>
+  > = {
     coworkerApiKey: {
       findUnique: coworkerApiKeyFindUniqueMock,
       updateMany: coworkerApiKeyUpdateManyMock,
     },
-    workspace: {
-      findFirst: workspaceFindFirstMock,
-    },
-    user: {
-      findUnique: userFindUniqueMock,
-    },
-    oauthAccessToken: {
-      findUnique: oauthAccessTokenFindUniqueMock,
-    },
-    oauthConsent: {
-      findFirst: oauthConsentFindFirstMock,
-    },
-  },
-}));
+    workspace: { findFirst: workspaceFindFirstMock },
+    user: { findUnique: userFindUniqueMock },
+    oauthAccessToken: { findUnique: oauthAccessTokenFindUniqueMock },
+    oauthConsent: { findFirst: oauthConsentFindFirstMock },
+  };
+  return {
+    default: new Proxy(models, {
+      get: (t, m) =>
+        typeof m !== "string"
+          ? Reflect.get(t, m)
+          : new Proxy(t[m] ?? {}, {
+              get: (mt, k) =>
+                typeof k !== "string" || k === "then"
+                  ? Reflect.get(mt, k)
+                  : (...args: unknown[]) => {
+                      prismaCalls.push(`${m}.${k}`);
+                      const fn = mt[k];
+                      if (!fn) throw new Error(`Unexpected Prisma: ${m}.${k}`);
+                      return fn(...args);
+                    },
+            }),
+    }),
+  };
+});
 
 function createApp() {
   const app = new Hono<{
@@ -109,6 +160,12 @@ async function expectInsufficientScope(response: Response) {
 describe("authMiddleware", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaCalls.length = 0;
+    networkEnv.deploymentNetwork = "Preprod";
+    networkEnv.preprodOn = false;
+    networkEnv.disabledByMasumi = false;
+    rateLimitEvalMock.mockResolvedValue(0);
+    rateLimitRedisMock.mockReturnValue(null);
 
     coworkerApiKeyFindUniqueMock.mockResolvedValue(null);
     coworkerApiKeyUpdateManyMock.mockResolvedValue({ count: 1 });
@@ -721,6 +778,103 @@ describe("authMiddleware", () => {
       role: "user",
       authenticationMethod: "api_key",
     });
+  });
+
+  it.each([
+    ["Mainnet", false],
+    ["Mainnet", true],
+    [undefined, false],
+    [undefined, true],
+    ["Preprod", false],
+    ["Preprod", true],
+  ] as const)(
+    "handles a Preprod API key while Preprod is switched off (NETWORK=%s, disabledByMasumi=%s)",
+    async (deployment, disabledByMasumi) => {
+      networkEnv.deploymentNetwork = deployment;
+      networkEnv.disabledByMasumi = disabledByMasumi;
+      rateLimitRedisMock.mockReturnValue({
+        status: "ready",
+        eval: rateLimitEvalMock,
+      });
+      verifyApiKeyMock.mockResolvedValue({
+        valid: true,
+        key: {
+          id: "key_preprod",
+          referenceId: "user_api_key",
+          prefix: "soko_preprod_",
+          rateLimitEnabled: true,
+          rateLimitMax: 100,
+          rateLimitTimeWindow: 60_000,
+        },
+      });
+      let afterActiveUserLookup: number | undefined;
+      userFindUniqueMock.mockImplementationOnce(async () => {
+        afterActiveUserLookup ??= prismaCalls.length;
+        return { role: "user", banned: false, banExpires: null };
+      });
+      let reached = false;
+      const app = new Hono<{ Variables: AuthVariables }>();
+      app.onError(errorHandler);
+      app.use("*", authMiddleware);
+      app.get("/", (c) => {
+        reached = true;
+        return c.json(c.var.authContext);
+      });
+      const response = await app.request("http://localhost/", {
+        headers: { authorization: "Bearer soko_preprod_token" },
+      });
+      if (deployment !== "Preprod") {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          kind: "preprod_off",
+          message: "Preprod is switched off",
+        });
+        expect(reached).toBe(false);
+        expect(userFindUniqueMock).toHaveBeenCalledWith({
+          where: { id: "user_api_key" },
+          select: BEARER_USER_SELECT,
+        });
+        expect(afterActiveUserLookup).toBeGreaterThan(0);
+        expect(prismaCalls.slice(afterActiveUserLookup)).toEqual([]);
+        expect(rateLimitRedisMock).not.toHaveBeenCalled();
+        expect(rateLimitEvalMock).not.toHaveBeenCalled();
+      } else {
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          actor: "user",
+          userId: "user_api_key",
+          organizationId: null,
+          role: "user",
+          authenticationMethod: "api_key",
+          ...(disabledByMasumi ? { apiKeyNetwork: "preprod" } : {}),
+        });
+        expect(rateLimitEvalMock).toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("authenticates a Preprod API key while Preprod is on and returns 401 when invalid or inactive while off", async () => {
+    networkEnv.deploymentNetwork = "Mainnet";
+    const app = createAppWithErrorHandler();
+    const req = (token: string) =>
+      app.request("http://localhost/", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+    expect((await req("soko_preprod_invalid")).status).toBe(401);
+    verifyApiKeyMock.mockResolvedValue({
+      valid: true,
+      key: { referenceId: "user_api_key", prefix: "soko_preprod_" },
+    });
+    userFindUniqueMock.mockResolvedValueOnce({
+      role: "user",
+      banned: true,
+      banExpires: null,
+    });
+    expect((await req("soko_preprod_token")).status).toBe(401);
+    networkEnv.preprodOn = true;
+    const on = await req("soko_preprod_token");
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ apiKeyNetwork: "preprod" });
   });
 
   it("falls back to OAuth token when API key is invalid", async () => {
@@ -1675,30 +1829,6 @@ describe("requireInteractiveAdminAuthContext", () => {
       ).toThrowError("Interactive admin session required");
     },
   );
-});
-
-describe("forbidAgentActor", () => {
-  it("allows user actors", () => {
-    expect(() =>
-      forbidAgentActor({
-        actor: "user",
-        userId: "user_123",
-        organizationId: null,
-        role: "user",
-      }),
-    ).not.toThrow();
-  });
-
-  it("rejects agent actors", () => {
-    expect(() =>
-      forbidAgentActor({
-        actor: "coworker",
-        coworkerId: "cow_123",
-        vendorId: TEST_VENDOR_ID,
-        context: { userId: "user_123", organizationId: null },
-      }),
-    ).toThrowError("Agent authentication cannot perform this owner action");
-  });
 });
 
 describe("denialAuditActor", () => {

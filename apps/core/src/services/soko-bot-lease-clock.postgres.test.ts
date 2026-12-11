@@ -11,6 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_SOKO_BOT_VERSION_IDS,
   type RuntimeEvent,
@@ -58,6 +59,7 @@ import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { cmoActivity } from "./cmo-hiring.service";
 
 const { pending } = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
+const experimental_evaluateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -74,7 +76,7 @@ vi.mock("@/lib/ably/client", async () =>
 );
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
-  experimental_evaluate: vi.fn().mockResolvedValue({ answers: {} }),
+  experimental_evaluate: experimental_evaluateMock,
 }));
 
 import {
@@ -157,6 +159,10 @@ async function tickWithBusyPool(tick: () => void) {
     await renewal;
   }
 }
+
+beforeEach(() => {
+  experimental_evaluateMock.mockResolvedValue({ answers: {} });
+});
 
 describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
   let userId: string;
@@ -1255,7 +1261,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       const result = await claimBehindWriter(async (tx) => {
         if (status === "STARTING") {
           await tx.$queryRaw`
-              SELECT "id" FROM "soko_bot" WHERE "id" = ${botId}::uuid FOR UPDATE
+              SELECT "id" FROM ${sharedTable("soko_bot")} WHERE "id" = ${botId}::uuid FOR UPDATE
             `;
         }
         return tx.sokoBotTurn.update({
@@ -1791,9 +1797,9 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
           claimBehindWriter(
             async (tx) => {
               if (lock === "bot") {
-                await tx.$queryRaw`SELECT "id" FROM "soko_bot" WHERE "id" = ${botId}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot")} WHERE "id" = ${botId}::uuid FOR UPDATE`;
               } else {
-                await tx.$queryRaw`SELECT "id" FROM "soko_bot_intent" WHERE "id" = ${intent.id}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot_intent")} WHERE "id" = ${intent.id}::uuid FOR UPDATE`;
               }
             },
             () => mutate(turnId, confirmationId),
@@ -1963,7 +1969,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       const locked = Promise.withResolvers<number>();
       const holder = prisma.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "soko_bot_turn" WHERE "id" = ${turnId}::uuid FOR UPDATE`;
+          await tx.$queryRaw`SELECT "id" FROM ${sharedTable("soko_bot_turn")} WHERE "id" = ${turnId}::uuid FOR UPDATE`;
           const [{ pid }] = await tx.$queryRaw<
             { pid: number }[]
           >`SELECT pg_backend_pid() AS pid`;

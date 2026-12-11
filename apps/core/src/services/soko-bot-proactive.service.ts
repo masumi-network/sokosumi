@@ -44,7 +44,10 @@ import {
   type RhythmScopeBot,
   rhythmTaskScope,
 } from "@/lib/soko-bot/rhythm-task-scope";
-import { INVOLVING_DELEGATION } from "@/lib/soko-bot/task-involvement";
+import {
+  admittedTaskPreprodFilter,
+  INVOLVING_DELEGATION,
+} from "@/lib/soko-bot/task-involvement";
 import { listChatOpenLoops } from "@/services/chat-signal-views.service";
 import { calendarPeopleBlock } from "@/services/contacts-context.service";
 import { raiseBlock } from "@/services/fundraising-brief.service";
@@ -53,11 +56,20 @@ import {
   activityStatsLines,
 } from "@/services/soko-bot-activity-stats.service";
 import {
+  type BriefMeetingPrep,
+  briefMeetingPrep,
+} from "@/services/soko-bot-brief-meeting-prep.service";
+import {
   activeIntegrationsForBot,
   fetchCalendarEvents,
   fetchInboxMessages,
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
+import {
+  MAX_KEPT_MESSAGES_PER_PACKET,
+  ownerKeptMessages,
+  triageKeptMessages,
+} from "@/services/soko-bot-kept-inbox.service";
 import {
   buildRhythmPacket,
   dueSoonBlock,
@@ -65,6 +77,7 @@ import {
   type RhythmBot,
   rhythmInputFailed,
 } from "@/services/soko-bot-rhythms.service";
+import { SLACK_SOURCE } from "@/services/soko-bot-slack.service";
 import {
   MAX_X_DMS_PER_PACKET,
   ownerXDms,
@@ -211,7 +224,7 @@ export async function ensureSystemSchedules(bot: {
   const cmo = getSokoBotVersion(versionId).profile === "cmo";
   const rhythms = cmo ? SOKO_BOT_CMO_RHYTHMS : SOKO_BOT_SYSTEM_SCHEDULES;
   for (const schedule of rhythms) {
-    if (have.has(schedule.key)) continue;
+    if (have.has(schedule.key) || "retired" in schedule) continue;
     const prompt = cmo
       ? schedule.prompt
       : sokoBotSystemSchedulePrompt(schedule, shared);
@@ -332,11 +345,14 @@ export async function findAttentionItems(
   });
   const since = new Date(bot.now.getTime() - 30 * 24 * HOUR_MS);
   const scope = rhythmTaskScope(bot);
+  const { delegationWhere } =
+    await admittedTaskPreprodFilter("soko_bot_proactive");
   const delegated = await prisma.sokoBotDelegation.findMany({
     where: {
       taskId: { not: null },
       createdAt: { gte: since },
       ...INVOLVING_DELEGATION,
+      ...delegationWhere,
       // Work done for a teammate is the teammate's to chase, not the owner's.
       // A shared bot's work is all the team's, whoever asked.
       turn: {
@@ -596,7 +612,12 @@ export async function buildSystemBeatMessage(input: {
   key: string;
   prompt: string;
   now: Date;
-}): Promise<{ message: string; nudgeKeys: string[]; skip?: boolean }> {
+}): Promise<{
+  message: string;
+  nudgeKeys: string[];
+  skip?: boolean;
+  meetingPrep?: BriefMeetingPrep;
+}> {
   const { bot, now } = input;
   if (isCmoScheduleKey(input.key)) {
     const { buildCmoBeatPacket } = await import(
@@ -611,6 +632,7 @@ export async function buildSystemBeatMessage(input: {
   }
   const lines: string[] = [input.prompt, ""];
   const nudgeKeys: string[] = [];
+  let meetingPrep: BriefMeetingPrep | undefined;
   if (RHYTHM_KEYS.has(input.key)) {
     const packet = await buildRhythmPacket({
       key: input.key,
@@ -674,8 +696,10 @@ export async function buildSystemBeatMessage(input: {
               hour: "2-digit",
               minute: "2-digit",
             }).format(new Date(event.startsAt));
+        const listed = event.attendees.slice(0, 12);
+        const extra = event.attendees.length - listed.length;
         lines.push(
-          `- ${when}: ${event.title}${event.attendees.length ? ` · with ${event.attendees.slice(0, 4).join(", ")}` : ""} [${event.provider}:${event.id}]`,
+          `- ${when}: ${event.title}${listed.length ? ` · with ${listed.join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}` : ""} [${event.provider}:${event.id}]`,
         );
       }
       lines.push("");
@@ -687,6 +711,17 @@ export async function buildSystemBeatMessage(input: {
         }).catch(rhythmInputFailed([], bot.id, "calendar_people"))),
       );
     }
+    const dayStart = localDayStart(now, bot.ingestTimezone);
+    meetingPrep =
+      (await briefMeetingPrep(
+        bot,
+        now,
+        localDayStart(
+          new Date(dayStart.getTime() + 30 * HOUR_MS),
+          bot.ingestTimezone,
+        ),
+      ).catch(rhythmInputFailed(null, bot.id, "meeting_prep"))) ?? undefined;
+    lines.push(...(meetingPrep?.lines ?? []));
     const mail: SokoBotInboxMessage[] = [];
     const dayAgo = new Date(now.getTime() - 24 * HOUR_MS);
     for (const integration of await activeIntegrationsForBot(bot.id, "email")) {
@@ -733,6 +768,28 @@ export async function buildSystemBeatMessage(input: {
           mail: xMessages,
           limit: MAX_X_DMS_PER_PACKET,
           title: "X direct messages",
+        }),
+      );
+    const slack = await ownerKeptMessages(
+      SLACK_SOURCE,
+      { ...bot, versionId: version?.versionId ?? null },
+      { briefing: true, since: dayAgo },
+    );
+    const slackMessages = await triageKeptMessages(
+      SLACK_SOURCE,
+      bot.id,
+      slack.messages,
+      "standup",
+    );
+    if (slackMessages.length > 0)
+      lines.push(
+        SLACK_SOURCE.guide,
+        "",
+        ...triagedMailLines({
+          timeZone: bot.ingestTimezone,
+          mail: slackMessages,
+          limit: MAX_KEPT_MESSAGES_PER_PACKET,
+          title: SLACK_SOURCE.title,
         }),
       );
   }
@@ -799,7 +856,11 @@ export async function buildSystemBeatMessage(input: {
     }
   }
   lines.push(...(await followUpsBlock(bot, bot.ingestTimezone, now)));
-  return { message: lines.join("\n").trim(), nudgeKeys };
+  return {
+    message: lines.join("\n").trim(),
+    nudgeKeys,
+    ...(meetingPrep ? { meetingPrep } : {}),
+  };
 }
 
 /** Called inside the runtime mutation transaction, after owner authority checks. */

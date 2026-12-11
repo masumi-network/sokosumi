@@ -106,3 +106,25 @@ export const deleteAdminAgentMetadataOverrideAction = withSession<
     return toActionResult(err(mapError(error)));
   }
 });
+
+interface SetAdminAgentShownRequest extends AuthenticatedRequest {
+  agentId: string;
+  isShown: boolean;
+}
+
+export const setAdminAgentShownAction = withSession<
+  SetAdminAgentShownRequest,
+  ActionResultDto<
+    Awaited<ReturnType<typeof adminAgentService.setShown>>,
+    ActionError
+  >
+>(async ({ session, agentId, isShown }) => {
+  try {
+    assertAdminSession(session);
+    const detail = await adminAgentService.setShown(agentId, isShown);
+    updateTag(AGENTS_CACHE_TAG);
+    return toActionResult(ok(detail));
+  } catch (error) {
+    return toActionResult(err(mapError(error)));
+  }
+});

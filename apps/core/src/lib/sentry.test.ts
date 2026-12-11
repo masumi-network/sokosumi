@@ -39,10 +39,10 @@ vi.mock("../config/env.js", () => ({
 
 import { initSentry } from "./sentry";
 
-function resolveIntegrations(
+async function resolveIntegrations(
   extraDefaults: Array<{ name: string }> = [],
-): Array<{ name: string }> {
-  initSentry();
+): Promise<Array<{ name: string }>> {
+  await initSentry();
   const options = initMock.mock.calls[0]?.[0];
   const integrations = options.integrations;
   if (typeof integrations !== "function") {
@@ -67,8 +67,8 @@ describe("initSentry", () => {
    * sampled to anyone scanning the three together. It is not, and a defect
    * that reports once per damaged row has nothing to spare.
    */
-  it("sends every error, whatever the traces and profiles are sampled at", () => {
-    initSentry();
+  it("sends every error, whatever the traces and profiles are sampled at", async () => {
+    await initSentry();
 
     const options = initMock.mock.calls[0]?.[0];
     expect(options.sampleRate).toBe(1);
@@ -91,12 +91,14 @@ describe("initSentry", () => {
     });
   });
 
-  it("stops the RequestData integration attaching the raw url, headers and cookies", () => {
+  it("stops the RequestData integration attaching the raw url, headers and cookies", async () => {
     // The defaults attach `event.request.url`. Paths carry capability tokens
     // and the headers carry Authorization, so all of it has to be turned off.
     // The integrations callback only builds Http/RequestData when Sentry
     // (or this test) invokes it.
-    const names = resolveIntegrations().map((integration) => integration.name);
+    const names = (await resolveIntegrations()).map(
+      (integration) => integration.name,
+    );
 
     expect(requestDataIntegrationMock).toHaveBeenCalledWith({
       include: {
@@ -111,12 +113,14 @@ describe("initSentry", () => {
     expect(names).not.toContain("Dedupe");
   });
 
-  it("drops the auto server span, whose name and url attributes are the raw path", () => {
+  it("drops the auto server span, whose name and url attributes are the raw path", async () => {
     // The span is built from the node request before any middleware runs, so
     // no scope write can redact it, and beforeSend never sees a transaction
     // event. sentryMiddleware opens a replacement span named after the route
     // template. Outgoing spans and sessions are unaffected by this option.
-    const names = resolveIntegrations().map((integration) => integration.name);
+    const names = (await resolveIntegrations()).map(
+      (integration) => integration.name,
+    );
 
     expect(httpIntegrationMock).toHaveBeenCalledWith({
       disableIncomingRequestSpans: true,
@@ -126,8 +130,8 @@ describe("initSentry", () => {
     expect(names).not.toContain("Dedupe");
   });
 
-  it("hides the connected account's ID from outgoing Sentry spans and breadcrumbs", () => {
-    resolveIntegrations();
+  it("hides the connected account's ID from outgoing Sentry spans and breadcrumbs", async () => {
+    await resolveIntegrations();
     const filter =
       nativeNodeFetchIntegrationMock.mock.calls[0]?.[0].ignoreOutgoingRequests;
     expect.assert(filter);
@@ -148,8 +152,8 @@ describe("initSentry", () => {
     ).toBe(false);
   });
 
-  it("keeps sentryMiddleware as the incoming-span owner by dropping 11.2 Hono auto-instrumentation", () => {
-    const names = resolveIntegrations([{ name: "Console" }]).map(
+  it("keeps sentryMiddleware as the incoming-span owner by dropping 11.2 Hono auto-instrumentation", async () => {
+    const names = (await resolveIntegrations([{ name: "Console" }])).map(
       (integration) => integration.name,
     );
 
@@ -163,11 +167,11 @@ describe("initSentry", () => {
 });
 
 describe("initSentry beforeSend", () => {
-  it("masks env secrets in nested fields and error causes at any depth", () => {
+  it("masks env secrets in nested fields and error causes at any depth", async () => {
     vi.clearAllMocks();
     const secret = process.env.OPENROUTER_CHAT_API_KEY ?? "";
     expect(secret.length).toBeGreaterThanOrEqual(16);
-    initSentry();
+    await initSentry();
     const beforeSend = initMock.mock.calls[0]?.[0].beforeSend as (
       event: Record<string, unknown>,
     ) => Record<string, unknown>;

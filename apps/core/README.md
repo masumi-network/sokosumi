@@ -42,6 +42,8 @@ pnpm --filter core start
 
 Configuration is validated at startup with Zod (`src/config/env.ts`). Copy `apps/core/.env.example` to `.env` and fill in values.
 
+Set `X_CLIENT_ID` and `X_CLIENT_SECRET` on Core to enable X sign-in and sign-up. The [X sign-in setup wizard](../../scripts/setup-x-sign-in.sh) configures the app, callback URLs and Vercel environments. See [ADR 0091](../../docs/adr/0091-x-sign-in-requires-a-confirmed-email.md) for email confirmation and linking behavior.
+
 ### Automatic ad evaluations
 
 `AD_EVALS_ENABLED=true` enables background evaluation of newly settled curated-model images. It defaults to `false`; `AD_EVALS_PAUSED=true` is the kill switch. Both flags are checked again before the judge call. Changing deployment configuration takes a redeploy.
@@ -458,6 +460,12 @@ Core’s [`vercel.json`](./vercel.json) sets:
 5. On migrate failure, the build exits non-zero and Vercel does not activate the new deployment
 
 **Order is intentional:** migrate runs only after a successful app build so a compile failure never touches the database. Schema still applies before Vercel activates the new deployment once migrate succeeds (unlike some Neon samples that migrate first).
+
+Vercel routes `/sync/*` to the standalone `api/sync.mjs` function. Its build emits `dist-sync` and checks the runner and PDF files the function needs. The API function builds into `dist` and owns the migration step. Both functions have a 300-second timeout. The local Core server serves both sets of routes on one port.
+
+Run the local `build` script before `start`. The `vercel-build` script emits a fetch handler for Vercel to serve.
+
+The Hono builder reads the API timeout from its detected `index.js` entry and reads file inclusions from the compiled `dist/index.js` entry.
 
 GitHub Actions provisions each requested PR preview and sets Git-branch-scoped pooled and unpooled Preview URLs on Core. The Neon integration continues supplying Production URLs. See the root [preview cutover](../../README.md#preview-workflow-cutover) before enabling this flow. Preview builds **require** `DATABASE_URL_UNPOOLED` for DB-mutating Prisma CLI commands (`migrate …`, `db …`) so a misconfigured Preview cannot fall back to a shared/production `DATABASE_URL`. `prisma generate` (Core `vercel-build` and turbo `prisma:generate`) does not need it.
 

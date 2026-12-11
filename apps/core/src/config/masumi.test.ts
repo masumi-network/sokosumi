@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import { masumiConfiguration } from "./masumi";
+
+vi.mock("@sentry/profiling-node", () => ({
+  nodeProfilingIntegration: vi.fn(),
+}));
 
 const fields = [
   "PAYMENT_API_URL",
@@ -55,7 +60,10 @@ for (const mode of ["production", "development", "preview"] as const) {
               vi.stubEnv("NETWORK_PREPROD_ENABLED", String(flag));
               setNetwork("mainnet", mainMask);
               setNetwork("preprod", preprodMask);
-              const http = stubMasumiSyncHttp();
+              const fetch = vi.fn(() => {
+                throw new Error("Boot and routing must not make HTTP requests");
+              });
+              vi.stubGlobal("fetch", fetch);
               const { getEnv } = await import("./env");
               if (mode === "production" && mainMask !== 15) {
                 const invalid = expectCoreLog(
@@ -72,7 +80,7 @@ for (const mode of ["production", "development", "preview"] as const) {
                       JSON.stringify(invalid.map((x) => x.event)),
                     ).toContain(`MAINNET_${field}`);
                   }
-                expect(http.requests).toHaveLength(0);
+                expect(fetch).not.toHaveBeenCalled();
                 return;
               }
               const disabled =
@@ -89,49 +97,23 @@ for (const mode of ["production", "development", "preview"] as const) {
               expect(isNetworkRoutingEnabled()).toBe(flag);
               expect(captureMessage).not.toHaveBeenCalled();
               const { initSentry } = await import("@/lib/sentry");
-              initSentry();
+              await initSentry();
               expect(captureMessage).toHaveBeenCalledTimes(disabled ? 1 : 0);
               const { masumiClients } = await import("@/clients/masumi");
               for (const [network, configured] of [
                 ["mainnet", mainMask === 15],
                 ["preprod", flag && preprodMask === 15],
               ] as const) {
-                const before = http.requests.length;
                 if (!configured) {
-                  await expect(async () =>
-                    masumiClients(network).payment.getCardanoV2RailReadiness(),
-                  ).rejects.toThrow(
+                  expect(() => masumiClients(network)).toThrow(
                     /Preprod is off|configuration for .* is incomplete/,
                   );
-                  expect(http.requests).toHaveLength(before);
                   continue;
                 }
                 const clients = masumiClients(network);
                 expect(clients).toBe(masumiClients(network));
-                expect(
-                  (await clients.payment.getCardanoV2RailReadiness()).isOk(),
-                ).toBe(true);
-                expect(
-                  (
-                    await clients.registry.listEntries({
-                      limit: 1,
-                      status: ["Online"],
-                    })
-                  ).isOk(),
-                ).toBe(true);
-                const host =
-                  network === "mainnet"
-                    ? "https://example.com"
-                    : "https://preprod.example.com";
-                expect(
-                  http.requests
-                    .slice(before)
-                    .map((r) => [new URL(r.url).origin, r.credential]),
-                ).toEqual([
-                  [host, network + " payment"],
-                  [host, network + " registry"],
-                ]);
               }
+              expect(fetch).not.toHaveBeenCalled();
             },
           );
         },
@@ -140,10 +122,50 @@ for (const mode of ["production", "development", "preview"] as const) {
   );
 }
 
+it.each(["production", "development", "preview"] as const)(
+  "sends each Network's payment and registry credentials to its own host in %s",
+  async (mode) => {
+    vi.stubEnv("NODE_ENV", mode === "preview" ? "production" : mode);
+    if (mode === "preview") vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+    const { masumiClients } = await import("@/clients/masumi");
+    const http = stubMasumiSyncHttp();
+    const results = await Promise.all(
+      (["mainnet", "preprod"] as const).flatMap((network) => {
+        const clients = masumiClients(network);
+        return [
+          clients.payment.getCardanoV2RailReadiness(),
+          clients.registry.listEntries({ limit: 1, status: ["Online"] }),
+        ];
+      }),
+    );
+
+    expect(results.map((result) => result.isOk())).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(
+      http.requests.map((request) => [
+        new URL(request.url).origin,
+        request.credential,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["https://example.com", "mainnet payment"],
+        ["https://example.com", "mainnet registry"],
+        ["https://preprod.example.com", "preprod payment"],
+        ["https://preprod.example.com", "preprod registry"],
+      ]),
+    );
+    expect(http.requests).toHaveLength(4);
+  },
+);
+
 it.each(Array.from({ length: 15 }, (_, i) => i))(
   "names every missing field for mask %i",
-  async (mask) => {
-    const { masumiConfiguration } = await import("./masumi");
+  (mask) => {
     for (const network of ["mainnet", "preprod"] as const) {
       setNetwork(network, mask);
       expect(masumiConfiguration(process.env, network).missing).toEqual(
@@ -187,7 +209,6 @@ it.each([
       vi.stubEnv(`${prefix}_REGISTRY_API_URL`, url);
     }
     const { getEnv } = await import("./env");
-    const { masumiConfiguration } = await import("./masumi");
     const env = getEnv();
     expect(env.NETWORK_PREPROD_ENABLED).toBe(true);
     for (const network of ["mainnet", "preprod"] as const) {

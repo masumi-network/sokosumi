@@ -10,11 +10,13 @@ import { toast } from "sonner";
 import { BaseForm } from "@/auth/components/form/base-form";
 import { FormFields } from "@/auth/components/form/form-fields";
 import { SubmitButton } from "@/auth/components/form/submit-button";
+import { LastUsedBadge } from "@/auth/components/last-used-badge";
 import { useOAuthRequestRejectedToast } from "@/auth/components/use-oauth-request-rejected-toast";
 import { useAuthCaptcha } from "@/components/auth-captcha";
 import { Button } from "@/components/ui/button";
+import { useAbortController } from "@/hooks/effects/use-abort-controller";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { useEmailStepHintAndFocus } from "@/hooks/effects/use-email-step-hint-and-focus";
-import { useEmailStepPendingRequest } from "@/hooks/effects/use-email-step-pending-request";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { authClient } from "@/lib/auth/auth.client";
 import {
@@ -54,6 +56,8 @@ interface EmailStepNoticeDetour {
   description: string;
   label: string;
   href: string;
+  /** Show the notice for an existing account instead of a missing one. */
+  when?: "exists";
   /**
    * Takes the person there, e.g. emailing a code first. The link loads until
    * it has navigated. A click for another tab just opens `href`. Without it,
@@ -140,9 +144,10 @@ export function EmailStep({
   const toastRejectedOAuthRequest = useOAuthRequestRejectedToast();
   const {
     widget: captcha,
+    activate: activateCaptcha,
     runWithCaptcha,
     getErrorMessage,
-  } = useAuthCaptcha(captchaEntry);
+  } = useAuthCaptcha(captchaEntry, { deferMount: true });
   const [isDetoured, setIsDetoured] = useState(false);
   // The address the notice is about. A phone's field cuts a long one short,
   // and the notice asks for a typo check.
@@ -175,8 +180,8 @@ export function EmailStep({
     },
   ];
 
-  const { mountedRef: mounted, pendingRef: pending } =
-    useEmailStepPendingRequest();
+  const mounted = useActiveRef(false);
+  const pending = useAbortController();
   useEmailStepHintAndFocus({
     form,
     emailLocked,
@@ -208,12 +213,11 @@ export function EmailStep({
     follow: NonNullable<EmailStepNoticeDetour["follow"]>,
     account: EmailStepAccount,
   ) {
-    const controller = new AbortController();
-    pending.current = controller;
+    const controller = pending.start();
     isFollowingRef.current = true;
     changeFollowing("preparing");
     await follow(email, controller.signal, account);
-    if (pending.current !== controller) return;
+    if (!pending.release(controller)) return;
     // Done, the page is leaving; keep loading until it has.
     if (!controller.signal.aborted) {
       if (mounted.current) changeFollowing("navigating");
@@ -225,8 +229,7 @@ export function EmailStep({
 
   async function handleSubmit({ email }: EmailFormSchemaType) {
     if (!mounted.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
+    const controller = pending.start();
     function isCurrent() {
       return (
         mounted.current &&
@@ -267,8 +270,9 @@ export function EmailStep({
         };
         // Register stops at an address that has an account, Log in at one
         // without.
-        const isWrongPage =
-          "handOver" in detour ? result.data.exists : !result.data.exists;
+        const detourOnExisting =
+          "handOver" in detour || detour.when === "exists";
+        const isWrongPage = result.data.exists === detourOnExisting;
         if (isWrongPage) {
           if ("handOver" in detour) {
             await detour.handOver(email, controller.signal, account);
@@ -289,6 +293,7 @@ export function EmailStep({
         await onContinue(email, controller.signal, account);
       });
     } finally {
+      pending.release(controller);
       // Also after Continue has swapped this step out for the next one.
       if (!handedOver) onPendingChange?.(false);
     }
@@ -299,8 +304,12 @@ export function EmailStep({
       form={form}
       onSubmit={handleSubmit}
       disabled={disabled || followingState === "navigating"}
+      onFocus={activateCaptcha}
+      onPointerEnter={activateCaptcha}
+      onPointerDown={activateCaptcha}
       onChange={() => {
-        pending.current?.abort();
+        activateCaptcha();
+        pending.abort();
         isFollowingRef.current = false;
         changeFollowing(null);
         // The answer was about the address as it was.
@@ -352,21 +361,17 @@ export function EmailStep({
               and the link fades in over it, so the fill never dips. The
               submit button is positioned while it loads (for its bar), so the
               link must be too, or it would paint below. */}
-          <div className="grid">
+          <div className="relative grid">
             <SubmitButton
               // A hand-over has no link to load; Continue does until it leaves.
               isSubmitting={isSubmitting || (isFollowing && !notice)}
               label={t("continueWithEmail")}
+              hint={lastUsedLabel && !isDetoured ? lastUsedLabel : undefined}
               className="col-start-1 row-start-1 w-full"
               inert={isDetoured}
             />
             {lastUsedLabel && !isDetoured ? (
-              <span
-                aria-hidden="true"
-                className="bg-background text-foreground border-border pointer-events-none relative z-10 col-start-1 row-start-1 mr-2 self-center justify-self-end rounded-full border px-2 py-0.5 text-2xs font-medium"
-              >
-                {lastUsedLabel}
-              </span>
+              <LastUsedBadge label={lastUsedLabel} />
             ) : null}
             {notice ? (
               <Button

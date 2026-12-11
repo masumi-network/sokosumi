@@ -2,7 +2,7 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { MotionGlobalConfig } from "motion/react";
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -96,6 +96,57 @@ function fillSilently(input: HTMLInputElement | null, value: string) {
 }
 
 const noop = async () => {};
+
+it("throttles polling in a hidden tab and restarts the interval after Activity reveal", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("visible");
+  try {
+    const loadState = vi.fn(async () => ({ overview: null, messages: [] }));
+    const actions = actionsFor({ loadState });
+    const overview = asking();
+    const renderFlow = (mode: "visible" | "hidden") =>
+      act(async () =>
+        root.render(
+          <Activity mode={mode}>
+            <OnboardingFlow
+              overview={overview}
+              messages={[]}
+              actions={actions}
+            />
+          </Activity>,
+        ),
+      );
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    await renderFlow("visible");
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("hidden");
+    await advance(17_500);
+    expect(loadState).toHaveBeenCalledTimes(1);
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(2);
+
+    await renderFlow("hidden");
+    await advance(30_000);
+    expect(loadState).toHaveBeenCalledTimes(2);
+    await renderFlow("visible");
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(loadState).toHaveBeenCalledTimes(3);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 it("opens the Cuso picker from the hire form account menu", async () => {
   await act(async () =>
@@ -1314,6 +1365,55 @@ it("offers Write my plan again when the request is refused", async () => {
   expect(text()).toContain("Write my strategy");
 });
 
+it("automatically starts writing the strategy on writing-needed without a manual click", async () => {
+  const actions = actionsFor({
+    requestStrategy: vi.fn(async () => ({
+      overview: draft({ strategy: null, work: work("strategy") }),
+      error: null,
+    })),
+  });
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={draft({ strategy: null })}
+        messages={[]}
+        skipped={["questions"]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(actions.requestStrategy).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("Writing your strategy");
+  expect(text()).not.toContain("Ready to write your strategy");
+});
+
+it("explains final checks clearly when the strategy deck is visible while Cuso finishes", async () => {
+  const actions = actionsFor();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={draft({
+          strategy: {
+            ...draft().strategy!,
+            changes: ["Tightened the offer."],
+          },
+          work: work("strategy"),
+          strategyCalendarIncomplete: false,
+        })}
+        messages={[]}
+        skipped={["questions"]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(text()).toContain("Final checks against your brand");
+  expect(text()).toContain(
+    "You can read through your strategy now. Approve unlocks as soon as final checks finish.",
+  );
+  expect(text()).toContain("Final checks running");
+  expect(text()).not.toContain("Cuso is finishing");
+});
+
 it("offers Write my plan again when the request throws", async () => {
   const actions = actionsFor({
     requestStrategy: vi.fn(async () => {
@@ -1798,6 +1898,7 @@ it("shows the real plan floor and live status box on Launch success while planni
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
@@ -1865,6 +1966,7 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: true,
@@ -1919,6 +2021,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
@@ -1990,6 +2093,7 @@ it("shows waiting for strategy on Launch when a non-example strategy snapshot is
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,

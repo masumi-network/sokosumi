@@ -1218,6 +1218,13 @@ async function cmoPictureStyle(
   referenceFileIds: readonly string[],
 ): Promise<{ referenceId: string; headline: string | null } | null> {
   const cuso = getSokoBotVersion(authorized.turn.versionId).profile === "cmo";
+  if (input.meme) {
+    if (input.styleReferenceId || input.headline)
+      throw new SokoBotRuntimeValidationError(
+        "meme mode builds a text-free scene and composites meme captions itself: leave styleReferenceId and headline out when passing meme.",
+      );
+    return null;
+  }
   if (!input.styleReferenceId) {
     if (input.headline)
       throw new SokoBotRuntimeValidationError(

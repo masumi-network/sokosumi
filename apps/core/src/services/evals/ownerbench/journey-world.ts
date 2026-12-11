@@ -4,7 +4,6 @@ import {
   buildOrganizationDriveFilePathname,
   convertCreditsToCents,
 } from "@sokosumi/utils";
-import { PDFDocument, StandardFonts } from "pdf-lib";
 import { channelSlugWithId } from "@/helpers/channel-slug";
 import { databaseNow } from "@/lib/db/database-now";
 import {
@@ -241,7 +240,7 @@ async function memberBot(
   return id;
 }
 
-// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+// Schedules are Mainnet's: journey fixtures create and delete rows in Mainnet's schedule tables.
 function mainnetSchedules(): NetworkDb {
   const scope = createNetworkScope("mainnet");
   return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
@@ -383,6 +382,7 @@ async function ensurePadierfind(
 }
 
 async function pdf(title: string, lines: string[]): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   const page = doc.addPage([595, 842]);
   const font = await doc.embedFont(StandardFonts.Helvetica);

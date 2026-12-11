@@ -30,7 +30,12 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
   it("stays omitted on every shipped and frozen version (v1..v40 and cmo-v1..cmo-v29)", () => {
     for (const version of ALL_VERSIONS) {
       expect(version.weeklyMetricsAdaptation, version.id).toBe(
-        version.id === "cmo-v30" ? true : undefined,
+        version.id === "cmo-v30" ||
+          version.id === "cmo-v31" ||
+          version.id === "cmo-v32" ||
+          version.id === "cmo-v33"
+          ? true
+          : undefined,
       );
     }
   });

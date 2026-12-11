@@ -20,5 +20,5 @@ export function useSeoWorkspaceSessionGuard<T extends { toastId: string }>(
       if (unconfirmed.current) toast.dismiss?.(unconfirmed.current.toastId);
       unconfirmed.current = null;
     };
-  }, [sessionKey]);
+  }, [sessionKey, activeSessionKey, unconfirmed]);
 }

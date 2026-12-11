@@ -1,8 +1,13 @@
 @import "tailwindcss";
-@plugin "@tailwindcss/typography";
-
 @import "tw-animate-css";
 @import "./native-checkbox.css";
+@import "./scroll-edge.css";
+
+/* After the imports: CSS drops an @import that follows any other rule. */
+@plugin "@tailwindcss/typography";
+
+@source not "../**/*.test.*";
+@source not "../../e2e";
 
 @custom-variant dark (&:is(.dark *));
 /* Set before paint while a returning reader's Unreads filter is not yet
@@ -103,6 +108,7 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
@@ -397,6 +403,12 @@
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
   --sidebar-accent: #e5e5e5; /* Neutral 200 */
   --sidebar-accent-foreground: #171717; /* Neutral 900 */
+  /* Pointer hover stays quieter than the selected row's `--sidebar-accent`. */
+  --sidebar-hover: color-mix(
+    in srgb,
+    var(--sidebar-accent) 45%,
+    var(--sidebar)
+  );
   --sidebar-border: #e5e5e5; /* Neutral 200 */
   --sidebar-ring: #0c0c0c; /* Neutral 950 */
 
@@ -513,6 +525,11 @@
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
   --sidebar-accent: #262626; /* Neutral 800 */
   --sidebar-accent-foreground: #fafafa; /* Neutral 50 */
+  --sidebar-hover: color-mix(
+    in srgb,
+    var(--sidebar-accent) 45%,
+    var(--sidebar)
+  );
   --sidebar-border: #262626; /* Neutral 800 */
   --sidebar-ring: #fafafa; /* Neutral 50 */
 
@@ -797,55 +814,6 @@ body:has(vercel-live-feedback) main[data-app-main]::after {
 
   @media (prefers-reduced-motion: reduce) {
     animation-name: content-in;
-  }
-}
-
-@property --edge-top {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --edge-bottom {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@keyframes edge-top {
-  to {
-    --edge-top: 20px;
-  }
-}
-
-@keyframes edge-bottom {
-  from {
-    --edge-bottom: 20px;
-  }
-  to {
-    --edge-bottom: 0px;
-  }
-}
-
-/* Scroll-edge fade: content softens where it slides under the edge instead
-   of meeting a hard line. Only the edges that have content beyond them fade;
-   browsers without scroll-driven animations keep the plain edge. */
-@utility scroll-edge-y {
-  @supports (animation-timeline: scroll()) {
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 var(--edge-top),
-      #000 calc(100% - var(--edge-bottom)),
-      transparent
-    );
-    animation:
-      edge-top linear both,
-      edge-bottom linear both;
-    animation-timeline: scroll(self), scroll(self);
-    animation-range:
-      0 20px,
-      calc(100% - 20px) 100%;
   }
 }
 
@@ -1406,4 +1374,17 @@ time {
 .calendar-swatch-off {
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--k);
+}
+/* Linear-style soft bottom text dissolve on Drive document preview cards. */
+.drive-doc-card-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--foreground) 58%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    var(--foreground) 58%,
+    transparent 100%
+  );
 }

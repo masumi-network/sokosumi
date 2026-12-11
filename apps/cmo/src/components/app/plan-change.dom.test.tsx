@@ -1,18 +1,28 @@
 // @vitest-environment happy-dom
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { cmoBilling, cmoOverview, cmoPlans } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
 
 /**
  * Settings after a plan change (ADR 0068): Core has written Polar's answer
  * when the change returns, and the upgrade's credits follow with Polar's paid
  * order, so the card shows both without a reload.
  */
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a page shows in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 let container: HTMLDivElement;
 let root: Root;
@@ -75,11 +85,10 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
         initialView="settings"
         plans={cmoPlans}
         actions={{
-          loadState: async () => ({ overview, messages: [] }),
-          loadChatWork: async () => [],
+          loadApp: async () => ({ overview, messages: [], work: [] }),
           loadChatWorkText: async () => null,
           loadChatWorkTable: async () => null,
-          sendMessage: async () => {},
+          sendMessage: async () => null,
           skipSubscription: async () => ({ error: null }),
           loadSeo: async () => null,
           searchKeywords: async () => ({ search: null, error: null }),
@@ -114,6 +123,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           },
           trends: {
             loadWatchlist: async () => ({ watchlist: null, error: null }),
+            discoverSources: async () => ({ result: null, error: null }),
             addSource: async () => ({
               source: null,
               watchlist: null,
@@ -125,7 +135,6 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
             refresh: async () => ({ summary: null, error: null }),
           },
           connectChannel: none,
-          addMailingList: result,
           connectMeasurement: none,
           connectAds: none,
           launchAd: result,
@@ -150,7 +159,7 @@ it("shows the upgraded plan at once and its credits once Polar's order lands", a
   // What Core holds: the tier once the change returns, the credits later.
   let core = subscribed({});
   await render(core, {
-    loadState: async () => ({ overview: core, messages: [] }),
+    loadApp: async () => ({ overview: core, messages: [], work: [] }),
     changePlan: async () => {
       core = subscribed({ tier: "growth" });
       return { change: "upgrade", error: null };
@@ -174,7 +183,7 @@ it("shows the upgraded plan at once and its credits once Polar's order lands", a
 it("shows a scheduled downgrade as soon as the change returns", async () => {
   let core = subscribed({ tier: "growth" });
   await render(core, {
-    loadState: async () => ({ overview: core, messages: [] }),
+    loadApp: async () => ({ overview: core, messages: [], work: [] }),
     changePlan: async () => {
       core = subscribed({ tier: "growth", pendingTier: "starter" });
       return { change: "downgrade", error: null };

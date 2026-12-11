@@ -14,8 +14,8 @@ export type SeoAuditCheckState =
 
 /**
  * What the audit list says about an audit's newest check. A check still open after the longest check could run is
- * late: its Task can still hold the slot, so the Audit can block a new check, and the list cannot tell it from a
- * check that never ends.
+ * late: its Task is still open, so the Audit cannot be archived, and the list cannot tell it from a check that never
+ * ends.
  */
 export function seoAuditCheckState(
   check: SeoAuditLastCheck,
@@ -30,10 +30,10 @@ export function seoAuditCheckState(
 }
 
 /**
- * What the audit list says about an Audit: its newest check, unless another of its checks holds the check slot. Then
+ * What the audit list says about an Audit: its newest check, unless another of its checks is still in flight. Then
  * the newest check is closed (or there is none yet) and the Audit still runs a check: a late newest check stays
- * late, because it can be the check that holds the slot. A check that holds the slot and waits for the reader (a
- * rejected report, or a Task that waits for its owner) comes first: only the reader moves it on.
+ * late, because it can be the check in flight. A check in flight that waits for the reader (a rejected report, or a
+ * Task that waits for its owner) comes first: only the reader moves it on.
  */
 export function seoAuditRowState(
   audit: Pick<

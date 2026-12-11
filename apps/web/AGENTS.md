@@ -207,7 +207,7 @@ import { JobsList } from "src/app/(app)/agents/[agentId]/jobs/components/jobs-li
 
 - **Globals.** Use `vi.stubGlobal("fetch", mock)`, never `window.fetch = mock`, `global.fetch = mock` or `Object.assign(window, …)`. In the happy-dom project a plain assignment to a window property is kept where nothing can undo it, so the next file gets your mock. `src/test/setup.ts` calls `vi.unstubAllGlobals()` and `vi.unstubAllEnvs()` after each file, and puts back any existing global a file redefined (`Object.defineProperty(window, "location", …)`).
 - **Document, prototypes and browser state.** `src/test/setup.dom.ts` puts back the document's own properties (`document.cookie`, `visibilityState`, `execCommand`) and DOM prototypes (`Element.prototype.scrollIntoView = vi.fn()`). It also clears cookies and the document and resets the URL and viewport. Each file gets fresh `localStorage` and `sessionStorage`, because a `vi.spyOn(localStorage, …)` never comes off happy-dom's storage. Restore a `happyDOM.settings` value you change.
-- **Mocks, timers and module state.** `src/test/setup.ts` resets the module registry before each file, so `vi.mock` applies even when an earlier file imported the real module. After each file it calls `vi.useRealTimers()` and `vi.restoreAllMocks()`. A module's own state can still outlive it through a dependency that stays loaded: tie it to the module, not to the dependency (`src/hooks/effects/use-intent-prefetch.ts` guards its listeners with its own flag, not with `ForesightManager.isInitiated`).
+- **Mocks, timers and module state.** `src/test/setup.ts` resets the module registry before each file, so `vi.mock` applies even when an earlier file imported the real module. After each file it calls `vi.useRealTimers()` and `vi.restoreAllMocks()`. A module's own state can still outlive it through a dependency that stays loaded: tie it to the module, not to the dependency (`src/hooks/use-intent-prefetch.ts` guards its listeners with its own flag, not with `ForesightManager.isInitiated`).
 - **Pending React transitions.** react-dom joins every async transition to any that is still pending. A transition that awaits a promise that never settles keeps every later file's transitions pending. Do not leave such a promise behind: use `Promise.withResolvers()` and settle it in `act` before the test ends, and run out the timers a transition awaits. `src/test/setup.dom.ts` fails a file that leaves one: "left a React async transition pending".
 
 ### No unexpected console output
@@ -243,7 +243,7 @@ Only a test whose subject is that error path declares it, with `expectConsole(me
 - Supported locales: `en`, `de`, `es` — keep exact key-path parity (`pnpm --filter web messages:parity`)
 - When a key is added, removed, renamed, or moved in `messages/en.json`, apply the same path change to every supported locale file in the same change
 - If a translated value is not available yet, temporarily copy the English string so the key exists in every locale file
-- **Client message bags**: route layouts nest `ClientMessageBoundary` (`src/i18n/`) so the client provider only receives a picked subset (`GLOBAL` / `AUTH` / `APP` / nested `SOKO_BOT`|`ADMIN` / `SHARE`). Server `getTranslations` still sees the full catalog from `request.ts`. Add new client namespaces to the owning bag in `message-namespaces.ts`.
+- **Client message bags**: route layouts nest `ClientMessageBoundary` (`src/i18n/`) so the client provider only receives a picked subset (`GLOBAL` / `AUTH` / `SHARE` / `APP_SHELL` for the `(app)` frame / `ROUTE_MESSAGE_PATHS[segment]` per `(app)` segment). A nested boundary adds to the bag above it. Server `getTranslations` still sees the full catalog from `request.ts`. Add new client namespaces to the owning bag in `message-namespaces.ts`; `src/i18n/__tests__/client-message-coverage.test.ts` names the bag a missing path belongs in.
 
 ### Database Access
 
@@ -652,3 +652,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

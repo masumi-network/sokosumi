@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { TableCell } from "@/components/ui/table";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -7,6 +8,7 @@ import {
   type SeoKeywordGroup,
   seoDifficultyBand,
 } from "./seo-keyword-rows-model";
+import { SeoTooltip } from "./seo-tooltip";
 
 /**
  * The Difficulty column after the right-aligned "Searches a month": 48 px more before it, so the number and the
@@ -19,6 +21,7 @@ export function SeoDifficultyCell({
   difficulty,
   className,
 }: Pick<SeoKeywordGroup, "difficulty"> & { className?: string }) {
+  const ui = useTranslations("App.Seo");
   const t = useSeoResultTranslations("App.Seo");
   const band = seoDifficultyBand(difficulty);
   return (
@@ -33,17 +36,29 @@ export function SeoDifficultyCell({
         className,
       )}
     >
-      {band ? (
+      {band && difficulty !== null ? (
         // A hard keyword is no reason to look at the row: "Easy" and "Medium" stay bright. A phone row has no
         // column head, so there the word is one phrase, "Hard to rank".
-        <p className={cn(band === "hard" && "text-muted-foreground")}>
-          <span className="max-sm:hidden">
-            {t(`keywords.difficulty.${band}`)}
-          </span>
-          <span className="sm:hidden">
-            {t(`keywords.difficulty.phrase.${band}`)}
-          </span>
-        </p>
+        <SeoTooltip
+          content={ui("tooltips.difficultyScore", {
+            score: Math.round(difficulty),
+            level: ui(`keywords.difficulty.${band}`),
+          })}
+        >
+          <p
+            className={cn(
+              "w-fit cursor-default",
+              band === "hard" && "text-muted-foreground",
+            )}
+          >
+            <span className="max-sm:hidden">
+              {t(`keywords.difficulty.${band}`)}
+            </span>
+            <span className="sm:hidden">
+              {t(`keywords.difficulty.phrase.${band}`)}
+            </span>
+          </p>
+        </SeoTooltip>
       ) : null}
     </TableCell>
   );

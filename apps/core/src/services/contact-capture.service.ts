@@ -15,6 +15,7 @@ import {
   getSokoBotVersion,
   SOKO_BOT_SLACK_CAPTURE_TOOLS,
   SOKO_BOT_X_CAPTURE_TOOLS,
+  sokoBotReadsSlack,
   sokoBotReadsXDms,
 } from "@sokosumi/soko-bot";
 import {
@@ -22,6 +23,7 @@ import {
   normalizeContactChannelValue,
 } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
+import { getComposio } from "@/clients/composio.client";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
   addXDmPage,
@@ -78,6 +80,7 @@ import {
   emitCoreWarning,
 } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { SLACK_INBOX, slackInboxEntries } from "@/lib/soko-bot/slack-inbox";
 import { keepXDms } from "@/lib/soko-bot/x-inbox";
 import {
   runIntegrationTool,
@@ -122,6 +125,11 @@ import {
 } from "@/services/soko-bot-integrations.service";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const CAPTURE_RETRY_START_MS = 30 * 60 * 1_000;
+const CAPTURE_RETRY_MAX_ATTEMPT = 5;
+const CAPTURE_RETRY_ERROR = "Contact capture provider read failed";
+const CAPTURE_RECONNECT_ERROR =
+  "Reconnect this account to resume contact capture.";
 
 export const CAPTURE_SOURCES = [
   "mail.sent",
@@ -270,6 +278,7 @@ interface SourceCursor {
   xWalks?: Partial<Record<XWalkKind, XWalk>>;
   /** Provider lacks a needed tool: left alone until then. */
   pausedUntil?: string;
+  retry?: { attempts: number; after: string; connectedAt: string | null };
 }
 
 type XWalkKind = "followers" | "following";
@@ -429,6 +438,7 @@ interface CaptureRow {
   id: string;
   provider: string;
   composioAccountId: string;
+  connectedAt: Date | null;
   connectorUserId: string | null;
   cursor: Prisma.JsonValue | null;
   sokoBot: {
@@ -487,6 +497,7 @@ async function loadCaptureRows(workspaceId?: string): Promise<CaptureRow[]> {
       id: true,
       provider: true,
       composioAccountId: true,
+      connectedAt: true,
       connectorUserId: true,
       cursor: true,
       sokoBot: {
@@ -504,6 +515,44 @@ async function loadCaptureRows(workspaceId?: string): Promise<CaptureRow[]> {
     },
     orderBy: { createdAt: "asc" },
   });
+}
+
+/** Execute can fail for a tool or request even while its account is healthy. */
+async function checkCaptureConnection(row: CaptureRow) {
+  const composio = await getComposio();
+  if (!composio) return;
+  try {
+    const account = await composio.connectedAccounts.get(
+      row.composioAccountId,
+      {
+        signal: AbortSignal.timeout(2_000),
+      },
+    );
+    if (
+      account.id !== row.composioAccountId ||
+      account.toolkit.slug !== row.provider
+    )
+      return;
+    if (account.isDisabled) return "connected_account_disabled";
+    switch (account.status) {
+      case "EXPIRED":
+        return "auth_refresh_required";
+      case "FAILED":
+      case "INACTIVE":
+      case "REVOKED":
+        return "connected_account_inactive";
+    }
+  } catch (error) {
+    const { ComposioConnectedAccountNotFoundError, handleToolExecutionError } =
+      await import("@composio/core");
+    // A generic lookup failure can affect every account during an outage.
+    if (
+      error instanceof Error &&
+      handleToolExecutionError("connected account lookup", error) instanceof
+        ComposioConnectedAccountNotFoundError
+    )
+      return "connected_account_not_found";
+  }
 }
 
 /** X or Composio refused a follow page: its message is theirs, never a user's. */
@@ -828,6 +877,8 @@ export class ContactCaptureService {
       Math.min(state.createdAt.getTime(), now.getTime()),
     ).toISOString();
     let lastError: string | null = null;
+    let connectionCheck: ReturnType<typeof checkCaptureConnection> | undefined;
+    const connectedAt = row.connectedAt?.toISOString() ?? null;
     for (const source of PROVIDER_SOURCES[row.provider] ?? []) {
       const current: SourceCursor = cursor[source] ?? {
         since: start,
@@ -835,43 +886,130 @@ export class ContactCaptureService {
         pageToken: null,
       };
       cursor[source] = current;
+      if (current.retry?.connectedAt !== connectedAt) delete current.retry;
+      if (
+        (current.pausedUntil && new Date(current.pausedUntil) > now) ||
+        (current.retry && new Date(current.retry.after) > now)
+      )
+        continue;
+      delete current.pausedUntil;
       const save = () =>
-        prisma.contactCaptureState.update({
+        prisma.contactCaptureState.updateMany({
           where: { id: state.id },
           data: { cursor: toJson(cursor) },
         });
+      const pagesBefore = stats.pages;
       try {
-        if (current.pausedUntil && new Date(current.pausedUntil) > now)
-          continue;
-        delete current.pausedUntil;
         if (source === "slack") {
           await this.captureSlack(context, current, state.backfillFloor, save);
-          continue;
-        }
-        if (source === "x") {
+        } else if (source === "x") {
           await this.captureX(context, current, state.backfillFloor, save);
-          continue;
+        } else {
+          await this.readForward(context, source, current, save);
+          // Mail the owner received only counts from people they wrote to, so
+          // the sent backfill runs first.
+          if (
+            source !== "mail.received" ||
+            cursor["mail.sent"]?.backfillUntil === null
+          )
+            await this.backfill(
+              context,
+              source,
+              current,
+              state.backfillFloor,
+              save,
+            );
         }
-        await this.readForward(context, source, current, save);
-        // Mail the owner received only counts from people they wrote to, so
-        // the sent backfill runs first.
-        if (
-          source === "mail.received" &&
-          cursor["mail.sent"]?.backfillUntil !== null
-        )
-          continue;
-        await this.backfill(
-          context,
-          source,
-          current,
-          state.backfillFloor,
-          save,
-        );
+        if (stats.pages > pagesBefore) delete current.retry;
       } catch (error) {
+        const failure = {
+          integrationId: row.id,
+          provider: row.provider,
+          source,
+        };
+        if (
+          error instanceof SokoBotIntegrationError &&
+          error.kind === "UPSTREAM"
+        ) {
+          const { status, connectionReason } = error.details;
+          const reason =
+            connectionReason ??
+            ([200, 400, 401, 403, 404, 410].includes(status ?? 0) &&
+            shouldContinue()
+              ? await (connectionCheck ??= checkCaptureConnection(row))
+              : undefined);
+          if (reason) {
+            const changed = await prisma.sokoBotIntegration.updateMany({
+              where: {
+                id: row.id,
+                status: "ACTIVE",
+                composioAccountId: row.composioAccountId,
+                connectedAt: row.connectedAt,
+              },
+              data: {
+                status: "FAILED",
+                lastError: CAPTURE_RECONNECT_ERROR,
+                lastErrorAt: now,
+              },
+            });
+            if (changed.count > 0) {
+              delete current.retry;
+              lastError = CAPTURE_RECONNECT_ERROR;
+              stats.failed += 1;
+              emitCoreWarning(
+                {
+                  operation: "contact_capture",
+                  workspace: { id: row.sokoBot.workspaceId },
+                  contactCaptureSource: failure,
+                },
+                {
+                  message: "Contact capture connection needs reconnection",
+                  why: "The provider reported that the connected account can no longer be used",
+                  fix: "The owner can reconnect it in Connections to resume capture.",
+                },
+                {
+                  failure: {
+                    ...messageSafeErrorFields(error),
+                    connectionReason: reason,
+                  },
+                },
+              );
+            }
+            break;
+          }
+          if (source !== "x" && error.details.operation) {
+            const attempts = Math.min(
+              (current.retry?.attempts ?? 0) + 1,
+              CAPTURE_RETRY_MAX_ATTEMPT,
+            );
+            const delay = CAPTURE_RETRY_START_MS * 2 ** (attempts - 1);
+            const after = new Date(now.getTime() + delay).toISOString();
+            current.retry = { attempts, after, connectedAt };
+            await save();
+            stats.failed += 1;
+            const safe = messageSafeErrorFields(error);
+            stats.errors.push({ ...failure, failure: safe });
+            emitCoreWarning(
+              {
+                operation: "contact_capture",
+                workspace: { id: row.sokoBot.workspaceId },
+                contactCaptureSource: { ...failure, retryAt: after },
+              },
+              {
+                message: "Contact capture source will retry",
+                why: "Reading the source from its provider failed",
+                fix: "Capture resumes from the saved cursor after the retry delay.",
+              },
+              { failure: safe },
+            );
+            continue;
+          }
+        }
         if (
           error instanceof SokoBotIntegrationError &&
           error.kind === "NOT_FOUND"
         ) {
+          delete current.retry;
           current.pausedUntil = new Date(
             now.getTime() + this.limits.unsupportedPauseMs,
           ).toISOString();
@@ -880,11 +1018,6 @@ export class ContactCaptureService {
           continue;
         }
         lastError = error instanceof Error ? error.message : "unknown";
-        const failure = {
-          integrationId: row.id,
-          provider: row.provider,
-          source,
-        };
         stats.errors.push({
           ...failure,
           failure: messageSafeErrorFields(error),
@@ -907,18 +1040,20 @@ export class ContactCaptureService {
     const done = sources.every(
       (source) => cursor[source]?.backfillUntil === null,
     );
-    const updated = await prisma.contactCaptureState.update({
+    const updated = await prisma.contactCaptureState.updateMany({
       where: { id: state.id },
       data: {
         cursor: toJson(cursor),
         lastRunAt: now,
-        lastError: lastError?.slice(0, 500) ?? null,
+        lastError:
+          lastError?.slice(0, 500) ??
+          (sources.some((source) => cursor[source]?.retry)
+            ? CAPTURE_RETRY_ERROR
+            : null),
         ...(done ? { backfillCompletedAt: now } : {}),
       },
-      select: { backfillCompletedAt: true },
     });
-    if (done && updated.backfillCompletedAt?.getTime() === now.getTime())
-      stats.backfillsCompleted += 1;
+    if (done && updated.count > 0) stats.backfillsCompleted += 1;
   }
 
   // -------------------------------------------------------------------------
@@ -1346,6 +1481,7 @@ export class ContactCaptureService {
     // cannot say who it is, pauses Slack capture for this integration.
     const auth = await this.call(context, budget, tools.authTest, {}).catch(
       (error: unknown) => {
+        if (error instanceof SokoBotIntegrationError) throw error;
         throw new SokoBotIntegrationError(
           error instanceof Error ? error.message : "Slack is unavailable",
           "NOT_FOUND",
@@ -1360,7 +1496,14 @@ export class ContactCaptureService {
         "NOT_FOUND",
       );
     const profiles = new Map<string, SlackProfile | null>();
-    const walk = (from: Date, to: Date, token: string | null) =>
+    // A personal bot's owner reads their new Slack through it (slack-inbox),
+    // on a version that reads it; only the forward walk keeps messages.
+    const keepsInbox =
+      context.row.sokoBot.userId === context.teammateUserId &&
+      sokoBotReadsSlack(
+        getSokoBotVersion(context.row.sokoBot.versionId).skills,
+      );
+    const walk = (from: Date, to: Date, token: string | null, inbox: boolean) =>
       this.walkSlack(context, {
         budget,
         ownerSlackId,
@@ -1369,6 +1512,7 @@ export class ContactCaptureService {
         from,
         to,
         token,
+        inbox,
       });
 
     const now = context.now;
@@ -1378,6 +1522,7 @@ export class ContactCaptureService {
         new Date(since.getTime() - this.limits.overlapMs),
         now,
         cursor.forwardToken ?? null,
+        keepsInbox,
       );
       if (forward.done) {
         cursor.since = now.toISOString();
@@ -1390,6 +1535,7 @@ export class ContactCaptureService {
         floor,
         new Date(cursor.backfillUntil),
         cursor.pageToken,
+        false,
       );
       if (backfill.done) {
         cursor.backfillUntil = null;
@@ -1413,6 +1559,8 @@ export class ContactCaptureService {
       from: Date;
       to: Date;
       token: string | null;
+      /** Keep the owner's new messages for the inbox, from every channel. */
+      inbox: boolean;
     },
   ): Promise<{ done: boolean; token: string | null }> {
     const tools = SOKO_BOT_SLACK_CAPTURE_TOOLS;
@@ -1466,20 +1614,26 @@ export class ContactCaptureService {
       from: Date;
       to: Date;
       historyCursor: string | null;
+      inbox: boolean;
     },
   ): Promise<{ done: boolean; cursor: string | null }> {
     const tools = SOKO_BOT_SLACK_CAPTURE_TOOLS;
     const { conversation } = input;
-    if (!conversation.isDirect) {
-      if (input.budget.calls <= 0) return { done: false, cursor: null };
+    const isSmall = async () => {
+      if (conversation.isDirect) return true;
       const members = await this.call(
         context,
         input.budget,
         tools.conversationMembers,
         { channel: conversation.id, limit: this.limits.slackSmallChannel + 1 },
       );
-      if (listOf(members, "members").length > this.limits.slackSmallChannel)
-        return { done: true, cursor: null };
+      return listOf(members, "members").length <= this.limits.slackSmallChannel;
+    };
+    // Contacts come only from direct messages and small channels, so without
+    // the inbox a big channel is skipped before its history is read.
+    if (!input.inbox && !conversation.isDirect) {
+      if (input.budget.calls <= 0) return { done: false, cursor: null };
+      if (!(await isSmall())) return { done: true, cursor: null };
     }
     const messages: unknown[] = [];
     let cursor = input.historyCursor;
@@ -1507,9 +1661,44 @@ export class ContactCaptureService {
       cursor =
         textOf(field(history, "response_metadata"), "next_cursor") || null;
     } while (cursor);
+    const days = slackDays(messages);
+    if (input.inbox) {
+      // A direct message's sender is named even when Slack left the profile out.
+      if (conversation.dmUserId && messages.length > 0)
+        await this.slackProfile(context, input, conversation.dmUserId);
+      await SLACK_INBOX.keep(
+        context.integration.id,
+        slackInboxEntries({
+          conversation,
+          messages,
+          ownerSlackId: input.ownerSlackId,
+          names: new Map(
+            [...input.profiles].map(([id, profile]) => [
+              id,
+              profile?.name ?? null,
+            ]),
+          ),
+        }),
+        context.now,
+      );
+      // A channel the owner did not write in has no contacts to capture,
+      // so its size is only asked when they did.
+      const ownerWrote = [...days.values()].some((posters) =>
+        posters.has(input.ownerSlackId),
+      );
+      if (!conversation.isDirect) {
+        // Out of calls: come back to this conversation next run.
+        if (ownerWrote && input.budget.calls <= 0)
+          return { done: false, cursor: input.historyCursor };
+        if (!ownerWrote || !(await isSmall()))
+          return cursor
+            ? { done: false, cursor }
+            : { done: true, cursor: null };
+      }
+    }
     const talks = extractSlackConversation({
       conversation,
-      days: slackDays(messages),
+      days,
       ownerSlackId: input.ownerSlackId,
       teamId: input.teamId,
       teammateUserId: context.teammateUserId,

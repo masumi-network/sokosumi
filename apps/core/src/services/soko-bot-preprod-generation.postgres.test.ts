@@ -39,6 +39,12 @@ const { caller } = vi.hoisted(() => ({
   /** The request's caller, set before the Network scope is built. */
   caller: { current: undefined as unknown },
 }));
+await vi.hoisted(async () => {
+  await (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy();
+});
+
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
   authMiddleware: async (
@@ -111,6 +117,20 @@ async function customScheduleCount(sokoBotId: string) {
     ),
   );
   return counts[0] + counts[1];
+}
+
+/** Every schedule row of a workspace in both Networks' tables, built-in rows included. */
+async function workspaceScheduleRows(workspaceId: string) {
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const rows = await Promise.all(
+    (["mainnet", "preprod"] as const).map((network) =>
+      createNetworkScope(network).networkDb.sokoBotSchedule.findMany({
+        where: { workspaceId },
+        orderBy: { id: "asc" },
+      }),
+    ),
+  );
+  return { mainnet: rows[0], preprod: rows[1] };
 }
 
 describe.skipIf(!enabled)(
@@ -1002,6 +1022,209 @@ describe.skipIf(!enabled)(
       return turn.id;
     }
 
+    describe("watch turn Network", () => {
+      it.each(onSplitLayout ? [false, true] : [false])(
+        "keeps a Mainnet-only app callback stable with Preprod enabled=%s",
+        async (preprodOn) => {
+          const env = await import("@/config/env");
+          vi.spyOn(env, "getEnv").mockReturnValue({
+            ...env.getEnv(),
+            NETWORK_PREPROD_ENABLED: preprodOn,
+          });
+          const fixture = await seed();
+          const turnId = await seedWatch(fixture, "mainnet", 0, new Date());
+          await prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: { finalAnswer: "/personal-assistant?connect=hubspot" },
+          });
+          const { followUpConnectedApp } = await import(
+            "./soko-bot-watches.service"
+          );
+          const recorder = recordStatements();
+          try {
+            await followUpConnectedApp(fixture.bot.id, "hubspot");
+          } finally {
+            recorder.restore();
+          }
+          await inspect(recorder, "mainnet");
+          await expect(
+            prisma.sokoBotWatch.findMany({
+              where: { sokoBotId: fixture.bot.id },
+              select: { turnId: true, status: true },
+            }),
+          ).resolves.toEqual([{ turnId, status: "WAITING" }]);
+        },
+      );
+
+      it.each(onSplitLayout ? [false, true] : [false])(
+        "keeps app callback selection conditional on Preprod enabled=%s",
+        async (preprodOn) => {
+          const env = await import("@/config/env");
+          vi.spyOn(env, "getEnv").mockReturnValue({
+            ...env.getEnv(),
+            NETWORK_PREPROD_ENABLED: preprodOn,
+          });
+          await writeControl("open", "3");
+          const { followUpConnectedApp } = await import(
+            "./soko-bot-watches.service"
+          );
+          const fixture = await seed();
+          const mainnet = await seedWatch(fixture, "mainnet", 0, new Date());
+          const preprod = await seedWatch(fixture, "preprod", 0, new Date());
+          for (const [id, age] of [
+            [mainnet, 2_000],
+            [preprod, 1_000],
+          ] as const) {
+            await prisma.sokoBotTurn.update({
+              where: { id },
+              data: {
+                createdAt: new Date(Date.now() - age),
+                finalAnswer: "/personal-assistant?connect=hubspot",
+              },
+            });
+          }
+          // The off path retains the latest-answer selection of today's app.
+          const recorder = recordStatements();
+          try {
+            await followUpConnectedApp(fixture.bot.id, "hubspot");
+          } finally {
+            recorder.restore();
+          }
+          await inspect(recorder, "mainnet");
+          const watches = await prisma.sokoBotWatch.findMany({
+            where: { sokoBotId: fixture.bot.id },
+            select: { turnId: true, status: true, kind: true, targetId: true },
+          });
+          expect(watches).toEqual([
+            {
+              turnId: preprodOn ? mainnet : preprod,
+              status: "WAITING",
+              kind: "app_connected",
+              targetId: "hubspot",
+            },
+          ]);
+        },
+      );
+
+      it("checks 60 Mainnet watches before 10 older Preprod watches", async () => {
+        const { syncSokoBotWatches } = await import(
+          "./soko-bot-watches.service"
+        );
+        const fixture = await seed();
+        await writeControl("paused", "3");
+        const mainnet = await seedWatch(fixture, "mainnet", 60, new Date());
+        const preprod = await seedWatch(
+          fixture,
+          "preprod",
+          10,
+          new Date(Date.now() - 3_600_000),
+        );
+        const tick = () =>
+          syncSokoBotWatches({
+            shouldContinue: () => true,
+            sokoBotId: fixture.bot.id,
+          });
+        await tick();
+        await expect(
+          prisma.sokoBotWatch.count({
+            where: { turnId: mainnet, status: "EXPIRED" },
+          }),
+        ).resolves.toBe(50);
+        await expect(
+          prisma.sokoBotWatch.count({
+            where: { turnId: preprod, status: "WAITING" },
+          }),
+        ).resolves.toBe(10);
+        await expect(tick()).resolves.toMatchObject({ deferred: 10 });
+        await expect(
+          prisma.sokoBotWatch.count({
+            where: { turnId: mainnet, status: "EXPIRED" },
+          }),
+        ).resolves.toBe(60);
+      });
+
+      describe.runIf(onSplitLayout)("stored Preprod watch", () => {
+        it.each(["paused", "off", "stale", "final", "deleted"])(
+          "keeps the watch lifecycle consistent when %s",
+          async (state) => {
+            const { syncSokoBotWatches } = await import(
+              "./soko-bot-watches.service"
+            );
+            const fixture = await seed();
+            const turnId = await seedWatch(fixture, "preprod", 1, new Date());
+            await prisma.sokoBotIntegration.create({
+              data: {
+                sokoBotId: fixture.bot.id,
+                provider: "fixture-0",
+                status: "ACTIVE",
+                composioAccountId: randomUUID(),
+              },
+            });
+            await writeControl(
+              state === "paused" ? "paused" : "open",
+              state === "stale" ? "4" : "3",
+            );
+            if (state === "off") {
+              const env = await import("@/config/env");
+              vi.spyOn(env, "getEnv").mockReturnValue({
+                ...env.getEnv(),
+                NETWORK_PREPROD_ENABLED: false,
+              });
+            }
+            if (state === "deleted") {
+              await prisma.sokoBotTurn.delete({ where: { id: turnId } });
+            }
+            if (state === "final") {
+              const start = controlPlane.startTurn.bind(controlPlane);
+              vi.spyOn(controlPlane, "startTurn").mockImplementationOnce(
+                async (input) => {
+                  await prisma.user.update({
+                    where: { id: fixture.userId },
+                    data: { role: "user", preprodEnabled: false },
+                  });
+                  return start(input);
+                },
+              );
+              expectCoreLog("error", "Could not start a Soko Bot follow-up");
+            }
+            const result = await syncSokoBotWatches({
+              shouldContinue: () => true,
+              sokoBotId: fixture.bot.id,
+            });
+            const watch = await prisma.sokoBotWatch.findFirst({
+              where: { turnId },
+            });
+            if (state === "deleted") {
+              expect(watch).toBeNull();
+              expect(result.checked).toBe(0);
+            } else if (state === "paused" || state === "off") {
+              expect(watch).toMatchObject({
+                status: "WAITING",
+                firedAt: null,
+                outcome: null,
+              });
+              expect(result).toMatchObject({
+                deferred: 1,
+                failed: 0,
+                fired: 0,
+              });
+            } else {
+              expect(watch).toMatchObject({
+                status: "FAILED",
+                firedTurnId: null,
+              });
+              expect(watch?.outcome).toContain(
+                state === "stale"
+                  ? "This work belongs to a different Network or Preprod generation"
+                  : "You have no Preprod access in this workspace",
+              );
+              expect(result).toMatchObject({ failed: 1, fired: 0 });
+            }
+          },
+        );
+      });
+    });
+
     it.each(onSplitLayout ? ["paused", "unavailable"] : ["off"])(
       "expires Mainnet before 50 older Preprod watches while Preprod is %s",
       async (state) => {
@@ -1556,6 +1779,45 @@ describe.skipIf(!enabled)(
         await expect(mentionsOf(fixture)).resolves.toEqual([]);
       });
 
+      // Schedules are Mainnet's: a Preprod turn creates, changes and deletes none.
+      it.each([
+        ["create_schedule", { cronExpression: "0 9 * * *" }],
+        ["update_schedule", { scheduleName: "Check in", enabled: false }],
+        ["delete_schedule", { scheduleName: "Check in" }],
+      ] as const)(
+        "refuses %s from a Preprod runtime turn and writes no schedule on either Network",
+        async (capability, input) => {
+          await writeControl("open", "3");
+          const fixture = await seed();
+          const turn = await seedRuntimeTurn(
+            fixture,
+            ["create_schedule", "update_schedule", "delete_schedule"],
+            "preprod",
+            3,
+          );
+          const before = await workspaceScheduleRows(fixture.workspaceId);
+          await expect(
+            runtime.executeTool({
+              sessionId: `session-${turn.id}`,
+              turnId: turn.id,
+              toolCallId: randomUUID(),
+              capability,
+              input: {
+                name: "Check in",
+                timezone: "UTC",
+                prompt: "Check in",
+                ...input,
+              },
+            }),
+          ).rejects.toThrow("Capability is not available on Preprod");
+          // Any row created, changed or removed, built-in or custom, fails here.
+          await expect(
+            workspaceScheduleRows(fixture.workspaceId),
+          ).resolves.toEqual(before);
+          expect(before).toEqual({ mainnet: [], preprod: [] });
+        },
+      );
+
       // 30-3: Preprod's tool list holds at execution, also for an approved
       // decision resumed in PROCESSING; the decision ends there.
       it("refuses a resumed, approved Task decision of a Preprod turn and ends it", async () => {
@@ -1752,8 +2014,8 @@ describe.skipIf(!enabled)(
         await expect(approval.receipts()).resolves.toBe(0);
       });
 
-      it("leaves a Preprod hire awaiting approval until a scoped seller is available", async () => {
-        await writeControl("open", "3");
+      it("keeps a paused Preprod hire available for later member approval", async () => {
+        await writeControl("paused", "3");
         const approval = await seedApproval(await seed());
         await prisma.sokoBotPendingDecision.update({
           where: { id: approval.decision.id },
@@ -1762,7 +2024,10 @@ describe.skipIf(!enabled)(
         await prisma.sokoBotDelegation.delete({
           where: { id: approval.reservation.id },
         });
-        await expect(approval.resolve()).rejects.toMatchObject({ status: 503 });
+        await expect(approval.resolve()).rejects.toMatchObject({
+          status: 503,
+          kind: "preprod_paused",
+        });
         await expect(approval.readDecision()).resolves.toMatchObject({
           status: "PENDING",
         });
@@ -1771,11 +2036,11 @@ describe.skipIf(!enabled)(
 
       // Carbon, #8659 (finding 6): a hire resolved inside its own turn has
       // nobody to answer it later; refused by the seller guard, it ends.
-      it("ends a Preprod hire its own turn resolves while no scoped seller may take it", async () => {
+      it("expires an in-turn hire when Preprod is paused", async () => {
         const { prepareDecision } = await import(
           "./soko-bot-runtime/decision-claim"
         );
-        await writeControl("open", "3");
+        await writeControl("paused", "3");
         const fixture = await seed();
         const { turn, decision } = await seedHireApproval(fixture);
         await prisma.sokoBotPendingDecision.update({
@@ -1790,7 +2055,7 @@ describe.skipIf(!enabled)(
             true,
             false,
           ),
-        ).rejects.toMatchObject({ status: 503 });
+        ).rejects.toMatchObject({ status: 503, kind: "preprod_paused" });
         await expect(
           prisma.sokoBotPendingDecision.findUnique({
             where: { id: decision.id },

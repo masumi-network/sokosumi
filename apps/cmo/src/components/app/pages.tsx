@@ -1,6 +1,10 @@
 "use client";
 
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoOverview,
+  CmoResults,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
@@ -11,17 +15,22 @@ import {
   formatDay,
   SOCIAL_PROVIDERS,
 } from "../../lib/calendar";
-import { channelInfo, SOON_CHANNELS } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
-import { planningLine } from "../../lib/production";
+import {
+  dismissedChannelSet,
+  manualChannelSet,
+  parkedPostsNote,
+} from "../../lib/parked";
+import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
-import { monthEntries, waitingLine } from "../../lib/today";
-import type { View } from "../../lib/views";
+import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
+import { cusoPath, type View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
+import type { WatchActions } from "../competitor-watch";
 import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
@@ -29,9 +38,10 @@ import { SiteDisclosures } from "../site-disclosures";
 import { StartOver } from "../start-over";
 import { StatusDisc, StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
-import { SubmitButton } from "../submit-button";
-import { type StartTopUp, TopUpButton } from "../top-up";
+import type { StartTopUp } from "../top-up";
 import { ConnectAgentCard } from "./connect-agent-card";
+import { CreditsCard, monthSpendSummary } from "./credits-card";
+import { ResultsRoiCard } from "./results-roi-card";
 import {
   type ChangePlan,
   type OpenPortal,
@@ -39,6 +49,10 @@ import {
 } from "./subscription-card";
 import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
 import { MonthBar, NetworkBars } from "./today-page";
+import {
+  type VideoSettingsActions,
+  VideoSettingsCard,
+} from "./video-settings-card";
 import { ViewLink } from "./view-link";
 
 interface PageProps {
@@ -62,6 +76,7 @@ export function ResultsPage({
   overview,
   compose,
   openUpdate,
+  loadResults,
   connectMeasurement,
   measureError = null,
   ads,
@@ -70,9 +85,13 @@ export function ResultsPage({
 }: PageProps & {
   openView: (view: View) => void;
   openUpdate: (id: string) => void;
+  loadResults?: () => Promise<CmoResults | null>;
   connectMeasurement: ConnectMeasurement;
   measureError?: string | null;
-  ads: Pick<AdActions, "loadAdCampaigns" | "setAdCampaignStatus">;
+  ads: Pick<
+    AdActions,
+    "loadAdCampaigns" | "setAdCampaignStatus" | "createMetaCampaign"
+  >;
   onChange: (overview: CmoOverview) => void;
 }) {
   const weekly = overview.updates.filter((update) => update.kind === "weekly");
@@ -81,6 +100,7 @@ export function ResultsPage({
   const month = monthEntries(overview);
   const waitsLine = waitingLine(overview);
   const review = nextWeeklyReview(overview);
+  const spend = monthSpendSummary(overview.billing.usage);
   const askWorked = (
     <button
       type="button"
@@ -115,9 +135,34 @@ export function ResultsPage({
             <p className="muted">{planningLine(overview.production)}</p>
           ) : (
             <>
-              <MonthBar entries={month} />
+              <MonthBar
+                entries={month}
+                media={mediaEntryIds(overview)}
+                month={monthStatus(overview)}
+                parkedNote={parkedPostsNote(overview)}
+              />
               <h3>By network</h3>
               <NetworkBars entries={month} />
+              {spend ? (
+                <div className="li results-credits">
+                  <span className="grow">
+                    <span className="num">{spend.headline}</span>
+                    {spend.detail ? (
+                      <>
+                        <br />
+                        <span className="note">{spend.detail}</span>
+                      </>
+                    ) : null}
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => openView("settings")}
+                  >
+                    See breakdown
+                  </button>
+                </div>
+              ) : null}
             </>
           )}
         </section>
@@ -140,30 +185,36 @@ export function ResultsPage({
         onChange={onChange}
         openView={openView}
       />
-      <section className="card">
-        <h3>Views and clicks</h3>
-        <p className="muted">
-          {connected ? (
-            review ? (
-              <>
-                No numbers yet: your networks report views and clicks after a
-                post has been out for a while. The first ones arrive with the
-                weekly report on{" "}
-                <LocalDay at={review.at} serverZone={review.zone} time />.
-              </>
-            ) : (
-              `Your networks haven't reported views or clicks yet. ${AGENT_NAME} says so in each weekly report instead of guessing.`
-            )
-          ) : (
-            `Views and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`
-          )}
-        </p>
-        {month.length === 0 ? askWorked : null}
-        <ComingUp
-          overview={overview}
-          openCalendar={() => openView("calendar")}
-        />
-      </section>
+      <ResultsRoiCard
+        projectId={overview.projectId}
+        loadResults={loadResults}
+        fallback={
+          <section className="card">
+            <h3>Views and clicks</h3>
+            <p className="muted">
+              {connected ? (
+                review ? (
+                  <>
+                    No numbers yet: your networks report views and clicks after
+                    a post has been out for a while. The first ones arrive with
+                    the weekly report on{" "}
+                    <LocalDay at={review.at} serverZone={review.zone} time />.
+                  </>
+                ) : (
+                  `Your networks haven't reported views or clicks yet. ${AGENT_NAME} says so in each weekly report instead of guessing.`
+                )
+              ) : (
+                `Views and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`
+              )}
+            </p>
+            {month.length === 0 ? askWorked : null}
+            <ComingUp
+              overview={overview}
+              openCalendar={() => openView("calendar")}
+            />
+          </section>
+        }
+      />
       <section className="card">
         <h3>Weekly reports</h3>
         {weekly.length === 0 ? (
@@ -290,6 +341,7 @@ interface BrandBrainPageProps {
   messages: CusoMessage[];
   onSave: (brain: BrandBrain) => Promise<void>;
   onAsk: (text: string) => Promise<void>;
+  competitors: WatchActions;
 }
 
 /** The hiring review's Brand Brain, without the approval: edit and tell Cuso what's off. */
@@ -298,6 +350,7 @@ export function BrandBrainPage({
   messages,
   onSave,
   onAsk,
+  competitors,
 }: BrandBrainPageProps) {
   if (!overview.brandBrain) {
     return <Empty>{AGENT_NAME} is still learning your business.</Empty>;
@@ -310,6 +363,7 @@ export function BrandBrainPage({
         onCorrect={onAsk}
         onSave={onSave}
         withLead={false}
+        competitors={competitors}
       />
     </div>
   );
@@ -339,18 +393,18 @@ export function ChannelsPage({
   overview,
   connect,
   connectAds,
-  addMailingList,
   onChange,
   connectError = null,
   adsError = null,
   change,
   disconnect,
+  setChannelMode,
   openSeo,
+  openNewsletter,
   connectMeasurement,
   measureError = null,
 }: PageProps & {
   connect: ConnectChannel;
-  addMailingList: AddMailingList;
   onChange: (overview: CmoOverview) => void;
   connectAds: AdActions["connectAds"];
   /** Why the connection that sent the founder back did not finish. */
@@ -361,8 +415,15 @@ export function ChannelsPage({
   change?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
   /** Disconnects a connected social account from this Cuso's Project. */
   disconnect?: DisconnectChannel;
+  /** Updates how an unconnected social channel produces posts. */
+  setChannelMode?: (
+    channel: string,
+    mode: "manual" | "dismissed" | "parked",
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
+  /** Opens the Newsletter tab, where list, sender and issues live. */
+  openNewsletter: () => void;
   connectMeasurement: ConnectMeasurement;
   /** Why the measurement connection that sent the founder back did not finish. */
   measureError?: string | null;
@@ -370,6 +431,7 @@ export function ChannelsPage({
   const [pending, setPending] = useState<Provider | null>(null);
   const [confirming, setConfirming] = useState<Provider | null>(null);
   const [disconnecting, setDisconnecting] = useState<Provider | null>(null);
+  const [updatingMode, setUpdatingMode] = useState<Provider | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(adsError ?? connectError);
@@ -379,7 +441,30 @@ export function ChannelsPage({
     Partial<Record<Provider, HTMLButtonElement | null>>
   >({});
   const focusAfterDisconnectRef = useRef<Provider | null>(null);
-  const busy = pending !== null || disconnecting !== null;
+  const dismissed = dismissedChannelSet(overview);
+  const manual = manualChannelSet(overview);
+  const busy =
+    pending !== null || disconnecting !== null || updatingMode !== null;
+
+  async function restoreChannel(provider: Provider) {
+    if (!setChannelMode || busy) return;
+    setUpdatingMode(provider);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await setChannelMode(provider, "parked");
+      if (result.error || !result.overview) {
+        setError(result.error ?? "Could not update this channel. Try again.");
+        return;
+      }
+      setNotice(`Showing ${channelLabel(provider)} placeholders again.`);
+      onChange(result.overview);
+    } catch {
+      setError("Could not update this channel. Try again.");
+    } finally {
+      setUpdatingMode(null);
+    }
+  }
 
   function start(provider: Provider, replaceId?: string) {
     setConfirming(null);
@@ -499,7 +584,11 @@ export function ChannelsPage({
                   <br />
                   <span className="note">
                     {disconnected
-                      ? "Not connected"
+                      ? dismissed.has(provider)
+                        ? "Turned off"
+                        : manual.has(provider)
+                          ? "Not connected · manual drafts"
+                          : "Not connected"
                       : `${accountName ?? "Connected"}${account.personalProfile ? " · your personal profile" : ""}`}
                     {provider === "tiktok"
                       ? ". You confirm each video before it goes out."
@@ -543,26 +632,44 @@ export function ChannelsPage({
                     ) : null}
                   </span>
                 ) : (
-                  <button
-                    ref={(node) => {
-                      if (
-                        node &&
-                        focusAfterDisconnectRef.current === provider
-                      ) {
-                        focusAfterDisconnectRef.current = null;
-                        node.focus();
-                      }
-                    }}
-                    type="button"
-                    className="button button-secondary button-small"
-                    disabled={busy}
-                    onClick={() => start(provider)}
-                  >
-                    {pending === provider ? (
-                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                  <span className="crow-actions">
+                    {dismissed.has(provider) && setChannelMode ? (
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        disabled={busy}
+                        onClick={() => void restoreChannel(provider)}
+                      >
+                        {updatingMode === provider
+                          ? "Restoring…"
+                          : "Show again"}
+                      </button>
                     ) : null}
-                    {needsReconnect ? "Reconnect" : "Connect"}
-                  </button>
+                    <button
+                      ref={(node) => {
+                        if (
+                          node &&
+                          focusAfterDisconnectRef.current === provider
+                        ) {
+                          focusAfterDisconnectRef.current = null;
+                          node.focus();
+                        }
+                      }}
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={busy}
+                      onClick={() => start(provider)}
+                    >
+                      {pending === provider ? (
+                        <Loader2
+                          size={14}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      {needsReconnect ? "Reconnect" : "Connect"}
+                    </button>
+                  </span>
                 )}
                 {isConfirming && account ? (
                   <div
@@ -613,19 +720,6 @@ export function ChannelsPage({
               </li>
             );
           })}
-          {SOON_CHANNELS.filter(
-            ({ key }) => channelInfo(key)?.group === "social",
-          ).map(({ key, name }) => (
-            <li key={key} className="crow">
-              <ChannelIcon channel={key} size={20} />
-              <span className="grow">
-                <b>{name}</b>
-                <br />
-                <span className="note">Not open yet.</span>
-              </span>
-              <span className="tag">Soon</span>
-            </li>
-          ))}
         </ul>
       </section>
       <section className="card">
@@ -658,8 +752,7 @@ export function ChannelsPage({
         <h3>Newsletter</h3>
         <MailingList
           size={overview.mailingListSize}
-          add={addMailingList}
-          onChange={onChange}
+          openNewsletter={openNewsletter}
         />
       </section>
       <section className="card">
@@ -689,37 +782,36 @@ export function ChannelsPage({
   );
 }
 
-export type AddMailingList = (
-  text: string,
-) => Promise<{ overview: CmoOverview | null; error: string | null }>;
-
 interface MailingListProps {
   size: number;
-  add: AddMailingList;
-  onChange: (overview: CmoOverview) => void;
+  openNewsletter: () => void;
 }
 
-/** The addresses Cuso writes the newsletter for; the owner sends each issue. */
-function MailingList({ size, add, onChange }: MailingListProps) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
+/** The addresses Cuso writes the newsletter for; the owner sends each issue from CMO. */
+function MailingList({ size, openNewsletter }: MailingListProps) {
   const count = new Intl.NumberFormat("en-GB").format(size);
   return (
     <>
       <p className="muted">
-        {AGENT_NAME} writes each issue for the people on your list. You find it
-        in your Calendar and send it yourself.
+        {AGENT_NAME} writes each issue for the people on your list. Approve and
+        send directly from Newsletter.
       </p>
       <div className="li">
         <span className="grow">
           <b>Send from here</b>
           <br />
           <span className="note">
-            {AGENT_NAME} sends each issue to your list himself.
+            Set up your sender, manage subscribers, and approve and send issues
+            in one place.
           </span>
         </span>
-        <span className="tag">Soon</span>
+        <ViewLink
+          view="newsletter"
+          open={openNewsletter}
+          className="button button-secondary button-small"
+        >
+          Open Newsletter
+        </ViewLink>
       </div>
       <div className="li">
         <span className="grow">
@@ -731,66 +823,7 @@ function MailingList({ size, add, onChange }: MailingListProps) {
             <span className="muted">No list yet</span>
           )}
         </span>
-        {open ? null : (
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={() => setOpen(true)}
-          >
-            {size > 0 ? "Add more" : "Add your list"}
-          </button>
-        )}
       </div>
-      {open ? (
-        <form
-          className="stack-sm"
-          action={async () => {
-            const value = text.trim();
-            if (!value) return;
-            setError(null);
-            try {
-              const result = await add(value);
-              if (result.error || !result.overview) {
-                setError(result.error ?? "Could not add the list.");
-                return;
-              }
-              onChange(result.overview);
-              setText("");
-              setOpen(false);
-            } catch {
-              setError("That didn't go through. Try again.");
-            }
-          }}
-        >
-          <label className="label" htmlFor="mailing-list">
-            Paste email addresses, one per line or separated by commas
-          </label>
-          <textarea
-            id="mailing-list"
-            rows={5}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            required
-          />
-          {error ? (
-            <p className="note" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="acts">
-            <SubmitButton className="button button-secondary button-small">
-              Add
-            </SubmitButton>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : null}
     </>
   );
 }
@@ -809,6 +842,8 @@ export function SettingsPage({
   openPortal,
   subscribe,
   openPictures,
+  videoSettings,
+  onChange,
 }: PageProps & {
   name: string;
   email: string;
@@ -827,6 +862,9 @@ export function SettingsPage({
   subscribe: StartTopUp;
   /** Opens every picture Cuso made. */
   openPictures?: () => void;
+  /** Talking/short video and presenter photo controls. */
+  videoSettings?: VideoSettingsActions;
+  onChange?: (overview: CmoOverview) => void;
 }) {
   return (
     <div className="page-body">
@@ -837,25 +875,7 @@ export function SettingsPage({
         openPortal={openPortal}
         subscribe={subscribe}
       />
-      <section className="card">
-        <h3>Credits</h3>
-        <div className="li">
-          <span className="grow">
-            <span className="v num">
-              {Math.floor(overview.billing.availableCredits).toLocaleString(
-                "en",
-              )}
-            </span>{" "}
-            <span className="note">credits available</span>
-          </span>
-          {topUp ? (
-            <TopUpButton
-              startTopUp={topUp}
-              className="button button-secondary button-small"
-            />
-          ) : null}
-        </div>
-      </section>
+      <CreditsCard billing={overview.billing} topUp={topUp} />
       {openPictures ? (
         <section className="card">
           <h3>Pictures</h3>
@@ -866,7 +886,7 @@ export function SettingsPage({
             </span>
             <a
               className="button button-secondary button-small"
-              href="/pictures"
+              href={cusoPath("pictures", overview.projectId)}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                 event.preventDefault();
@@ -877,6 +897,13 @@ export function SettingsPage({
             </a>
           </div>
         </section>
+      ) : null}
+      {videoSettings ? (
+        <VideoSettingsCard
+          overview={overview}
+          actions={videoSettings}
+          onChange={onChange}
+        />
       ) : null}
       <section className="card">
         <h3>Autonomy</h3>

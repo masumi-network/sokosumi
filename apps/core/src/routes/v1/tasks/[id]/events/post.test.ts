@@ -30,6 +30,8 @@ import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 import mountPostTaskEvents from "./post";
 
+const requireAssignedOrganizationSeatMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -67,22 +69,13 @@ const {
   processTaskPaymentClaimMock: vi.fn(),
   createTaskPaymentClaimMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
-  enqueueTaskOutputsFromMarkdownMock: vi.fn().mockResolvedValue(undefined),
+  enqueueTaskOutputsFromMarkdownMock: vi.fn(),
   cardanoV2ReadySourcesMock: vi.fn(),
   requireRatesMock: vi.fn(),
   sokoBotFindFirstMock: vi.fn(),
   prismaTaskEventFindUniqueMock: vi.fn(),
   prismaTaskFindFirstMock: vi.fn(),
-  prismaTaskFindUniqueMock: vi.fn().mockResolvedValue({
-    id: "tsk_123",
-    ownerId: "user_123",
-    name: "Test task",
-    assignee: { name: "Test coworker" },
-    project: { name: "Test project" },
-    projectId: "proj_123",
-    workspaceId: "ws_123",
-    user: { notificationsOptIn: true },
-  }),
+  prismaTaskFindUniqueMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
   projectMemoryRefreshMock: vi.fn(),
   publishTaskEventDataMock: vi.fn(),
@@ -129,13 +122,12 @@ vi.mock("@/helpers/notifications", () => ({
   createNotification: createNotificationMock,
 }));
 
-const notifyLowBalanceAfterChargeMock = vi.fn().mockResolvedValue(undefined);
+const notifyLowBalanceAfterChargeMock = vi.fn();
 
 const notifyTaskStatusEventMock = vi.hoisted(() => vi.fn());
 vi.mock("@/helpers/task-notifications", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/helpers/task-notifications")>();
-  notifyTaskStatusEventMock.mockImplementation(actual.notifyTaskStatusEvent);
   return { ...actual, notifyTaskStatusEvent: notifyTaskStatusEventMock };
 });
 
@@ -217,7 +209,7 @@ vi.mock("@/services/source-import.service", () => ({
 }));
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: requireAssignedOrganizationSeatMock,
 }));
 
 const TASK_ID = "tsk_123";
@@ -480,6 +472,29 @@ function mockTransaction(tx: TransactionMock) {
     },
   );
 }
+
+beforeEach(() => {
+  enqueueTaskOutputsFromMarkdownMock.mockResolvedValue(undefined);
+  prismaTaskFindUniqueMock.mockResolvedValue({
+    id: "tsk_123",
+    ownerId: "user_123",
+    name: "Test task",
+    assignee: { name: "Test coworker" },
+    project: { name: "Test project" },
+    projectId: "proj_123",
+    workspaceId: "ws_123",
+    user: { notificationsOptIn: true },
+  });
+  notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
+  requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+});
+
+beforeEach(async () => {
+  const { notifyTaskStatusEvent } = await vi.importActual<
+    typeof import("@/helpers/task-notifications")
+  >("@/helpers/task-notifications");
+  notifyTaskStatusEventMock.mockImplementation(notifyTaskStatusEvent);
+});
 
 describe("POST /{id}/events", () => {
   beforeEach(() => {

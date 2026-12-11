@@ -12,6 +12,7 @@ import { netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyVersionCapabilities,
   CMO_PRODUCTION_TURN_PREFIX,
+  CMO_SOKO_BOT_VERSION_IDS,
   capabilitiesForClassification,
   composeSokoBotVersionNotice,
   createEmptySokoBotMemory,
@@ -62,13 +63,18 @@ import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
 import {
+  authorizedPreprodWorkspaces,
   delegationJobReadInclude,
+  filterBotPendingDecisions,
+  type PreprodTurnViewer,
+  turnNeedsPreprodCheck,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   assertSokoBotManagement,
   authorizeSokoBotTurnAction,
+  isMemberAskedSokoBotTurn,
   memberAnswerableIntentWhere,
 } from "@/helpers/soko-bot-management";
 import {
@@ -195,6 +201,7 @@ import {
   isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
+  presetRouteAllows,
   withOwnScheduleTools,
 } from "@/lib/soko-bot/system-routes";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
@@ -206,6 +213,7 @@ import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
+  requireNotCuso,
 } from "@/services/cmo-cuso.service";
 import { competitorChecksOnFor } from "@/services/competitors.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
@@ -868,6 +876,8 @@ function outOfCreditsNotice(
   if (
     !(error instanceof SokoBotBillingAccessError) ||
     error.reason === "cmo_paused" ||
+    // Not out of credits: the limit frees up within 24 hours.
+    error.reason === "daily_cap" ||
     source === "CHAT"
   )
     return undefined;
@@ -1138,7 +1148,15 @@ function storedContinuation(classification: unknown): string | null {
  */
 export async function fleetBotsToMove(
   fromVersionId?: string,
+  options?: { profile?: "cmo" | "soko_bot" },
 ): Promise<{ id: string; versionId: string | null }[]> {
+  const cmoIds = [...CMO_SOKO_BOT_VERSION_IDS];
+  const profileFilter =
+    options?.profile === "cmo"
+      ? PrismaRaw.sql`AND b."versionId" = ANY(${cmoIds}::text[])`
+      : options?.profile === "soko_bot"
+        ? PrismaRaw.sql`AND (b."versionId" IS NULL OR NOT (b."versionId" = ANY(${cmoIds}::text[])))`
+        : PrismaRaw.empty;
   return prisma.$queryRaw<{ id: string; versionId: string | null }[]>`
     SELECT b."id", b."versionId"
     FROM ${sharedTable("soko_bot")} b
@@ -1147,6 +1165,7 @@ export async function fleetBotsToMove(
         SELECT 1 FROM ${sharedTable("eval_lane")} e WHERE e."workspaceId" = b."workspaceId"
       )
       ${fromVersionId ? PrismaRaw.sql`AND b."versionId" = ${fromVersionId}` : PrismaRaw.empty}
+      ${profileFilter}
     ORDER BY b."id" ASC
   `;
 }
@@ -1623,7 +1642,7 @@ export class SokoBotControlPlane {
     turnId: string,
     message: string,
   ): Promise<void> {
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: a turn's start binds its schedule run in Mainnet's tables, whatever the turn's Network.
     const scope = createNetworkScope("mainnet");
     await this.bindScheduleReservation(
       scope,
@@ -2244,6 +2263,7 @@ export class SokoBotControlPlane {
     workspaceId: string,
     options: { cursor?: string; take?: number } = {},
     selector: SokoBotSelector = ME_SOKO_BOT,
+    viewer: PreprodTurnViewer | null = { userId },
   ) {
     const take = Math.min(Math.max(options.take ?? 50, 1), 100);
     const bot = await memberSokoBot(userId, workspaceId, selector);
@@ -2274,7 +2294,7 @@ export class SokoBotControlPlane {
         },
       },
     } satisfies Prisma.SokoBotTurnInclude;
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: the turn list reads each turn's schedule run in Mainnet's tables.
     const scope = createNetworkScope("mainnet");
     const turns = sharedTxAsNetworkDb(scope, scope.sharedDb)
       ? await prisma.sokoBotTurn.findMany({
@@ -2294,7 +2314,7 @@ export class SokoBotControlPlane {
       where: { sokoBotId: bot.id },
     });
     return {
-      turns: (await withDelegationJobIds(turns)).map(
+      turns: (await withDelegationJobIds(turns, { viewer })).map(
         ({ toolCalls, ...turn }) => ({
           ...turn,
           ...(turn.status === "COMPLETED" && toolCalls?.length
@@ -2314,7 +2334,12 @@ export class SokoBotControlPlane {
   }
 
   /** A shared bot's turns are readable by every member: pass its id. */
-  async getTurn(userId: string, turnId: string, sokoBotId?: string) {
+  async getTurn(
+    userId: string,
+    turnId: string,
+    sokoBotId?: string,
+    viewer: PreprodTurnViewer | null = { userId },
+  ) {
     // Without a bot, the caller's own bot: a shared bot's turn also records
     // its asker as Requester, and leaving the organization must end that read.
     const where = sokoBotId
@@ -2334,7 +2359,7 @@ export class SokoBotControlPlane {
       toolCalls: { orderBy: { createdAt: "asc" } },
       contextSnapshot: { select: { packet: true } },
     } satisfies Prisma.SokoBotTurnInclude;
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: a turn's schedule run is read in Mainnet's tables.
     const scope = createNetworkScope("mainnet");
     const turn = sharedTxAsNetworkDb(scope, scope.sharedDb)
       ? await prisma.sokoBotTurn.findFirst({
@@ -2352,14 +2377,16 @@ export class SokoBotControlPlane {
               : null,
           );
     if (!turn) throw new SokoBotNotFoundError("Soko Bot turn not found");
-    const [{ contextSnapshot, ...rest }] = await withDelegationJobIds([turn]);
+    const [{ contextSnapshot, ...rest }] = await withDelegationJobIds([turn], {
+      viewer,
+    });
     return {
       ...rest,
       resultPreviews:
         turn.status === "COMPLETED"
           ? chatResultDescriptors(
               readPreparedResultSnapshots(
-                turn.toolCalls
+                (rest.toolCalls ?? [])
                   .filter(
                     (call) =>
                       call.capability === "preview_result" &&
@@ -2369,7 +2396,7 @@ export class SokoBotControlPlane {
               ),
             )
           : [],
-      toolCalls: (turn.toolCalls ?? []).map((call) =>
+      toolCalls: (rest.toolCalls ?? []).map((call) =>
         call.capability === "preview_result" ? { ...call, result: null } : call,
       ),
       evaluation: await evaluationEvidence(
@@ -3652,14 +3679,17 @@ export class SokoBotControlPlane {
     const isLabRun = clientTurnId.startsWith("lab:");
     const unpromptedWork =
       !isLabRun &&
+      !input.personStarted &&
       (input.chat?.askedByBot === true ||
         input.source === "SCHEDULE" ||
         input.source === "EVENT" ||
         input.source === "INGEST");
-    // A turn another assistant asked for is unprompted work, so the owner's
-    // brakes govern it — counting it without enforcing would leave a setting
-    // they can see doing nothing to the turn it is meant to stop.
-    if (input.chat?.askedByBot) {
+    // A turn another assistant asked for in a bot-to-bot hop is unprompted work,
+    // so the owner's brakes govern it — counting it without enforcing would
+    // leave a setting they can see doing nothing to the turn it is meant to stop.
+    // Direct user-initiated MCP chat (`chainDepth === 0`) is prompted work and
+    // still keeps delegated write boundaries via `askedByBot`.
+    if (input.chat?.askedByBot && (input.chat.chainDepth ?? 0) > 0) {
       const { proactiveGate } = await import(
         "@/services/soko-bot-proactive.service"
       );
@@ -3711,10 +3741,11 @@ export class SokoBotControlPlane {
     ).filter(
       (capability) =>
         !input.presetRoute ||
-        input.presetRoute.sandbox === true ||
-        !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
-          capability,
-        ),
+        ((input.presetRoute.sandbox === true ||
+          !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
+            capability,
+          )) &&
+          presetRouteAllows(input.presetRoute, capability)),
     );
     // Core keeps a planLoop version's plan and shows it to every turn of the
     // request, so each of them can update it, with or without a sandbox.
@@ -5188,6 +5219,7 @@ export class SokoBotControlPlane {
             indexed.event.type === "action.result" ||
             indexed.event.type === "reasoning.completed")
         ) {
+          // biome-ignore lint/plugin/no-dynamic-import-in-try: A stream failure enters turn reconciliation and the renewal timer is stopped in finally.
           const { publishSokoBotChatProgress } = await import(
             "@/services/soko-bot-chat.service"
           );
@@ -5275,6 +5307,9 @@ export class SokoBotControlPlane {
         : await authorizeSokoBotTurnAction(caller, turn, turn.sokoBot))
     )
       throw new SokoBotNotFoundError("Active turn not found");
+    // A member's chat with Cuso stays cancellable; his other runs are CMO's (ADR 0066).
+    if (typeof caller === "string" && !isMemberAskedSokoBotTurn(turn))
+      await requireNotCuso(turn.sokoBotId, turn.sokoBot.workspaceId);
     if (!["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(turn.status)) {
       return;
     }
@@ -5429,6 +5464,15 @@ export class SokoBotControlPlane {
       );
     }
     const target = await resolveSokoBotVersion(input.toVersionId);
+    const targetIsCmo = target.profile === "cmo";
+    if (input.fromVersionId) {
+      const fromIsCmo = CMO_SOKO_BOT_VERSION_IDS.includes(input.fromVersionId);
+      if (fromIsCmo !== targetIsCmo) {
+        throw new SokoBotValidationError(
+          `Cannot bulk-migrate ${input.fromVersionId} onto ${input.toVersionId} across CMO and Soko Bot profiles`,
+        );
+      }
+    }
     const notice = composeSokoBotVersionNotice(target);
     const euPinned = new Map<string | null, boolean>();
     // Moving a bot off EU-pinned inference changes where its owner's data is
@@ -5447,7 +5491,9 @@ export class SokoBotControlPlane {
       }
       return pinned;
     };
-    const bots = await fleetBotsToMove(input.fromVersionId);
+    const bots = await fleetBotsToMove(input.fromVersionId, {
+      profile: targetIsCmo ? "cmo" : "soko_bot",
+    });
     // One base per run, not one supplied by the caller. A caller-supplied id
     // would make a retry replay each bot's recorded outcome, which is exactly
     // backwards: the bots worth retrying are the ones that failed.
@@ -5789,7 +5835,7 @@ export class SokoBotControlPlane {
     };
   }
 
-  async getForAdmin(sokoBotId: string) {
+  async getForAdmin(sokoBotId: string, viewer?: PreprodTurnViewer | null) {
     // The bot detail's relations, its schedules apart.
     const include = {
       user: { select: { id: true, name: true, email: true } },
@@ -5869,9 +5915,46 @@ export class SokoBotControlPlane {
       }
     }
     const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
+    const botTurns = bot.turns ?? [];
+    let allowedPreprodWorkspaces: ReadonlySet<string> = new Set();
+    let pendingDecisions = bot.pendingDecisions;
+    if (isPreprodOn()) {
+      const turnById = new Map(botTurns.map((t) => [t.id, t]));
+      const jobDecisions = (bot.pendingDecisions ?? []).filter(
+        (pd) =>
+          pd.toolName === "hire_agent" || pd.toolName === "provide_job_input",
+      );
+      const needsTopLevelCheck = jobDecisions.some((pd) => {
+        const t = turnById.get(pd.turnId);
+        if (!t || t.network === "preprod") return true;
+        return t.delegations?.some((d) => d.network === "preprod") ?? false;
+      });
+      const workspaceIdsToCheck = [
+        ...botTurns.filter(turnNeedsPreprodCheck).map((t) => t.workspaceId),
+        ...(needsTopLevelCheck ? [bot.workspaceId] : []),
+      ];
+      if (workspaceIdsToCheck.length > 0) {
+        allowedPreprodWorkspaces = await authorizedPreprodWorkspaces(
+          viewer,
+          workspaceIdsToCheck,
+        );
+      }
+      if (pendingDecisions) {
+        pendingDecisions = await filterBotPendingDecisions(
+          pendingDecisions,
+          bot.workspaceId,
+          { viewer, allowedPreprodWorkspaces, knownTurns: botTurns },
+        );
+      }
+    }
+    const projectedTurns = await withDelegationJobIds(botTurns, {
+      viewer,
+      allowedPreprodWorkspaces,
+    });
     return redactAdminPresentation({
       ...bot,
-      turns: await withDelegationJobIds(bot.turns),
+      pendingDecisions,
+      turns: projectedTurns,
       memoryHash: memoryRevisions[0]?.hash ?? bot.memoryHash,
       memoryRevisions,
       adminActions,
@@ -5879,7 +5962,7 @@ export class SokoBotControlPlane {
     });
   }
 
-  // shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+  // Schedules are Mainnet's: the admin console and the Calendar read Mainnet's schedule tables.
   private adminScheduleScope(): NetworkScope {
     return createNetworkScope("mainnet");
   }
@@ -6743,6 +6826,7 @@ export class SokoBotControlPlane {
       }
       let retry: SokoBotTurnStartResult;
       try {
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The failure path records the retry failure and rethrows.
         const { failedRetryInput } = await import(
           "./soko-bot-admin-retry.service"
         );
@@ -6780,11 +6864,15 @@ export class SokoBotControlPlane {
 
   /** One bot, with its refreshed diagnostics for the operator screen. */
   async performAdminAction(
-    input: Parameters<SokoBotControlPlane["applyAdminAction"]>[0],
+    input: Parameters<SokoBotControlPlane["applyAdminAction"]>[0] & {
+      viewer?: PreprodTurnViewer | null;
+    },
   ) {
     const started = await this.applyAdminAction(input);
+    const viewer =
+      input.viewer === undefined ? { userId: input.operatorId } : input.viewer;
     return {
-      detail: await this.getForAdmin(input.sokoBotId),
+      detail: await this.getForAdmin(input.sokoBotId, viewer),
       reconciliation: started?.reconciliationLeaseToken
         ? {
             turnId: started.turnId,

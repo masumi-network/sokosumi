@@ -162,13 +162,29 @@ export interface PolarCheckoutInput {
    * the products it applies to in Polar; only plan checkouts take codes.
    */
   allowDiscountCodes: boolean;
+  /** Optional Polar discount ID pre-applied on checkout (e.g. VIP 1 month free). */
+  discountId?: string | undefined;
+  /** Optional free trial period on checkout (e.g. +1 free month on VIP yearly plans). */
+  trialInterval?: "day" | "week" | "month" | "year" | undefined;
+  trialIntervalCount?: number | undefined;
 }
 
-/** Starts a hosted checkout, trial off; returns its URL. */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Starts a hosted checkout (trial off unless explicitly requested); returns its URL. */
 export async function createPolarCheckout(
   input: PolarCheckoutInput,
 ): Promise<string> {
-  const checkout = await requirePolar().checkouts.create({
+  const polar = requirePolar();
+  const discount = input.discountId?.trim();
+  const isUuid = Boolean(discount && UUID_PATTERN.test(discount));
+  const hasTrial = Boolean(
+    input.trialInterval &&
+      input.trialIntervalCount &&
+      input.trialIntervalCount > 0,
+  );
+  const checkout = await polar.checkouts.create({
     products: input.productIds,
     customer_id: input.customerId,
     customer_email: input.customerEmail,
@@ -176,8 +192,24 @@ export async function createPolarCheckout(
     success_url: input.returnUrl,
     return_url: input.backUrl,
     allow_discount_codes: input.allowDiscountCodes,
-    allow_trial: false,
+    ...(isUuid && discount ? { discount_id: discount } : {}),
+    allow_trial: hasTrial,
+    ...(hasTrial
+      ? {
+          trial_interval: input.trialInterval,
+          trial_interval_count: input.trialIntervalCount,
+        }
+      : {}),
   });
+  if (discount && !isUuid && checkout.client_secret) {
+    try {
+      await polar.checkouts.clientUpdate(checkout.client_secret, {
+        discount_code: discount,
+      });
+    } catch {
+      // Keep checkout working if the coupon is capped, expired, or ineligible for this product.
+    }
+  }
   return checkout.url;
 }
 
@@ -296,6 +328,57 @@ export async function createPolarCustomerPortalUrl(input: {
     }
     throw error;
   }
+}
+
+/**
+ * Resolves a Polar discount UUID from either a UUID directly or a coupon code
+ * string, then applies it to an active subscription so the next billing cycle
+ * receives the free month discount. Returns false when Polar is not configured
+ * or the discount cannot be resolved.
+ */
+export async function applyPolarSubscriptionFreeMonth(
+  polarSubscriptionId: string,
+  discountIdOrCode: string,
+): Promise<boolean> {
+  if (!getPolarConfig()) return false;
+  const trimmed = discountIdOrCode.trim();
+  if (!trimmed) return false;
+  const polar = requirePolar();
+  let resolvedId: string | null = UUID_PATTERN.test(trimmed) ? trimmed : null;
+  if (!resolvedId) {
+    for await (const candidate of polar.discounts.iterList({
+      query: trimmed,
+      limit: 20,
+    })) {
+      if (
+        candidate.code &&
+        candidate.code.toLowerCase() === trimmed.toLowerCase()
+      ) {
+        resolvedId = candidate.id;
+        break;
+      }
+    }
+  }
+  if (!resolvedId) return false;
+  await polar.subscriptions.update(polarSubscriptionId, {
+    discount_id: resolvedId,
+  });
+  return true;
+}
+
+/**
+ * Extends an active Polar subscription's current billing period end date so
+ * the subscriber receives an extra free month before their next renewal.
+ */
+export async function extendPolarSubscriptionBillingPeriod(
+  polarSubscriptionId: string,
+  nextPeriodEnd: Date,
+): Promise<boolean> {
+  if (!getPolarConfig()) return false;
+  await requirePolar().subscriptions.update(polarSubscriptionId, {
+    current_billing_period_end: nextPeriodEnd.toISOString(),
+  });
+  return true;
 }
 
 /**

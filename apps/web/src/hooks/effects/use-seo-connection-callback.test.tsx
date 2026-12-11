@@ -233,4 +233,71 @@ describe("useSeoConnectionCallback", () => {
     expect(captured.latest?.error).toBe("invalidCallback");
     expect(mocks.finalize).not.toHaveBeenCalled();
   });
+
+  it("does not re-run on context re-renders and uses the latest context on Activity reveal", async () => {
+    const first = Promise.withResolvers<typeof CONNECTED_RESULT>();
+    const second = Promise.withResolvers<typeof CONNECTED_RESULT>();
+    mocks.finalize
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    const captured: {
+      latest: ReturnType<typeof useSeoConnectionCallback> | null;
+    } = { latest: null };
+    function Probe({
+      context,
+    }: {
+      context: SeoConnectionCallbackContext | null;
+    }) {
+      captured.latest = useSeoConnectionCallback(context);
+      return null;
+    }
+
+    const { rerender, unmount } = render(
+      <Activity mode="visible">
+        <Probe context={sampleContext({ sessionUri: "session-uri-1" })} />
+      </Activity>,
+    );
+    expect(mocks.finalize).toHaveBeenCalledTimes(1);
+
+    // A fresh context object on re-render must not re-run the mount effect.
+    rerender(
+      <Activity mode="visible">
+        <Probe context={sampleContext({ sessionUri: "session-uri-1" })} />
+      </Activity>,
+    );
+    expect(mocks.finalize).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Activity mode="hidden">
+        <Probe context={sampleContext({ sessionUri: "session-uri-2" })} />
+      </Activity>,
+    );
+    await act(async () => {
+      first.resolve(CONNECTED_RESULT);
+      await first.promise;
+    });
+
+    // Activity reveal runs complete with the latest context via useEffectEvent.
+    rerender(
+      <Activity mode="visible">
+        <Probe context={sampleContext({ sessionUri: "session-uri-2" })} />
+      </Activity>,
+    );
+    expect(mocks.finalize).toHaveBeenCalledTimes(2);
+    expect(mocks.finalize).toHaveBeenLastCalledWith({
+      provider: "ga4",
+      viewerId: "owner",
+      organizationId: "org",
+      sessionUri: "session-uri-2",
+    });
+
+    await act(async () => {
+      second.resolve(CONNECTED_RESULT);
+      await second.promise;
+    });
+    await waitFor(() => expect(captured.latest?.connected).toBe(true));
+
+    unmount();
+  });
 });

@@ -20,11 +20,13 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 const {
   requireCoworkerCapabilityMock,
   taskCountMock,
+  taskEventGroupByMock,
   taskFindManyMock,
   vendorGrantFindUniqueMock,
 } = vi.hoisted(() => ({
   requireCoworkerCapabilityMock: vi.fn(),
   taskCountMock: vi.fn(),
+  taskEventGroupByMock: vi.fn(),
   taskFindManyMock: vi.fn(),
   vendorGrantFindUniqueMock: vi.fn(),
 }));
@@ -33,12 +35,18 @@ vi.mock("@/helpers/access-control", () => ({
   requireCoworkerCapability: requireCoworkerCapabilityMock,
 }));
 
+vi.mock("@/helpers/task-job-projection", async (load) => ({
+  ...(await load<typeof import("@/helpers/task-job-projection")>()),
+  countTaskJobs: vi.fn().mockResolvedValue(new Map()),
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     task: {
       count: taskCountMock,
       findMany: taskFindManyMock,
     },
+    taskEvent: { groupBy: taskEventGroupByMock },
     vendorGrant: {
       findUnique: vendorGrantFindUniqueMock,
     },
@@ -179,10 +187,6 @@ function createTask() {
     priority: TaskPriority.NONE,
     archivedAt: null,
     number: null,
-    _count: {
-      events: 0,
-      jobs: 0,
-    },
     events: [] as Array<{ createdAt: Date }>,
     workspace: {
       id: "11111111-1111-7111-8111-111111111111",
@@ -202,6 +206,7 @@ describe("GET /tasks", () => {
     requireCoworkerCapabilityMock.mockResolvedValue(undefined);
     taskFindManyMock.mockResolvedValue([]);
     taskCountMock.mockResolvedValue(0);
+    taskEventGroupByMock.mockResolvedValue([]);
     vendorGrantFindUniqueMock.mockResolvedValue(null);
   });
 
@@ -416,13 +421,28 @@ describe("GET /tasks", () => {
     );
   });
 
-  it("uses relation counts instead of loading task detail graphs", async () => {
+  it("counts comments only for the returned page", async () => {
+    taskFindManyMock.mockResolvedValue([
+      createTask(),
+      { ...createTask(), id: "tsk_lookahead" },
+    ]);
+    taskCountMock.mockResolvedValue(2);
+    taskEventGroupByMock.mockResolvedValue([
+      { taskId: "tsk_a", _count: { _all: 3 } },
+    ]);
     const app = createApp();
 
-    const response = await app.request("http://localhost/");
+    const response = await app.request("http://localhost/?limit=1");
 
     expect(response.status).toBe(200);
-    const include = taskFindManyMock.mock.calls[0]?.[0]?.include;
+    expect(await response.json()).toMatchObject({
+      data: [{ id: "tsk_a", commentsCount: 3 }],
+      meta: { pagination: { total: 2, nextCursor: "tsk_a" } },
+    });
+    expect(taskFindManyMock.mock.lastCall?.[0]?.where).toEqual({
+      AND: [expect.any(Object), { id: { in: ["tsk_a"] } }],
+    });
+    const include = taskFindManyMock.mock.lastCall?.[0]?.include;
     // Only the latest status change, for how long the Task has sat in it.
     expect(include.events).toEqual({
       where: { status: { not: null } },
@@ -433,13 +453,11 @@ describe("GET /tasks", () => {
     expect(include).not.toHaveProperty("jobs");
     expect(include).not.toHaveProperty("linksFrom");
     expect(include).not.toHaveProperty("linksTo");
-    expect(include).toMatchObject({
-      _count: {
-        select: {
-          events: { where: { comment: { not: null } } },
-          jobs: true,
-        },
-      },
+    expect(include).not.toHaveProperty("_count");
+    expect(taskEventGroupByMock).toHaveBeenCalledExactlyOnceWith({
+      by: ["taskId"],
+      where: { taskId: { in: ["tsk_a"] }, comment: { not: null } },
+      _count: { _all: true },
     });
   });
 
@@ -485,23 +503,25 @@ describe("GET /tasks", () => {
   ])(
     "limits workspace-label suggestions on a project list for a $actor",
     async ({ auth, workspace, expected }) => {
+      taskFindManyMock.mockResolvedValue([createTask()]);
       const response = await createApp(auth, workspace).request(
         "http://localhost/?projectId=33333333-3333-4333-8333-333333333333",
       );
       expect(response.status).toBe(200);
-      const include = taskFindManyMock.mock.calls[0]?.[0].include;
+      const include = taskFindManyMock.mock.lastCall?.[0].include;
       expect(include.workspaceTagDecisions.where).toMatchObject(expected);
       expect(include.workspaceTags).toBeDefined();
     },
   );
 
   it("does not include task links for coworker-scoped task list reads", async () => {
+    taskFindManyMock.mockResolvedValue([createTask()]);
     const app = createApp(COWORKER_AUTH_CONTEXT, null);
 
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    const include = taskFindManyMock.mock.calls[0]?.[0]?.include;
+    const include = taskFindManyMock.mock.lastCall?.[0]?.include;
     expect(include).not.toHaveProperty("linksFrom");
     expect(include).not.toHaveProperty("linksTo");
   });
@@ -979,7 +999,7 @@ describe("GET /tasks", () => {
         },
         number: 7,
       },
-      createTask(),
+      { ...createTask(), id: "tsk_b" },
     ]);
     taskCountMock.mockResolvedValue(2);
 
@@ -991,9 +1011,10 @@ describe("GET /tasks", () => {
   });
 
   it("selects only the project identifier fields for the list", async () => {
+    taskFindManyMock.mockResolvedValue([createTask()]);
     await createApp().request("http://localhost/");
 
-    expect(taskFindManyMock.mock.calls[0]![0].include.project).toEqual({
+    expect(taskFindManyMock.mock.lastCall?.[0].include.project).toEqual({
       select: { id: true, name: true, identifier: true, logo: true },
     });
   });
@@ -1067,7 +1088,7 @@ describe("GET /tasks", () => {
     it("returns the scheduleId of each Task", async () => {
       taskFindManyMock.mockResolvedValue([
         { ...createTask(), scheduleId: SCHEDULE_ID },
-        createTask(),
+        { ...createTask(), id: "tsk_b" },
       ]);
       taskCountMock.mockResolvedValue(2);
 

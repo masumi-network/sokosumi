@@ -16,6 +16,7 @@ import {
   runAsBackgroundWork,
 } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
+import { isPreprodOn } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import {
@@ -31,6 +32,7 @@ import {
   resolveWatchWakeAuthority,
 } from "@/lib/soko-bot/owner-authority";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
@@ -528,6 +530,7 @@ export async function followUpConnectedApp(
       sokoBotId,
       createdAt: { gte: since },
       finalAnswer: { contains: `connect=${provider}` },
+      ...(isPreprodOn() ? { network: "mainnet" } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: 5,
@@ -904,7 +907,10 @@ export async function syncSokoBotWatches(input: {
       if (error instanceof DetachedNetworkRefusal) admission.invalidate();
       if (
         error instanceof SokoBotBusyError ||
-        (error instanceof DetachedNetworkRefusal && !error.final)
+        (error instanceof DetachedNetworkRefusal && !error.final) ||
+        // The owner's daily credit limit frees up within 24 hours.
+        (error instanceof SokoBotBillingAccessError &&
+          error.reason === "daily_cap")
       ) {
         // Three runs at once, or the owner's limit: try again next tick.
         await prisma.sokoBotWatch.update({

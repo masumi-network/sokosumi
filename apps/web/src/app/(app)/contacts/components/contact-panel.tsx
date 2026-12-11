@@ -49,6 +49,7 @@ import {
   primaryEmail,
   sortChannels,
 } from "@/app/contacts/contacts-view";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,14 +78,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useSession } from "@/lib/auth/auth.client";
+import { PREPROD } from "@/lib/network/network-choice";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { ChannelTypeSelect } from "./channel-type-select";
-import {
-  CopyContactLinkItem,
-  useContactWorkspaceId,
-} from "./contact-link-workspace";
+import { useContactWorkspaceId } from "./contact-link-workspace";
 import { ContactListDialog } from "./contact-list-dialog";
 import {
   ChannelIcon,
@@ -97,6 +97,7 @@ import {
   StageChip,
 } from "./contact-visuals";
 import { GroupedRadioItems, useStageOptions } from "./contacts-toolbar";
+import { CopyContactLinkItem } from "./copy-contact-link-item";
 import { InlineField } from "./inline-field";
 import { useContactArchive } from "./use-contact-archive";
 import {
@@ -302,6 +303,8 @@ function PanelBody({
   const setUser = useContactUser();
   const manualLists = lists.filter((list) => list.kind === "manual");
   const [enriching, setEnriching] = useState(false);
+  const [showEnrichNotice, setShowEnrichNotice] = useState(false);
+  const isPreprod = useCoreNetwork() === PREPROD;
   const [creatingList, setCreatingList] = useState(false);
   const listsTrigger = useRef<HTMLButtonElement>(null);
 
@@ -329,6 +332,7 @@ function PanelBody({
   const { toggleList, isSaving } = useListToggle();
 
   async function enrich() {
+    if (isPreprod) return setShowEnrichNotice(true);
     setEnriching(true);
     try {
       const result = await contactsService.enrich(contact.id);
@@ -567,6 +571,10 @@ function PanelBody({
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+
+      {showEnrichNotice && isPreprod ? (
+        <MainnetOnlyNotice announce className="mx-6 mt-4" />
+      ) : null}
 
       {contact.mergeSuggestions.length && !archived ? (
         <MergeBanner

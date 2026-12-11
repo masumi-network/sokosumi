@@ -9,6 +9,10 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { expect } from "vitest";
+import listed from "./parity-baseline-files.json" with { type: "json" };
+
+const core = fileURLToPath(new URL("../..", import.meta.url));
+const fixtures: Partial<Record<string, readonly string[]>> = listed;
 
 export function recordingBaseline(): boolean {
   const run = process.env.PARITY_RECORD_RUN;
@@ -18,7 +22,6 @@ export function recordingBaseline(): boolean {
     );
   const testPath = expect.getState().testPath;
   if (!run || !testPath || process.env.RECORD_BASE !== "1") return false;
-  const core = fileURLToPath(new URL("../..", import.meta.url));
   const separator = run.indexOf(":");
   return (
     /^\d+$/.test(run.slice(0, separator)) &&
@@ -26,11 +29,14 @@ export function recordingBaseline(): boolean {
   );
 }
 
-export function baselineCommand(
-  testPath = expect.getState().testPath!,
-): string {
-  const core = fileURLToPath(new URL("../..", import.meta.url));
-  return `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline ${relative(core, testPath)}`;
+export function baselineUpdate(testPath = expect.getState().testPath!): string {
+  const file = relative(core, testPath).replaceAll("\\", "/");
+  return [
+    "For an intentional SQL change, run against a migrated, empty local PostgreSQL template:",
+    `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline ${file}`,
+    "Review and commit the fixture files changed by the recorder:",
+    ...(fixtures[file] ?? []).map((path) => `  apps/core/${path}`),
+  ].join("\n");
 }
 
 export function comparingRecordedSql(): boolean {
@@ -84,7 +90,7 @@ export function expectRecordedParity(
   expect(observed, name).toStrictEqual(saved);
   if (comparingRecordedSql() && !isDeepStrictEqual(actual, expected))
     throw new Error(
-      `${name}: recorded parity baseline of the Network switch; results are identical; re-record with ${baselineCommand()}. Changed paths: ${changedPaths(actual, expected).join(", ")}`,
+      `${name}: recorded parity baseline of the Network switch. Business results match.\n${baselineUpdate()}\nChanged paths: ${changedPaths(actual, expected).join(", ")}`,
     );
 }
 

@@ -221,6 +221,40 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /agents/{id}/jobs": {
     argv: [...API, "agents", "hire", "agent-1", "--input-json", "{}", "--json"],
   },
+  "POST /agents/{id}/x402-jobs": {
+    argv: [
+      ...API,
+      "agents",
+      "x402-hire",
+      "agent-1",
+      "--resource",
+      "https://agent.fixture.invalid/search",
+      "--max-credits",
+      "2",
+      "--idempotency-key",
+      "fixture-key",
+      "--json",
+    ],
+  },
+  "POST /tasks/{id}/x402-jobs": {
+    argv: [
+      "runtime",
+      "x402-hire",
+      "task-1",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
+      "--agent-id",
+      "agent-1",
+      "--resource",
+      "https://agent.fixture.invalid/search",
+      "--max-credits",
+      "2",
+      "--idempotency-key",
+      "fixture-key",
+    ],
+    stdin: "coworker_fixture_key",
+  },
   "GET /agents/{id}": { argv: [...API, "agents", "get", "agent-1"] },
   "GET /agents/{id}/jobs": {
     argv: [...API, "agents", "jobs", "agent-1", "--query", "scope=workspace"],
@@ -626,6 +660,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "from=2026-11-01T00:00:00.000Z",
       "--query",
       "to=2026-12-01T00:00:00.000Z",
+      "--query",
+      "limit=3000",
     ],
   },
   "GET /workspaces/calendar": {
@@ -637,6 +673,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "from=2026-11-01T00:00:00.000Z",
       "--query",
       "to=2026-12-01T00:00:00.000Z",
+      "--query",
+      "limit=3000",
     ],
   },
   "GET /workspaces/calendar/sources": {

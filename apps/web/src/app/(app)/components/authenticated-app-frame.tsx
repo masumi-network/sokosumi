@@ -1,6 +1,8 @@
 import type { Notice } from "@sokosumi/core-client";
 import { hasAdminRole } from "@sokosumi/utils";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AuthenticatedRoomCache } from "@/app/chat/components/authenticated-room-cache";
 import { HistorySearchDialogProvider } from "@/app/components/history-search-dialog-provider";
@@ -18,26 +20,37 @@ import { OrgPresenceProvider } from "@/contexts/org-presence-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
 import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
 import { getRequestPath, signInRedirectPath } from "@/lib/auth/auth.server";
-import { readRouteSession } from "@/lib/auth/route-session";
+import { readRenderRouteSession } from "@/lib/auth/route-session";
 import { coreClient } from "@/lib/clients/core.client";
+import { PREPROD, readNetworkChoice } from "@/lib/network/network-choice";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
-import { isWorkspaceReady, workspaceGatePath } from "@/lib/workspace-gate";
+import {
+  isWorkspaceReady,
+  workspaceAccessFrom,
+  workspaceGatePath,
+} from "@/lib/workspace-gate";
 import { AccountNoticeToast } from "./account-notice-toast.client";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import AppShellOverlays from "./app-shell-overlays";
 import {
+  APP_CONTENT_MD_PT_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
+  APP_PREPROD_STRIP_STYLE,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
 import { AuthSessionHydrator } from "./auth-session-hydrator.client";
-import { CoreNetworkHydrator } from "./core-network-hydrator.client";
+import {
+  CoreNetworkHydrator,
+  NetworkSync,
+} from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
+import { NetworkSwitchPrompt } from "./network-switch-prompt.client";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
 import { NoticeDialogProvider } from "./notice-dialog-context";
 import { NotificationToaster } from "./notification-toaster.client";
@@ -75,7 +88,17 @@ interface AuthenticatedAppFrameProps {
 export default async function AuthenticatedAppFrame({
   children,
 }: AuthenticatedAppFrameProps) {
-  const sessionRead = await readRouteSession();
+  // Request time only: a runtime prefetch must not keep a Core outage (or
+  // the session it read) in the browser, and the rest reads Core uncached.
+  await connection();
+  // Both reads authenticate from the cookie, so the Workspaces read runs
+  // beside the session read. Each is the request's one read: the page's
+  // private caches share it.
+  const workspacesRead = userService.getRenderWorkspaces().then(
+    (data) => ({ data }),
+    (error: unknown) => ({ error }),
+  );
+  const sessionRead = await readRenderRouteSession();
   if (sessionRead.status === "unavailable") {
     return <CoreUnavailableNotice />;
   }
@@ -99,11 +122,14 @@ export default async function AuthenticatedAppFrame({
   // `onboardingCompleted`. Fail closed: not-ready or a failed workspaces read → gate
   // (gate page distinguishes identity vs temporary load failure for the user).
   let workspaceGate: string | null = null;
-  try {
-    const workspaceAccess = await userService.getWorkspaceAccess();
-    workspaceGate = workspaceAccess?.gate ?? null;
-  } catch (error) {
-    console.error("Failed to load workspace access for app frame", error);
+  const workspacesResult = await workspacesRead;
+  if ("error" in workspacesResult) {
+    console.error(
+      "Failed to load workspace access for app frame",
+      workspacesResult.error,
+    );
+  } else {
+    workspaceGate = workspaceAccessFrom(workspacesResult.data).gate;
   }
   if (!isWorkspaceReady(workspaceGate)) {
     redirect(workspaceGatePath(await getRequestPath()));
@@ -115,7 +141,8 @@ export default async function AuthenticatedAppFrame({
 
   // One Core read (ADR 0051, cached per request): the Workspace switcher's
   // list and the active workspace's social providers.
-  const workspaces = (await userService.getMyWorkspaces())?.workspaces ?? [];
+  const workspaces =
+    "data" in workspacesResult ? workspacesResult.data.workspaces : [];
   const activeWorkspace = workspaces.find(
     (workspace) => workspace.organizationId === activeOrganizationId,
   );
@@ -129,6 +156,11 @@ export default async function AuthenticatedAppFrame({
   ]);
 
   const requestNetwork = await getRequestNetwork();
+  const isPreprod = requestNetwork.network === PREPROD;
+  const syncNetwork = activeWorkspace?.canUsePreprod === true;
+  const receivedWorkspaceId = syncNetwork
+    ? (readNetworkChoice((await headers()).get("cookie"))?.workspaceId ?? null)
+    : null;
 
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
@@ -137,6 +169,14 @@ export default async function AuthenticatedAppFrame({
       <AuthSessionHydrator session={session} />
       {requestNetwork.workspaceId ? (
         <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
+      ) : null}
+      {syncNetwork ? (
+        <NetworkSync receivedWorkspaceId={receivedWorkspaceId} />
+      ) : null}
+      {syncNetwork ? (
+        <Suspense fallback={null}>
+          <NetworkSwitchPrompt />
+        </Suspense>
       ) : null}
       <LiveChatRoomsProvider>
         <OrganizationSeatContext value={hasAssignedSeat}>
@@ -205,7 +245,14 @@ export default async function AuthenticatedAppFrame({
                                 />
                               </Suspense>
                             </SidebarAccountRow>
-                            <GlobalRail />
+                            <GlobalRail
+                              scope={{
+                                userId: session.user.id,
+                                organizationId: activeOrganizationId,
+                              }}
+                              newsletterEnabled={newsletterEnabled}
+                              companyManage={companyManage}
+                            />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
                               activeOrganizationId={activeOrganizationId}
@@ -225,8 +272,14 @@ export default async function AuthenticatedAppFrame({
                               <WarmLikelyPages />
                             </Suspense>
                             <div
-                              className="flex min-w-0 flex-1 overflow-clip md:pt-16"
+                              className={cn(
+                                "flex min-w-0 flex-1 overflow-clip",
+                                APP_CONTENT_MD_PT_CLASS,
+                              )}
                               data-app-content
+                              style={
+                                isPreprod ? APP_PREPROD_STRIP_STYLE : undefined
+                              }
                             >
                               <div
                                 className="flex min-w-0 flex-1 flex-col overflow-clip"
@@ -243,6 +296,7 @@ export default async function AuthenticatedAppFrame({
                                   // Horizontal pad only on md: vertical py would fight the
                                   // shared h-16 hairline with SidebarHeader.
                                   className="px-4 py-3 md:px-4 md:py-0"
+                                  isPreprod={isPreprod}
                                 />
                                 <main
                                   className={cn(

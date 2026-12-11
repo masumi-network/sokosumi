@@ -21,6 +21,7 @@ export interface CompensatingRefundInput {
 /** Selects, on the spend transaction, what the refund needs to keep its scopes. */
 export const COMPENSATED_SPEND_CONSUMPTIONS_SELECT = {
   creditConsumptions: {
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { amount: true, bucket: { select: { projectId: true } } },
   },
 } satisfies Prisma.TransactionInclude;

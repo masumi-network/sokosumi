@@ -432,8 +432,9 @@ async function recordPreview(turnId: string, result: unknown, n: number) {
       status: "COMPLETED",
       verification: "LOCAL_TRANSACTION",
       disposition: "APPLIED",
-      createdAt: CLOCK,
-      committedAt: CLOCK,
+      // Call n is n ms after CLOCK: readers order a turn's calls by time only.
+      createdAt: new Date(CLOCK.getTime() + n),
+      committedAt: new Date(CLOCK.getTime() + n),
     },
   });
 }
@@ -1311,6 +1312,43 @@ describe.runIf(Boolean(privateDatabase))(
         }
       },
     );
+
+    it("collects a turn's cards recorded at the same instant in UUIDv7 order", async () => {
+      const { collectTurnResultSnapshots } = await import(
+        "./chat-result-preview.service"
+      );
+      await turn(id(192), "mainnet", "COMPLETED");
+      const preview = {
+        turnId: id(192),
+        capability: "preview_result",
+        input: {},
+        status: "COMPLETED" as const,
+        createdAt: CLOCK,
+      };
+      // Inserted in reverse UUIDv7 order so a timestamp sort alone can swap them.
+      await prisma.sokoBotToolCall.createMany({
+        data: [
+          {
+            ...preview,
+            id: id(902),
+            toolCallId: "second",
+            inputHash: "second",
+            result: snapshot(ELSEWHERE, id(392)),
+          },
+          {
+            ...preview,
+            id: id(901),
+            toolCallId: "first",
+            inputHash: "first",
+            result: snapshot(SAME, id(391)),
+          },
+        ],
+      });
+      expect(
+        (await collectTurnResultSnapshots(id(192))).map((card) => card.data.id),
+      ).toEqual([id(391), id(392)]);
+      await prisma.sokoBotTurn.delete({ where: { id: id(192) } });
+    });
 
     it("reads a card whose Network field is anything but the Preprod marker as origin/main does", async () => {
       const routes = await app();

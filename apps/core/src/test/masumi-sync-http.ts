@@ -36,6 +36,7 @@ export function stubMasumiSyncHttp(beforeRegistryReply?: () => Promise<void>) {
     beforePaymentReply: undefined as
       | ((path: string) => Promise<void>)
       | undefined,
+    emptyPurchaseDiff: false,
     x402Reply: undefined as unknown,
     /**
      * The id the node gives a purchase, from the posted body: a retry posts
@@ -108,6 +109,11 @@ export function stubMasumiSyncHttp(beforeRegistryReply?: () => Promise<void>) {
           await state.beforePaymentReply?.(url.pathname);
           if (state.offline)
             return Response.json({ message: "offline" }, { status: 503 });
+          if (
+            state.emptyPurchaseDiff &&
+            url.pathname === "/payment/purchase/diff"
+          )
+            return success({ Purchases: [] });
           switch (url.pathname) {
             case "/payment/rail-readiness":
               return success({
@@ -166,6 +172,7 @@ export function registrySyncRevision(version: number): RegistryEntry {
     apiBaseUrl: "https://seller.example",
     openApiSpecUrl: null,
     x402ResourcesUrl: null,
+    specFormat: null,
     A2A: null,
     supersedesAgentIdentifier: null,
     supersededByAgentIdentifier: null,

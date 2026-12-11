@@ -29,6 +29,9 @@ type JobWithTransaction = Prisma.JobGetPayload<{
   include: typeof jobWithTransaction;
 }>;
 
+/** An X402 Job still INITIATED after this was interrupted. */
+export const X402_JOB_STALE_MS = 1000 * 60 * 5;
+
 function hasPaymentWindowExpired(
   job: Pick<Job, "createdAt" | "payByTime">,
   now: Date,
@@ -133,6 +136,8 @@ export function computeJobStatus(job: JobForStatusCompute): SokosumiJobStatus {
   switch (job.jobType) {
     case JobType.FREE:
       return computeFreeJobStatus(job);
+    case JobType.X402:
+      return computeX402JobStatus(job);
     case JobType.PAID:
       return computePaidJobStatus(job);
     default: {
@@ -167,6 +172,27 @@ function computeFreeJobStatus(job: JobForStatusCompute): SokosumiJobStatus {
     default:
       return SokosumiJobStatus.FAILED;
   }
+}
+
+/**
+ * An X402 Job has no purchase: its events are its status, as a FREE Job's.
+ * Core writes its only INITIATED event with the Job and a terminal event
+ * right after the paid call, so an INITIATED Job older than
+ * {@link X402_JOB_STALE_MS} was interrupted: it is FAILED. Its debit stands
+ * until the x402 Job settlement sync refunds a payment the node reports as
+ * never settled. `compute_history_job_status` applies the same rule.
+ */
+function computeX402JobStatus(
+  job: JobForStatusCompute,
+  now: Date = new Date(),
+): SokosumiJobStatus {
+  if (
+    getLatestJobEvent(job)?.status === AgentJobStatus.INITIATED &&
+    job.createdAt.getTime() < now.getTime() - X402_JOB_STALE_MS
+  ) {
+    return SokosumiJobStatus.FAILED;
+  }
+  return computeFreeJobStatus(job);
 }
 
 function computePaidJobStatus(job: JobForStatusCompute): SokosumiJobStatus {
@@ -292,7 +318,8 @@ export function getResultHash(job: JobWithPurchase): string | null {
 
 /**
  * Whether a job's status is considered settled for UI (sidebar dots, Ably).
- * FREE: settled once completed. PAID: settled after external dispute unlock.
+ * FREE and X402: settled once completed. PAID: settled after external
+ * dispute unlock.
  */
 export function isJobStatusSettled(
   job: Pick<Job, "jobType" | "externalDisputeUnlockTime">,
@@ -301,6 +328,7 @@ export function isJobStatusSettled(
 ): boolean {
   switch (job.jobType) {
     case JobType.FREE:
+    case JobType.X402:
       return completedAt != null;
     case JobType.PAID:
       return job.externalDisputeUnlockTime != null

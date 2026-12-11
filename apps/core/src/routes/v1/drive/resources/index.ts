@@ -1,6 +1,7 @@
 import { createNestedOpenAPIHono } from "@/lib/hono";
 
 import mountContent from "./[id]/content/get.js";
+import mountPutContent from "./[id]/content/put.js";
 import mountGet from "./[id]/get.js";
 import mountGetGoogleSheet from "./[id]/google-sheet/get.js";
 import mountRefreshGoogleSheet from "./[id]/google-sheet/refresh-post.js";
@@ -19,6 +20,7 @@ mountSelectionToken(app);
 mountMetadataBatch(app);
 mountGet(app);
 mountContent(app);
+mountPutContent(app);
 mountGetGoogleSheet(app);
 mountRefreshGoogleSheet(app);
 mountRelated(app);

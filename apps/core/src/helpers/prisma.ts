@@ -97,6 +97,25 @@ export function isPrismaTransactionConflict(error: unknown): boolean {
   );
 }
 
+/** Returns true when Postgres aborted a statement on `lock_timeout` (SQLSTATE 55P03). */
+export function isPostgresLockTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: {
+      code?: unknown;
+      driverAdapterError?: { cause?: { originalCode?: unknown } };
+    };
+  };
+  return (
+    code === "55P03" ||
+    meta?.code === "55P03" ||
+    meta?.driverAdapterError?.cause?.originalCode === "55P03"
+  );
+}
+
 /**
  * Returns true if a Prisma P2002 unique violation targets the given field
  * (alone or as part of a composite unique).
@@ -193,7 +212,24 @@ export function isBlockchainIdentifierUniqueConstraintError(
  * in the same transaction as a duplicate payment intent.
  */
 export function isIdempotencyKeyUniqueConstraintError(error: unknown): boolean {
-  return isPrismaUniqueViolationOnField(error, "idempotencyKey");
+  if (isPrismaUniqueViolationOnField(error, "idempotencyKey")) return true;
+  const raw = error as {
+    code?: string;
+    meta?: {
+      driverAdapterError?: {
+        cause?: {
+          originalCode?: string;
+          constraint?: { index?: string };
+        };
+      };
+    };
+  } | null;
+  const cause = raw?.meta?.driverAdapterError?.cause;
+  return (
+    raw?.code === "P2010" &&
+    cause?.originalCode === "23505" &&
+    cause.constraint?.index === "task_x402_payment_taskId_idempotencyKey_key"
+  );
 }
 
 /**

@@ -1,23 +1,29 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { cmoShapedVideoTarget, cmoVideoShape } from "@sokosumi/utils";
+import {
+  cmoShapedVideoTarget,
+  cmoVideoShape,
+  stripCmoInternalIds,
+} from "@sokosumi/utils";
 import {
   ChevronLeft,
   ChevronRight,
   Clock,
   Lightbulb,
   Loader2,
+  Maximize2,
+  RefreshCw,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { type ReactNode, useState, useTransition } from "react";
-import { useEntryFiledText } from "../hooks/effects/use-entry-filed-text";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
+import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
 import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
-import { BusinessMark, businessDisplayName } from "./business-mark";
+import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
 import { DraftText } from "./draft-text";
 import { withoutLabel } from "./showcases";
@@ -33,6 +39,18 @@ function alsoOnLabel(name: string): string {
 }
 type Media = CmoOverview["media"][number];
 
+/** Actions available when opening a parked placeholder post. */
+export interface ParkedSheetActions {
+  /** Total planned posts parked for this channel. */
+  channelCount: number;
+  /** Starts OAuth for this channel (or opens Channels). */
+  onConnect: () => Promise<string | null>;
+  /** Opts this channel into generating manual drafts without OAuth. */
+  onGenerateManual?: () => Promise<string | null>;
+  /** Turns off this channel so its placeholders stay hidden. */
+  onTurnOffChannel?: () => Promise<string | null>;
+}
+
 /**
  * One planned piece in a side sheet: when and where it goes out, the full
  * text, and why it is in the plan. Wrap it in AnimatePresence.
@@ -47,16 +65,23 @@ export function EntrySheet({
   position,
   onPrev,
   onNext,
+  openIn,
   overview,
   state,
   onEdit,
+  onRegenerateVisual,
+  parkedActions,
 }: {
   /** Whose post it is; with it a social post shows as it will on its network. */
   overview?: CmoOverview;
   /** Where the post stands ("Scheduled", "Waiting for LinkedIn"). */
   state?: ReactNode;
-  /** Saves the owner's own words for the post; a refusal comes back as text. */
+  /** Saves the owner's own words for the post or file piece; a refusal comes back as text. */
   onEdit?: (text: string) => Promise<string | null>;
+  /** Queues a fresh picture or video for this piece; a refusal comes back as text. */
+  onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
+  /** Set when opening a planned placeholder parked for an unconnected channel. */
+  parkedActions?: ParkedSheetActions;
   entry: Entry;
   /** The image or video Cuso made for this piece, once he has. */
   media?: Media;
@@ -71,10 +96,34 @@ export function EntrySheet({
   position?: { index: number; total: number };
   onPrev?: () => void;
   onNext?: () => void;
+  /** Where the piece opens in full, from a sheet on another page ("Open in Calendar"). */
+  openIn?: { label: string; onOpen: () => void };
 }) {
   const filed = Boolean(entry.fileId && !entry.draft);
-  const filedText = useEntryFiledText(entry.id, filed, loadText);
-  const draft = entry.draft ?? filedText;
+  const loadFiledText = useMemo(
+    () => (filed && loadText ? () => loadText(entry.id) : null),
+    [entry.id, filed, loadText],
+  );
+  // Stepping to another piece must not show the last one's words.
+  const { value: filedText } = useLoaded(loadFiledText, {
+    resetOnChange: true,
+  });
+  const [editedFiled, setEditedFiled] = useState<{
+    id: string;
+    text: string;
+  } | null>(null);
+  const draft =
+    (editedFiled?.id === entry.id ? editedFiled.text : null) ??
+    entry.draft ??
+    filedText;
+  const canRegenerate = Boolean(
+    onRegenerateVisual &&
+      entry.status !== "published" &&
+      !parkedActions &&
+      (media ||
+        formatHasImage(entry.channel, entry.format) ||
+        formatHasVideo(entry.channel, entry.format)),
+  );
   useEventListener("window", "keydown", (event) => {
     if (event.key === "Escape") onClose();
     // The arrows step through pieces, except while typing a change.
@@ -147,6 +196,17 @@ export function EntrySheet({
               </button>
             </span>
           ) : null}
+          {openIn ? (
+            <button
+              type="button"
+              className="sheet-close"
+              onClick={openIn.onOpen}
+              aria-label={openIn.label}
+              title={openIn.label}
+            >
+              <Maximize2 size={15} />
+            </button>
+          ) : null}
           <button
             type="button"
             className="sheet-close"
@@ -178,6 +238,7 @@ export function EntrySheet({
             overview={overview}
             state={state}
             onEdit={onEdit}
+            onRegenerateVisual={canRegenerate ? onRegenerateVisual : undefined}
           />
         ) : (
           <>
@@ -208,23 +269,44 @@ export function EntrySheet({
             ) : media?.kind === "image" ? (
               <img className="sheet-media" src={media.url} alt={entry.title} />
             ) : null}
+            {canRegenerate && onRegenerateVisual ? (
+              <RegenerateVisualRow
+                key={`regen-${entry.id}`}
+                supportsNote={!entry.script || Boolean(entry.shortFormat)}
+                onRegenerate={onRegenerateVisual}
+              />
+            ) : null}
             {draft ? (
-              <div className="sheet-draft">
-                <DraftText text={draft} title={entry.title} />
-                {filed ? (
-                  <p className="note">
-                    In your Files, ready to paste, launch or send.
-                  </p>
-                ) : null}
-              </div>
+              <FileDraftPreview
+                key={entry.id}
+                entry={entry}
+                text={draft}
+                filed={filed}
+                onEdit={
+                  onEdit
+                    ? async (next) => {
+                        const error = await onEdit(next);
+                        if (!error)
+                          setEditedFiled({ id: entry.id, text: next });
+                        return error;
+                      }
+                    : undefined
+                }
+              />
             ) : filed ? (
               <p className="note">Opening it from your Files…</p>
+            ) : parkedActions ? (
+              <ParkedPanel
+                entry={entry}
+                actions={parkedActions}
+                onClose={onClose}
+              />
             ) : (
               <>
                 {entry.hook ? (
                   <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
                 ) : null}
-                {entry.brief ? <p>{entry.brief}</p> : null}
+                {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
                 <p className="note">
                   {AGENT_NAME} makes it with the rest of the month once you
                   subscribe.
@@ -240,11 +322,126 @@ export function EntrySheet({
             <p>{entry.why}</p>
           </div>
         ) : null}
-        {/* A post already out cannot change, so nothing asks for it. */}
-        {onAsk && entry.status !== "published" ? (
+        {/* A post already out or not generated yet does not ask for edits. */}
+        {onAsk && entry.status !== "published" && !parkedActions ? (
           <ChangePiece entry={entry} onAsk={onAsk} />
         ) : null}
       </motion.aside>
+    </>
+  );
+}
+
+function ParkedPanel({
+  entry,
+  actions,
+  onClose,
+}: {
+  entry: Entry;
+  actions: ParkedSheetActions;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState<"connect" | "manual" | "dismiss" | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const network = channelLabel(entry.channel);
+  const count = actions.channelCount;
+  const noun = count === 1 ? "post" : "posts";
+
+  async function run(
+    kind: "connect" | "manual" | "dismiss",
+    work: () => Promise<string | null>,
+    closeOnSuccess = false,
+  ) {
+    if (busy) return;
+    setBusy(kind);
+    setError(null);
+    try {
+      const refusal = await work();
+      if (refusal) {
+        setError(refusal);
+        setBusy(null);
+        return;
+      }
+      setBusy(null);
+      if (closeOnSuccess) onClose();
+    } catch {
+      setError("That did not go through. Try again.");
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      {entry.hook ? (
+        <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
+      ) : null}
+      {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
+      <div className="sheet-parked">
+        <p className="sheet-parked-title">Not generated yet</p>
+        <p className="note">
+          No credits spent on this channel yet. Connect {network} and{" "}
+          {AGENT_NAME} writes and creates{" "}
+          {count === 1
+            ? `this ${network} post`
+            : `all ${count} ${network} ${noun}`}
+          .
+        </p>
+        <div className="sheet-parked-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={busy !== null}
+            onClick={() => void run("connect", actions.onConnect)}
+          >
+            {busy === "connect" ? (
+              <Loader2 size={14} className="spin" aria-hidden="true" />
+            ) : null}
+            Connect {network}
+          </button>
+        </div>
+        {actions.onGenerateManual || actions.onTurnOffChannel ? (
+          <div className="sheet-parked-more">
+            {actions.onGenerateManual ? (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run(
+                    "manual",
+                    actions.onGenerateManual ?? (async () => null),
+                    true,
+                  )
+                }
+              >
+                {busy === "manual" ? "Starting…" : "Generate as manual drafts"}
+              </button>
+            ) : null}
+            {actions.onTurnOffChannel ? (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run(
+                    "dismiss",
+                    actions.onTurnOffChannel ?? (async () => null),
+                    true,
+                  )
+                }
+              >
+                {busy === "dismiss" ? "Turning off…" : `Turn off ${network}`}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {error ? (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </>
   );
 }
@@ -281,20 +478,6 @@ function PieceMedia({ entry, media }: { entry: Entry; media?: Media }) {
   ) : null;
 }
 
-/** "cal.com" → "cal": the handle a network shows under the name. */
-function handleOf(overview: CmoOverview, channel: string): string {
-  const account = overview.channels.find(
-    (item) => item.provider.toLowerCase() === channel,
-  );
-  if (account?.handle) return account.handle.replace(/^@/, "");
-  try {
-    const host = new URL(overview.websiteUrl).hostname.replace(/^www\./, "");
-    return host.split(".")[0] ?? host;
-  } catch {
-    return overview.businessName.toLowerCase().replace(/\W+/g, "");
-  }
-}
-
 /**
  * A social post as it will look on its network: who posts it, the words,
  * then the picture or video (Instagram leads with the picture). The owner
@@ -307,6 +490,7 @@ function PostPreview({
   overview,
   state,
   onEdit,
+  onRegenerateVisual,
 }: {
   entry: Entry;
   media?: Media;
@@ -314,6 +498,7 @@ function PostPreview({
   overview: CmoOverview;
   state?: ReactNode;
   onEdit?: (text: string) => Promise<string | null>;
+  onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
 }) {
   const channel = entry.channel.toLowerCase();
   const [editing, setEditing] = useState(false);
@@ -323,6 +508,12 @@ function PostPreview({
   // The words last saved here: "Saved." shows while the post holds them.
   const [savedText, setSavedText] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const [regenBusy, startRegen] = useTransition();
+  const [regenQueued, setRegenQueued] = useState(false);
+  const [regenError, setRegenError] = useState<string | null>(null);
+  const [regenNoteOpen, setRegenNoteOpen] = useState(false);
+  const [regenNote, setRegenNote] = useState("");
+  const supportsRegenNote = !entry.script || Boolean(entry.shortFormat);
   // Stepping to another post, or a save, shows that post's own words.
   if (prevText !== text) {
     setPrevText(text);
@@ -406,26 +597,357 @@ function PostPreview({
               Cancel
             </button>
           </>
-        ) : onEdit ? (
+        ) : (
           <>
             {savedText === text.trim() ? (
               <span className="note" role="status">
                 Saved.
               </span>
             ) : null}
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => setEditing(true)}
-            >
-              Edit text
-            </button>
+            {onRegenerateVisual ? (
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={regenBusy}
+                  onClick={() => {
+                    const pendingNote =
+                      supportsRegenNote && regenNoteOpen
+                        ? regenNote.trim() || undefined
+                        : undefined;
+                    setRegenError(null);
+                    setRegenQueued(false);
+                    startRegen(async () => {
+                      const error = await onRegenerateVisual(pendingNote).catch(
+                        () => "That didn't go through. Try again.",
+                      );
+                      if (error) setRegenError(error);
+                      else {
+                        setRegenQueued(true);
+                        setRegenNoteOpen(false);
+                        setRegenNote("");
+                      }
+                    });
+                  }}
+                >
+                  {regenBusy ? (
+                    <Loader2 size={13} className="spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw size={13} aria-hidden="true" />
+                  )}
+                  {regenBusy ? "Starting…" : "Regenerate visual"}
+                </button>
+                {supportsRegenNote ? (
+                  <button
+                    type="button"
+                    className="button button-ghost button-small"
+                    aria-expanded={regenNoteOpen}
+                    disabled={regenBusy}
+                    onClick={() => {
+                      setRegenError(null);
+                      setRegenNoteOpen((open) => !open);
+                    }}
+                  >
+                    With note
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+            {onEdit ? (
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={() => setEditing(true)}
+              >
+                Edit text
+              </button>
+            ) : null}
           </>
-        ) : null}
+        )}
       </div>
+      {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
+        <form
+          className="sheet-change"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const note = regenNote.trim();
+            setRegenError(null);
+            setRegenQueued(false);
+            startRegen(async () => {
+              const error = await onRegenerateVisual(note || undefined).catch(
+                () => "That didn't go through. Try again.",
+              );
+              if (error) setRegenError(error);
+              else {
+                setRegenQueued(true);
+                setRegenNoteOpen(false);
+                setRegenNote("");
+              }
+            });
+          }}
+        >
+          <label className="label" htmlFor={`regen-note-${entry.id}`}>
+            What should change? (optional)
+          </label>
+          <div className="sheet-change-row">
+            <input
+              id={`regen-note-${entry.id}`}
+              className="sheet-change-input"
+              value={regenNote}
+              onChange={(event) => setRegenNote(event.target.value)}
+              placeholder="e.g. Darker background, less text"
+              maxLength={400}
+              disabled={regenBusy}
+            />
+            <button
+              type="submit"
+              className="button button-secondary button-small"
+              disabled={regenBusy}
+            >
+              {regenBusy ? "Starting…" : "Remake"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+      {regenQueued ? (
+        <p className="note" role="status">
+          Making a fresh visual. Scheduled posts wait as drafts until it
+          finishes.
+        </p>
+      ) : null}
+      {regenError ? (
+        <p className="note" role="alert">
+          {regenError}
+        </p>
+      ) : null}
       {refusal ? (
         <p className="note" role="alert">
           {refusal}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Inline view and Markdown editor for non-social pieces kept in Files. */
+function FileDraftPreview({
+  entry,
+  text,
+  filed,
+  onEdit,
+}: {
+  entry: Entry;
+  text: string;
+  filed: boolean;
+  onEdit?: (text: string) => Promise<string | null>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [prevText, setPrevText] = useState(text);
+  const [words, setWords] = useState(text);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [savedText, setSavedText] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  if (prevText !== text) {
+    setPrevText(text);
+    setWords(text);
+    setEditing(false);
+    setRefusal(null);
+  }
+
+  return (
+    <div className="post-wrap">
+      <div className="sheet-draft">
+        {editing ? (
+          <div key={text} className="field">
+            <label htmlFor={`file-text-${entry.id}`}>Draft text</label>
+            <textarea
+              id={`file-text-${entry.id}`}
+              rows={12}
+              value={words}
+              disabled={saving}
+              onChange={(event) => setWords(event.target.value)}
+            />
+          </div>
+        ) : (
+          <>
+            <DraftText text={text} title={entry.title} />
+            {filed ? (
+              <p className="note">
+                In your Files, ready to paste, launch or send.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+      {onEdit ? (
+        <div className="post-foot">
+          <span className="sp" />
+          {editing ? (
+            <>
+              <button
+                type="button"
+                className="button button-small"
+                disabled={
+                  saving || !words.trim() || words.trim() === text.trim()
+                }
+                onClick={() =>
+                  startSaving(async () => {
+                    const error = await onEdit(words.trim()).catch(
+                      () => "That didn't go through. Try again.",
+                    );
+                    setRefusal(error ?? null);
+                    if (!error) {
+                      setSavedText(words.trim());
+                      setEditing(false);
+                    }
+                  })
+                }
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={saving}
+                onClick={() => {
+                  setWords(text);
+                  setRefusal(null);
+                  setEditing(false);
+                }}
+              >
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              {savedText === text.trim() ? (
+                <span className="note" role="status">
+                  Saved.
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={() => setEditing(true)}
+              >
+                Edit text
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
+      {refusal ? (
+        <p className="note" role="alert">
+          {refusal}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** One-click regenerate action for non-social pieces that carry media. */
+function RegenerateVisualRow({
+  onRegenerate,
+  supportsNote = true,
+}: {
+  onRegenerate: (feedback?: string) => Promise<string | null>;
+  supportsNote?: boolean;
+}) {
+  const [busy, startRegen] = useTransition();
+  const [queued, setQueued] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
+  function run(feedback?: string) {
+    setError(null);
+    setQueued(false);
+    startRegen(async () => {
+      const refusal = await onRegenerate(feedback).catch(
+        () => "That didn't go through. Try again.",
+      );
+      if (refusal) setError(refusal);
+      else {
+        setQueued(true);
+        setNoteOpen(false);
+        setNote("");
+      }
+    });
+  }
+  return (
+    <div className="post-wrap">
+      <div className="post-foot">
+        <span className="sp" />
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={busy}
+          onClick={() =>
+            run(supportsNote && noteOpen ? note.trim() || undefined : undefined)
+          }
+        >
+          {busy ? (
+            <Loader2 size={13} className="spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw size={13} aria-hidden="true" />
+          )}
+          {busy ? "Starting…" : "Regenerate visual"}
+        </button>
+        {supportsNote ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            aria-expanded={noteOpen}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setNoteOpen((open) => !open);
+            }}
+          >
+            With note
+          </button>
+        ) : null}
+      </div>
+      {supportsNote && noteOpen ? (
+        <form
+          className="sheet-change"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(note.trim() || undefined);
+          }}
+        >
+          <label className="label" htmlFor="regen-note-file">
+            What should change? (optional)
+          </label>
+          <div className="sheet-change-row">
+            <input
+              id="regen-note-file"
+              className="sheet-change-input"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="e.g. Darker background, less text"
+              maxLength={400}
+              disabled={busy}
+            />
+            <button
+              type="submit"
+              className="button button-secondary button-small"
+              disabled={busy}
+            >
+              {busy ? "Starting…" : "Remake"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+      {queued ? (
+        <p className="note" role="status">
+          Making a fresh visual. Scheduled posts wait as drafts until it
+          finishes.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="note" role="alert">
+          {error}
         </p>
       ) : null}
     </div>

@@ -20,11 +20,16 @@ import {
   buildTaskActivityFeedItems,
   getLatestTaskEventId,
   isLatestMatchingStatusEvent,
+  isTaskActivityComment,
   mergeTaskActivityEvents,
   TASK_ACTIVITY_MESSAGE_LIST,
+  visibleTaskCommentCount,
 } from "@/app/tasks/utils/task-activity-feed";
 import { commentFiles } from "@/app/tasks/utils/task-comment-files";
-import { getTaskEventChargePresentation } from "@/app/tasks/utils/task-event-charge-presentation";
+import {
+  formatTaskEventComment,
+  getTaskEventChargePresentation,
+} from "@/app/tasks/utils/task-event-charge-presentation";
 import { AssistantOrb } from "@/components/aurora-orb";
 import { ExpandableMarkdown } from "@/components/expandable-markdown";
 import { SourcesGrid } from "@/components/sources/sources-grid";
@@ -33,7 +38,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useTaskActivityJumpHighlight } from "@/hooks/effects/use-task-activity-jump-highlight";
-import { useTaskActivityRowEnter } from "@/hooks/effects/use-task-activity-row-enter";
 import {
   createTaskComment,
   loadOlderTaskActivityEvents,
@@ -50,7 +54,11 @@ import {
 } from "@/lib/utils/mention-parser";
 import { getInitials } from "@/lib/utils/text";
 import { TaskActivityComposer } from "./task-activity-composer";
-import { TaskResultAction } from "./task-result-action";
+import {
+  AnimatedTaskActivityRow,
+  TaskPendingResultNotice,
+  TaskResultAction,
+} from "./task-result-action";
 import { useTaskResultTableComponents } from "./task-result-table-action";
 import {
   getTaskStatusDotColorClass,
@@ -105,6 +113,8 @@ interface TaskActivityProps {
   };
   /** Names the files a finished result downloads as. */
   taskName?: string;
+  /** Shown while a completed SEO task is still attaching its final report comment and files. */
+  pendingResultNotice?: string;
   /** A result with its own page: the done comment links to it, where a plain result offers its export. */
   resultLink?: { href: string; label: string };
 }
@@ -119,27 +129,6 @@ const NO_AGENT_LINKS = new Map<string, string>();
 
 function isNewOptimisticEventId(id: string): boolean {
   return id.startsWith("optimistic:");
-}
-
-function AnimatedNewRow({ children }: { children: ReactNode }) {
-  const isEntered = useTaskActivityRowEnter();
-
-  return (
-    <div
-      className={[
-        "overflow-hidden",
-        "transition-[max-height,opacity,transform]",
-        "duration-300",
-        "ease-out",
-        "motion-reduce:transition-none",
-        isEntered
-          ? "max-h-[600px] translate-y-0 opacity-100"
-          : "max-h-0 -translate-y-2 opacity-0",
-      ].join(" ")}
-    >
-      {children}
-    </div>
-  );
 }
 
 export function TaskActivitySection(props: TaskActivityProps) {
@@ -176,6 +165,7 @@ function TaskActivityContent({
   headerAction,
   tableSource,
   taskName = "result",
+  pendingResultNotice,
   resultLink,
 }: TaskActivityProps) {
   const t = useTranslations("App.Tasks.Detail");
@@ -236,14 +226,12 @@ function TaskActivityContent({
     );
   }
 
-  const localCommentCount = localEvents.filter(
-    (event) => event.comment != null,
-  ).length;
+  const localCommentCount = localEvents.filter(isTaskActivityComment).length;
   // Prefer live local count when it outruns Core meta (optimistic append).
-  const commentCount = Math.max(commentCountProp ?? 0, localCommentCount);
+  const commentCount = visibleTaskCommentCount(localEvents, commentCountProp);
   const latestLocalCommentId =
     [...localEvents]
-      .filter((event) => event.comment != null)
+      .filter(isTaskActivityComment)
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
@@ -261,9 +249,7 @@ function TaskActivityContent({
   );
   const showJumpToRecent = latestCommentId != null;
   const oldestLoadedCommentId =
-    localEvents.find((event) => event.comment != null)?.id ??
-    localEvents[0]?.id ??
-    null;
+    localEvents.find(isTaskActivityComment)?.id ?? localEvents[0]?.id ?? null;
 
   const setPendingJumpId = useTaskActivityJumpHighlight(
     localEvents,
@@ -487,9 +473,13 @@ function TaskActivityContent({
               );
             const isNewOptimisticEvent = isNewOptimisticEventId(event.id);
             const chargePresentation = getTaskEventChargePresentation(event);
-            const formattedComment = chargePresentation.hasComment
+            const displayComment = formatTaskEventComment(
+              event.comment,
+              event.status,
+            );
+            const formattedComment = displayComment
               ? formatMentionsAsMarkdownLinks(
-                  event.comment ?? "",
+                  displayComment,
                   resolvedAgentNameById,
                   mentionUserNameById,
                 )
@@ -719,12 +709,18 @@ function TaskActivityContent({
             );
 
             return isNewOptimisticEvent ? (
-              <AnimatedNewRow key={event.id}>{row}</AnimatedNewRow>
+              <AnimatedTaskActivityRow key={event.id}>
+                {row}
+              </AnimatedTaskActivityRow>
             ) : (
               row
             );
           })}
         </div>
+      ) : null}
+
+      {pendingResultNotice ? (
+        <TaskPendingResultNotice message={pendingResultNotice} />
       ) : null}
 
       {canComment ? (

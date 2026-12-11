@@ -1,36 +1,45 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
-import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { cn } from "@/lib/utils";
-import { SeoField, SeoSelect } from "./seo-form-fields";
-import { SeoPlanDiscussButton } from "./seo-plan-discuss-button";
+import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
+import {
+  SEO_INLINE_CHAT_INPUT_ID,
+  type SeoChatThreadMessage,
+  SeoInlineChat,
+} from "./seo-chat-panel";
+import { seoRankingSiteCount } from "./seo-competitors-model";
+import { seoOverviewModel } from "./seo-overview-model";
+import { SeoPlanBriefBubble } from "./seo-plan-brief-bubble";
+import {
+  type SeoPlanLeverSummary,
   type SeoPlanMessageModel,
-  seoPlanLead,
+  seoPlanMessage,
+  seoPreviousPlanReport,
 } from "./seo-plan-message-model";
-import { SeoPlanReasoning } from "./seo-plan-reasoning";
-import { SeoPlanRemaining } from "./seo-plan-remaining";
-import { SeoPlanStep } from "./seo-plan-step";
-import { SeoFoldSummary } from "./seo-shared";
+import { seoSummary } from "./seo-summary-model";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** The steps the plan shows open; the rest wait one fold away. */
-const PLAN_LEAD_STEPS = 3;
-
-/** A fold under the overview's introduction, in the weight of the body text. */
-const OVERVIEW_FOLD_CLASS =
-  "text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
-/** A label in front of the worker's text, in the reader's language. */
-const LABEL_CLASS = "text-foreground font-medium";
 /**
- * The SEO worker's plan as one text: a concise TLDR, numbered independent step disclosures that each hold their
- * own details and agent instructions, and supporting context tucked under quiet folds. Every text of the plan is
- * the worker's own English text and shows as plain text. The search figures sit above it, not in it.
+ * Unified Strategy & Conversation thread on the Agent tab:
+ * 1. Sokosumi SEO's Strategy brief framed as an incoming agent report bubble. Its kicker row carries what the plan
+ *    rests on, the plan's report picker and PDF. The picker is not the header timeline: it lists every report with a
+ *    plan, while the timeline shows five days, one check a day, and moves the period of the whole page.
+ * 2. The shared SEO agent conversation around it, in time order, in one bounded chat window with the composer
+ *    pinned below. Every report with a written plan is a message: a report made after a question is a new message
+ *    under it, and older reports scroll out above.
  */
 export function SeoPlanMessage({
   model,
@@ -39,232 +48,235 @@ export function SeoPlanMessage({
   titleRef,
   pdf,
   status,
+  searchFigures,
 }: {
   model: SeoWorkspaceModel;
   selected: ReturnType<typeof useSelectedSeoPlan>;
   message: SeoPlanMessageModel;
-  /** Focus goes to the title when the control that had it leaves the page. */
+  /** Focus goes to the strategy headline when a prior control leaves the page. */
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** The link to the audit's PDF. */
   pdf?: ReactNode;
-  /** A check that runs, or statistics that refresh. */
+  /** Statistics refresh status (or check status when the Checks timeline is hidden). */
   status?: ReactNode;
+  /** How the property does in search: a section of the plan, before the keyword demand. */
+  searchFigures?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
-  const titleId = useId();
+  const reportText = useSeoResultTranslations("App.Seo");
+  const reportFormat = useSeoResultFormatter();
+  const regionTitleId = useId();
   const selector = useId();
   const { options, report, setPicked } = selected;
-  const reportLabel =
-    options.find((o) => o.value === selected.report?.id)?.label ?? "";
-  const first = message.steps[0];
-  // The plan leads with two sentences, the evidence and the direction; the rest of both texts sits under the fold.
-  const {
-    lead: planLead,
-    summaryRest,
-    directionRest,
-  } = seoPlanLead(message.summary, message.strategy);
-  const lead = planLead || first?.action;
-  const hasOverview = Boolean(
-    summaryRest || directionRest || message.alternative || message.revisit,
+  const selectedKind = report
+    ? reportText.has(`analysis.${report.kind}`)
+      ? reportText(`analysis.${report.kind}`)
+      : reportText("timeline.checkRun")
+    : null;
+  const selectedShortDate = report
+    ? reportFormat.dateTime(new Date(report.observedAt), {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+  const compactReportLabel =
+    selectedKind && selectedShortDate
+      ? reportText("reportFiles.version", {
+          checkType: selectedKind,
+          date: selectedShortDate,
+        })
+      : null;
+  const numbers = seoSummary(model.data);
+  const pageCount = report?.pageIds.length || model.data.scope.pageIds.length;
+  const checkCount = report
+    ? report.coverage.checked + report.coverage.skipped + report.coverage.failed
+    : (numbers.tests?.total ?? 0);
+  const competitorCount = seoRankingSiteCount(model.data.competitors);
+  const evidenceParts = [
+    pageCount > 0
+      ? ui("planMessage.evidence.pages", { count: pageCount })
+      : null,
+    checkCount > 0
+      ? ui("planMessage.evidence.tests", { count: checkCount })
+      : null,
+    competitorCount > 0
+      ? ui("planMessage.evidence.competitors", { count: competitorCount })
+      : null,
+  ].filter((part): part is string => part !== null);
+
+  const planChatContext =
+    report && report.auditPlanChatAvailable !== false
+      ? {
+          observationId: report.id,
+          audience: report.auditPlanAudience ?? ("public" as const),
+        }
+      : undefined;
+
+  const focusInlineChat = () => {
+    requestAnimationFrame(() => {
+      const field = document.getElementById(SEO_INLINE_CHAT_INPUT_ID);
+      if (field instanceof HTMLTextAreaElement) {
+        field.focus();
+        field.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+  };
+
+  const askQuestion =
+    model.data.auditId &&
+    planChatContext &&
+    report?.auditPlanAudience !== "task"
+      ? (question: string) => {
+          model.openChat(question, planChatContext, { openSheet: false });
+          focusInlineChat();
+        }
+      : undefined;
+
+  const askAboutLever =
+    model.data.auditId && planChatContext
+      ? (lever: SeoPlanLeverSummary) => {
+          const leverName = ui(`planMessage.levers.${lever.lever}`);
+          const draft =
+            report?.auditPlanAudience === "task"
+              ? ui("planMessage.discuss")
+              : lever.status === "in_plan"
+                ? ui("planMessage.posture.askActiveLeverDraft", {
+                    lever: leverName,
+                  })
+                : ui("planMessage.posture.askLeverDraft", {
+                    lever: leverName,
+                  });
+          model.openChat(draft, planChatContext, { openSheet: false });
+          focusInlineChat();
+        }
+      : undefined;
+
+  const picker =
+    options.length > 1 ? (
+      <div className="min-w-0 max-w-full">
+        <Label htmlFor={selector} className="sr-only">
+          {ui("reportFiles.run")}
+        </Label>
+        <Select
+          value={selected.report?.id ?? ""}
+          onValueChange={(id) => {
+            setPicked(id);
+            // The bubble remounts per report, so the picker inside it is new: give it focus back.
+            requestAnimationFrame(() =>
+              document.getElementById(selector)?.focus(),
+            );
+          }}
+        >
+          <SelectTrigger
+            id={selector}
+            lang="en"
+            size="sm"
+            // A text trigger in the kicker line: no box until hover, and a finger-sized target on a phone.
+            className="text-foreground hover:bg-accent dark:hover:bg-accent h-7 w-auto max-w-52 gap-1 rounded-md border-0 bg-transparent px-1.5 py-0 font-medium shadow-none max-sm:h-auto max-sm:min-h-11 dark:bg-transparent [&_svg]:size-3.5 *:data-[slot=select-value]:block *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-xs"
+          >
+            <SelectValue>
+              {compactReportLabel ? <bdi>{compactReportLabel}</bdi> : null}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent lang="en" align="end">
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                <bdi>{option.label}</bdi>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    ) : null;
+
+  const brief = (
+    <SeoPlanBriefBubble
+      key={report?.id ?? "default"}
+      model={model}
+      message={message}
+      previousReport={seoPreviousPlanReport(selected.reports, report)}
+      titleRef={titleRef}
+      searchFigures={searchFigures}
+      onAskQuestion={askQuestion}
+      onAskLever={askAboutLever}
+      planControls={{
+        evidence: evidenceParts.length > 0 ? evidenceParts.join(" · ") : null,
+        picker,
+        pdf,
+      }}
+    />
   );
-  // The first steps lead; the rest stay one fold away, in the plan's order.
-  const shown = message.steps.slice(0, PLAN_LEAD_STEPS);
-  const more = message.steps.slice(PLAN_LEAD_STEPS);
-  const { canEdit } = model.data.availableActions;
-  const open = (tab: "actions" | "traffic" | "rankings") => () =>
-    void model.setFilters({ tab });
+  const statusLine = status ? (
+    <div className="px-1 sm:ps-12">{status}</div>
+  ) : null;
+
+  // Every report with a written plan is a message of the thread, in time
+  // order. The report in view carries the plan's controls; earlier and later
+  // ones read as compact briefs.
+  const { actionSeverity } = seoOverviewModel(model.data);
+  const selectedMessage: SeoChatThreadMessage = {
+    key: report?.id ?? "default",
+    at: report?.observedAt,
+    node: brief,
+    selected: true,
+  };
+  // Oldest first, so reports of the same time keep one order whichever is picked.
+  const messages: SeoChatThreadMessage[] = selected.reports
+    .toReversed()
+    .flatMap((other): SeoChatThreadMessage[] => {
+      if (other.id === report?.id) return [selectedMessage];
+      const otherMessage = seoPlanMessage(model.data, other, actionSeverity);
+      return otherMessage
+        ? [
+            {
+              key: other.id,
+              at: other.observedAt,
+              node: (
+                <SeoPlanBriefBubble
+                  model={model}
+                  message={otherMessage}
+                  previousReport={seoPreviousPlanReport(
+                    selected.reports,
+                    other,
+                  )}
+                  compact
+                  // Actions build from the picked report: open them for this one.
+                  onNavigateToActions={() => setPicked(other.id)}
+                />
+              ),
+            },
+          ]
+        : [];
+    });
+  if (!messages.includes(selectedMessage)) messages.push(selectedMessage);
 
   return (
     <section
-      aria-labelledby={titleId}
+      aria-labelledby={regionTitleId}
       data-testid="seo-plan-message"
-      className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 p-5 sm:p-6")}
+      className="content-rise min-w-0 space-y-5"
     >
-      <header className="space-y-2 pb-4">
-        <h3
-          id={titleId}
-          ref={titleRef}
-          tabIndex={-1}
-          className="focus-visible:outline-ring rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2"
-        >
-          {ui("planMessage.title")}
-        </h3>
-        <p
-          lang="en"
-          className="text-foreground max-w-prose break-words text-sm leading-relaxed sm:text-base"
-        >
-          {lead}
-        </p>
-        {hasOverview ? (
-          <details key={selected.report?.id} className="min-w-0">
-            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-              {ui("planMessage.reasoning")}
-            </SeoFoldSummary>
-            <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-relaxed">
-              {summaryRest ? <p lang="en">{summaryRest}</p> : null}
-              {directionRest ? (
-                <p className="border-control-border text-muted-foreground border-s-2 ps-3">
-                  <span className={LABEL_CLASS}>
-                    {ui("planMessage.direction")}
-                  </span>{" "}
-                  <span lang="en">{directionRest}</span>
-                </p>
-              ) : null}
-              <SeoPlanReasoning
-                alternative={message.alternative}
-                revisit={message.revisit}
-              />
-            </div>
-          </details>
-        ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
-            {options.length > 1 ? (
-              <SeoField id={selector} label={ui("reportFiles.run")}>
-                <SeoSelect
-                  lang="en"
-                  id={selector}
-                  options={options}
-                  value={selected.report?.id ?? ""}
-                  onValueChange={setPicked}
-                />
-              </SeoField>
-            ) : reportLabel ? (
-              <p
-                lang="en"
-                className="text-muted-foreground text-xs tabular-nums"
-              >
-                {reportLabel}
-              </p>
-            ) : null}
-          </div>
-          {pdf ? <div className="shrink-0">{pdf}</div> : null}
+      <h2 id={regionTitleId} className="sr-only">
+        {ui("planMessage.title")}
+      </h2>
+
+      {/* The brief is a message of the chat: a window whose older messages scroll out above. */}
+      {model.data.auditId ? (
+        <div data-testid="seo-plan-inline-chat">
+          <SeoInlineChat
+            model={model}
+            plan={planChatContext}
+            messages={messages}
+            footer={statusLine}
+          />
         </div>
-      </header>
-      {/* Keyed by selected report so step disclosures and the overview folds reset cleanly on report switch. */}
-      <div
-        key={selected.report?.id ?? "plan"}
-        className="min-w-0 text-sm leading-relaxed break-words"
-      >
-        <ol
-          role="list"
-          aria-label={ui("planMessage.steps")}
-          className="border-border border-t"
-        >
-          {shown.map((step, index) => (
-            <SeoPlanStep
-              key={step.index}
-              step={step}
-              index={index}
-              defaultOpen={index === 0}
-              lead={lead}
-              model={model}
-            />
-          ))}
-        </ol>
-        {more.length > 0 && (
-          // The steps after the first ones stay reachable without pushing the ways forward down the page.
-          <details
-            className="border-border border-b"
-            data-testid="seo-plan-more-steps"
-          >
-            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-              {ui("planMessage.moreSteps", { count: more.length })}
-            </SeoFoldSummary>
-            <ol role="list" aria-label={ui("planMessage.moreStepsLabel")}>
-              {more.map((step, at) => (
-                <SeoPlanStep
-                  key={step.index}
-                  step={step}
-                  index={shown.length + at}
-                  defaultOpen={false}
-                  lead={lead}
-                  model={model}
-                />
-              ))}
-            </ol>
-          </details>
-        )}
-        {canEdit && message.dismissedSteps.length > 0 && (
-          // A dismissed step leaves the plan and stays here for its Restore; the plan's own words name it.
-          <details
-            className="border-border border-b"
-            data-testid="seo-plan-dismissed"
-          >
-            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-              {ui("actions.dismissed.title", {
-                count: message.dismissedSteps.length,
-              })}
-            </SeoFoldSummary>
-            <ul
-              role="list"
-              aria-label={ui("actions.dismissed.title", {
-                count: message.dismissedSteps.length,
-              })}
-              className="space-y-2 py-3"
-            >
-              {message.dismissedSteps.map((step) => (
-                <li key={step.index} className="flex items-start gap-3">
-                  <span lang="en" className="min-w-0 flex-1 break-words">
-                    {step.action}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="link"
-                    className="text-muted-foreground shrink-0"
-                    loading={model.pending}
-                    onClick={() =>
-                      step.review.kind === "action"
-                        ? void model.setActionDismissed(
-                            step.review.action,
-                            false,
-                          )
-                        : void model.setReviewDismissed(
-                            step.review.target,
-                            false,
-                          )
-                    }
-                  >
-                    {ui("actions.dismissed.restore")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <SeoPlanRemaining message={message} model={model} />
-        {status ? (
-          <div className="border-border border-b py-3 empty:hidden">
-            {status}
-          </div>
-        ) : null}
-        <div className="space-y-4 pt-5">
-          {/* Without an Audit there is no agent to write to. The question goes into the chat field: the reader sends it. */}
-          {model.data.auditId && report && first ? (
-            // One way in: the draft names the plan by its first visible step, and the reader edits it before sending.
-            <SeoPlanDiscussButton
-              model={model}
-              report={report}
-              firstStep={first.action}
-            />
-          ) : null}
-          <nav
-            aria-label={ui("planMessage.more")}
-            className="border-border flex flex-wrap gap-1 border-t pt-4"
-          >
-            <Button size="sm" variant="ghost" onClick={open("actions")}>
-              {ui("tabs.actions")}
-              <ArrowRight aria-hidden />
-            </Button>
-            {(["traffic", "rankings"] as const).map((tab) => (
-              <Button key={tab} size="sm" variant="ghost" onClick={open(tab)}>
-                {ui(`tabs.${tab}`)}
-                <ArrowRight aria-hidden />
-              </Button>
-            ))}
-          </nav>
-        </div>
-      </div>
+      ) : (
+        <>
+          {brief}
+          {statusLine}
+        </>
+      )}
     </section>
   );
 }

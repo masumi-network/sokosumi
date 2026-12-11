@@ -17,7 +17,7 @@
 -- upserts conflict on (kind, entityId) WHERE network IS NULL, the key
 -- `history_untagged_kind_entityId_key`. The old key on (kind, entityId) must
 -- be dropped in the transaction that applies this file: a Job's row needs it
--- gone (`network-trigger-bodies.sql`).
+-- gone (`network-trigger-bodies/`).
 --
 -- A Task's History row has no Network, and its amount counts Mainnet only:
 -- `history_task_amount` sums the `mainnet` Transactions that Mainnet's
@@ -47,7 +47,7 @@
 -- is updated.
 --
 -- Not here: the functions on Network tables, which each Network schema holds
--- a copy of (`network-trigger-bodies.sql`).
+-- a copy of (`network-trigger-bodies/`).
 
 DO $guard$
 DECLARE
@@ -163,7 +163,7 @@ BEGIN
   WHERE p.pronamespace = 'shared'::regnamespace AND p.oid <> ALL (checked)
     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
   IF problem IS NOT NULL THEN
-    RAISE EXCEPTION 'no digest for %: add its line to the guard of % and its body below. If a trigger or CHECK on a Network table runs it, add it to networkFunctions in packages/database/prisma/network-tables.json and to network-trigger-bodies.sql instead',
+    RAISE EXCEPTION 'no digest for %: add its line to the guard of % and its body below. If a trigger or CHECK on a Network table runs it, add it to networkFunctions in packages/database/prisma/network-tables.json and to network-trigger-bodies/ instead',
       problem, file;
   END IF;
   IF changed IS NOT NULL THEN

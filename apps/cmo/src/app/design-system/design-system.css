@@ -15,7 +15,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
@@ -155,7 +155,7 @@
   gap: 10px;
   padding: 16px;
   border: 1px dashed var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .ds-skel-bar {
@@ -173,8 +173,8 @@
   flex: none;
   width: 36px;
   height: 36px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
 }
 
 .ds-type {
@@ -242,14 +242,14 @@
   background: var(--card);
 }
 
-.ds-shadow {
-  border-radius: var(--radius-control);
-  box-shadow: var(--shadow);
+.ds-shadow-button {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-button);
 }
 
-.ds-shadow-big {
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-big);
+.ds-shadow {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .ds-card-body {
@@ -285,7 +285,7 @@
 /* Only "Needs you" is labelled on Iris; Cuso's circle stays --stage. */
 .ds-pose-on-iris {
   padding: 1px 6px;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: var(--radius-mark);
   background: var(--primary);
   color: var(--primary-foreground);
@@ -298,7 +298,7 @@
   max-height: 640px;
   overflow: hidden;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--primary-hover);
 }
 
@@ -307,21 +307,15 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  padding: 24px;
-  object-fit: contain;
-  object-position: 50% 100%;
+  padding: 20px;
+}
+
+.ds-r-box {
+  border-radius: var(--radius);
 }
 
 .ds-r-mark {
   border-radius: var(--radius-mark);
-}
-
-.ds-r-control {
-  border-radius: var(--radius-control);
-}
-
-.ds-r-card {
-  border-radius: var(--radius-card);
 }
 
 .ds-scenes {
@@ -330,14 +324,13 @@
   gap: 16px;
 }
 
-.ds-scenes img {
+.ds-scenes .cuso-picture {
   width: 160px;
   height: 160px;
-  padding: 12px;
+  padding: 14px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--primary-hover);
-  object-fit: contain;
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 /* The onboarding parts, stacked, each under a small label. */
@@ -372,7 +365,7 @@
   width: 340px;
   height: 900px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .ds-side .side {
@@ -418,21 +411,49 @@
   color-scheme: dark;
 }
 
-.ds-r-pill {
-  border-radius: var(--radius-pill);
-}
-
 /* A board or screen pins its own theme, so it picks its own logo file. */
 :root .ds-board.light .logo .logo-on-light,
 :root .ds-screen.light .logo .logo-on-light,
 :root .ds-board.dark .logo .logo-on-dark,
-:root .ds-screen.dark .logo .logo-on-dark {
+:root .ds-screen.dark .logo .logo-on-dark,
+:root .ds-board.light .cuso-picture .cuso-art-light,
+:root .ds-screen.light .cuso-picture .cuso-art-light,
+:root .ds-board.dark .cuso-picture .cuso-art-dark,
+:root .ds-screen.dark .cuso-picture .cuso-art-dark {
   display: block;
 }
 
 :root .ds-board.light .logo .logo-on-dark,
 :root .ds-screen.light .logo .logo-on-dark,
 :root .ds-board.dark .logo .logo-on-light,
-:root .ds-screen.dark .logo .logo-on-light {
+:root .ds-screen.dark .logo .logo-on-light,
+:root .ds-board.light .cuso-picture .cuso-art-dark,
+:root .ds-screen.light .cuso-picture .cuso-art-dark,
+:root .ds-board.dark .cuso-picture .cuso-art-light,
+:root .ds-screen.dark .cuso-picture .cuso-art-light {
   display: none;
+}
+
+/* On Iris and bright green discs inside dark boards/screens, keep Cuso's black ink. */
+:root .ds-board.dark .cuso-status .cuso-picture .cuso-art-dark,
+:root .ds-screen.dark .cuso-status .cuso-picture .cuso-art-dark,
+:root .ds-board.dark .ds-stage-art .cuso-art-dark,
+:root .ds-screen.dark .ds-stage-art .cuso-art-dark,
+:root .ds-board.dark .draft-done-cuso .cuso-art-dark,
+:root .ds-screen.dark .draft-done-cuso .cuso-art-dark {
+  display: none;
+}
+
+:root .ds-board.dark .cuso-status .cuso-picture .cuso-art-light,
+:root .ds-screen.dark .cuso-status .cuso-picture .cuso-art-light,
+:root .ds-board.dark .ds-stage-art .cuso-art-light,
+:root .ds-screen.dark .ds-stage-art .cuso-art-light,
+:root .ds-board.dark .draft-done-cuso .cuso-art-light,
+:root .ds-screen.dark .draft-done-cuso .cuso-art-light {
+  display: block;
+}
+
+:root .ds-board.dark :is(.cuso-status, .ds-stage-art) .cuso-video,
+:root .ds-screen.dark :is(.cuso-status, .ds-stage-art) .cuso-video {
+  filter: none;
 }

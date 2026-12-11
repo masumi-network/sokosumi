@@ -7,7 +7,7 @@ import {
 } from "@sokosumi/utils";
 import { CalendarClock, ChevronDown, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { TaskScheduleWhen } from "@/app/tasks/components/task-schedule-when";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,15 +25,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { cn } from "@/lib/utils";
 import {
-  initialSeoAnalysisMarket,
+  seoAnalysisOptionsStorageKey,
   seoDefaultMarket,
+  seoFreeAnalysisMarket,
 } from "./seo-analysis-market-model";
 import {
   type SeoAnalysisLimits,
+  SeoAnalysisPrice,
   SeoAnalysisSummary,
+  SeoFullAuditOptionsButton,
+  SeoFullAuditScopeNote,
 } from "./seo-analysis-summary";
 import { SeoBriefDialog } from "./seo-brief-dialog";
-import { SeoBriefSummary } from "./seo-brief-summary";
+import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoFocusPages } from "./seo-focus-pages";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
@@ -45,10 +49,19 @@ import {
   seoAnalysisMaxCredits,
   seoScopePage,
 } from "./seo-form-model";
+import {
+  revealFocused,
+  SEO_SCROLL_DIALOG_BODY_CLASS,
+  SEO_SCROLL_DIALOG_CLASS,
+  SEO_SCROLL_DIALOG_FOOTER_CLASS,
+} from "./seo-scroll-dialog";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoSitemapInput } from "./seo-sitemap-input";
 import { useSeoAnalysisForm } from "./use-seo-analysis";
-import { useSeoAnalysisMarket } from "./use-seo-analysis-market";
+import {
+  useSeoAnalysisMarket,
+  useSeoIncludeGoogle,
+} from "./use-seo-analysis-market";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const OPTIONS_ID = "seo-analysis-options";
@@ -69,12 +82,18 @@ export function SeoAnalysisDialog({
   const t = useTranslations("App.Seo");
   const form = useSeoAnalysisForm(model, monitor);
   const formElement = useRef<HTMLFormElement>(null);
+  const formId = useId();
   const [editingBrief, setEditingBrief] = useState(false);
   // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
   const [keepSetupSelection, setKeepSetupSelection] = useState(true);
-  // The Google data of a full audit is in unless the reader takes it out.
-  const [includeGoogle, setIncludeGoogle] = useState(true);
+  // The Google data of a full audit is in unless the reader takes it out; choices are remembered per SEO project.
+  const optionsKey = seoAnalysisOptionsStorageKey(
+    model.viewerKey,
+    form.workspace,
+  );
+  const [includeGoogle, setIncludeGoogle] = useSeoIncludeGoogle(optionsKey);
   const full = form.kind === "audit_full";
+  const oneOffFull = full && !monitor;
   const light = form.light;
   // The custom check is its choice of checks and lists: they show outright, and the rest keeps its defaults.
   const custom = form.kind === "audit_lite";
@@ -98,20 +117,14 @@ export function SeoAnalysisDialog({
   // Google data of a full audit, and the end of a schedule.
   const hasOptions = wantsMarket || Boolean(sitemapSeed) || monitor;
   const defaultMarket = seoDefaultMarket(form.workspace);
-  const [freeMarket] = useState(() => {
-    const saved = initialSeoAnalysisMarket(
-      form.workspace.keywords,
-      defaultMarket,
-    );
-    return SEO_COUNTRIES.some((country) => country === saved.countryCode) &&
-      /^[a-z]{2}$/.test(saved.languageCode)
-      ? saved
-      : defaultMarket;
-  });
+  const [freeMarket] = useState(() =>
+    seoFreeAnalysisMarket(form.workspace.keywords, defaultMarket),
+  );
   const market = useSeoAnalysisMarket(
     form.workspace.keywords,
     undefined,
     defaultMarket,
+    optionsKey,
   );
   const limits: SeoAnalysisLimits = form.usesPaidData
     ? { kind: "requests", count: form.providerCallsFor(market.keywords) }
@@ -214,7 +227,10 @@ export function SeoAnalysisDialog({
       }}
     >
       <DialogContent
-        className="max-h-dvh overflow-y-auto sm:max-w-lg"
+        // A margin round the dialog, and the buttons pinned at its foot: with the options open, the run button
+        // stayed under the screen's edge.
+        className={SEO_SCROLL_DIALOG_CLASS}
+        onFocus={revealFocused}
         // The dialog itself, not "Change options": a ring on the fold outshone the submit. Tab goes on from here.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -223,6 +239,19 @@ export function SeoAnalysisDialog({
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          {oneOffFull ? (
+            <SeoAnalysisSummary
+              pages={form.workspace.scope.pageIds.length}
+              scopeName={
+                model.filters.scopeId ? form.workspace.scope.name : null
+              }
+              allPages={!model.filters.scopeId && !model.filters.pageId}
+              market={null}
+              devices={[]}
+              keywords={null}
+              className="text-muted-foreground text-sm break-words"
+            />
+          ) : null}
           {/* For screen readers: on screen the title and the one summary line say it. */}
           <DialogDescription className="sr-only">
             {t(monitor ? "monitor.description" : "analysis.description")}
@@ -230,7 +259,11 @@ export function SeoAnalysisDialog({
         </DialogHeader>
         <form
           ref={formElement}
-          className="space-y-6"
+          id={formId}
+          className={cn(
+            SEO_SCROLL_DIALOG_BODY_CLASS,
+            oneOffFull ? "space-y-3" : "space-y-6",
+          )}
           // A closed field the browser refuses cannot take focus: open the fields so its message shows.
           onInvalidCapture={() => form.setOptionsOpen(true)}
           onSubmit={(event) => {
@@ -238,123 +271,144 @@ export function SeoAnalysisDialog({
             void form.submit(new FormData(event.currentTarget));
           }}
         >
-          {/* What runs, in one card: the pages, and the market and devices of a check that lets the reader set them. */}
-          <div className="bg-muted space-y-2 rounded-lg px-4 pt-4 pb-2">
-            <SeoAnalysisSummary
-              pages={form.workspace.scope.pageIds.length}
-              // The page picker's own choice: "All N pages" when nothing is picked, else the group's name.
-              scopeName={
-                model.filters.scopeId ? form.workspace.scope.name : null
-              }
-              allPages={!model.filters.scopeId && !model.filters.pageId}
-              // The full audit, the light audit and the custom check send their market and devices unchanged, so
-              // the line says none: a value the reader cannot set is not a choice to review.
-              market={
-                wantsMarket
-                  ? {
-                      countryCode: market.countryCode,
-                      languageCode: market.languageCode,
-                    }
-                  : null
-              }
-              devices={picksDevices ? form.devices : []}
-              keywords={form.wantsKeywords && !full ? market.keywords : null}
-            />
-            {form.focusPlan ? (
-              <SeoFocusPages
-                workspace={form.workspace}
-                focus={form.focusPageIds}
-                plan={form.focusPlan}
-                onToggle={form.toggleFocusPage}
-              />
-            ) : null}
-            {/* A schedule's commitment once: its runs and the price of one. */}
-            {monitor ? (
-              <p
-                className="text-muted-foreground text-sm"
-                aria-live="polite"
-                data-testid="seo-schedule-commitment"
-              >
-                {form.runsPlanned === null
-                  ? t("monitor.untilStopped")
-                  : t("monitor.runsPlanned", { count: form.runsPlanned })}
-                {price ? `\u00a0·\u00a0${price}` : ""}
-              </p>
-            ) : null}
-            {full && !monitor && model.brief ? (
-              <SeoBriefSummary
-                brief={form.reviewBrief}
-                setupGoal={
-                  keepSetupSelection && form.reviewGoal?.share
-                    ? form.reviewGoal
+          {oneOffFull ? (
+            <>
+              {form.focusPlan ? (
+                <SeoFocusPages
+                  workspace={form.workspace}
+                  focus={form.focusPageIds}
+                  plan={form.focusPlan}
+                  onToggle={form.toggleFocusPage}
+                />
+              ) : null}
+              {hasOptions || model.brief ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {hasOptions ? (
+                    <SeoFullAuditOptionsButton
+                      controlsId={OPTIONS_ID}
+                      open={form.optionsOpen}
+                      onToggle={() => form.setOptionsOpen((open) => !open)}
+                      countryCode={market.countryCode}
+                      languageCode={market.languageCode}
+                      googleConnected={model.googleConnected}
+                      includeGoogle={includeGoogle}
+                    />
+                  ) : null}
+                  {model.brief ? (
+                    <SeoBriefControl
+                      brief={form.reviewBrief}
+                      model={model}
+                      edit={() => setEditingBrief(true)}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+              {form.reviewGoal?.changed && !form.reviewGoal.action ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("setup.goal.private", {
+                    goal: t("setup.goal.autoOption"),
+                  })}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            /* What runs, in one card: the pages, and the market and devices of a check that lets the reader set them. */
+            <div className="bg-muted space-y-2 rounded-lg px-4 pt-4 pb-2">
+              <SeoAnalysisSummary
+                pages={form.workspace.scope.pageIds.length}
+                // The page picker's own choice: "All N pages" when nothing is picked, else the group's name.
+                scopeName={
+                  model.filters.scopeId ? form.workspace.scope.name : null
+                }
+                allPages={!model.filters.scopeId && !model.filters.pageId}
+                // The full audit, the light audit and the custom check send their market and devices unchanged, so
+                // the line says none: a value the reader cannot set is not a choice to review.
+                market={
+                  wantsMarket
+                    ? {
+                        countryCode: market.countryCode,
+                        languageCode: market.languageCode,
+                      }
                     : null
                 }
-                onShareChange={() => setKeepSetupSelection(false)}
-                model={model}
-                edit={() => setEditingBrief(true)}
+                devices={picksDevices ? form.devices : []}
+                keywords={form.wantsKeywords && !full ? market.keywords : null}
               />
-            ) : null}
-            {form.reviewGoal?.changed && (!full || !form.reviewGoal.action) ? (
-              <p className="text-muted-foreground text-sm">
-                {t("setup.goal.private", {
-                  goal: form.reviewGoal.action
-                    ? t(
-                        `brief.actions.${form.reviewGoal.action.replaceAll(" ", "_")}`,
-                      )
-                    : t("setup.goal.autoOption"),
-                })}
-              </p>
-            ) : null}
-            {!monitor &&
-            model.reviewGoal?.changed &&
-            !full &&
-            form.kind !== "page_check" ? (
-              <p className="text-muted-foreground text-sm" role="status">
-                {t("setup.goal.unsupportedCheck")}
-              </p>
-            ) : null}
-            {/* The related pages of one audit: with focus pages each audit reads its own site's pages. */}
-            {full && !form.sendsFocus ? (
-              <p className="text-muted-foreground text-sm">
-                {t("analysis.relatedPages", {
-                  count: SEO_MAX_PAGES,
-                  added: seoFullAuditAutoPages(
-                    form.workspace.scope.pageIds.length,
-                  ),
-                })}
-              </p>
-            ) : null}
-            {light ? (
-              <p className="text-muted-foreground text-sm">
-                {t("analysis.lightOnly")}
-              </p>
-            ) : null}
-            {hasOptions ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground -ml-2"
-                aria-expanded={form.optionsOpen}
-                aria-controls={OPTIONS_ID}
-                onClick={() => form.setOptionsOpen((open) => !open)}
-              >
-                <ChevronDown
-                  className={cn(
-                    "transition-transform duration-150 ease-out motion-reduce:transition-none",
-                    form.optionsOpen && "rotate-180",
-                  )}
-                />
-                {t("analysis.options")}
-              </Button>
-            ) : null}
-            {/* Who sees the Google data a full audit adds, only while it is in and a Google account is connected. */}
-            {full && includeGoogle && model.googleConnected ? (
-              <p className="text-muted-foreground text-sm">
-                {t("analysis.googleShared")}
-              </p>
-            ) : null}
-          </div>
+              {/* A schedule's commitment once: its runs and the price of one. */}
+              {monitor ? (
+                <p
+                  className="text-muted-foreground text-sm"
+                  aria-live="polite"
+                  data-testid="seo-schedule-commitment"
+                >
+                  {form.runsPlanned === null
+                    ? t("monitor.untilStopped")
+                    : t("monitor.runsPlanned", { count: form.runsPlanned })}
+                  {price ? `\u00a0·\u00a0${price}` : ""}
+                </p>
+              ) : null}
+              {form.reviewGoal?.changed &&
+              (!full || !form.reviewGoal.action) ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("setup.goal.private", {
+                    goal: form.reviewGoal.action
+                      ? t(
+                          `brief.actions.${form.reviewGoal.action.replaceAll(" ", "_")}`,
+                        )
+                      : t("setup.goal.autoOption"),
+                  })}
+                </p>
+              ) : null}
+              {!monitor &&
+              model.reviewGoal?.changed &&
+              !full &&
+              form.kind !== "page_check" ? (
+                <p className="text-muted-foreground text-sm" role="status">
+                  {t("setup.goal.unsupportedCheck")}
+                </p>
+              ) : null}
+              {full && !form.sendsFocus ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("analysis.relatedPages", {
+                    count: SEO_MAX_PAGES,
+                    added: seoFullAuditAutoPages(
+                      form.workspace.scope.pageIds.length,
+                    ),
+                  })}
+                </p>
+              ) : null}
+              {light ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("analysis.lightOnly")}
+                </p>
+              ) : null}
+              {hasOptions ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground -ml-2"
+                  aria-expanded={form.optionsOpen}
+                  aria-controls={OPTIONS_ID}
+                  onClick={() => form.setOptionsOpen((open) => !open)}
+                >
+                  <ChevronDown
+                    className={cn(
+                      "transition-transform duration-150 ease-out motion-reduce:transition-none",
+                      form.optionsOpen && "rotate-180",
+                    )}
+                  />
+                  {t("analysis.options")}
+                </Button>
+              ) : null}
+              {/* Who sees the Google data a full audit adds, only while it is in and a Google account is connected. */}
+              {full && includeGoogle && model.googleConnected ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("analysis.googleShared")}
+                </p>
+              ) : null}
+            </div>
+          )}
           {/* What limits or stops the check shows with the fields closed too: it explains the button. */}
           {form.refused ? (
             <p role="alert" className="text-destructive text-sm">
@@ -386,7 +440,14 @@ export function SeoAnalysisDialog({
           {/* Closed fields stay in the form, so the check starts with their values. The form opens on one check and
               does not change it, so its kind is sent unchanged too. */}
           <input type="hidden" name="kind" value={form.kind} />
-          <div id={OPTIONS_ID} hidden={!form.optionsOpen} className="space-y-4">
+          <div
+            id={OPTIONS_ID}
+            hidden={!form.optionsOpen}
+            className={cn(
+              "space-y-4",
+              oneOffFull && "border-border rounded-lg border p-3.5",
+            )}
+          >
             {/* A schedule names the check it repeats: the full audit is a choice with its price, never the default. */}
             {monitor && form.scheduleChecks.length > 1 ? (
               <SeoField id="seo-analysis-check" label={t("monitor.check")}>
@@ -411,7 +472,7 @@ export function SeoAnalysisDialog({
             )}
             {wantsMarket ? (
               <>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <SeoField
                     id="seo-analysis-country"
                     label={t("analysis.country")}
@@ -460,12 +521,34 @@ export function SeoAnalysisDialog({
                     setIncludeGoogle(checked === true)
                   }
                 />
-                <Label htmlFor="seo-include-google">
-                  {t("analysis.includeGoogle")}
-                </Label>
+                <div className="grid gap-0.5">
+                  <Label htmlFor="seo-include-google">
+                    {t("analysis.includeGoogle")}
+                  </Label>
+                  {oneOffFull &&
+                  form.optionsOpen &&
+                  includeGoogle &&
+                  model.googleConnected ? (
+                    <p className="text-muted-foreground text-xs">
+                      {t("analysis.googleShared")}
+                    </p>
+                  ) : null}
+                </div>
               </div>
             ) : null}
           </div>
+          {oneOffFull && model.brief ? (
+            <SeoBriefDetails
+              brief={form.reviewBrief}
+              setupGoal={
+                keepSetupSelection && form.reviewGoal?.share
+                  ? form.reviewGoal
+                  : null
+              }
+              onShareChange={() => setKeepSetupSelection(false)}
+              model={model}
+            />
+          ) : null}
           {/* The custom check is its choice: which checks run, and the lists the paid ones read. The market and the
               devices stay at their defaults, as with every check that does not ask for them. */}
           {custom && form.canUsePaidSearchData ? (
@@ -559,9 +642,14 @@ export function SeoAnalysisDialog({
             </div>
           ) : null}
           {full ? (
-            <p className="text-sm">
-              {t("analysis.publicLinkScope", { limit: SEO_MAX_PAGES })}
-            </p>
+            <SeoFullAuditScopeNote
+              oneOffFull={oneOffFull}
+              includeGoogle={includeGoogle}
+              googleConnected={model.googleConnected}
+              optionsOpen={form.optionsOpen}
+              sendsFocus={form.sendsFocus}
+              selectedPageCount={form.workspace.scope.pageIds.length}
+            />
           ) : null}
           {form.selectingProperty ? (
             <p role="status" className="text-muted-foreground text-sm">
@@ -573,54 +661,60 @@ export function SeoAnalysisDialog({
               {t("setup.goal.reviewChanged")}
             </p>
           ) : null}
-          <DialogFooter className="sm:items-center">
-            {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
-            {blocked || form.staleGoal ? (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={model.pending}
-                onClick={() => model.setDialog(null)}
-              >
-                {t("analysis.returnToAudit")}
-              </Button>
-            ) : null}
-            {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
+        </form>
+        {/* Insets start inside the dialog padding, so the negative margins set the footer on the dialog edge. */}
+        {/* Below the scrolling form, not over it: a sticky footer covered the focused field under it. */}
+        <DialogFooter
+          className={cn(SEO_SCROLL_DIALOG_FOOTER_CLASS, "sm:items-center")}
+        >
+          {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
+          {blocked || form.staleGoal ? (
             <Button
-              type="submit"
-              variant="primary"
-              loading={model.pending || form.selectingProperty}
-              disabled={
-                blocked ||
-                form.selectingProperty ||
-                form.staleGoal ||
-                form.focusPlan?.audits.length === 0 ||
-                model.pending ||
-                (monitor && !form.rule) ||
-                !form.workspace.scope.pageIds.length ||
-                form.workspace.scope.pageIds.length > SEO_MAX_PAGES
-              }
+              type="button"
+              variant="ghost"
+              disabled={model.pending}
+              onClick={() => model.setDialog(null)}
             >
-              {monitor ? <CalendarClock /> : <Play />}
-              {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
-              {monitor
-                ? t(`monitor.schedule.${form.kind}`)
-                : full
-                  ? title
-                  : t(`analysis.start.${form.kind}`)}
+              {t("analysis.returnToAudit")}
             </Button>
-            {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
+          ) : null}
+          {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            loading={model.pending || form.selectingProperty}
+            disabled={
+              blocked ||
+              form.selectingProperty ||
+              form.staleGoal ||
+              form.focusPlan?.audits.length === 0 ||
+              model.pending ||
+              (monitor && !form.rule) ||
+              !form.workspace.scope.pageIds.length ||
+              form.workspace.scope.pageIds.length > SEO_MAX_PAGES
+            }
+          >
+            {monitor ? <CalendarClock /> : <Play />}
+            {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
+            {monitor
+              ? t(`monitor.schedule.${form.kind}`)
+              : full
+                ? title
+                : t(`analysis.start.${form.kind}`)}
+          </Button>
+          {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
                 runs and its price in the summary card, so the footer stays empty there. Last in the markup so the
                 reversed phone column puts it over the button; first in the row from sm. Always mounted, so a price
                 that appears is spoken. */}
-            <p
-              className="text-muted-foreground text-sm empty:hidden max-sm:text-center sm:order-first sm:mr-auto"
-              aria-live="polite"
-            >
-              {monitor ? null : price}
-            </p>
-          </DialogFooter>
-        </form>
+          <SeoAnalysisPrice
+            monitor={monitor}
+            oneOffFull={oneOffFull}
+            focusPlan={form.focusPlan}
+            pages={form.workspace.pages}
+            fallbackPrice={price}
+          />
+        </DialogFooter>
         {form.warning ? (
           <SeoSearchConsoleWarning
             // Each refusal asks afresh: its choice starts empty, also for the same focus page.

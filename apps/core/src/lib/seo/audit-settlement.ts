@@ -11,6 +11,7 @@ import {
   seoLightAuditPriceSchema,
 } from "@/schemas/seo-audit-price.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { crawlStepCharged } from "@/services/project-seo-analysis-concurrency";
 
 const MICRO_USD_PER_USD = 1_000_000n;
 const CREDITS_PER_USD = 100n;
@@ -129,6 +130,20 @@ function hasNoProviderBudget(packet: object | null): boolean {
   );
 }
 
+export const CRAWL_STEP_CHARGED_COMMENT =
+  "This crawl continuation was already completed in another task. No credits were charged.";
+/** `prepareAuditSettlement` answers this when another Task already charged the crawl step. */
+export const crawlStepAlreadyCharged = Symbol("crawlStepAlreadyCharged");
+
+/**
+ * The statuses that end a Task without a charge: a settlement in one charges nothing, so a crawl step refused and
+ * ended FAILED never charges later. An owner may move a running Task to another status, and its worker still settles.
+ */
+const NON_SETTLING_TERMINAL_STATUSES: readonly TaskStatus[] = [
+  "FAILED",
+  "CANCELED",
+];
+
 /** Validate the worker's event against the original approval before any ledger mutation. */
 export async function prepareAuditSettlement(
   tx: Prisma.TransactionClient,
@@ -148,7 +163,13 @@ export async function prepareAuditSettlement(
     return;
   const analysis = await tx.projectSeoAnalysis.findUnique({
     where: { taskId: task.id },
-    select: { id: true, kind: true, request: true },
+    select: {
+      id: true,
+      kind: true,
+      request: true,
+      auditId: true,
+      projectId: true,
+    },
   });
   if (analysis) onSeoAnalysis?.();
   const request = analysis?.request;
@@ -239,6 +260,19 @@ export async function prepareAuditSettlement(
     )
   )
     throw unprocessableEntity("Only an active Light audit can be charged");
+  if (NON_SETTLING_TERMINAL_STATUSES.includes(task.status))
+    throw conflict("An ended Task cannot be charged");
+  // Under the transaction's Serializable isolation, two siblings that settle at once cannot both read no receipt.
+  if (
+    analysis.kind === "crawl_next" &&
+    typeof packet.continues === "string" &&
+    (await crawlStepCharged(tx, analysis, packet.continues))
+  ) {
+    if (boundWorker) return crawlStepAlreadyCharged;
+    throw conflict(
+      "Another crawl of these next pages has already been charged for them",
+    );
+  }
   requireFullAuditBillingContext(task, request);
   const terms = termsSchema.safeParse(price);
   if (
@@ -290,6 +324,10 @@ export async function prepareAuditSettlement(
         request: {
           ...original,
           [field]: receipt,
+          ...(field === "fullAuditCost" && {
+            fullAuditChargedAt:
+              original.fullAuditChargedAt ?? new Date().toISOString(),
+          }),
           ...(detail && { fullAuditCostDetail: detail }),
           ...(recoveryDetail && { fullAuditRecovery: recoveryDetail }),
         } as Prisma.InputJsonObject,

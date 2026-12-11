@@ -1101,6 +1101,13 @@ describe("getConnectedSocialIdentity", () => {
     { provider: "youtube", payload: { items: [] } },
     {
       provider: "youtube",
+      payload: {
+        kind: "youtube#channelListResponse",
+        pageInfo: { totalResults: 0 },
+      },
+    },
+    {
+      provider: "youtube",
       payload: { items: [{ id: "UC_one" }, { id: "UC_two" }] },
     },
     {
@@ -1113,6 +1120,19 @@ describe("getConnectedSocialIdentity", () => {
     async ({ provider, payload }) => {
       const fetchMock = stubIdentity({ data: { data: payload } });
       const { getConnectedSocialIdentity } = await import("./composio.client");
+      const yt = payload as {
+        items?: unknown[];
+        kind?: string;
+        nextPageToken?: string;
+      };
+      const isYoutubeChannelChoiceError =
+        provider === "youtube" &&
+        ((Array.isArray(yt.items) && yt.items.length !== 1) ||
+          (Array.isArray(yt.items) &&
+            yt.items.length === 1 &&
+            Boolean(yt.nextPageToken)) ||
+          (!Array.isArray(yt.items) &&
+            yt.kind === "youtube#channelListResponse"));
       await expect(
         getConnectedSocialIdentity({
           provider,
@@ -1125,8 +1145,7 @@ describe("getConnectedSocialIdentity", () => {
               name: "ComposioIdentityError",
               kind: "social_facebook_page_required",
             }
-          : provider === "youtube" &&
-              (payload as { items: unknown[] }).items.length !== 1
+          : isYoutubeChannelChoiceError
             ? {
                 name: "ComposioIdentityError",
                 kind: "social_youtube_channel_required",
@@ -1136,6 +1155,44 @@ describe("getConnectedSocialIdentity", () => {
       expect(fetchMock).toHaveBeenCalledTimes(3);
     },
   );
+
+  it("unwraps response_data when YOUTUBE_LIST_CHANNELS returns a nested payload", async () => {
+    const fetchMock = stubIdentity({
+      data: {
+        data: {
+          response_data: {
+            items: [
+              {
+                id: "UC_nested",
+                snippet: {
+                  customUrl: "@nmkr",
+                  title: "NMKR",
+                  thumbnails: {
+                    medium: { url: "https://yt3.ggpht.com/nmkr.jpg" },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const { getConnectedSocialIdentity } = await import("./composio.client");
+    await expect(
+      getConnectedSocialIdentity({
+        provider: "youtube",
+        connectedAccountId: "ca_selected",
+        executorUserId: input.executorUserId,
+      }),
+    ).resolves.toEqual({
+      id: "UC_nested",
+      handle: "@nmkr",
+      displayName: "NMKR",
+      avatarUrl: "https://yt3.ggpht.com/nmkr.jpg",
+      subscriptionType: null,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 
   describe("a Facebook login that manages several Pages", () => {
     const pages = {
@@ -1593,7 +1650,7 @@ describe("getComposio", () => {
     vi.stubGlobal("fetch", fetchSpy);
     try {
       const { getComposio } = await import("@/clients/composio.client");
-      expect(getComposio()).not.toBeNull();
+      expect(await getComposio()).not.toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {

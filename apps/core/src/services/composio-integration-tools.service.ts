@@ -2,14 +2,10 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  ComposioToolkitNotFoundError,
-  ComposioToolNotFoundError,
-} from "@composio/core";
-import {
   isSokoBotEmailProvider,
   type SokoBotIntegrationProvider,
 } from "@sokosumi/soko-bot";
-import { getComposio } from "@/clients/composio.client";
+import { getComposio, record } from "@/clients/composio.client";
 import { adProviderForToolkit } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
 import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
@@ -50,7 +46,11 @@ export class SokoBotIntegrationError extends Error {
       | "UNKNOWN_PROVIDER"
       | "UPSTREAM" = "UPSTREAM",
     /** The Composio call and its HTTP status, for logs that must not carry the message. */
-    readonly details: { operation?: string; status?: number } = {},
+    readonly details: {
+      operation?: string;
+      status?: number;
+      connectionReason?: ConnectionReason;
+    } = {},
   ) {
     super(message);
   }
@@ -61,7 +61,9 @@ export function composioEntityId(sokoBotId: string): string {
   return `sokobot:${sokoBotId}`;
 }
 
-function isComposioMissingResource(error: unknown): boolean {
+async function isComposioMissingResource(error: unknown): Promise<boolean> {
+  const { ComposioToolNotFoundError, ComposioToolkitNotFoundError } =
+    await import("@composio/core");
   return (
     error instanceof ComposioToolNotFoundError ||
     error instanceof ComposioToolkitNotFoundError
@@ -92,7 +94,7 @@ export async function withComposio<T>(
     const status = (error as { status?: unknown } | null)?.status;
     throw new SokoBotIntegrationError(
       `Composio (${what}): ${message}`,
-      isComposioMissingResource(error) ? "NOT_FOUND" : "UPSTREAM",
+      (await isComposioMissingResource(error)) ? "NOT_FOUND" : "UPSTREAM",
       {
         operation: what,
         ...(typeof status === "number" ? { status } : {}),
@@ -101,8 +103,8 @@ export async function withComposio<T>(
   }
 }
 
-export function requireComposio() {
-  const composio = getComposio();
+export async function requireComposio() {
+  const composio = await getComposio();
   if (!composio) {
     throw new SokoBotIntegrationError(
       "Integrations are not configured on this environment",
@@ -163,6 +165,54 @@ function pinnedReadToolSlugs(providerId: string, query?: string): string[] {
   return pinned && query && pinned.subject.test(query) ? pinned.slugs : [];
 }
 
+const FILLER_WORDS = new Set([
+  "all",
+  "and",
+  "any",
+  "for",
+  "from",
+  "into",
+  "my",
+  "the",
+  "their",
+  "this",
+  "with",
+  "your",
+]);
+/** Words a per-word search runs, at most this many. */
+const MAX_SEARCH_WORDS = 4;
+
+/** The query's words worth searching alone: no filler, no duplicates. */
+export function searchWords(query?: string): string[] {
+  const words = (query ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 2 && !FILLER_WORDS.has(word));
+  return [...new Set(words)].slice(0, MAX_SEARCH_WORDS);
+}
+
+/** One list from per-word searches: most words matched first, then search order. */
+export function rankByWords<T extends { slug: string }>(
+  results: readonly (readonly T[])[],
+): T[] {
+  const hits = new Map<string, { tool: T; words: number; first: number }>();
+  results.forEach((tools, wordIndex) => {
+    tools.forEach((tool, position) => {
+      const seen = hits.get(tool.slug);
+      if (seen) seen.words += 1;
+      else
+        hits.set(tool.slug, {
+          tool,
+          words: 1,
+          first: wordIndex * 1_000 + position,
+        });
+    });
+  });
+  return [...hits.values()]
+    .sort((a, b) => b.words - a.words || a.first - b.first)
+    .map((hit) => hit.tool);
+}
+
 /** Tool descriptors of one toolkit, optionally narrowed by intent words. */
 export async function listIntegrationTools(
   integration: ComposioIntegrationAccount,
@@ -172,10 +222,16 @@ export async function listIntegrationTools(
   if (refusal) throw new SokoBotIntegrationError(refusal);
   if (inEvalWorld(integration))
     return listEvalIntegrationTools(integration.provider.id, options);
-  const composio = requireComposio();
+  const composio = await requireComposio();
   const query = options.query?.trim() || undefined;
   const pinnedSlugs = pinnedReadToolSlugs(integration.provider.id, query);
-  const [pinned, found] = await withComposio("list tools", () =>
+  const search = (words?: string) =>
+    composio.tools.getRawComposioTools({
+      toolkits: [integration.provider.id],
+      search: words,
+      limit: options.limit,
+    });
+  const [pinned, exact] = await withComposio("list tools", () =>
     Promise.all([
       pinnedSlugs.length
         ? // A slug Composio renamed must not take the search down with it.
@@ -183,13 +239,22 @@ export async function listIntegrationTools(
             .getRawComposioTools({ tools: pinnedSlugs })
             .catch(() => [])
         : [],
-      composio.tools.getRawComposioTools({
-        toolkits: [integration.provider.id],
-        search: query,
-        limit: options.limit,
-      }),
+      search(query),
     ]),
   );
+  // Composio returns a tool only when it has every word of the query, so the
+  // bot's own phrasing ("mark all read") found nothing and it searched again
+  // and again. A miss is searched word by word instead, the tools with the
+  // most of the words first.
+  const words = searchWords(query);
+  const found =
+    exact.length || words.length < 2
+      ? exact
+      : rankByWords(
+          await withComposio("list tools", () =>
+            Promise.all(words.map((word) => search(word))),
+          ),
+        );
   const first = pinnedSlugs.flatMap(
     (slug) =>
       pinned.find(
@@ -209,17 +274,39 @@ export async function listIntegrationTools(
   }));
 }
 
+/**
+ * Toolkit tools a Soko Bot tool replaces: it does the whole job in one call
+ * and its result is a receipt, where a generic run is never proof and the
+ * owner hears "I couldn't confirm".
+ */
+const NATIVE_REPLACEMENTS: Record<string, string> = {
+  SLACK_SET_READ_CURSOR_IN_A_CONVERSATION:
+    "Marking Slack read goes through update_emails with provider slack (find it with find_tool if it is not in your tools): all: true marks every conversation the owner is in read in one call and returns Slack's counts; messageIds from search_inbox mark only those conversations.",
+};
+const SLACK_MARK_READ_QUERY = /\b(mark|marks|marking|unread|read)\b/i;
+
+/** Why a toolkit tool must not run: a Soko Bot tool does it. Null otherwise. */
+export function nativeToolRefusal(tool: string): string | null {
+  return NATIVE_REPLACEMENTS[tool.trim().toUpperCase()] ?? null;
+}
+
 /** An empty search once read to a bot as "the account has no such tool". */
 export function integrationToolSearchResult(
   tools: SokoBotIntegrationTool[],
   query?: string,
+  provider?: string,
 ): { tools: SokoBotIntegrationTool[]; note?: string } {
-  return tools.length || !query?.trim()
-    ? { tools }
-    : {
-        tools,
-        note: "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.",
-      };
+  const native =
+    tools.map((tool) => NATIVE_REPLACEMENTS[tool.slug]).find(Boolean) ??
+    (provider === "slack" && query && SLACK_MARK_READ_QUERY.test(query)
+      ? NATIVE_REPLACEMENTS.SLACK_SET_READ_CURSOR_IN_A_CONVERSATION
+      : undefined);
+  const empty =
+    tools.length || !query?.trim()
+      ? undefined
+      : "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.";
+  const note = [native, empty].filter(Boolean).join(" ");
+  return note ? { tools, note } : { tools };
 }
 
 /** Runs one toolkit tool as the connected account; mailboxes and ad toolkits are refused. */
@@ -246,8 +333,8 @@ export async function readIntegrationTool(
     ? evalWorldTool(() =>
         isEvalIntegrationToolReadOnly(integration.provider.id, slug),
       )
-    : await withComposio("describe tool", () =>
-        requireComposio().tools.getRawComposioToolBySlug(slug),
+    : await withComposio("describe tool", async () =>
+        (await requireComposio()).tools.getRawComposioToolBySlug(slug),
       ).then((described) => described.tags?.includes(READ_ONLY_TAG) ?? false);
   if (!readOnly)
     throw new SokoBotIntegrationError(
@@ -281,16 +368,48 @@ function integrationToolSlug(
 /** A Composio call the model is waiting on; well under the turn budget. */
 const COMPOSIO_TIMEOUT_MS = 45_000;
 
+const COMPOSIO_CONNECTION_REASONS = [
+  "auth_refresh_required",
+  "connected_account_deleted",
+  "connected_account_not_found",
+] as const;
+const SLACK_CONNECTION_REASONS = [
+  "account_inactive",
+  "invalid_auth",
+  "token_expired",
+  "token_revoked",
+] as const;
+type ConnectionReason =
+  | (typeof COMPOSIO_CONNECTION_REASONS)[number]
+  | (typeof SLACK_CONNECTION_REASONS)[number]
+  | "invalid_grant";
+
+/** Recognize explicit account errors in the failed tool envelope and keep only a fixed code. */
+function connectionReason(
+  provider: string,
+  ...errors: unknown[]
+): ConnectionReason | undefined {
+  const known: readonly ConnectionReason[] = [
+    ...COMPOSIO_CONNECTION_REASONS,
+    ...(provider === "slack" ? SLACK_CONNECTION_REASONS : []),
+    "invalid_grant",
+  ];
+  for (const error of errors) {
+    const fields = record(error);
+    for (const value of [error, fields?.code, fields?.error, fields?.message]) {
+      if (typeof value !== "string") continue;
+      const code = value.trim().toLowerCase().replace(/[ -]+/g, "_");
+      const reason = known.find((candidate) => code === candidate);
+      if (reason) return reason;
+    }
+  }
+}
+
 async function executeViaRest(
   integration: ComposioIntegrationAccount,
   slug: string,
   args: Record<string, unknown>,
-): Promise<{
-  successful: boolean;
-  error: string | null;
-  data: Record<string, unknown>;
-  status: number;
-}> {
+): Promise<Record<string, unknown>> {
   const env = getEnv();
   const base = (
     env.COMPOSIO_API_BASE_URL ?? "https://backend.composio.dev"
@@ -325,26 +444,23 @@ async function executeViaRest(
     error?: string | { message?: string } | null;
     data?: Record<string, unknown>;
   };
-  if (!response.ok) {
+  if (!response.ok || !body.successful) {
     const message =
-      typeof body.error === "string"
-        ? body.error
-        : (body.error?.message ?? `HTTP ${response.status}`);
+      typeof body.error === "string" ? body.error : body.error?.message;
+    const reason = connectionReason(
+      integration.provider.id,
+      body.error,
+      body.data?.error,
+    );
     throw new SokoBotIntegrationError(
-      `Composio (${slug}): ${message}`,
+      response.ok
+        ? `${integration.provider.name}: ${message ?? "request failed"}`
+        : `Composio (${slug}): ${message ?? `HTTP ${response.status}`}`,
       "UPSTREAM",
-      { operation: slug, status: response.status },
+      { operation: slug, status: response.status, connectionReason: reason },
     );
   }
-  return {
-    successful: body.successful ?? false,
-    error:
-      typeof body.error === "string"
-        ? body.error
-        : (body.error?.message ?? null),
-    data: body.data ?? {},
-    status: response.status,
-  };
+  return body.data ?? {};
 }
 
 /**
@@ -458,19 +574,12 @@ export async function executeIntegrationTool(
       );
     }
   }
-  requireComposio();
+  await requireComposio();
   // The SDK refuses `version: "latest"` for manual execution; the REST API
   // accepts it, so call it directly with the same key.
-  const result = await withComposio(slug, () =>
+  const data = await withComposio(slug, () =>
     executeViaRest(integration, slug, normalizedArgs),
   );
-  if (!result.successful) {
-    throw new SokoBotIntegrationError(
-      `${integration.provider.name}: ${result.error ?? "request failed"}`,
-      "UPSTREAM",
-      { operation: slug, status: result.status },
-    );
-  }
   if (mode === "record") {
     await fs.mkdir(fixtureDir(), { recursive: true });
     await fs.writeFile(
@@ -480,12 +589,12 @@ export async function executeIntegrationTool(
           slug,
           args: normalizedArgs,
           recordedAt: new Date().toISOString(),
-          data: result.data,
+          data,
         },
         null,
         2,
       ),
     );
   }
-  return compactGitHubToolResult(slug, result.data);
+  return compactGitHubToolResult(slug, data);
 }

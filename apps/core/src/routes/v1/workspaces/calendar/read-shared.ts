@@ -1,13 +1,14 @@
-import type { z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
   CalendarSourceType,
   type Prisma,
   type TaskStatus,
 } from "@sokosumi/database";
 
+import type { PrismaRaw } from "@sokosumi/database/client";
+
 import { getCalendarSourceId } from "@/helpers/calendar-source";
 import { toLocalDateKey } from "@/helpers/task-schedule";
-import prisma from "@/lib/db/prisma";
 import type {
   CalendarType,
   calendarPersonSchema,
@@ -29,7 +30,6 @@ export interface WorkspaceCalendarReadQuery {
   assigneeUserId?: string;
   from: Date;
   to: Date;
-  cursor: CalendarCursor | null;
   requestedCursor: string | null;
   limit: number;
   scope: "owned" | "workspace";
@@ -47,12 +47,14 @@ export interface WorkspaceCalendarReadQuery {
 export interface CalendarAccessWhere {
   scheduleReader: TaskScheduleReader | null;
   task: Prisma.TaskWhereInput;
+  taskSql: PrismaRaw.Sql;
 }
 
 export interface WorkspaceCalendarReadOptions {
   projectId?: string;
   sourceId?: string;
   access?: CalendarAccessWhere;
+  viewerManagesCompany?: boolean;
 }
 
 export type CalendarEntry = z.infer<typeof workspaceCalendarEntrySchema>;
@@ -71,19 +73,6 @@ export function calendarPerson(
   return user
     ? { id: user.id, name: user.name, image: user.image ?? null }
     : null;
-}
-
-/** The users behind ids a row keeps without a relation, in one query. */
-export async function usersById(
-  ids: readonly (string | null | undefined)[],
-): Promise<Map<string, CalendarPerson>> {
-  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  if (wanted.length === 0) return new Map();
-  const users = await prisma.user.findMany({
-    where: { id: { in: wanted } },
-    select: { id: true, name: true, image: true },
-  });
-  return new Map(users.map((user) => [user.id, calendarPerson(user)!]));
 }
 
 /**
@@ -107,12 +96,13 @@ export function collapseRunsByDay(
       continue;
     }
     const key = `${entry.kind}:${scheduleId}:${toLocalDateKey(new Date(entry.scheduledAt), timeZone)}`;
+    const count = "count" in entry ? (entry.count ?? 1) : 1;
     const first = seen.get(key);
     if (first) {
-      first.count = (first.count ?? 1) + 1;
+      first.count = (first.count ?? 1) + count;
       continue;
     }
-    const copy = { ...entry, count: 1 };
+    const copy = { ...entry, count };
     seen.set(key, copy);
     out.push(copy);
   }
@@ -122,13 +112,15 @@ export function collapseRunsByDay(
 export interface CalendarReadContext {
   workspaceId: string;
   userId: string;
-  query: WorkspaceCalendarReadQuery;
+  query: WorkspaceCalendarReadQuery & { cursor: CalendarCursor | null };
   options: WorkspaceCalendarReadOptions;
+  countTotal?: boolean;
 }
 
-/** One feature's entries: at most limit + 1 after the cursor, and how many the range holds. */
+/** One Layer’s ordered entries, with more after them and its first-page total. */
 export interface CalendarReaderResult {
   items: CalendarEntry[];
+  hasMore: boolean;
   total: number;
 }
 
@@ -136,7 +128,24 @@ export type CalendarReader = (
   ctx: CalendarReadContext,
 ) => Promise<CalendarReaderResult>;
 
-export const NO_ENTRIES: CalendarReaderResult = { items: [], total: 0 };
+export const NO_ENTRIES: CalendarReaderResult = {
+  items: [],
+  hasMore: false,
+  total: 0,
+};
+
+/** A first page below its candidate cap already contains every matching row. */
+export async function readWithCalendarTotal<T>(
+  read: readonly T[] | PromiseLike<readonly T[]>,
+  count: () => number | PromiseLike<number>,
+  { query: { cursor, limit }, countTotal }: CalendarReadContext,
+) {
+  if (countTotal === false) return [await read, 0] as const;
+  if (cursor) return Promise.all([read, count()]);
+  const rows = await read;
+  const total = rows.length <= limit ? rows.length : await count();
+  return [rows, total] as const;
+}
 
 /** The four source fields every Calendar entry carries. */
 export function calendarEntrySource(args: {
@@ -181,22 +190,31 @@ export function idFilterAtCursorTime(
   cursor: CalendarCursor,
 ): { id?: { gt: string } } | null {
   if (cursor.id.startsWith(prefix)) {
-    return { id: { gt: cursor.id.slice(prefix.length) } };
+    const id = z.uuid().safeParse(cursor.id.slice(prefix.length).split(":")[0]);
+    return id.success ? { id: { gt: id.data } } : null;
   }
   return prefix > cursor.id ? {} : null;
 }
 
 /** For readers that filter in memory: their entries after the cursor, in order. */
+export function layerPage(
+  items: CalendarEntry[],
+  limit: number,
+  total: number,
+): CalendarReaderResult {
+  return { items: items.slice(0, limit), hasMore: items.length > limit, total };
+}
+
 export function pageInMemory(
   entries: CalendarEntry[],
-  { query }: CalendarReadContext,
+  { query, countTotal }: CalendarReadContext,
 ): CalendarReaderResult {
   const { cursor } = query;
-  return {
-    items: entries
+  return layerPage(
+    entries
       .filter((entry) => !cursor || compareEntries(entry, cursor) > 0)
-      .sort(compareEntries)
-      .slice(0, query.limit + 1),
-    total: entries.length,
-  };
+      .sort(compareEntries),
+    query.limit,
+    countTotal === false ? 0 : entries.length,
+  );
 }

@@ -3,6 +3,7 @@ import {
   isSeoUtilityOrFilePath,
   isValidHttpUrl,
   publicExplorationUrl,
+  seoAuditSiteHost,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import { badRequest, conflict } from "@/helpers/error";
@@ -57,6 +58,7 @@ export function selectSeoRelatedPages(
   )
     throw badRequest("The audit seed pages must be distinct");
   const primary = new URL(seeds[0]!);
+  const primarySiteHost = seoAuditSiteHost(primary.href);
   const access = seoAuditSearchConsoleAccessSchema.safeParse(frozenAccess);
   const property = access.success ? access.data.propertyId : "";
   const domain = property.startsWith("sc-domain:")
@@ -65,7 +67,12 @@ export function selectSeoRelatedPages(
   const candidates = [...seeds, ...relatedPageUrls];
   for (const [index, value] of candidates.entries()) {
     const url = new URL(value);
-    // Only private related targets may use the www alias. Seeds retain their exact host.
+    // Owner-approved seed pages may combine apex and www. on the same site host (matching seoAuditPlan).
+    const seedAlias =
+      index < seeds.length &&
+      primarySiteHost !== null &&
+      seoAuditSiteHost(url.href) === primarySiteHost;
+    // Worker-discovered related targets may use the www alias only with GSC domain coverage or a verified redirect.
     const propertyAlias =
       index >= seeds.length &&
       domain &&
@@ -76,6 +83,7 @@ export function selectSeoRelatedPages(
         (url.hostname === domain && primary.hostname === "www." + domain)) &&
       gscPropertyCovers(property, [primary.href, url.href]);
     const alias =
+      seedAlias ||
       propertyAlias ||
       (index >= seeds.length && url.origin === publicRedirectOrigin);
     if (
@@ -156,6 +164,7 @@ export function requireSeoEvidenceUrl(
   sitemap: boolean,
   access?: unknown,
   publicRedirectOrigin?: string,
+  approvedHosts?: ReadonlySet<string>,
 ) {
   const url = new URL(value);
   if (
@@ -172,7 +181,10 @@ export function requireSeoEvidenceUrl(
     );
   // Validate the full path against the private-page guard. Only a sitemap may end in XML.
   if (sitemap) url.pathname = url.pathname.replace(/\.xml(?:\.gz)?$/i, "");
-  selectSeoRelatedPages([primary], [url.href], access, publicRedirectOrigin);
+  const anchor = approvedHosts?.has(url.host)
+    ? new URL("/", url).href
+    : primary;
+  selectSeoRelatedPages([anchor], [url.href], access, publicRedirectOrigin);
 }
 
 /** Validate detached public sources without granting them an inspection slot. */
@@ -183,6 +195,13 @@ export function validateSeoSiteEvidence(
   publicRedirectOrigin?: string,
 ) {
   const selectedKeys = new Set(selected.map(seoPageComparisonKey));
+  const primarySiteHost = selected[0] ? seoAuditSiteHost(selected[0]) : null;
+  const approvedHosts = new Set<string>();
+  for (const url of selected) {
+    if (primarySiteHost !== null && seoAuditSiteHost(url) === primarySiteHost) {
+      approvedHosts.add(new URL(url).host);
+    }
+  }
   const donors = new Set(evidence.sampledPages.map(seoPageComparisonKey));
   const validated = new Set<string>();
   const checkUrl = (value: string, sitemap = false) => {
@@ -194,6 +213,7 @@ export function validateSeoSiteEvidence(
       sitemap,
       access,
       publicRedirectOrigin,
+      approvedHosts,
     );
     validated.add(cacheKey);
   };
@@ -275,17 +295,50 @@ export function validateSeoSiteEvidence(
   }
 }
 
+/** Request metadata written alongside the original Task packet that freeze preserves across related-page selection. */
+export const SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS = {
+  searchConsoleAccess: z.json().optional(),
+  analyticsAccess: z.json().optional(),
+  fullAuditBillingContext: z.json().optional(),
+  fullAuditRecovery: z.json().optional(),
+  fullAuditCostDetail: z.json().optional(),
+  fullAuditChargedAt: z.string().optional(),
+  batch: z.json().optional(),
+  automated: z.boolean().optional(),
+} as const;
+
+export type SeoAuditFreezePreservedMetadataKey =
+  keyof typeof SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS;
+
+export const SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS = Object.keys(
+  SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS,
+) as readonly SeoAuditFreezePreservedMetadataKey[];
+
+/** Billing-receipt metadata keys that block freezing a new related-page selection. */
+export const SEO_AUDIT_RECEIPT_METADATA_SCHEMAS = {
+  fullAuditCost: z.json().optional(),
+  pendingFullAuditCost: z.json().optional(),
+} as const;
+
+export type SeoAuditReceiptMetadataKey =
+  keyof typeof SEO_AUDIT_RECEIPT_METADATA_SCHEMAS;
+
+export const SEO_AUDIT_RECEIPT_METADATA_KEYS = Object.keys(
+  SEO_AUDIT_RECEIPT_METADATA_SCHEMAS,
+) as readonly SeoAuditReceiptMetadataKey[];
+
+/** Every non-packet metadata key stored on project_seo_analysis.request (excluding relatedIndexingSelection, validated separately). */
+export const SEO_AUDIT_REQUEST_METADATA_KEYS = [
+  ...SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS,
+  ...SEO_AUDIT_RECEIPT_METADATA_KEYS,
+] as const;
+
 /** Indexing evidence and batch metadata never change the original Task packet, report scope or approved price. */
 export function originalSeoAuditPacket(value: unknown) {
-  const {
-    searchConsoleAccess: _access,
-    fullAuditCost: _cost,
-    fullAuditCostDetail: _costDetail,
-    pendingFullAuditCost: _pendingCost,
-    fullAuditBillingContext: _billing,
-    batch: _batch,
-    ...request
-  } = requestObject.parse(value);
+  const parsed = requestObject.parse(value);
+  const access = parsed.searchConsoleAccess;
+  const request = { ...parsed };
+  for (const key of SEO_AUDIT_REQUEST_METADATA_KEYS) delete request[key];
   if (request.relatedIndexingSelection === undefined) return request;
   const selection = seoRelatedIndexingSelectionSchema.safeParse(
     request.relatedIndexingSelection,
@@ -300,7 +353,7 @@ export function originalSeoAuditPacket(value: unknown) {
   selectSeoRelatedPages(
     selection.data.seedPageUrls,
     selection.data.relatedPageUrls,
-    _access,
+    access,
   );
   const { relatedIndexingSelection: _selection, ...packet } = request;
   return packet;

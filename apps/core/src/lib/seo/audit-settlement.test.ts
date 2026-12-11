@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import type { Prisma } from "@sokosumi/database";
 import { seoCrawlNextPrice, seoFullAuditPrice } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
@@ -120,7 +121,8 @@ describe("operator recovery detail", () => {
       } as Parameters<typeof prepareAuditSettlement>[2],
       true,
     );
-    await commit?.("COMPLETED");
+    assert(typeof commit === "function");
+    await commit("COMPLETED");
     expect(stored).toMatchObject({ fullAuditRecovery: recovery });
   });
 
@@ -151,7 +153,8 @@ describe("operator recovery detail", () => {
       undefined,
       true,
     );
-    await commit?.("COMPLETED");
+    assert(typeof commit === "function");
+    await commit("COMPLETED");
     expect(stored).toMatchObject({ fullAuditRecovery: recovery });
   });
 
@@ -206,7 +209,8 @@ describe("operator recovery detail", () => {
         } as Parameters<typeof prepareAuditSettlement>[2],
         true,
       );
-      await commit?.("COMPLETED");
+      assert(typeof commit === "function");
+      await commit("COMPLETED");
       expect(stored).toHaveProperty("fullAuditCost", receipt(0));
       expect(stored).not.toHaveProperty("fullAuditRecovery");
     },

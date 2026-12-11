@@ -14,7 +14,14 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
-import { isOnEmailAllowlist } from "@/helpers/email-allowlist";
+import {
+  hasCmoVipEmailAccess,
+  hasCmoVipTableAccess,
+} from "@/helpers/cmo-waitlist";
+import {
+  emailMatchesAllowlist,
+  isOnEmailAllowlist,
+} from "@/helpers/email-allowlist";
 import { getUserWorkspace } from "@/helpers/user-workspaces";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
@@ -82,6 +89,11 @@ const CMO_ONBOARDING_ROUTE: PresetRoute = {
 /** The Project's name in Sokosumi: "CMO.xyz · Acme". */
 export function cmoProjectName(businessName: string): string {
   return `CMO.xyz · ${businessName}`.slice(0, 120);
+}
+
+/** The Cuso channel's name in Sokosumi: "Cuso - acme.io". */
+export function cmoChannelName(businessName: string): string {
+  return `${CUSO_NAME} - ${businessName}`.slice(0, 80);
 }
 
 /**
@@ -433,18 +445,21 @@ export async function cmoWork(
     select: TURN_ROW_SELECT,
   });
   if (!turn) return null;
-  const calls = await prisma.sokoBotToolCall.findMany({
-    where: { turnId: turn.id },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      capability: true,
-      input: true,
-      status: true,
-      createdAt: true,
-    },
-    take: 60,
-  });
+  const [calls, status] = await Promise.all([
+    prisma.sokoBotToolCall.findMany({
+      where: { turnId: turn.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        capability: true,
+        input: true,
+        status: true,
+        createdAt: true,
+      },
+      take: 60,
+    }),
+    settledTurnStatus(turn),
+  ]);
   const steps = calls.flatMap((call): CmoWorkStep[] => {
     const described = describeCmoStep(
       call.capability,
@@ -472,7 +487,7 @@ export async function cmoWork(
       ? "strategy"
       : "research",
     change: cmoChangeKind(turn.clientTurnId),
-    status: await settledTurnStatus(turn),
+    status,
     startedAt: turn.createdAt,
     steps,
     sections,
@@ -820,9 +835,26 @@ export async function mayHireCuso(userId: string): Promise<boolean> {
   // Each hire's research and plan are free, and anyone can register an
   // unverified address at a listed domain. Gates new hires only: a person's
   // existing Cusos open whatever this says.
-  return await isOnEmailAllowlist(userId, getEnv().CMO_HIRE_ALLOWLIST, {
-    requireVerifiedEmail: true,
-  });
+  if (
+    await isOnEmailAllowlist(userId, getEnv().CMO_HIRE_ALLOWLIST, {
+      requireVerifiedEmail: true,
+    })
+  ) {
+    return true;
+  }
+  return await hasCmoVipTableAccess(userId);
+}
+
+/**
+ * Whether this email address is on the CMO invite allowlist
+ * (`CMO_HIRE_ALLOWLIST`) or holds an active VIP waitlist invite, for
+ * unauthenticated pre-account registration flows (`cuso_register`).
+ */
+export async function mayHireCusoEmail(rawEmail: string): Promise<boolean> {
+  if (emailMatchesAllowlist(rawEmail, getEnv().CMO_HIRE_ALLOWLIST)) {
+    return true;
+  }
+  return await hasCmoVipEmailAccess(rawEmail);
 }
 
 /**
@@ -893,6 +925,7 @@ export async function startCmoOnboarding(input: {
   let created: Cuso;
   let sharedRoomId: string | null = null;
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The failure path cleans up the project and any room created before the import.
     const { createSharedSokoBot } = await import(
       "@/services/soko-bot-shared-create.service"
     );
@@ -901,6 +934,8 @@ export async function startCmoOnboarding(input: {
       workspaceId: workspace.id,
       projectId: project.id,
       name: CUSO_NAME,
+      roomName: cmoChannelName(businessName),
+      initialRoomMemberIds: [input.userId],
       versionId: CMO_SOKO_BOT_VERSION_ID,
       ...(input.timeZone ? { timezone: input.timeZone } : {}),
     });
@@ -1058,6 +1093,7 @@ export async function provisionPendingCmoProject(input: {
     });
     projectId = project.id;
 
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The failure path cleans up the project and any room created before the import.
     const { createSharedSokoBot } = await import(
       "@/services/soko-bot-shared-create.service"
     );
@@ -1066,6 +1102,8 @@ export async function provisionPendingCmoProject(input: {
       workspaceId: workspace.id,
       projectId: project.id,
       name: CUSO_NAME,
+      roomName: cmoChannelName(businessName),
+      initialRoomMemberIds: [input.userId],
       versionId: CMO_SOKO_BOT_VERSION_ID,
       ...(input.timeZone ? { timezone: input.timeZone } : {}),
     });

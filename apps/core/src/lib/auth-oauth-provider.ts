@@ -24,6 +24,7 @@ import {
   isCmoMcpHost,
   resolveCmoMcpHostHeader,
 } from "@/lib/cmo-mcp/resource";
+import prisma from "@/lib/db/prisma";
 
 import { hashStoredOAuthToken } from "./auth-oauth-token-prefixes";
 
@@ -143,6 +144,81 @@ function isCmoMcpRegistrationRequest(ctx: {
 
 function readScopeList(value: unknown): string[] {
   return typeof value === "string" ? value.split(/\s+/).filter(Boolean) : [];
+}
+
+/**
+ * Well-known default client ID for the first-party `@cmo-xyz/cli` public PKCE
+ * native client. Auto-provisioned lazily on first `/oauth2/authorize` request
+ * with loopback redirect matching (RFC 8252 §7.3) and CMO MCP resource binding.
+ */
+export const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
+
+const provisionedCmoCliClients = new Set<string>();
+
+/** Reset helper for unit tests. */
+export function resetProvisionedCmoCliClientsForTest(): void {
+  provisionedCmoCliClients.clear();
+}
+
+/**
+ * Lazily ensures the first-party `@cmo-xyz/cli` public PKCE OAuth client row
+ * and its CMO MCP resource links exist before `/oauth2/authorize` looks it up.
+ * Zero manual DB setup or operator env vars required.
+ */
+export async function ensureCmoCliOAuthClient(
+  ctx: {
+    path?: string;
+    query?: unknown;
+  },
+  cmoMcpResources: readonly string[],
+): Promise<void> {
+  if (ctx.path !== "/oauth2/authorize" || cmoMcpResources.length === 0) return;
+  const queryClientId = isRecord(ctx.query) ? ctx.query.client_id : undefined;
+  const cliClientId = getEnv().CMO_CLI_OAUTH_CLIENT_ID;
+  if (
+    !cliClientId ||
+    typeof queryClientId !== "string" ||
+    queryClientId !== cliClientId
+  ) {
+    return;
+  }
+  const cacheKey = `${cliClientId}:${cmoMcpResources.join(",")}`;
+  if (provisionedCmoCliClients.has(cacheKey)) return;
+
+  await prisma.oauthClient.upsert({
+    where: { clientId: cliClientId },
+    create: {
+      clientId: cliClientId,
+      name: "CMO.XYZ CLI",
+      applicationType: "native",
+      tokenEndpointAuthMethod: "none",
+      requirePKCE: true,
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      redirectUris: ["http://127.0.0.1/callback"],
+      scopes: [OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS],
+      signUpOrigin: "cmo",
+    },
+    update: {},
+  });
+
+  for (const resourceId of cmoMcpResources) {
+    await prisma.oauthClientResource.upsert({
+      where: {
+        clientId_resourceId: {
+          clientId: cliClientId,
+          resourceId,
+        },
+      },
+      create: {
+        clientId: cliClientId,
+        resourceId,
+      },
+      update: {},
+    });
+  }
+
+  provisionedCmoCliClients.add(cacheKey);
 }
 
 /**

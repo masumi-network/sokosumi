@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 import { signNewsletterConfirmToken } from "@/lib/newsletter/confirm-token";
+import { NEWSLETTER_BETA_SCOPE } from "@/lib/newsletter/feature";
 import {
+  matchesNewsletterBetaScope,
   NEWSLETTER,
   NEWSLETTER_ID,
   NEWSLETTER_NOW,
@@ -155,8 +157,10 @@ describe("public newsletter confirmation", () => {
     async (slug) => {
       const workspace = newsletterWorkspace(slug);
       m.findUnique.mockImplementation(({ where }) =>
-        where.newsletter?.project.workspace.organization.slug ===
-        workspace.organization?.slug
+        matchesNewsletterBetaScope(
+          where.newsletter?.project,
+          workspace.organization?.slug,
+        )
           ? pending()
           : null,
       );
@@ -356,7 +360,7 @@ describe("public newsletter confirmation", () => {
         id: NEWSLETTER_SUBSCRIBER_ID,
         newsletterId: NEWSLETTER_ID,
         newsletter: {
-          project: { workspace: { organization: { slug: "utxo" } } },
+          ...NEWSLETTER_BETA_SCOPE,
           welcomeEmailEnabled: true,
         },
         status: "ACTIVE",
@@ -379,7 +383,7 @@ describe("public newsletter confirmation", () => {
         bouncedAt: null,
         welcomeSentAt: null,
         newsletter: {
-          project: { workspace: { organization: { slug: "utxo" } } },
+          ...NEWSLETTER_BETA_SCOPE,
           welcomeEmailEnabled: true,
         },
         welcomeLeaseExpiresAt: {
@@ -517,9 +521,9 @@ describe("public newsletter confirmation", () => {
     "does not confirm outside the project's beta organization on %s",
     async (method) => {
       m.findUnique.mockImplementation(async ({ where }) =>
-        where.newsletter?.project?.workspace?.organization?.slug === "utxo"
-          ? null
-          : pending(),
+        matchesNewsletterBetaScope(where.newsletter?.project, "other")
+          ? pending()
+          : null,
       );
       expect((await app().request(url(), { method })).status).toBe(404);
       expect(m.transaction).not.toHaveBeenCalled();

@@ -220,6 +220,12 @@ _Avoid_: Subscribed participant, subscriber, interested
 A destination of its own in the sidebar (`/calendar`) that shows everything with a date. Each feature is a filter on it, chosen with Show: Tasks (Runs and Run at), Social posts, Newsletter, Follow-ups, Marketing plan and Soko Bot (the runs of your own Soko Bot's schedules and of the Project and workspace bots you share, still to come and from the last week's history, never built-in rhythms or follow-ups; any of a bot's runs in the next 90 days can be moved, skipped or restored there, as Task Schedule Runs can; the cron stays as it is). It follows the Project scope. Social embeds it locked to Social posts.
 _Avoid_: Tasks calendar tab, content calendar (one calendar per feature)
 
+**Layer**: One kind of dated thing on the Calendar, switched on or off with Show: Tasks, Soko Bot, Social posts, Newsletter, Marketing plan, Follow-ups, Days away, Meetings. Core reads each layer on its own and pages them together by time.
+_Avoid_: Type (except as the `types` query parameter), feature, filter
+
+**Folded day**: A schedule's runs on one day shown as one entry with a count ("12 runs"). Core always counts the whole day; a folded day is never split across pages.
+_Avoid_: Collapsed run, pill (that is how Web draws it)
+
 ### Social publishing
 
 **Social account**:
@@ -373,6 +379,14 @@ _Avoid_: Login (as a verb), Sign in (except in Sign in with Sokosumi)
 **Email code**:
 The six-digit code Sokosumi emails to log in or to prove an address at sign-up. It lasts 10 minutes and allows five wrong tries. Copy calls it just "code".
 _Avoid_: Login code, OTP, magic link
+
+**X sign-in link**:
+The connection between an X identity and a Sokosumi user that lets the person log in with X. Sokosumi creates the link automatically when X confirms a matching verified Sokosumi address, or the person connects X in Account Settings. Later logins use the X subject. The link carries the X handle and grants no publishing access.
+_Avoid_: Project social connection, X publishing connection
+
+**Pending X sign-up**:
+A sign-up started with X that is waiting for the person to prove an email address. A Sokosumi account is created when they confirm the code.
+_Avoid_: Unverified account, provisional user
 
 **Sign in with Sokosumi**:
 Signing in to a product outside sokosumi.com, such as CMO, with a Sokosumi account on Sokosumi's own sign-in page. Sokosumi is the only place accounts are created; the other product never sees the password and does not share Sokosumi's session.

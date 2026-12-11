@@ -2,12 +2,12 @@
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import { useEffect, useMemo, useRef, useState } from "react";
-
 import {
   type AnalyticsConsent,
   appEvents,
   flushAnalytics,
   GA_MEASUREMENT_ID,
+  GTM_CONTAINER_ID,
   milestones,
   setUserProperties,
   track,
@@ -15,6 +15,7 @@ import {
   viewPlans,
   withEvents,
 } from "../../lib/analytics";
+import { useLatestRef } from "./use-latest-ref";
 
 const CONSENT_MAX_AGE_S = 180 * 24 * 60 * 60;
 const USER_KEY = "cmo-analytics-user";
@@ -53,6 +54,11 @@ function loadGtag(userId: string | null) {
   script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
   script.async = true;
   document.head.append(script);
+  w.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+  const gtmScript = document.createElement("script");
+  gtmScript.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_CONTAINER_ID}`;
+  gtmScript.async = true;
+  document.head.append(gtmScript);
   flushAnalytics();
 }
 
@@ -129,17 +135,14 @@ export function useAppEvents<T extends object>(
   actions: T,
   overview: CmoOverview,
 ): T {
-  const latest = useRef(overview);
-  useEffect(() => {
-    latest.current = overview;
-  }, [overview]);
+  const latest = useLatestRef(overview);
   return useMemo(
     () =>
       withEvents(
         actions,
         appEvents(() => latest.current),
       ),
-    [actions],
+    [actions, latest],
   );
 }
 

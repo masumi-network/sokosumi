@@ -25,14 +25,33 @@ export const SEO_MARKER_KINDS = [
   "audit",
   "change",
   "task",
+  "fixed",
   "verified",
 ] as const;
 export type SeoMarkerKind = (typeof SEO_MARKER_KINDS)[number];
+/** Rich details attached to a chart marker so clicking the marker reveals what changed on that check. */
+export interface SeoChartMarkerDetail {
+  /** Check kind or short title (e.g. "Full audit", "Page check"). */
+  summary?: string;
+  /** Titles of issues confirmed fixed compared with the previous check. */
+  fixed?: string[];
+  /** Total count of issues fixed (may exceed `fixed.length` when Core truncates long lists). */
+  fixedTotal?: number;
+  /** Titles of new issues found compared with the previous check. */
+  added?: string[];
+  /** Total count of new issues found. */
+  addedTotal?: number;
+  /** Open issue total before and after this check. */
+  issueDelta?: { from: number | null; to: number };
+  /** Observation id of the check that produced this marker, if applicable. */
+  observationId?: string;
+}
 /** One event on the site that a chart marks on its day. */
 export interface SeoChartMarker {
   date: string;
   kind: SeoMarkerKind;
   label: string;
+  detail?: SeoChartMarkerDetail;
 }
 
 /**
@@ -53,6 +72,112 @@ export function seoChartEvents(
       !(!searchConsole && event.kind === "data anomaly") &&
       !((analytics || series.key === "clicks") && !event.clicks),
   );
+}
+
+export interface SeoPendingMarkerGroup {
+  events: string;
+  kind: SeoMarkerKind;
+  /** Contiguous inclusive [from, to] date runs, so non-consecutive days never collapse into a misleading range. */
+  runs: [string, string][];
+}
+
+/** Splits sorted ISO calendar days (YYYY-MM-DD) into contiguous inclusive [from, to] runs. */
+export function seoDateRuns(dates: readonly string[]): [string, string][] {
+  const runs: [string, string][] = [];
+  for (const date of dates) {
+    const last = runs.at(-1);
+    if (last && dayNumber(date) - dayNumber(last[1]) === 1) last[1] = date;
+    else if (!last || last[1] !== date) runs.push([date, date]);
+  }
+  return runs;
+}
+
+/**
+ * Groups unplotted post-data events (e.g. consecutive recent audits awaiting Google Search Console lag)
+ * by their formatted event label, preserving first-seen order and splitting non-consecutive dates into separate runs.
+ */
+export function seoPendingMarkerGroups<
+  T extends { date: string; kind: SeoMarkerKind },
+>(
+  changes: readonly T[],
+  formatEvents: (date: string) => string,
+): SeoPendingMarkerGroup[] {
+  const groups: { events: string; kind: SeoMarkerKind; dates: string[] }[] = [];
+  for (const change of changes) {
+    const events = formatEvents(change.date);
+    const existing = groups.find((group) => group.events === events);
+    if (existing) existing.dates.push(change.date);
+    else groups.push({ events, kind: change.kind, dates: [change.date] });
+  }
+  return groups.map(({ events, kind, dates }) => ({
+    events,
+    kind,
+    runs: seoDateRuns(dates),
+  }));
+}
+
+/** One marker in the row: an icon for one day (`from === to`), or a count of the days `from` to `to`. In px. */
+export interface SeoMarkerSlot {
+  from: number;
+  to: number;
+  left: number;
+  width: number;
+}
+
+/**
+ * Places the markers of the marked days, at `xs` percent of a row `width` px wide. An icon is `icon` px wide and
+ * centred on its day, held inside the row. Near days whose icons would come less than `step` apart are a group: the
+ * group keeps one icon per day, one step apart round the group's middle so two icons of near days do not cover each
+ * other, while each icon stays within one step of its day; otherwise it draws one count `count(days)` px wide. A group
+ * that comes too near the group before joins it. Below one icon of room (a row not measured yet, or too narrow) there
+ * are no markers; the readout and the table still name each day.
+ */
+export function seoMarkerLayout(
+  xs: readonly number[],
+  width: number,
+  icon: number,
+  step: number,
+  count: (days: number) => number,
+): SeoMarkerSlot[] {
+  const centre = (index: number) => (xs[index] / 100) * width;
+  const clamp = (left: number, size: number) =>
+    Math.min(Math.max(0, left), width - size);
+  const place = (from: number, to: number): SeoMarkerSlot[] | null => {
+    const middle = (centre(from) + centre(to)) / 2;
+    const span = (to - from) * step + icon;
+    const start = clamp(middle - span / 2, span);
+    const icons = Array.from({ length: to - from + 1 }, (_, offset) => ({
+      from: from + offset,
+      to: from + offset,
+      left: start + offset * step,
+      width: icon,
+    }));
+    if (
+      span <= width &&
+      icons.every(
+        (slot) => Math.abs(slot.left + icon / 2 - centre(slot.from)) <= step,
+      )
+    )
+      return icons;
+    const size = count(to - from + 1);
+    if (size > width) return null;
+    return [{ from, to, left: clamp(middle - size / 2, size), width: size }];
+  };
+  const groups: { from: number; to: number; slots: SeoMarkerSlot[] }[] = [];
+  for (const index of xs.keys()) {
+    let group = { from: index, to: index, slots: place(index, index) ?? [] };
+    for (let before = groups.at(-1); before; before = groups.at(-1)) {
+      const last = before.slots.at(-1);
+      if (last && group.slots[0].left - (last.left + last.width) >= step - icon)
+        break;
+      groups.pop();
+      const slots = place(before.from, group.to);
+      if (!slots) return [];
+      group = { from: before.from, to: group.to, slots };
+    }
+    groups.push(group);
+  }
+  return groups.flatMap((group) => group.slots);
 }
 
 /** The smallest 1, 2 or 5 step (times a power of ten) that is at least `value`. */
@@ -208,25 +333,40 @@ export function seoTrendModel(
   // A lasting change (no last day) is a step on its first day.
   const updates = points.length
     ? events.flatMap((event) => {
-        const from = Math.max(dayNumber(event.first), first);
+        const eventFirst = dayNumber(event.first);
+        const eventLast = event.open
+          ? OPEN_UPDATE_LAST_DAY
+          : dayNumber(event.last ?? event.first);
+        const from = Math.max(eventFirst, first);
         // An update still rolling out has no known end: its band runs on, at most to OPEN_UPDATE_LAST_DAY.
-        const to = Math.min(
-          event.open
-            ? OPEN_UPDATE_LAST_DAY
-            : dayNumber(event.last ?? event.first),
-          last,
-        );
+        const to = Math.min(eventLast, last);
         if (from > to) return [];
         const x = clip(edges(from)[0]);
+        const width = clip(edges(to)[1]) - x;
+        const pointX = (day: number) =>
+          clip(
+            bars
+              ? (day - first + 0.5) * band
+              : span > 0
+                ? ((day - first) / span) * 100
+                : 50,
+          );
         return [
           {
             name: event.name,
+            kind: event.kind,
             first: event.first,
             last: event.last,
             // Still rolling out on the as-of day: last is that day, not the real end.
             open: event.open === true,
+            clippedStart: eventFirst < first,
+            clippedEnd: event.open === true || eventLast > last,
             x,
-            width: clip(edges(to)[1]) - x,
+            width,
+            /** Exact plotted x (%) of the update's first visible day (matches the data point / cursor). */
+            startX: pointX(from),
+            /** Exact plotted x (%) of the update's last visible day. */
+            endX: pointX(to),
           },
         ];
       })
@@ -297,6 +437,20 @@ export function seoTrendModel(
         : null,
     lines: runs.filter((run) => run.length > 1),
     dots: runs.filter((run) => run.length === 1).map(([index]) => index),
+    /** Pairs of consecutive measured indices separated by unmeasured gaps, for subtle dashed bridge connectors. */
+    gapBridges: (() => {
+      const measuredIndices = plotted.reduce<number[]>((acc, point, index) => {
+        if (point.y !== null && !point.outside) acc.push(index);
+        return acc;
+      }, []);
+      const bridges: [number, number][] = [];
+      for (let i = 1; i < measuredIndices.length; i += 1) {
+        const prevIdx = measuredIndices[i - 1];
+        const nextIdx = measuredIndices[i];
+        if (nextIdx - prevIdx > 1) bridges.push([prevIdx, nextIdx]);
+      }
+      return bridges;
+    })(),
     ticks: ticks.map((value) => ({ value, y: y(value) })),
     bars,
     band,

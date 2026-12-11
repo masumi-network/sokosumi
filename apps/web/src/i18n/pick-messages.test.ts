@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pickMessages } from "@/i18n/pick-messages";
+import { mergeMessages, pickMessages } from "@/i18n/pick-messages";
 
 describe("pickMessages", () => {
   const messages = {
@@ -59,5 +59,33 @@ describe("pickMessages", () => {
 
   it("returns empty object for empty path list", () => {
     expect(pickMessages(messages, [])).toEqual({});
+  });
+});
+
+describe("mergeMessages", () => {
+  it("merges nested namespaces without dropping either side", () => {
+    expect(
+      mergeMessages(
+        {
+          App: {
+            Tasks: { Detail: { title: "Task" } },
+            Sidebar: { home: "Home" },
+          },
+        },
+        { App: { Tasks: { List: { title: "Tasks" } } }, Library: { ok: "OK" } },
+      ),
+    ).toEqual({
+      App: {
+        Tasks: { Detail: { title: "Task" }, List: { title: "Tasks" } },
+        Sidebar: { home: "Home" },
+      },
+      Library: { ok: "OK" },
+    });
+  });
+
+  it("lets the inner bag win on the same message", () => {
+    expect(
+      mergeMessages({ App: { title: "Old" } }, { App: { title: "New" } }),
+    ).toEqual({ App: { title: "New" } });
   });
 });

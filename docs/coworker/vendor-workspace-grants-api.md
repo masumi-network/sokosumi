@@ -316,6 +316,13 @@ and polling task/coworker events until the grant resolves or the task unparks.
 - Grant approve/deny/revoke and unpark/cancel side-effects appear on
   **`GET /v1/coworkers/me/events`** (same polling model as other task lifecycle
   events).
+- Set `includeTotal=false` when polling to skip the exact count. The response
+  sets `meta.pagination.total` to `null` and still provides
+  `meta.pagination.nextCursor` when there is another page.
+
+Poll with a dedicated Coworker API key. Start with one poll every 15 seconds per
+Coworker and page through available events using `nextCursor`. If Core returns
+HTTP 429, wait at least the number of seconds in `Retry-After` before trying again.
 
 Use `pendingVendorGrantId` on the task (while parked) if you need to show which
 grant is blocking progress; resolve grant details via human-facing settings UI or
@@ -327,5 +334,5 @@ wait for unpark/cancel events.
 
 - [Coworker workspace early access](./coworker-workspace-access-api.md) — human-side pilot grants (not VendorGrant)
 - [Coworker metadata](./../coworker-metadata.md) — marketplace profile and offers JSON
-- [Core AGENTS.md](../../apps/core/AGENTS.md) — route patterns and auth
+- [Core route patterns](../agents/core-route-patterns.md) — route patterns; [Core handler actor menu](../../apps/core/AGENTS.md#handler-actor-menu-user-scoped-auth) — actor selection
 - PR [#3300](https://github.com/masumi-network/sokosumi/pull/3300) — full feature summary and test plan

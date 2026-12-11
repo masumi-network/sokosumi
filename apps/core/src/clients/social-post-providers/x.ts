@@ -4,7 +4,6 @@ import {
   socialPostMaxBytesForKind,
   socialPostProviderLabel,
 } from "@sokosumi/utils";
-import sharp from "sharp";
 
 import {
   ComposioApiError,
@@ -79,6 +78,7 @@ async function prepareXImage(
       "The image is larger than X's 5 MB limit. Choose a smaller image and try again.",
     );
   }
+  const { default: sharp } = await import("sharp");
   const metadata =
     media.bytes.byteLength > 0
       ? await sharp(media.bytes)

@@ -6,6 +6,7 @@ import {
   type LucideIcon,
   Shield,
   Store,
+  Terminal,
 } from "lucide-react";
 
 export type DeveloperNavKey =
@@ -14,7 +15,8 @@ export type DeveloperNavKey =
   | "coworkers"
   | "tasks"
   | "vendors"
-  | "docs";
+  | "docs"
+  | "cli";
 
 export interface DeveloperNavItem {
   key: DeveloperNavKey;
@@ -29,6 +31,12 @@ const BASE_DEVELOPER_NAV_ITEMS: DeveloperNavItem[] = [
     href: "/developer/docs",
     translationKey: "docs",
     Icon: BookOpen,
+  },
+  {
+    key: "cli",
+    href: "/developer/cli",
+    translationKey: "cli",
+    Icon: Terminal,
   },
   {
     key: "oauthClients",
@@ -96,5 +104,6 @@ export const DEVELOPER_TAB_REDIRECTS: Record<string, string> = {
   tasks: "/developer/tasks",
   vendors: "/developer/vendors",
   docs: "/developer/docs",
+  cli: "/developer/cli",
   mcp: "/connections?tab=mcp",
 };

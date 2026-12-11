@@ -1,6 +1,10 @@
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { render } from "@testing-library/react";
 import { type ReactNode, type Ref, useImperativeHandle } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+
 import type { MentionRecordEntry } from "@/components/ui/mention-textarea-utils";
 import { RoomComposer } from "../room-composer";
 import type { RoomMentionParticipant } from "../room-helpers";
@@ -74,6 +78,8 @@ const coworkerMention: MentionRecordEntry<RoomMentionParticipant> = {
 };
 
 describe("RoomComposer quote preview mentions", () => {
+  beforeAll(nextDynamicLoaded);
+
   it("keeps sent mention Direct chips when the picker catalog is hidden", () => {
     const { container } = render(
       <RoomComposer

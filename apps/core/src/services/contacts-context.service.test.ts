@@ -15,9 +15,9 @@ vi.mock("@/lib/db/prisma", () => ({
 
 import {
   calendarPeopleBlock,
-  confirmedMeetingContacts,
   contactLinesByEmail,
   emailsIn,
+  meetingParticipantContacts,
 } from "./contacts-context.service";
 
 const nina = {
@@ -86,41 +86,42 @@ describe("contactLinesByEmail", () => {
   });
 });
 
-describe("confirmedMeetingContacts", () => {
-  it("never attaches a conflicting CRM identity or a role to an unnamed attendee", async () => {
+describe("meetingParticipantContacts", () => {
+  it("resolves bare email invites to Contacts name, role, and full dossier while skipping conflicting PERSON names", async () => {
     channelFindMany.mockResolvedValue([
       {
-        value: "team@studio.example",
-        contact: { ...nina, kind: "PERSON", name: "Morgan" },
-      },
-      { value: "office@unknown.example", contact: { ...nina, kind: "PERSON" } },
-      { value: "nina@acme.com", contact: { ...nina, kind: "PERSON" } },
-      {
-        value: "press@studio.example",
-        contact: { ...nina, name: "Studio", kind: "ORGANIZATION" },
-      },
-      {
-        value: "alex@other.example",
+        value: "andreas@sumico.io",
         contact: {
-          id: "c-2",
+          ...nina,
+          id: "c-andreas",
           kind: "PERSON",
-          name: "Alex",
-          role: null,
-          organization: null,
+          name: "Andreas Osberghaus",
+          role: "CTO",
+          organization: "Sumico",
         },
       },
+      {
+        value: "team@studio.example",
+        contact: { ...nina, id: "c-conflict", kind: "PERSON", name: "Morgan" },
+      },
     ]);
-    const matches = await confirmedMeetingContacts("ws-1", [
-      { email: "team@studio.example", name: "Avery" },
-      { email: "office@unknown.example", name: null },
-      { email: "nina@acme.com", name: "Nina Keller" },
-      { email: "press@studio.example", name: "Studio" },
-      { email: "alex@other.example", name: "Alex" },
-    ]);
-    expect([...matches]).toEqual([
-      ["nina@acme.com", { id: "c-1", role: "CEO @ Acme" }],
-      ["alex@other.example", { id: "c-2", role: null }],
-    ]);
+    const matches = await meetingParticipantContacts({
+      workspaceId: "ws-1",
+      guests: [
+        { email: "andreas@sumico.io", name: null },
+        { email: "team@studio.example", name: "Avery" },
+      ],
+      timeZone: "Europe/Zurich",
+    });
+    expect(matches.has("team@studio.example")).toBe(false);
+    const andreas = matches.get("andreas@sumico.io");
+    expect(andreas).toMatchObject({
+      id: "c-andreas",
+      name: "Andreas Osberghaus",
+      role: "CTO @ Sumico",
+    });
+    expect(andreas?.line).toContain("Andreas Osberghaus — CTO @ Sumico");
+    expect(andreas?.line).toContain("Pilot kickoff");
   });
 });
 

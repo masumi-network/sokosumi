@@ -95,7 +95,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -160,6 +160,8 @@ import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 import app from "./index";
 
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
+
 function createApp() {
   const parent = new Hono<{
     Variables: EnvVariables["Variables"] & RequestIdVariables;
@@ -218,6 +220,9 @@ function botState(overrides: Record<string, unknown> = {}) {
     legacyMessages: [],
     pendingDecisions: [],
     schedules: [],
+    meetingPrepInBrief: true,
+    meetingGuestResearch: true,
+    meetingResearchCredits: 50,
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
@@ -231,6 +236,10 @@ function post(path: string, body?: unknown) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("shared Soko Bot routes", () => {
   beforeEach(() => {
@@ -269,10 +278,15 @@ describe("shared Soko Bot routes", () => {
         userId: null,
         viewerCanManage: false,
       });
-      expect(getStateMock).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, {
-        kind: "id",
-        sokoBotId: BOT_ID,
-      });
+      expect(getStateMock).toHaveBeenCalledWith(
+        USER_ID,
+        WORKSPACE_ID,
+        {
+          kind: "id",
+          sokoBotId: BOT_ID,
+        },
+        { userId: USER_ID },
+      );
     });
 
     it("hides a bot the caller cannot reach", async () => {

@@ -46,6 +46,11 @@ export const createDriveFileUploadSessionRequestSchema = z
       description:
         "Target folder path relative to scope root (empty/omit for root)",
     }),
+    projectId: z.string().uuid().optional().openapi({
+      example: "019a0000-0000-7000-8000-000000000000",
+      description:
+        "Optional project ID in the active workspace to link this file to on finalize",
+    }),
   })
   .refine(
     (data) => {
@@ -105,6 +110,11 @@ export const driveFileUploadSessionSchema = z
       .object({
         "Content-Type": z.string().openapi({
           example: "application/pdf",
+        }),
+        "x-content-type": z.string().openapi({
+          example: "application/pdf",
+          description:
+            "Vercel Blob storage MIME override; required on raw PUTs so Blob stores the granted type instead of re-inferring from the filename extension",
         }),
       })
       .openapi({
@@ -216,6 +226,12 @@ const driveFolderSchema = z
  */
 const driveFileItemSchema = driveFileSchema
   .extend({
+    mimeType: z.string().nullable().optional().openapi({
+      description: "Catalog media type when requested and available.",
+    }),
+    resourceId: z.string().optional().openapi({
+      description: "Catalog identity when requested and available.",
+    }),
     type: z.literal("file").openapi({
       example: "file",
       description: "Item type discriminator",

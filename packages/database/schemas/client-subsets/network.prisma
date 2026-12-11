@@ -1,6 +1,16 @@
 // Generated from prisma/*.prisma and prisma/network-tables.json. Do not edit.
 // Run from packages/database: pnpm exec tsx scripts/derive-client-schemas.ts
 
+// How a Job is paid (`Job.jobType`).
+
+enum JobType {
+  FREE
+  PAID
+  /// A hire of a listed x402 agent: Core signs, debits, then replays the
+  /// resource once. Status comes from the events, as for FREE.
+  X402
+}
+
 
 
 model UnitValue {
@@ -53,6 +63,26 @@ enum AgentEntryType {
   OPEN_API
   X402
   UNKNOWN
+}
+
+
+/// Core's copy of the registry's last validated spec of an X402 agent
+/// (`GET /registry-entry-spec`). Soko Bot lists and pays only resources it
+/// names. Kept off `Agent` so the up to 256 KiB document never rides along on
+/// Agent reads. A row with a null `spec` means the registry had none.
+model AgentRegistrySpec {
+  agentId String @id
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  spec            Json?
+  /// The registry's format name: X402Manifest or X402Discovery.
+  specFormat      String?   @db.VarChar(32)
+  /// When the registry last proved `spec` valid.
+  specValidatedAt DateTime?
+  /// When Core last read the spec from the registry, success or not.
+  syncedAt        DateTime
+
+  @@index([syncedAt])
 }
 
 
@@ -164,6 +194,8 @@ model Agent {
   type             AgentEntryType @default(STANDARD)
   openApiSpecUrl   String?
   x402ResourcesUrl String?
+  /// The registry's validated spec copy (X402 agents only, Mainnet only).
+  registrySpec     AgentRegistrySpec?
 
   // Registry-provided link from the current revision to its successor. This is
   // retained for diagnostics; registryIdentity/registryVersion determine which
@@ -441,12 +473,6 @@ model CreditConsumption {
 }
 
 
-enum JobType {
-  FREE
-  PAID
-}
-
-
 model Job {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -498,6 +524,18 @@ model Job {
   transactionId         String?      @unique
   refundedTransaction   Transaction? @relation("RefundedTransactionJob", fields: [refundedTransactionId], references: [id])
   refundedTransactionId String?      @unique
+
+  /// The caller's idempotency key of an X402 hire, scoped to its payer:
+  /// `task:<taskId>:<key>`, `org:<orgId>:<key>` or `user:<userId>:<key>`.
+  x402IdempotencyKey   String?  @unique @db.VarChar(300)
+  /// The payment node's attempt id of an X402 hire's signed payment.
+  x402AttemptId        String?  @unique @db.VarChar(100)
+  /// When the node reported that payment as never settled (its
+  /// authorization expired unused); the Job's debit was refunded then.
+  x402UnsettledAt      DateTime?
+  /// The tx hash the seller reported in its `payment-response` header. A
+  /// hint for support only: it never triggers or blocks a refund.
+  x402SettlementTxHash String?  @db.VarChar(66)
 
   name String?
 

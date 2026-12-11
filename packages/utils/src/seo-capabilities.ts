@@ -145,7 +145,7 @@ export const SEO_CAPABILITIES: readonly SeoCapability[] = [
     title: "Core Web Vitals in the SEO tab",
     status: "partial",
     missing:
-      "Real-user measurements require a CrUX sample for the URL or its origin.",
+      "Real-user measurements require enough Chrome user experience data for the URL or its site.",
     unlocks: [DEV],
   },
   {
@@ -409,7 +409,7 @@ export const SEO_CAPABILITIES: readonly SeoCapability[] = [
     title: "Export and date presets",
     status: "partial",
     missing:
-      "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, and “Site speed”. The CSV separator follows the app language, not the computer's region.",
+      "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, “Site speed”, and “Markets and countries”. The CSV separator follows the app language, not the computer's region.",
     unlocks: [DEV],
   },
   {

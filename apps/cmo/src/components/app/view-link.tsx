@@ -1,6 +1,11 @@
-import type { ComponentProps } from "react";
-import { VIEW_PATHS, type View } from "../../lib/views";
+"use client";
+
+import { type ComponentProps, createContext, useContext } from "react";
+import { cusoPath, type View } from "../../lib/views";
 import { viewIntent } from "./view-chunks";
+
+/** Active Cuso's project id, so modified-click new tabs stay on the same Cuso. */
+export const CmoProjectIdContext = createContext<string | null>(null);
 
 interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
   view: View;
@@ -13,10 +18,11 @@ interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
  */
 export function ViewLink({ view, open, ...rest }: ViewLinkProps) {
   const intent = viewIntent(view);
+  const projectId = useContext(CmoProjectIdContext);
   return (
     <a
       {...rest}
-      href={VIEW_PATHS[view]}
+      href={cusoPath(view, projectId)}
       onPointerEnter={(event) => {
         intent.onPointerEnter();
         rest.onPointerEnter?.(event);

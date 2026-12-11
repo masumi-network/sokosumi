@@ -72,6 +72,22 @@ async function readRepoFile(...segments) {
   return readFile(path.join(repoRoot, ...segments), "utf8");
 }
 
+/**
+ * The workspaces a workflow runs `test:ci` for. A whole-line comment, YAML or
+ * shell, runs nothing, so it is dropped before matching.
+ */
+function testCiFilters(workflow) {
+  const live = workflow
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  return new Set(
+    [...live.matchAll(/turbo run test:ci ([^\n]+)/g)].flatMap(([, flags]) =>
+      [...flags.matchAll(/--filter=([^\s]+)/g)].map(([, name]) => name),
+    ),
+  );
+}
+
 function jobBlock(yaml, jobId) {
   const match = yaml.match(
     new RegExp(`(?:^|\\n)  ${jobId}:\\n([\\s\\S]*?)(?=\\n  [a-zA-Z]|$)`),
@@ -134,7 +150,7 @@ describe("GitHub OIDC remote cache wiring", () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(
       jobBlock(test, "web"),
-      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website\n/,
+      /turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi\/mcp-ui --filter=cmo-website --filter=@cmo-xyz\/cli\n/,
     );
     assert.match(
       jobBlock(test, "core"),
@@ -143,6 +159,85 @@ describe("GitHub OIDC remote cache wiring", () => {
     assert.match(
       jobBlock(test, "packages"),
       /turbo run test:ci --filter="\.\/packages\/\*"\n/,
+    );
+  });
+
+  it("counts no test:ci filter from a commented-out step", () => {
+    const ci = [
+      "      # - name: Run Tests",
+      "      #   run: pnpm exec turbo run test:ci --filter=web",
+      "      - run: |",
+      "          # pnpm exec turbo run test:ci --filter=cmo",
+      "          pnpm exec turbo run test:ci --filter=@sokosumi/core # all of Core",
+    ].join("\n");
+    assert.deepEqual([...testCiFilters(ci)], ["@sokosumi/core"]);
+  });
+
+  it("runs every app's test:ci in some CI job", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const filtered = testCiFilters(ci);
+    const untested = [];
+    for (const dir of await readdir(path.join(repoRoot, "apps"))) {
+      const manifest = await readFile(
+        path.join(repoRoot, "apps", dir, "package.json"),
+        "utf8",
+      ).catch(() => null);
+      if (!manifest) continue;
+      const { name, scripts = {} } = JSON.parse(manifest);
+      if (scripts["test:ci"] && !filtered.has(name)) untested.push(name);
+    }
+    assert.deepEqual(untested, []);
+  });
+
+  it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
+    const files = [
+      "scripts/network-deploy/child.postgres.test.ts",
+      "scripts/network-deploy/legacy.postgres.test.ts",
+      "scripts/migrate-deploy.postgres.test.ts",
+      "scripts/network-deploy/ledger.postgres.test.ts",
+      "scripts/network-deploy/supervisor.postgres.test.ts",
+      "scripts/network-deploy/recovery.postgres.test.ts",
+      "scripts/network-deploy/bootstrap.postgres.test.ts",
+      "scripts/network-deploy/resolve-move.postgres.test.ts",
+    ];
+    assert.ok(
+      steps.includes(
+        [
+          "name: Test Network deploy child against PostgreSQL",
+          "        env:",
+          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
+          "        run: |",
+          ...files.map((file) => `          test -f packages/database/${file}`),
+          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
+        ].join("\n"),
+      ),
+      "Test Packages must run the gated deploy files and fail on a missing match",
+    );
+  });
+
+  it("runs the baselines and drift suites against PostgreSQL in Test Packages", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
+    const files = [
+      "scripts/network-deploy/baseline-generator.postgres.test.ts",
+      "scripts/network-deploy/drift.postgres.test.ts",
+    ];
+    assert.ok(
+      steps.includes(
+        [
+          "name: Test Network baselines against PostgreSQL",
+          "        env:",
+          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
+          "          PSQL: docker exec -i postgres psql",
+          "          PG_DUMP: docker exec postgres pg_dump",
+          "        run: |",
+          ...files.map((file) => `          test -f packages/database/${file}`),
+          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
+        ].join("\n"),
+      ),
+      "Test Packages must run the baselines and drift files and fail on a missing match",
     );
   });
 
@@ -278,7 +373,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["typecheck", "js"],
       ["web", "web"],
       ["core", "core"],
-      ["core-postgres", "core"],
+      // core-postgres also honors the rehearsal gate, pinned in network-rehearsal-step.test.mjs.
       ["core-postgres-split", "core"],
       ["packages", "packages"],
       ["cli", "cli"],
@@ -436,6 +531,15 @@ describe("GitHub OIDC remote cache wiring", () => {
       assert.ok(step, `missing step ${name}`);
       assert.match(step[1], command, `step ${name} runs the wrong command`);
     }
+  });
+
+  it("installs workspace dependencies before type-aware Biome lint", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    assert.match(
+      jobBlock(ci, "biome"),
+      /^ {8}run: pnpm install --frozen-lockfile\n[\s\S]*?^ {8}run: pnpm check$/m,
+      "Type-aware lint needs an unfiltered install to resolve workspace imports",
+    );
   });
 
   it("reads the JS path filters from one shared file", async () => {

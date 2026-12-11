@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Prisma } from "@sokosumi/database";
+import type { Prisma, SharedDb } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, hasAdminRole } from "@sokosumi/utils";
@@ -13,7 +13,7 @@ import {
 import { isPrismaTransactionConflict } from "@/helpers/prisma";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma, { type DbClient } from "@/lib/db/prisma";
-import { recordCoreError } from "@/lib/evlog";
+import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import {
   canUsePreprodInWorkspace,
   isPreprodOn,
@@ -62,10 +62,14 @@ export function reportPreprodControlUnavailableOnce<T>(work: () => T): T {
   return controlLog.run({ reported: false }, work);
 }
 
-function reportUnavailable(error: unknown): void {
+function reportUnavailable(error: unknown, warnOperation?: string): void {
   const log = controlLog.getStore();
   if (log?.reported) return;
   if (log) log.reported = true;
+  if (warnOperation) {
+    recordCoreWarning({ operation: warnOperation }, UNREADABLE);
+    return;
+  }
   recordCoreError(
     { operation: "read_preprod_control" },
     { ...UNREADABLE, cause: error },
@@ -74,7 +78,7 @@ function reportUnavailable(error: unknown): void {
 
 /** One statement for both rows. Throws on a failed read or an invalid value. */
 async function readControl(
-  db: DbClient,
+  db: SharedDb,
   { admittedClaim }: ControlReadOptions = {},
 ): Promise<KnownPreprodControl> {
   const rows = await db.syncMetadata.findMany({
@@ -93,6 +97,8 @@ interface ControlReadOptions {
    * unreadable, not paused, as in the claim's own fence.
    */
   admittedClaim?: true;
+  /** Log an unreadable control row at warn level under this operation name. */
+  warnOperation?: string;
 }
 
 /** A claim passes a pause, so its pause row must exist and hold a stored value. */
@@ -133,13 +139,13 @@ function controlOf(
 
 /** Preprod's control, read now. A failed read is `unavailable`, and recorded. */
 export async function readPreprodControl(
-  db: DbClient = prisma,
+  db: SharedDb = prisma,
   options: ControlReadOptions = {},
 ): Promise<PreprodControl> {
   try {
     return await readControl(db, options);
   } catch (error) {
-    reportUnavailable(error);
+    reportUnavailable(error, options.warnOperation);
     return { state: "unavailable" };
   }
 }
@@ -182,9 +188,10 @@ export async function readAdmittedPreprodControl(
  */
 export async function admittedPreprodGeneration(
   db: DbClient = prisma,
+  options?: ControlReadOptions,
 ): Promise<number | null> {
   if (!isPreprodOn()) return null;
-  const control = await readPreprodControl(db);
+  const control = await readPreprodControl(db, options);
   return control.state === "open" ? control.generation : null;
 }
 

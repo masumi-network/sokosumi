@@ -77,4 +77,129 @@ describe("SEO chat billing retry", () => {
       else expect(keys[1]).toBe(keys[0]);
     },
   );
+
+  it("drops a stale queued plan reference when auditPlanChatAvailable becomes false before send", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, options?: RequestInit) => {
+        if (options?.method === "POST") {
+          bodies.push(JSON.parse(String(options.body)));
+          return Response.json({
+            id: "reply-1",
+            question: "Why?",
+            response: "Answer.",
+            status: "completed",
+            actions: [],
+            scope: { pageIds: [] },
+            createdAt: new Date().toISOString(),
+          });
+        }
+        return Response.json({ sharing: "organization", turns: [] });
+      }),
+    );
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    clients.push(client);
+    const base = seoTestWorkspace();
+    const obsId = "obs-task-plan";
+    const model = {
+      data: {
+        ...base,
+        auditId: "audit",
+        observations: [
+          {
+            id: obsId,
+            kind: "audit_full",
+            auditPlanAudience: "task",
+            auditPlanChatAvailable: false,
+          },
+        ],
+      },
+      chatOpen: true,
+      chatDraft: {
+        id: 1,
+        text: "Discuss this plan",
+        plan: { observationId: obsId, audience: "task" as const },
+        identity: "id",
+      },
+      setChatDraft: vi.fn(),
+      filters: {},
+    } as unknown as SeoWorkspaceModel;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
+          {children}
+        </NextIntlClientProvider>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () =>
+        useSeoChat(model, {
+          enabled: true,
+          defaultPlan: { observationId: obsId, audience: "task" },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.history.isSuccess).toBe(true));
+    act(() => result.current.setQuestion("Why?"));
+    await act(async () => {
+      await result.current.send();
+    });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("plan");
+  });
+
+  it("clears shared sending state when a chat surface unmounts mid-send", async () => {
+    const setChatSending = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, options?: RequestInit) => {
+        if (options?.method === "POST") {
+          return new Promise<Response>((_resolve, reject) => {
+            options.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          });
+        }
+        return Promise.resolve(
+          Response.json({ sharing: "personal", turns: [] }),
+        );
+      }),
+    );
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    clients.push(client);
+    const model = {
+      data: { ...seoTestWorkspace(), auditId: "audit" },
+      chatOpen: true,
+      setChatSending,
+      filters: {},
+    } as unknown as SeoWorkspaceModel;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
+          {children}
+        </NextIntlClientProvider>
+      </QueryClientProvider>
+    );
+    const { result, unmount } = renderHook(
+      () => useSeoChat(model, { enabled: true }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.history.isSuccess).toBe(true));
+    act(() => result.current.setQuestion("Still running?"));
+    act(() => {
+      void result.current.send();
+    });
+    expect(setChatSending).toHaveBeenCalledWith(true);
+    unmount();
+    expect(setChatSending).toHaveBeenLastCalledWith(false);
+  });
 });

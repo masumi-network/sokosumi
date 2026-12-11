@@ -33,7 +33,7 @@ vi.mock("@/lib/db/prisma", () => ({
     task: { findMany: taskFindManyMock },
     user: { findUnique: userFindUniqueMock },
     member: { findMany: memberFindManyMock },
-    sokoBotIntegration: { update: vi.fn().mockResolvedValue({}) },
+    sokoBotIntegration: { update: sokoBotIntegrationUpdateMock },
   },
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
@@ -64,12 +64,19 @@ vi.mock("@/services/soko-bot-integrations.service", () => ({
   }),
 }));
 vi.mock("@/services/contacts-context.service", () => ({
-  confirmedMeetingContacts: confirmedContactsMock,
+  meetingParticipantContacts: confirmedContactsMock,
 }));
 
+import {
+  meetingEvidence,
+  meetingsInWindow,
+} from "./soko-bot-meeting-evidence.service";
 import { buildRhythmPacket } from "./soko-bot-rhythms.service";
 
+const sokoBotIntegrationUpdateMock = vi.hoisted(() => vi.fn());
+
 beforeEach(() => {
+  sokoBotIntegrationUpdateMock.mockResolvedValue({});
   vi.clearAllMocks();
   taskFindManyMock.mockResolvedValue([]);
   memberFindManyMock.mockResolvedValue([]);
@@ -84,11 +91,11 @@ describe("meeting prep", () => {
   // Slot 10:00–10:30 reads meetings starting 10:30–11:00.
   const slotAt = new Date("2026-10-01T10:00:00.000Z");
 
-  it("excludes a verified workspace member invited by Gmail alias without hiding a distinct guest", async () => {
+  it("lists a verified workspace member under team participants without running external mail search on them", async () => {
     const teammate = "tea.mmate+prep@gmail.com";
     const guest = "teammatea@gmail.com";
     memberFindManyMock.mockResolvedValue([
-      { user: { email: "Team.Mate+work@GoogleMail.com" } },
+      { user: { email: "Team.Mate+work@GoogleMail.com", name: "Team Mate" } },
     ]);
     calendarMock.mockResolvedValue([event({ attendees: [teammate, guest] })]);
     const packet = await buildRhythmPacket({
@@ -97,8 +104,10 @@ describe("meeting prep", () => {
       now: slotAt,
       dayStart: slotAt,
     });
-    expect(packet.lines.join("\n")).not.toContain(teammate);
     expect(packet.lines).toContain(`- From outside: ${guest}`);
+    expect(packet.lines).toContain(
+      `- Also attending (team): Team Mate <${teammate}>`,
+    );
     expect(
       inboxMock.mock.calls.map(([, options]) => options.query).join(" "),
     ).not.toContain(teammate);
@@ -367,18 +376,41 @@ describe("meeting prep", () => {
     });
   });
 
-  it("links only the confirmed guest to their contact details", async () => {
+  it("links participants to Contacts, resolves bare emails from Contacts, and includes Contacts context lines", async () => {
     calendarMock.mockResolvedValue([
       event({
         attendees: [
           "patrick@nmkr.io",
           "Anna [Muster] <anna@acme.com>",
+          "andreas@sumico.io",
+          "teammate@nmkr.io",
           "new@x.io",
         ],
       }),
     ]);
     confirmedContactsMock.mockResolvedValue(
-      new Map([["anna@acme.com", { id: "c-1", role: "CEO @ Acme" }]]),
+      new Map([
+        [
+          "anna@acme.com",
+          {
+            id: "c-1",
+            name: "Anna [Muster]",
+            kind: "PERSON",
+            role: "CEO @ Acme",
+            line: "Anna [Muster] — CEO @ Acme · partner · Runs the EU pilot. (contact c-1)",
+          },
+        ],
+        [
+          "andreas@sumico.io",
+          {
+            id: "c-2",
+            name: "Andreas Osberghaus",
+            kind: "PERSON",
+            role: "CTO @ Sumico",
+            line: "Andreas Osberghaus — CTO @ Sumico · active · Core engineering lead. (contact c-2)",
+          },
+        ],
+      ]),
     );
     const packet = await buildRhythmPacket({
       key: "meeting-prep",
@@ -386,12 +418,23 @@ describe("meeting prep", () => {
       now: slotAt,
       dayStart: slotAt,
     });
-    expect(confirmedContactsMock).toHaveBeenCalledWith("ws-1", [
-      { email: "anna@acme.com", name: "Anna [Muster]" },
-      { email: "new@x.io", name: null },
-    ]);
+    expect(confirmedContactsMock).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      guests: [
+        { email: "anna@acme.com", name: "Anna [Muster]" },
+        { email: "andreas@sumico.io", name: null },
+        { email: "new@x.io", name: null },
+        { email: "teammate@nmkr.io", name: null },
+      ],
+      timeZone: bot.ingestTimezone,
+    });
     expect(packet.lines).toContain(
-      "- From outside: [Anna \\[Muster\\]](/contacts?contact=c-1&workspace=ws-1) <anna@acme.com> (CEO @ Acme), new@x.io",
+      "- From outside: [Anna \\[Muster\\]](/contacts?contact=c-1&workspace=ws-1) <anna@acme.com> (CEO @ Acme), [Andreas Osberghaus](/contacts?contact=c-2&workspace=ws-1) <andreas@sumico.io> (CTO @ Sumico), new@x.io",
+    );
+    expect(packet.lines).toContain("- Also attending (team): teammate@nmkr.io");
+    expect(packet.lines).toContain("- From Contacts:");
+    expect(packet.lines).toContain(
+      "  - Andreas Osberghaus — CTO @ Sumico · active · Core engineering lead. (contact c-2)",
     );
   });
 
@@ -877,5 +920,35 @@ describe("meeting prep", () => {
       dayStart: slotAt,
     });
     expect(packet.skip).toBe(true);
+  });
+});
+
+describe("brief prep with regulars", () => {
+  const now = new Date("2026-10-01T08:00:00.000Z");
+  const until = new Date("2026-10-01T22:00:00.000Z");
+
+  it("leaves out a meeting whose outside guests the owner met lately, and keeps one with a new guest", async () => {
+    calendarMock.mockResolvedValue([
+      event({
+        id: "daily",
+        title: "Daily",
+        attendees: ["andreas@partner.com"],
+      }),
+      event({
+        id: "intro",
+        title: "Intro",
+        attendees: ["andreas@partner.com", "new@else.com"],
+      }),
+    ]);
+    const window = await meetingsInWindow(bot, now, until, 25);
+    if (!window) throw new Error("expected meetings");
+    const { lines } = await meetingEvidence(
+      bot,
+      { ...window, regulars: new Set(["andreas@partner.com"]) },
+      now,
+    );
+    const text = lines.join("\n");
+    expect(text).not.toContain("Daily");
+    expect(text).toContain("Intro");
   });
 });

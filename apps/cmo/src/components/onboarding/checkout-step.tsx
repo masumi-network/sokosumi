@@ -14,7 +14,7 @@ import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { postsGoingOut } from "../../lib/strategy";
 import { ChannelIcon } from "../channel-icon";
-import { CusoAvatar } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
@@ -53,25 +53,36 @@ const PLAN_FRAMES: Record<string, string> = {
   scale: "Everything included",
 };
 
-/**
- * What credits buy, from `CMO_PIECE_CREDITS`: a picture 1 to 4 (Muse Image is
- * 1, remakes cost more), a short video up to 14, a talking video 134 to 251
- * (its script, the site behind the presenter, B-roll and music). Cuso's own
- * work is paid from the same credits, so this names prices, never a count a
- * plan makes.
- */
-const CREDITS_BUY =
-  "Credits pay for everything Cuso makes: a picture costs 1 to 4 credits, a short video about 10 to 15, a talking video about 150 to 250.";
+/** Short tier summaries and feature lists aligned with www.cmo.xyz/pricing. */
+const PLAN_DESCRIPTIONS: Record<string, string> = {
+  starter: "Consistent daily marketing across social, search ads, and SEO.",
+  growth: "Higher cadence with 2.5x AI credits for short videos and ad tests.",
+  scale:
+    "Maximum monthly output for teams pushing video, social, and search daily.",
+};
 
-/** The guarantee, as plainly as it can be said. */
-const REFUND = "Not happy in the first 14 days? Full refund.";
-
-/** Who says so, verbatim (approved by the owner, 2026-11-25). */
-const QUOTE = {
-  text: "CMO.xyz complements and connects our established agency offerings. Agentic services enable interaction, and with it the thread that ties together all of our AI applications and services.",
-  name: "Florian Haller",
-  role: "CEO, Serviceplan Group",
-  photo: "/florian-haller.webp",
+const PLAN_FEATURES: Record<string, readonly string[]> = {
+  starter: [
+    "X, LinkedIn, Instagram, Facebook, TikTok & YouTube Shorts",
+    "Google Search Ads setup and weekly tuning",
+    "Meta Ad competitor tracking",
+    "Weekly SEO, GEO & AEO audits and Monday check-ins",
+    "Connect your own agent via MCP",
+  ],
+  growth: [
+    "Everything in Starter",
+    "25,000 AI credits for images, carousels, and short videos",
+    "More weekly ad creative variants across Google and Meta",
+    "Faster creative iteration from weekly performance",
+    "Full approval control: edit, pause, or undo any post",
+  ],
+  scale: [
+    "Everything in Growth",
+    "Full 840 posts/mo volume across all 6 networks",
+    "50,000 AI credits for talking videos, reels, and campaigns",
+    "Continuous competitor creative & search benchmarking",
+    "Direct onboarding call with the founding team",
+  ],
 };
 
 /** A plan's monthly credits, in plain words. */
@@ -117,8 +128,12 @@ function tierName(tier: string): string {
 /**
  * The switch's word for the yearly saving: whole free months when every plan's
  * year costs a whole number of its months less than twelve, else a percent.
+ * When the person has a VIP/referral free-month offer, yearly gives 2 + 1 free.
  */
-function yearlyLabel(plans: CmoSubscriptionPlan[]): string | null {
+function yearlyLabel(
+  plans: CmoSubscriptionPlan[],
+  vipFreeMonth = false,
+): string | null {
   const free = plans
     .filter((plan) => plan.interval === "year")
     .flatMap((year) => {
@@ -132,9 +147,12 @@ function yearlyLabel(plans: CmoSubscriptionPlan[]): string | null {
     months >= 1 &&
     free.every((each) => each === months)
   ) {
+    if (vipFreeMonth) return `${months} + 1 months free`;
     return months === 1 ? "1 month free" : `${months} months free`;
   }
   const saving = yearlySaving(plans);
+  if (vipFreeMonth)
+    return saving > 0 ? `Save ${saving}% + 1 month free` : "1 month free";
   return saving > 0 ? `Save ${saving}%` : null;
 }
 
@@ -203,6 +221,8 @@ interface CheckoutStepProps {
   onShowPlans: () => void;
   /** Continues without a subscription, for a tester Core allows it. */
   skip?: SkipSubscription | null;
+  /** Person claimed a VIP invite: monthly plans apply 100% off month 1 automatically. */
+  vipFreeMonth?: boolean;
 }
 
 /**
@@ -218,6 +238,7 @@ export function CheckoutStep({
   onCheckout,
   onShowPlans,
   skip = null,
+  vipFreeMonth = false,
 }: CheckoutStepProps) {
   // Monthly first so founders are not met with an annual lump sum; yearly is one tap away.
   const [interval, setInterval] = useState<Interval>(() =>
@@ -273,7 +294,7 @@ export function CheckoutStep({
   const tier =
     offered.find((plan) => plan.tier === picked)?.tier ?? defaultTier;
   const chosen = offered.find((plan) => plan.tier === tier);
-  const yearly = yearlyLabel(plans);
+  const yearly = yearlyLabel(plans, vipFreeMonth);
   const networks = strategyNetworks(strategy);
   const months = interval === "year" ? 12 : 1;
   // Every card keeps the frame's row when any has one, so the rows line up.
@@ -303,7 +324,12 @@ export function CheckoutStep({
   return (
     <section className="ob-checkout">
       <div className="ob-lead">
-        <CusoAvatar pose="done" size={72} />
+        <CusoVideo
+          clip="correct"
+          fallback="correct"
+          size={176}
+          className="ob-subscribe-cuso"
+        />
         <h1 className="ob-h1">Your strategy is ready.</h1>
         <p className="muted">Pick a plan and I start right away.</p>
         <ul
@@ -324,6 +350,19 @@ export function CheckoutStep({
         </p>
       ) : (
         <>
+          {vipFreeMonth ? (
+            <p className="ob-vip-banner">
+              <span className="ob-vip-badge">
+                {interval === "year" ? "2 + 1 months free" : "1 month free"}
+              </span>
+              <span className="ob-vip-note">
+                {interval === "year"
+                  ? "First month $0, then 2 months free on yearly · Auto-renews, cancel any time."
+                  : "First month $0 · Auto-renews monthly, cancel any time."}
+              </span>
+            </p>
+          ) : null}
+
           <div className="ob-tabs ob-billing" role="group" aria-label="Billing">
             <button
               type="button"
@@ -334,6 +373,9 @@ export function CheckoutStep({
               }}
             >
               Monthly
+              {vipFreeMonth ? (
+                <span className="ob-save ob-save-vip">1st month $0</span>
+              ) : null}
             </button>
             <button
               type="button"
@@ -344,7 +386,13 @@ export function CheckoutStep({
               }}
             >
               Yearly
-              {yearly ? <span className="ob-save">{yearly}</span> : null}
+              {yearly ? (
+                <span
+                  className={vipFreeMonth ? "ob-save ob-save-vip" : "ob-save"}
+                >
+                  {yearly}
+                </span>
+              ) : null}
             </button>
           </div>
 
@@ -358,6 +406,10 @@ export function CheckoutStep({
               const saved = savedInAYear(plans, plan.tier);
               const top = offered.length > 1 && place === offered.length - 1;
               const frame = framed ? PLAN_FRAMES[plan.tier] : undefined;
+              const desc = PLAN_DESCRIPTIONS[plan.tier];
+              const features = PLAN_FEATURES[plan.tier];
+              const freeFirst = vipFreeMonth;
+              const strikeMonthly = monthly ?? plan;
               return (
                 <button
                   key={plan.tier}
@@ -396,9 +448,16 @@ export function CheckoutStep({
                       )
                     ) : null}
                   </span>
+                  {desc ? (
+                    <span className="ob-plan-desc muted">{desc}</span>
+                  ) : null}
                   <span className="ob-plan-price">
                     {/* Both intervals fill the same lines, so switching never moves the cards. */}
-                    {interval === "year" && monthly ? (
+                    {freeFirst ? (
+                      <s className="ob-plan-strike ob-swap">
+                        {price(strikeMonthly)} a month
+                      </s>
+                    ) : interval === "year" && monthly ? (
                       <s className="ob-small muted ob-swap">
                         {price(monthly)} a month
                       </s>
@@ -407,20 +466,51 @@ export function CheckoutStep({
                         {"\u00a0"}
                       </span>
                     )}
-                    <span key={interval} className="ob-value ob-swap">
-                      {price(plan, months)}{" "}
-                      <span className="ob-small muted">a month</span>
-                    </span>
+                    {freeFirst ? (
+                      <span
+                        key={`${interval}-vip`}
+                        className="ob-value ob-value-cut ob-swap"
+                      >
+                        <span className="ob-price-zero">
+                          {money(0, plan.currency.toUpperCase())}
+                        </span>{" "}
+                        <span className="ob-small ob-price-period">
+                          first month
+                        </span>
+                      </span>
+                    ) : (
+                      <span key={interval} className="ob-value ob-swap">
+                        {price(plan, months)}{" "}
+                        <span className="ob-small muted">a month</span>
+                      </span>
+                    )}
                     <span className="ob-plan-billing">
                       <span
                         key={`${interval}-billed`}
-                        className="ob-small muted ob-swap"
+                        className={
+                          freeFirst
+                            ? "ob-small ob-plan-saving ob-swap"
+                            : "ob-small muted ob-swap"
+                        }
                       >
-                        {interval === "year"
-                          ? `${price(plan)} billed yearly`
-                          : "Billed monthly"}
+                        {freeFirst
+                          ? interval === "year"
+                            ? `Then ${price(plan)}/yr (${price(plan, 12)}/mo)`
+                            : `Then ${price(plan)}/mo, auto-renews`
+                          : interval === "year"
+                            ? `${price(plan)} billed yearly`
+                            : "Billed monthly"}
                       </span>
-                      {saved > 0 ? (
+                      {freeFirst ? (
+                        <span
+                          key={`${interval}-saved`}
+                          className="ob-small muted ob-swap"
+                        >
+                          {interval === "year"
+                            ? "2 + 1 months free · Auto-renews, cancel any time"
+                            : "Cancel any time before renewal"}
+                        </span>
+                      ) : saved > 0 ? (
                         <span
                           key={`${interval}-saved`}
                           className={
@@ -445,6 +535,20 @@ export function CheckoutStep({
                     <span className="ob-small muted">
                       {creditsLine(plan.credits)}
                     </span>
+                    {features ? (
+                      <span className="ob-plan-features" role="list">
+                        {features.map((item) => (
+                          <span
+                            key={item}
+                            className="ob-plan-feature"
+                            role="listitem"
+                          >
+                            <Check size={13} aria-hidden="true" />
+                            <span>{item}</span>
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               );
@@ -468,44 +572,39 @@ export function CheckoutStep({
               {opening
                 ? "Opening checkout…"
                 : chosen
-                  ? `Start ${tierName(chosen.tier)} for ${price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
+                  ? vipFreeMonth
+                    ? `Start ${tierName(chosen.tier)} for ${money(0, chosen.currency.toUpperCase())} today`
+                    : `Start ${tierName(chosen.tier)} for ${price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
                   : "Continue to payment"}
               {opening ? null : <ArrowRight size={16} aria-hidden="true" />}
             </button>
           </div>
           <div className="ob-checkout-trust">
             <ul className="ob-assure">
-              <li>
-                <Check size={14} aria-hidden="true" />
-                Cancel any time.
-              </li>
-              <li>
-                <Check size={14} aria-hidden="true" />
-                {REFUND}
-              </li>
+              {vipFreeMonth ? (
+                <>
+                  <li>
+                    <Check size={14} aria-hidden="true" />
+                    {chosen
+                      ? chosen.interval === "year"
+                        ? `${money(0, chosen.currency.toUpperCase())} today, then ${price(chosen)}/yr (2 + 1 months free, auto-renews).`
+                        : `${money(0, chosen.currency.toUpperCase())} today, then ${price(chosen)}/mo (auto-renews).`
+                      : "$0 today, then regular plan rate (auto-renews)."}
+                  </li>
+                  <li>
+                    <Check size={14} aria-hidden="true" />
+                    Cancel any time before renewal.
+                  </li>
+                </>
+              ) : (
+                <li>
+                  <Check size={14} aria-hidden="true" />
+                  Cancel any time.
+                </li>
+              )}
             </ul>
             <ShortLegalNotice />
             {skip ? <SkipSubscriptionButton skip={skip} /> : null}
-          </div>
-
-          <div className="ob-checkout-foot">
-            <figure className="ob-quote">
-              <blockquote>“{QUOTE.text}”</blockquote>
-              <figcaption>
-                <img
-                  className="ob-quote-avatar"
-                  src={QUOTE.photo}
-                  alt={QUOTE.name}
-                  width={40}
-                  height={40}
-                />
-                <span>
-                  <span className="ob-quote-name">{QUOTE.name}</span>
-                  <span className="muted">{QUOTE.role}</span>
-                </span>
-              </figcaption>
-            </figure>
-            <p className="ob-small muted ob-credits-buy">{CREDITS_BUY}</p>
           </div>
         </>
       )}

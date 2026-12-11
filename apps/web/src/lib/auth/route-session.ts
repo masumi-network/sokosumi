@@ -1,10 +1,14 @@
 import "server-only";
 
 import type { Session } from "@sokosumi/utils";
+import type { Result } from "neverthrow";
 import { NextResponse } from "next/server";
 
-import { getSessionResult } from "./auth.server";
-import type { CoreAuthReadErrorReason } from "./core-auth-read-error";
+import { getRenderSessionResult, getSessionResult } from "./auth.server";
+import type {
+  CoreAuthReadError,
+  CoreAuthReadErrorReason,
+} from "./core-auth-read-error";
 
 /**
  * What a route handler learned when it read the session.
@@ -50,8 +54,21 @@ function isRetriable(read: RouteSessionUnavailable): boolean {
 }
 
 export async function readRouteSession(): Promise<RouteSessionRead> {
-  const result = await getSessionResult();
+  return routeSessionReadFrom(await getSessionResult());
+}
 
+/**
+ * {@link readRouteSession} for the app frame: the request's one session read,
+ * shared with the private caches its pages read through
+ * (`getRenderSessionResult`). Not for Route Handlers or Server Actions.
+ */
+export async function readRenderRouteSession(): Promise<RouteSessionRead> {
+  return routeSessionReadFrom(await getRenderSessionResult());
+}
+
+function routeSessionReadFrom(
+  result: Result<Session | null, CoreAuthReadError>,
+): RouteSessionRead {
   if (result.isErr()) {
     return {
       status: "unavailable",

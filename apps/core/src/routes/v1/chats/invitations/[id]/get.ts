@@ -55,7 +55,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const now = new Date();
 
     // No interactive transaction: access + display read do not need a shared
-    // snapshot; expire mark is a single best-effort write (apps/core AGENTS.md).
+    // snapshot; expire mark is a single best-effort write (docs/agents/core-data-access.md#interactive-transactions-avoid-on-read-only-gets).
     const user = await prisma.user.findUnique({
       where: { id: userContext.userId },
       select: { email: true },

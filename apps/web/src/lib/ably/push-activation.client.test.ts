@@ -135,6 +135,20 @@ import {
 import { wantsPushHere } from "./push-preference.client";
 import { notePushTeardown, queuePushWork } from "./push-work-queue.client";
 
+beforeEach(() => {
+  envMock.NEXT_PUBLIC_VERCEL_ENV = "production";
+  envMock.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF = "main";
+  getSubscriptionMock.mockResolvedValue({
+    unsubscribe: () => {
+      calls.push("unsubscribeBrowser");
+      return unsubscribeMock();
+    },
+  });
+  getNotificationServiceWorkerMock.mockResolvedValue({
+    pushManager: { getSubscription: getSubscriptionMock },
+  });
+});
+
 describe("deactivatePush", () => {
   let browserSubscribed = true;
 
@@ -158,20 +172,9 @@ describe("deactivatePush", () => {
 
       return true;
     });
-    getSubscriptionMock.mockResolvedValue({
-      unsubscribe: () => {
-        calls.push("unsubscribeBrowser");
-        return unsubscribeMock();
-      },
-    });
     hasWebPushSubscriptionMock.mockImplementation(
       async () => browserSubscribed,
     );
-    envMock.NEXT_PUBLIC_VERCEL_ENV = "production";
-    envMock.NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF = "main";
-    getNotificationServiceWorkerMock.mockResolvedValue({
-      pushManager: { getSubscription: getSubscriptionMock },
-    });
   });
 
   afterEach(() => {
@@ -476,6 +479,8 @@ describe("activatePush", () => {
     activateMock.mockResolvedValue(undefined);
     subscribeDeviceMock.mockResolvedValue(true);
     deactivateMock.mockResolvedValue(undefined);
+    unsubscribeDeviceMock.mockResolvedValue(undefined);
+    unsubscribeMock.mockResolvedValue(true);
     hasWebPushSubscriptionMock.mockResolvedValue(true);
     browserRequestPermission = vi.fn().mockResolvedValue("granted");
     vi.stubGlobal("Notification", {
@@ -1339,9 +1344,8 @@ describe("activatePush", () => {
     );
 
     // Held open, which is what a browser talking to its push service does.
-    // Once, because this describe's `beforeEach` clears calls rather than
-    // implementations, and an unsubscribe held open for the rest of the file
-    // would hang every test after this one.
+    // The first unsubscribe is held open. The next one, if triggered,
+    // can finish with the default mock response set for this test.
     let finishUnsubscribe: (() => void) | undefined;
     unsubscribeMock.mockImplementationOnce(
       () =>

@@ -1,14 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/evals/eval-guard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/evals/eval-guard")>()),
-  isEvalWorkspace: vi.fn().mockResolvedValue(true),
-  isEvalWorkspaceNow: vi.fn().mockResolvedValue(true),
-  evalCoworkerRefusal: vi.fn().mockResolvedValue(null),
+  isEvalWorkspace: isEvalWorkspaceMock,
+  isEvalWorkspaceNow: isEvalWorkspaceNowMock,
+  evalCoworkerRefusal: evalCoworkerRefusalMock,
 }));
 
 import { SokoBotRefusedUnsentError } from "../soko-bot-runtime.service";
 import { executeAuthorizedTool } from "./dispatch";
+
+const { isEvalWorkspaceMock, isEvalWorkspaceNowMock, evalCoworkerRefusalMock } =
+  vi.hoisted(() => ({
+    isEvalWorkspaceMock: vi.fn(),
+    isEvalWorkspaceNowMock: vi.fn(),
+    evalCoworkerRefusalMock: vi.fn(),
+  }));
+
+beforeEach(() => {
+  isEvalWorkspaceMock.mockResolvedValue(true);
+  isEvalWorkspaceNowMock.mockResolvedValue(true);
+  evalCoworkerRefusalMock.mockResolvedValue(null);
+});
 
 describe("paid media in a benchmark lane", () => {
   it.each(["generate_talking_video", "generate_voiceover"])(

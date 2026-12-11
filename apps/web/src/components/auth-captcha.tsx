@@ -33,6 +33,15 @@ export type RunWithCaptcha = <T>(
   action: (options: CaptchaFetchOptions) => Promise<T>,
 ) => Promise<T | null>;
 
+export interface UseAuthCaptchaOptions {
+  /**
+   * Delay mounting Turnstile until `activate()` or `runWithCaptcha()` runs so
+   * the widget stays off the initial page load while keeping every submit path
+   * protected.
+   */
+  deferMount?: boolean;
+}
+
 export interface AuthCaptcha {
   /**
    * The security check. Render it directly above the submit control. It has
@@ -40,6 +49,8 @@ export interface AuthCaptcha {
    * the load-failure message.
    */
   widget: ReactNode;
+  /** Mounts a deferred Turnstile widget ahead of submit (e.g. on field focus). */
+  activate: () => void;
   runWithCaptcha: RunWithCaptcha;
   /** Better Auth's own messages are English, so known answers are translated. */
   getErrorMessage: (error: AuthErrorAnswer, fallback: string) => string;
@@ -49,6 +60,10 @@ const ANALYTICS_EVENT = "Security Check";
 // Long enough for a slow interactive solve, short enough that a blocked
 // script does not read as a hang.
 const TOKEN_WAIT_MS = 8_000;
+// A deferred widget mounted for the first time inside submit (e.g. Safari
+// autofill followed by a direct click) also needs time to fetch Turnstile's
+// script and initialize before solving.
+const COLD_MOUNT_TOKEN_WAIT_MS = 16_000;
 
 async function waitForCaptchaToken(
   getWidget: () => TurnstileInstance | null,
@@ -66,7 +81,11 @@ async function waitForCaptchaToken(
   }
 }
 
-export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
+export function useAuthCaptcha(
+  entry: AuthCaptchaEntry,
+  options?: UseAuthCaptchaOptions,
+): AuthCaptcha {
+  const deferMount = options?.deferMount ?? false;
   const siteKey = getEnvPublicConfig().NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const t = useTranslations("Components.AuthCaptcha");
   const locale = useLocale();
@@ -91,6 +110,13 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
   // (including its solved state) until the next reset. Track that so the
   // hidden widget takes no room in the caller's layout.
   const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(!deferMount);
+  const mountedRef = useRef(!deferMount);
+
+  const activate = useCallback(() => {
+    mountedRef.current = true;
+    setMounted(true);
+  }, []);
 
   const revealWidget = useCallback(() => {
     shownRef.current = true;
@@ -132,10 +158,13 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
         setAlert("load");
         return null;
       }
+      const wasMounted = mountedRef.current;
+      mountedRef.current = true;
+      setMounted(true);
       setAlert(null);
       const token = await waitForCaptchaToken(
         () => widgetRef.current,
-        TOKEN_WAIT_MS,
+        wasMounted ? TOKEN_WAIT_MS : COLD_MOUNT_TOKEN_WAIT_MS,
       );
       if (loadFailed.current) {
         setAlert("load");
@@ -180,7 +209,7 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
   );
 
   const widget =
-    siteKey && isClient && widgetTheme ? (
+    siteKey && isClient && widgetTheme && mounted ? (
       <>
         <div className={cn(!shown && "absolute size-0 overflow-hidden")}>
           <Turnstile
@@ -224,5 +253,5 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
       </>
     ) : null;
 
-  return { widget, runWithCaptcha, getErrorMessage };
+  return { widget, activate, runWithCaptcha, getErrorMessage };
 }

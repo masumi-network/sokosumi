@@ -1,8 +1,8 @@
 import "@hono/zod-openapi";
 
-import type { Pool } from "pg";
+import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
 import { copyHistoricalTaskEventDatabase } from "@/test/historical-task-event-database";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -22,16 +22,15 @@ vi.mock("@vercel/functions", async (load) => ({
   attachDatabasePool(pool: Pool) {
     pools.push(pool);
     pool.on("connect", (client) => {
-      const query = client.query.bind(client) as (
-        ...args: unknown[]
-      ) => unknown;
       (client as { query: unknown }).query = (...args: unknown[]) => {
         const config = args[0] as Omit<Statement, "pid"> | string;
         statements.push({
           pid: (client as typeof client & { processID: number }).processID,
           ...(typeof config === "string" ? { text: config } : config),
         });
-        return query(...args);
+        return (
+          Client.prototype.query as (...args: unknown[]) => unknown
+        ).apply(client, args);
       };
     });
   },
@@ -98,6 +97,12 @@ async function seed() {
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
   });
+  // Recorded requests must not depend on a write that runs after a response:
+  // both keys start already used, so the lastUsedAt throttle never writes here.
+  await prisma.coworkerApiKey.updateMany({
+    where: { OR: [{ coworkerId: assignee.id }, { sokoBotId: bot.id }] },
+    data: { lastUsedAt: new Date(Date.now() + 86_400_000) },
+  });
   const { linkFixtureEvents, setHistoricalEventDebit } = await import(
     "@/test/charge-link"
   );
@@ -112,6 +117,7 @@ async function seed() {
     ["reader-write", { assigneeId: assignee.id, status: "DRAFT" }],
     ["reader-private", { visibility: "PRIVATE" }],
     ["reader-archived", { archivedAt: new Date() }],
+    ["reader-count-page", { assigneeId: assignee.id }],
   ] as const) {
     await prisma.task.create({
       data: {
@@ -212,6 +218,27 @@ async function seed() {
     data: { taskId: "reader-write", network: "mainnet" },
   });
   await linkFixtureEvents(prisma, [[written.id, "reader-write-debit"]]);
+  const tied = new Date(Date.UTC(2026, 10, 29, 9));
+  await prisma.taskEvent.createMany({
+    data: [
+      {
+        id: "reader-count-event-a",
+        taskId: "reader-count-page",
+        createdAt: tied,
+        comment: "",
+      },
+      {
+        id: "reader-count-event-b-hidden",
+        taskId: "reader-private",
+        createdAt: tied,
+      },
+      {
+        id: "reader-count-event-c",
+        taskId: "reader-count-page",
+        createdAt: tied,
+      },
+    ],
+  });
   const fixtureEvents = await prisma.taskEvent.findMany({
     where: {
       taskId: { in: ["reader-task", "reader-bot-task", "reader-write"] },
@@ -249,6 +276,18 @@ async function seed() {
       },
     });
   }
+  await mainnet.job.create({
+    data: {
+      id: "reader-count-job",
+      agentId: "mainnet-job",
+      agentJobId: "reader-count-job",
+      name: "Reader count Job",
+      jobType: "FREE",
+      taskId: "reader-count-page",
+      workspaceId: workspace.id,
+      ownerId: owner.id,
+    },
+  });
   await prisma.publicShare.createMany({
     data: [
       { taskId: "reader-task", token: "public-reader" },
@@ -308,9 +347,12 @@ async function seed() {
   const share = (network?: string) =>
     request("/share/public-reader", undefined, network);
   return {
+    assigneeId: assignee.id,
+    coworkerToken: coworker.token,
     fixtureEvents,
     prisma,
     userKey,
+    preprodKey,
     detail,
     lists,
     share,
@@ -344,6 +386,147 @@ describe.runIf(enabled)("Task event readers", () => {
       vi.unstubAllEnvs();
     }
   }, 60_000);
+
+  it("counts non-null Task comments and only Jobs on the selected Network", async () => {
+    for (const network of ["mainnet", "preprod"] as const) {
+      const response = await world.request(
+        "/tasks?q=reader-count-page&limit=1",
+        network === "preprod"
+          ? (world.preprodKey ?? world.userKey)
+          : world.userKey,
+        network,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: [
+          {
+            id: "reader-count-page",
+            jobsCount: network === "mainnet" ? 1 : 0,
+            commentsCount: 1,
+          },
+        ],
+        meta: { pagination: { total: 1, nextCursor: null } },
+      });
+    }
+  });
+
+  it("pages Coworker events before reading their projections", async () => {
+    const first = await world.prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: "reader-task", status: "CREATED" },
+      select: { id: true },
+    });
+    const lookahead = await world.prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: "reader-task", comment: "mainnet" },
+      select: { id: true },
+    });
+    const request = () =>
+      world.request("/coworkers/me/events?limit=1", world.coworkerToken);
+    await request();
+    const { body, statements } = await recordCursorPage(request);
+    expect(body).toMatchObject({
+      data: [{ id: first.id, taskId: "reader-task", status: "CREATED" }],
+      meta: {
+        pagination: {
+          cursor: null,
+          limit: 1,
+          total: onSplitLayout ? 13 : 8,
+          nextCursor: first.id,
+        },
+      },
+    });
+    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 16 : 17, {
+      retained: first.id,
+      lookahead: lookahead.id,
+    });
+    expect(statements.map(({ text }) => text)).toContain(
+      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+    );
+
+    const poll = await recordCursorPage(() =>
+      world.request(
+        "/coworkers/me/events?limit=1&includeTotal=false",
+        world.coworkerToken,
+      ),
+    );
+    expect(poll.body).toMatchObject({
+      data: [{ id: first.id, taskId: "reader-task", status: "CREATED" }],
+      meta: {
+        pagination: {
+          cursor: null,
+          limit: 1,
+          total: null,
+          nextCursor: first.id,
+        },
+      },
+    });
+    expect(poll.statements).toHaveLength(onSplitLayout ? 12 : 13);
+  });
+
+  it.each([
+    undefined,
+    "reader-count-event-a",
+    "reader-count-event-b-hidden",
+    "reader-count-event-c",
+    "missing-cursor",
+  ])(
+    "returns the same rows and cursors with and without totals for %s",
+    async (cursor) => {
+      const where = {
+        task: {
+          assigneeId: world.assigneeId,
+          status: { not: "DRAFT" as const },
+        },
+      };
+      const [rows, total] = await world.prisma.$transaction([
+        world.prisma.taskEvent.findMany({
+          where,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          take: 2,
+          select: { id: true },
+        }),
+        world.prisma.taskEvent.count({ where }),
+      ]);
+      const params = new URLSearchParams({
+        limit: "1",
+        ...(cursor ? { cursor } : {}),
+      });
+      const response = await world.request(
+        `/coworkers/me/events?${params}`,
+        world.coworkerToken,
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(
+        body.data.map((event: { id: string }) => ({ id: event.id })),
+      ).toEqual(rows.slice(0, 1));
+      expect(body.meta.pagination).toEqual({
+        cursor: cursor ?? null,
+        limit: 1,
+        total,
+        nextCursor: rows.length === 2 ? rows[0]?.id : null,
+      });
+
+      params.set("includeTotal", "false");
+      statements.length = 0;
+      const pollResponse = await world.request(
+        `/coworkers/me/events?${params}`,
+        world.coworkerToken,
+      );
+      expect(pollResponse.status).toBe(200);
+      const pollBody = await pollResponse.json();
+      expect(pollBody.data).toEqual(body.data);
+      expect(pollBody.meta.pagination).toEqual({
+        ...body.meta.pagination,
+        total: null,
+      });
+      expect(
+        statements.filter(
+          ({ text }) => /count\(/i.test(text) && text.includes('"taskEvent"'),
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it("uses Mainnet's ledger total and the public share's historical fallback", async () => {
     for (const network of [undefined, "mainnet"]) {

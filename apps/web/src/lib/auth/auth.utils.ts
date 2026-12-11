@@ -6,7 +6,7 @@ const AUTH_SESSION_RETRY_WAIT_MS = 500;
 const AUTH_SESSION_GET_TIMEOUT_MS = 5_000;
 // `error` and `error_description` are what a failed sign-in brings back to the
 // page (see `buildAuthErrorCallbackUrl`), not part of the OAuth request.
-const AUTH_ERROR_QUERY_KEYS = ["error", "error_description"];
+const AUTH_ERROR_QUERY_KEYS = ["error", "error_description", "xAttempt"];
 const AUTH_REDIRECT_EXCLUDED_QUERY_KEYS = new Set([
   "returnUrl",
   "email",
@@ -408,7 +408,7 @@ export function serializeOAuthSearchParams(
 }
 
 export function buildSignedOAuthQueryFromSearchParams(
-  searchParams: URLSearchParams,
+  searchParams: Pick<URLSearchParams, "has" | "getAll" | "entries">,
 ): string | undefined {
   if (
     !searchParams.has("client_id") ||

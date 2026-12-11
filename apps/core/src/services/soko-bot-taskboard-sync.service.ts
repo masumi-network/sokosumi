@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { createError } from "evlog";
+import { reportPreprodControlUnavailableOnce } from "@/helpers/preprod-control";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   SOKO_BOT_OWNER_NAME_SELECT,
@@ -14,6 +15,7 @@ import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliat
 import { rhythmTaskScope } from "@/lib/soko-bot/rhythm-task-scope";
 import { SYSTEM_TURN_ROUTES } from "@/lib/soko-bot/system-routes";
 import {
+  admittedTaskPreprodFilter,
   commentNamesBot,
   INVOLVING_DELEGATION,
 } from "@/lib/soko-bot/task-involvement";
@@ -157,6 +159,14 @@ export class SokoBotTaskboardSyncService {
   async syncTaskboard(
     input: SokoBotTaskboardSyncInput,
   ): Promise<SokoBotTaskboardSyncResult> {
+    return reportPreprodControlUnavailableOnce(() =>
+      this.runSyncTaskboard(input),
+    );
+  }
+
+  private async runSyncTaskboard(
+    input: SokoBotTaskboardSyncInput,
+  ): Promise<SokoBotTaskboardSyncResult> {
     const result: SokoBotTaskboardSyncResult = {
       bots: 0,
       woken: 0,
@@ -241,6 +251,9 @@ export class SokoBotTaskboardSyncService {
       update: {},
     });
     const scope = rhythmTaskScope(bot);
+    const { delegationWhere, taskWhere } = await admittedTaskPreprodFilter(
+      "soko_bot_taskboard_sync",
+    );
     const readTaskPage = (cursor?: string | null) =>
       prisma.task.findMany({
         where: {
@@ -258,6 +271,7 @@ export class SokoBotTaskboardSyncService {
                   sokoBotDelegations: {
                     some: {
                       ...INVOLVING_DELEGATION,
+                      ...delegationWhere,
                       turn: { sokoBotId: bot.id },
                     },
                   },
@@ -273,6 +287,7 @@ export class SokoBotTaskboardSyncService {
                   : []),
               ],
             },
+            ...(taskWhere ? [taskWhere] : []),
             scope.visible,
           ],
         },
@@ -285,7 +300,11 @@ export class SokoBotTaskboardSyncService {
           assigneeSokoBotId: true,
           updatedAt: true,
           sokoBotDelegations: {
-            where: { ...INVOLVING_DELEGATION, turn: { sokoBotId: bot.id } },
+            where: {
+              ...INVOLVING_DELEGATION,
+              ...delegationWhere,
+              turn: { sokoBotId: bot.id },
+            },
             take: 1,
             select: { id: true },
           },

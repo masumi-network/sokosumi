@@ -43,30 +43,31 @@ function sqlRoomIdPlaceholders(count: number): string {
 /**
  * SQL predicate: viewer is a Participant of `parent` (ADR-0013).
  * Parent author, remaining own reply, or remaining user mention on parent/reply.
+ * The viewer's replies and mentions in the requested rooms form sets PostgreSQL
+ * can build once per query, even when a busy Thread has many replies to check.
  */
-function sqlViewerIsThreadParticipant(userIdSql: string): string {
+function sqlViewerIsThreadParticipant(
+  roomIdPlaceholders: string,
+  userIdSql: string,
+): string {
   return `(
     parent."senderUserId" = ${userIdSql}
-    OR EXISTS (
-      SELECT 1
+    OR (parent."roomId", parent.id) IN (
+      SELECT own_reply."roomId", own_reply."parentMessageId"
       FROM ${sharedTable("chat_room_message").sql} own_reply
-      WHERE own_reply."parentMessageId" = parent.id
-        AND own_reply."roomId" = parent."roomId"
-        AND own_reply."senderUserId" = ${userIdSql}
+      WHERE own_reply."senderUserId" = ${userIdSql}
+        AND own_reply."roomId" IN (${roomIdPlaceholders})
+        AND own_reply."parentMessageId" IS NOT NULL
         AND own_reply."deletedAt" IS NULL
     )
-    OR EXISTS (
-      SELECT 1
+    OR (parent."roomId", parent.id) IN (
+      SELECT um_msg."roomId", COALESCE(um_msg."parentMessageId", um_msg.id)
       FROM ${sharedTable("chat_room_user_mention").sql} um
       INNER JOIN ${sharedTable("chat_room_message").sql} um_msg
         ON um_msg.id = um."messageId"
       WHERE um."userId" = ${userIdSql}
+        AND um_msg."roomId" IN (${roomIdPlaceholders})
         AND um_msg."deletedAt" IS NULL
-        AND um_msg."roomId" = parent."roomId"
-        AND (
-          um_msg.id = parent.id
-          OR um_msg."parentMessageId" = parent.id
-        )
     )
   )`;
 }
@@ -83,11 +84,14 @@ function sqlViewerIsThreadParticipant(userIdSql: string): string {
  * Requires the `thread_read` and `reply` aliases, which every caller joins
  * for the look baseline.
  */
-function sqlThreadReplyPagesViewer(userIdSql: string): string {
+function sqlThreadReplyPagesViewer(
+  roomIdPlaceholders: string,
+  userIdSql: string,
+): string {
   return `(
     (
       thread_read."mutedAt" IS NULL
-      AND ${sqlViewerIsThreadParticipant(userIdSql)}
+      AND ${sqlViewerIsThreadParticipant(roomIdPlaceholders, userIdSql)}
     )
     OR EXISTS (
       SELECT 1
@@ -126,7 +130,7 @@ function sqlUnreadThreadReplies(
         AND reply."deletedAt" IS NULL
         AND parent."deletedAt" IS NULL
         AND parent."parentMessageId" IS NULL
-        AND ${sqlThreadReplyPagesViewer(userIdSql)}
+        AND ${sqlThreadReplyPagesViewer(roomIdPlaceholders, userIdSql)}
         AND ${sqlMessageAttentionAt("reply")} > COALESCE(
           thread_read."lastReadAt",
           room_read."createdAt",
@@ -740,7 +744,7 @@ export async function listEarlierThreadsAcrossRooms(
         AND reply."deletedAt" IS NULL
         AND parent."deletedAt" IS NULL
         AND parent."parentMessageId" IS NULL
-        AND ${sqlViewerIsThreadParticipant(userIdPlaceholder)}
+        AND ${sqlViewerIsThreadParticipant(roomIdPlaceholders, userIdPlaceholder)}
         AND parent.id NOT IN (SELECT id FROM unread_parent)
       -- parent.id is the primary key, so its other columns ride along.
       GROUP BY parent.id
@@ -831,7 +835,7 @@ export async function getChatRoomThreadAggregates(
       COUNT(reply.id)::int AS "replyCount",
       MAX(reply."createdAt") AS "lastReplyAt",
       COUNT(reply.id) FILTER (
-        WHERE ${sqlThreadReplyPagesViewer("$2")}
+        WHERE ${sqlThreadReplyPagesViewer("$1::uuid", "$2")}
           AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> $2)
           AND ${sqlMessageAttentionAt("reply")} > COALESCE(
             thread_read."lastReadAt",
@@ -840,7 +844,7 @@ export async function getChatRoomThreadAggregates(
           )
       )::int AS "unreadReplyCount",
       MAX(${sqlMessageAttentionAt("reply")}) FILTER (
-        WHERE ${sqlThreadReplyPagesViewer("$2")}
+        WHERE ${sqlThreadReplyPagesViewer("$1::uuid", "$2")}
           AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> $2)
           AND ${sqlMessageAttentionAt("reply")} > COALESCE(
             thread_read."lastReadAt",
@@ -1273,7 +1277,7 @@ export async function markAllChatRoomThreadsRead(
       AND reply."deletedAt" IS NULL
       AND parent."deletedAt" IS NULL
       AND parent."parentMessageId" IS NULL
-      AND thread_read."mutedAt" IS NULL AND ${sqlViewerIsThreadParticipant("$2")}
+      AND thread_read."mutedAt" IS NULL AND ${sqlViewerIsThreadParticipant("$1::uuid", "$2")}
       AND (reply."senderUserId" IS NULL OR reply."senderUserId" <> $2)
       AND ${sqlMessageAttentionAt("reply")} > COALESCE(
         thread_read."lastReadAt",

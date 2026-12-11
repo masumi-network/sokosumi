@@ -1,14 +1,13 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
-  ArrowUpRight,
+  Activity,
+  Binoculars,
   Bot,
   ChartLine,
   ChevronDown,
-  ChevronLeft,
-  Eye,
   Info,
   ListChecks,
   ListOrdered,
@@ -16,10 +15,8 @@ import {
   RotateCw,
   Settings2,
 } from "lucide-react";
-import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   seoClientReadNeedsPage,
@@ -29,11 +26,6 @@ import {
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
 import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
   SEGMENTED_TABS_LIST_CLASS_NAME,
@@ -45,9 +37,10 @@ import {
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
+import { useSeoFixesQueue } from "./seo-action-counts";
+import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoAgentHome } from "./seo-agent-home";
-import { SeoAskButton } from "./seo-ask-button";
-import { seoAuditNameIsHome } from "./seo-audit-name";
+import { SEO_ASK_BUTTON_CLEARANCE_CLASS, SeoAskButton } from "./seo-ask-button";
 import { SeoChatPanel } from "./seo-chat-panel";
 import { SeoPageError } from "./seo-page-error";
 import { seoReportVersions } from "./seo-report-files-model";
@@ -56,210 +49,56 @@ import { SeoRuns } from "./seo-runs";
 import { seoRunDays, seoRunsRow } from "./seo-runs-model";
 import {
   SeoDateFilterButton,
-  SeoPagePicker,
   SeoScopeBar,
   seoScopeControls,
   useSeoDateFields,
 } from "./seo-scope-bar";
-import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
-import { SeoEmpty, SeoPageLink } from "./seo-shared";
-import { savedSeoStatistics } from "./seo-statistics-model";
+import {
+  SEO_DISPATCH_PAUSED_ID,
+  seoCheckRunning,
+  seoRunAction,
+} from "./seo-setup-model";
+import { SeoEmpty, SeoTabSkeleton, SeoTooltip } from "./seo-shared";
 import { seoChannelLabel } from "./seo-traffic-model";
-import { SeoWorkspaceMenu } from "./seo-workspace-menu";
-import { type SeoDialog, useSeoWorkspace } from "./use-seo-workspace";
+import {
+  isSeoEditDialog,
+  preloadOnControlIntent,
+  preloadSeoTab,
+  preloadSeoTabsInTurn,
+  SEO_DIALOG_CHUNK,
+  SEO_TAB_CHUNKS,
+  SeoActions,
+  SeoAnalysisDialog,
+  SeoBriefDialog,
+  SeoCompetitorsTab,
+  SeoEditDialog,
+  SeoImproveDialog,
+  SeoPageChangeDialog,
+  SeoRankings,
+  SeoSiteHealthTab,
+  SeoStatisticsDialog,
+  SeoTraffic,
+} from "./seo-workspace-chunks";
+import { SeoWorkspaceHeader } from "./seo-workspace-header";
+import { useSelectedSeoPlan } from "./use-selected-seo-plan";
+import { useSeoWorkspace } from "./use-seo-workspace";
 
-// The Agent tab is the default view and stays in this chunk. The other tabs and every dialog load on their own
-// chunks: a tab named in the URL still renders on the server and preloads its chunk, the rest warm once the page
-// is idle, or when the reader points at a tab.
-// Each `dynamic` keeps its `import()` inline, where Next reads it to preload a server-rendered view's chunk.
-const traffic = lazyChunk(
-  dynamic(() => import("./seo-traffic").then((module) => module.SeoTraffic)),
-  () => import("./seo-traffic").then((module) => module.SeoTraffic),
-);
-const rankings = lazyChunk(
-  dynamic(() => import("./seo-rankings").then((module) => module.SeoRankings)),
-  () => import("./seo-rankings").then((module) => module.SeoRankings),
-);
-const actions = lazyChunk(
-  dynamic(() => import("./seo-actions").then((module) => module.SeoActions)),
-  () => import("./seo-actions").then((module) => module.SeoActions),
-);
-const health = lazyChunk(
-  dynamic(() => import("./seo-overview").then((module) => module.SeoHealth)),
-  () => import("./seo-overview").then((module) => module.SeoHealth),
-);
-const briefDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
-  ),
-  () => import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
-);
-const editDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
-  ),
-  () => import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
-);
-const analysisDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
-  ),
-  () =>
-    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
-);
-const pageChangeDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-page-change-dialog").then(
-      (module) => module.SeoPageChangeDialog,
-    ),
-  ),
-  () =>
-    import("./seo-page-change-dialog").then(
-      (module) => module.SeoPageChangeDialog,
-    ),
-);
-const statisticsDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-statistics-dialog").then(
-      (module) => module.SeoStatisticsDialog,
-    ),
-  ),
-  () =>
-    import("./seo-statistics-dialog").then(
-      (module) => module.SeoStatisticsDialog,
-    ),
-);
-const improveDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-improve").then((module) => module.SeoImproveDialog),
-  ),
-  () => import("./seo-improve").then((module) => module.SeoImproveDialog),
-);
-const SeoTraffic = traffic.Component;
-const SeoRankings = rankings.Component;
-const SeoActions = actions.Component;
-const SeoHealth = health.Component;
-const SeoBriefDialog = briefDialog.Component;
-const SeoEditDialog = editDialog.Component;
-const SeoAnalysisDialog = analysisDialog.Component;
-const SeoPageChangeDialog = pageChangeDialog.Component;
-const SeoStatisticsDialog = statisticsDialog.Component;
-const SeoImproveDialog = improveDialog.Component;
-
-const SEO_TAB_CHUNKS = {
-  agent: [],
-  traffic: [traffic],
-  rankings: [rankings],
-  actions: [actions, health],
-} satisfies Record<SeoTab, { preload: () => unknown; reset: () => void }[]>;
-const SEO_DIALOG_CHUNKS = [
-  briefDialog,
-  editDialog,
-  analysisDialog,
-  pageChangeDialog,
-  statisticsDialog,
-  improveDialog,
-];
-
-function preloadSeoTab(tab: SeoTab) {
-  for (const chunk of SEO_TAB_CHUNKS[tab]) void chunk.preload();
-}
-
-/** Idle time warms the other tabs, one chunk after another, so the warm-up never crowds the reader's first tap. */
-async function preloadSeoTabsInTurn() {
-  for (const tab of SEO_TABS)
-    for (const chunk of SEO_TAB_CHUNKS[tab]) await chunk.preload();
-}
-
-const SEO_DIALOG_CHUNK: Record<
-  NonNullable<SeoDialog>,
-  (typeof SEO_DIALOG_CHUNKS)[number]
-> = {
-  brief: briefDialog,
-  page: editDialog,
-  scope: editDialog,
-  edit_scope: editDialog,
-  keyword: editDialog,
-  edit_keyword: editDialog,
-  competitor: editDialog,
-  analysis: analysisDialog,
-  monitor: analysisDialog,
-  page_change: pageChangeDialog,
-  statistics: statisticsDialog,
-  improve: improveDialog,
-};
-
-let seoDialogsPreloaded = false;
-/** A reader reaching for a control may open a dialog: its chunks load then, one after another, once a page. */
-async function preloadSeoDialogs() {
-  if (seoDialogsPreloaded) return;
-  seoDialogsPreloaded = true;
-  for (const chunk of SEO_DIALOG_CHUNKS) await chunk.preload();
-}
-
-const SEO_CONTROL_SELECTOR = "button, a, [role=menuitem], [role=tab]";
-
-/** Pointer, touch or focus on any control of the workspace (its menus too: React events cross portals). */
-function preloadOnControlIntent(event: { target: EventTarget }) {
-  if (
-    event.target instanceof Element &&
-    event.target.closest(SEO_CONTROL_SELECTOR)
-  )
-    void preloadSeoDialogs();
-}
-
-/** A load faster than this shows no skeleton at all. */
-const SKELETON_DELAY_MS = 150;
-const SKELETON_ROWS = ["first", "second"] as const;
-
-/** The notice that says checks are off; the run of the checks card points to it. */
-const SEO_DISPATCH_PAUSED_ID = "seo-dispatch-paused";
 const SEO_TAB_ICONS: Record<SeoTab, LucideIcon> = {
   agent: Bot,
   actions: ListChecks,
   traffic: ChartLine,
-  rankings: ListOrdered,
+  keywords: ListOrdered,
+  competitors: Binoculars,
+  health: Activity,
 };
 
 /**
- * The picture of a tab. A phone has no room for it: four tabs fill the row. All tabs look the same: the brand
+ * The picture of a tab. A phone has no room for it: tabs fill the row. All tabs look the same: the brand
  * colour is for the floating button that opens the agent's chat.
  */
 function TabIcon({ tab }: { tab: SeoTab }) {
   const Icon = SEO_TAB_ICONS[tab];
   return <Icon className="size-4 max-sm:hidden" />;
-}
-
-/**
- * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
- * panel's own colour. The short fade keeps a fast load from flashing it.
- */
-function SeoTabSkeleton() {
-  const t = useTranslations("App.Seo");
-  return (
-    <div
-      role="status"
-      className={cn(HOLDER_CLASS, "content-in space-y-3")}
-      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
-    >
-      <span className="sr-only">{t("loading")}</span>
-      <Skeleton className="mx-2 mt-1 h-4 w-24" />
-      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
-        <Skeleton className="h-6 w-48 max-w-full" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-2/3" />
-      </div>
-      {SKELETON_ROWS.map((row) => (
-        <div
-          key={row}
-          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
-        >
-          <Skeleton className="size-8 shrink-0 rounded-full" />
-          <Skeleton className="h-4 w-2/3" />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export function SeoWorkspace({
@@ -274,6 +113,15 @@ export function SeoWorkspace({
   const model = useSeoWorkspace(workspace);
   usePreloadWhenIdle(preloadSeoTabsInTurn);
   const setup = model.setup;
+  const selectedPlan = useSelectedSeoPlan(model);
+  // One count with the Fixes & actions sub-tab and the queue's All chip.
+  const actionsBadgeCount = useSeoFixesQueue(model, selectedPlan.report).total;
+  const actionsBadgeId = useId();
+  const hasWrittenPlan = Boolean(
+    selectedPlan.report?.auditPlan?.steps?.length &&
+      (selectedPlan.report.auditPlan.summary ||
+        selectedPlan.report.auditPlan.thesis?.trim()),
+  );
   // Phones show the agent first; pages and filters open on demand (always open from md up).
   // With only the date filter left, its own button is enough and needs no fold.
   const controls = seoScopeControls(model);
@@ -303,6 +151,13 @@ export function SeoWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(
     Boolean(model.filters.from || model.filters.to) && !picked,
   );
+  const [healthJump, setHealthJump] = useState<SeoSiteHealthJumpTarget | null>(
+    null,
+  );
+  const openSiteHealth = (target: SeoSiteHealthJumpTarget) => {
+    setHealthJump(target);
+    void model.setFilters({ tab: "health" });
+  };
   // The tab bar scrolls sideways on a phone; keep the open tab in view.
   const tabBar = useRef<HTMLDivElement>(null);
   const activeTab = model.filters.tab;
@@ -316,18 +171,31 @@ export function SeoWorkspace({
     activeTab,
   );
   const dialogKey = `${model.viewerKey}:${model.dialog}:${model.filters.pageId ?? ""}:${model.filters.scopeId ?? ""}:${model.editingKeyword?.id ?? ""}:${model.keywordDraft?.keyword ?? ""}`;
-  const editDialog =
-    model.dialog === "page" ||
-    model.dialog === "scope" ||
-    model.dialog === "edit_scope" ||
-    model.dialog === "keyword" ||
-    model.dialog === "edit_keyword" ||
-    model.dialog === "competitor";
+  const editDialog = isSeoEditDialog(model.dialog);
+  const tabChunk = (tab: SeoTab, children: ReactNode) => (
+    <ChunkBoundary
+      boundaryName="seo-tab"
+      chunks={SEO_TAB_CHUNKS[tab]}
+      loading={<SeoTabSkeleton />}
+    >
+      {children}
+    </ChunkBoundary>
+  );
   const versions =
     model.invalidDates || model.updating
       ? []
       : seoReportVersions(model.data, model.filters);
   const unavailable = model.loadingScope || model.invalidDates;
+  const inlineChatActive =
+    activeTab === "agent" &&
+    !setup &&
+    !unavailable &&
+    Boolean(model.data.auditId) &&
+    hasWrittenPlan;
+  // Clear floating sheet visibility whenever inline chat owns the Agent tab so switching tabs later never reopens it.
+  if (inlineChatActive && model.chatOpen) {
+    model.setChatOpen(false);
+  }
   // A page the site crawl names opens the Audit's checks of that page. Another page reads afresh, so the Actions
   // unmount under a skeleton: the focus and the scroll move to them once the read of that page is in.
   const actionsPanel = useRef<HTMLDivElement | null>(null);
@@ -337,13 +205,17 @@ export function SeoWorkspace({
     panel.scrollIntoView({ block: "start" });
   };
   const openPage = (pageId: string) => {
-    // The page in view already: its read stays, so nothing renders again to move the focus.
-    if (pageId === model.filters.pageId && actionsPanel.current) {
+    // The page in view already on Actions: its read stays, so nothing renders again to move the focus.
+    if (
+      activeTab === "actions" &&
+      pageId === model.filters.pageId &&
+      actionsPanel.current
+    ) {
       showActions(actionsPanel.current);
       return;
     }
     pickedPage.current = pageId;
-    void model.setFilters({ pageId, scopeId: null });
+    void model.setFilters({ tab: "actions", pageId, scopeId: null });
   };
   // A new function each render on purpose: React calls it again after each render, so the pick lands with its read.
   const holdActionsPanel = (panel: HTMLDivElement | null) => {
@@ -390,7 +262,7 @@ export function SeoWorkspace({
       </p>
     );
   const { canRequestAnalysis } = model.data.availableActions;
-  // Setup owns the first run action until submission. Once accepted, the header keeps its disabled run and schedule menu.
+  // Setup owns the first run action until submission. Once accepted, the header keeps its run and schedule menu.
   const runAudit =
     model.waitingForGoogle ||
     (model.filters.tab === "agent" && setup && setup.check !== "running")
@@ -400,32 +272,14 @@ export function SeoWorkspace({
   const runReady = Boolean(runAudit?.ready) && !unavailable;
   // The card of the checks over the tabs: the run, or the line of checks, or both.
   const checksCard = runsRow || runAudit !== null;
-  // The notices under the header; any of them keeps the full room over the timeline.
-  const historyNotice = !unavailable && model.data.history.limited;
-  // During setup the card on the agent tab says this on its check step.
+  // During setup the card on the agent tab says this on its check step. It stands in the checks card, under the run
+  // it explains.
   const pausedNotice =
     !unavailable &&
     model.data.availableActions.canEdit &&
     model.data.scope.pageIds.length > 0 &&
     !canRequestAnalysis &&
     !(model.filters.tab === "agent" && setup);
-  const readOnlyNotice = !model.data.availableActions.canEdit;
-  const noticeShown =
-    historyNotice ||
-    pausedNotice ||
-    readOnlyNotice ||
-    (model.filters.tab !== "agent" &&
-      (model.statisticsSync.state === "loading" ||
-        model.statisticsSync.state === "failed"));
-  const scopePage =
-    model.data.scope.pageIds.length === 1
-      ? model.data.pages.find((page) => page.id === model.data.scope.pageIds[0])
-      : undefined;
-  const homeTitle = Boolean(
-    scopePage &&
-      model.data.auditName &&
-      seoAuditNameIsHome(model.data.auditName, scopePage.url),
-  );
   return (
     // Phone buttons and fields are at least 40 px tall; the tab row keeps its 36 px bar.
     // The space under the last row keeps it clear of the floating button.
@@ -434,138 +288,28 @@ export function SeoWorkspace({
       onPointerOver={preloadOnControlIntent}
       onTouchStart={preloadOnControlIntent}
       onFocus={preloadOnControlIntent}
-      className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10"
+      className={cn(
+        "space-y-6 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10",
+        !inlineChatActive && SEO_ASK_BUTTON_CLEARANCE_CLASS,
+      )}
     >
-      {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
-          header is as tall on every tab, on every screen. */}
-      {/* The checks card stands as far under the header as the tabs stand under the card: 20 px, 16 px on a phone,
-          where the room pushed the tabs down on every tab. A notice or an alert under the header keeps the full
-          room. */}
-      <div
-        className={cn(
-          "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1",
-          checksCard &&
-            !noticeShown &&
-            !model.result.isError &&
-            "mb-5 max-sm:mb-4",
-        )}
-      >
-        <div className="contents">
-          <Link
-            href={seoIndexHref(listProjectId)}
-            // A way back, not a link in a sentence: a chevron and quiet words, no underline. The chevron hangs
-            // left, so the words start where the title starts.
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area -ms-1 col-span-2 mb-1 inline-flex w-fit items-center gap-0.5 justify-self-start rounded-sm text-sm transition-colors outline-none focus-visible:ring-2 max-sm:mb-1.5"
-          >
-            <ChevronLeft aria-hidden className="size-4" />
-            {t("audits.all")}
-          </Link>
-          {model.data.auditName ? (
-            <h2 className="col-start-1 min-w-0 text-xl font-semibold break-words">
-              {/* A name that is the host of the one page links that page itself: a line with its address under
-                  it said the same thing twice. */}
-              {homeTitle && scopePage ? (
-                <Link
-                  href={scopePage.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group/title inline-flex max-w-full items-center gap-1 underline-offset-4 hover:underline"
-                >
-                  <bdi className="min-w-0 [overflow-wrap:anywhere]">
-                    {model.data.auditName}
-                  </bdi>
-                  <ArrowUpRight
-                    aria-hidden
-                    className="text-muted-foreground group-hover/title:text-foreground size-4 shrink-0"
-                  />
-                </Link>
-              ) : (
-                model.data.auditName
-              )}
-            </h2>
-          ) : null}
-          {/* One page in view: its URL says more than a count. */}
-          <div className="col-span-2 row-start-3 min-w-0 empty:hidden">
-            {pagePicker ? (
-              // Both narrow the view, so they stand on one line.
-              <div className="flex flex-wrap items-center gap-x-4">
-                <SeoPagePicker model={model} />
-                {controls.dates && !dateFields.open && !runsRow ? (
-                  // Its fields open in the filter block under the tabs.
-                  <SeoDateFilterButton
-                    dateFields={dateFields}
-                    onReveal={() => setFiltersOpen(true)}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-            {homeTitle ? null : scopePage ? (
-              <SeoPageLink url={scopePage.url} />
-            ) : pagePicker ? null : (
-              <p className="text-muted-foreground text-sm">
-                {t("pages.count", { count: model.data.scope.pageIds.length })}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="col-start-2 row-start-2 flex flex-nowrap gap-2">
-          <SeoWorkspaceMenu
-            listProjectId={listProjectId}
-            versions={versions}
-            key={model.viewerKey}
-            model={model}
-            unavailable={unavailable}
-          />
-        </div>
-      </div>
-      {/* One group of notices; it takes no room when none shows. */}
-      <div className="space-y-2 empty:hidden">
-        {model.filters.tab !== "agent" &&
-        model.statisticsSync.state === "loading" ? (
-          <p role="status" className="text-muted-foreground text-sm">
-            {/* With saved figures in view a read brings new ones: it refreshes, and the saved figures stay. */}
-            {savedSeoStatistics(model.data.metrics)
-              ? t("agent.refreshingAgain")
-              : t("agent.refreshing")}
-          </p>
-        ) : model.filters.tab !== "agent" &&
-          model.statisticsSync.state === "failed" ? (
-          <div role="alert" className="space-y-2 text-sm">
-            <p className="text-destructive">{t("agent.refreshFailed")}</p>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={model.statisticsSync.retry}
-            >
-              {t("retry")}
-            </Button>
-          </div>
-        ) : null}
-        {historyNotice ? (
-          <p
-            role="status"
-            className="text-muted-foreground flex items-start gap-2 text-sm"
-          >
-            <Info className="mt-0.5 size-4 shrink-0" />
-            {t("historyLimited", { limit: model.data.history.limit })}
-          </p>
-        ) : null}
-        {pausedNotice ? (
-          <p
-            id={SEO_DISPATCH_PAUSED_ID}
-            className="text-muted-foreground flex items-start gap-2 text-sm"
-          >
-            <Info className="mt-0.5 size-4 shrink-0" />
-            {t("dispatchPaused")}
-          </p>
-        ) : null}
-        {readOnlyNotice ? (
-          <p className="text-muted-foreground flex items-start gap-2 text-sm">
-            <Eye className="mt-0.5 size-4 shrink-0" />
-            {t("readOnly")}
-          </p>
-        ) : null}
-      </div>
+      <SeoWorkspaceHeader
+        model={model}
+        listProjectId={listProjectId}
+        versions={versions}
+        unavailable={unavailable}
+        pagePicker={Boolean(pagePicker)}
+        datesButton={
+          controls.dates && !dateFields.open && !runsRow ? (
+            // Its fields open in the filter block under the tabs.
+            <SeoDateFilterButton
+              dateFields={dateFields}
+              onReveal={() => setFiltersOpen(true)}
+            />
+          ) : null
+        }
+        checksCard={checksCard}
+      />
       {model.result.isError ? (
         <div role="alert" className="space-y-2">
           <p className="text-sm">{t("refreshFailed")}</p>
@@ -585,14 +329,16 @@ export function SeoWorkspace({
       <Tabs
         value={model.filters.tab}
         onValueChange={(tab) => {
+          if (tab === "agent" && model.chatOpen) model.setChatOpen(false);
           void model.setFilters({ tab: tab as SeoTab });
         }}
         className="gap-4"
       >
         <SeoRuns
-          versions={versions}
           model={model}
           shown={runsRow}
+          // The full timeline answers "did it get better" on Agent, so a visit that starts there opens it; a tab switch keeps the reader's choice.
+          startCompact={activeTab !== "agent"}
           runButton={
             runAudit ? (
               <SeoRunButton
@@ -600,7 +346,7 @@ export function SeoWorkspace({
                 run={runAudit}
                 ready={runReady}
                 unavailable={unavailable}
-                // The notice under the header says checks are off.
+                // The last line of the checks card says checks are off.
                 describedBy={
                   canRequestAnalysis || unavailable
                     ? undefined
@@ -609,14 +355,29 @@ export function SeoWorkspace({
               />
             ) : undefined
           }
+          notice={
+            pausedNotice ? (
+              <p
+                id={SEO_DISPATCH_PAUSED_ID}
+                className="flex items-start gap-1.5"
+              >
+                <Info aria-hidden className="mt-px size-3.5 shrink-0" />
+                {t("dispatchPaused")}
+              </p>
+            ) : undefined
+          }
         />
         <div
           ref={tabBar}
-          // On a phone the tabs fill the row; a fifth tab still scrolls, without a scroll track. Under the checks
-          // card the tab gap and this room make 20 px, the room over the card; a phone keeps the 16 px gap.
+          // On a phone the tabs fill the row; a fifth tab still scrolls, without a scroll track: the edges fade
+          // where a tab is cut. Under the checks card the tab gap and this room make 20 px, the room over the card;
+          // a phone keeps the 16 px gap. The row stays in reach on long tabs: `main` is the scroller, and on a
+          // phone its padding edge sits 1rem below the fixed header, so -top-4 docks the row flush under it.
+          // A desktop docks it 1rem higher too, and its own 1rem of top padding (cancelled by the margin in the flow)
+          // fills the strip of `main` padding above it: no text shows through over the tabs while it scrolls.
           className={cn(
-            "app-scrollbar w-fit max-w-full overflow-x-auto max-sm:w-full max-sm:[scrollbar-width:none]",
-            checksCard && "sm:mt-1",
+            "app-scrollbar bg-background sticky -top-4 z-20 w-full overflow-x-auto max-sm:[scrollbar-width:none] max-sm:scroll-edge-x md:pt-4",
+            checksCard ? "sm:mt-1 md:-mt-3" : "md:-mt-4",
           )}
         >
           <TabsList
@@ -630,6 +391,11 @@ export function SeoWorkspace({
               <TabsTrigger
                 key={tab}
                 value={tab}
+                aria-describedby={
+                  tab === "actions" && !unavailable && actionsBadgeCount > 0
+                    ? actionsBadgeId
+                    : undefined
+                }
                 // Warm the tab's chunk on the way to a click or a key press.
                 onPointerEnter={() => preloadSeoTab(tab)}
                 onTouchStart={() => preloadSeoTab(tab)}
@@ -641,9 +407,33 @@ export function SeoWorkspace({
               >
                 <TabIcon tab={tab} />
                 {t(`tabs.${tab}`)}
+                {tab === "actions" && !unavailable && actionsBadgeCount > 0 ? (
+                  <SeoTooltip
+                    content={t("tooltips.actionsTabBadge", {
+                      count: actionsBadgeCount,
+                    })}
+                  >
+                    <span
+                      aria-hidden="true"
+                      data-testid="seo-actions-tab-count"
+                      className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+                    >
+                      {actionsBadgeCount}
+                    </span>
+                  </SeoTooltip>
+                ) : null}
               </TabsTrigger>
             ))}
           </TabsList>
+          {/* The tab keeps its name; a screen reader reads the count as its description. Outside the tab, so its
+              text is no part of the tab's own. */}
+          {!unavailable && actionsBadgeCount > 0 ? (
+            <span id={actionsBadgeId} hidden>
+              {t("tooltips.actionsTabBadge", {
+                count: actionsBadgeCount,
+              })}
+            </span>
+          ) : null}
         </div>
         {/* Filters sit under the tabs, so the tab row stays put when a tab has none. */}
         {foldFilters ? (
@@ -741,42 +531,41 @@ export function SeoWorkspace({
             </TabsContent>
             {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">
-              <ChunkBoundary
-                boundaryName="seo-tab"
-                chunks={SEO_TAB_CHUNKS.traffic}
-                loading={<SeoTabSkeleton />}
-              >
-                <SeoTraffic model={model} />
-              </ChunkBoundary>
+              {tabChunk("traffic", <SeoTraffic model={model} />)}
             </TabsContent>
-            <TabsContent value="rankings" className="stagger space-y-6">
-              <ChunkBoundary
-                boundaryName="seo-tab"
-                chunks={SEO_TAB_CHUNKS.rankings}
-                loading={<SeoTabSkeleton />}
-              >
-                <SeoRankings model={model} />
-              </ChunkBoundary>
+            <TabsContent value="keywords" className="stagger space-y-6">
+              {tabChunk("keywords", <SeoRankings model={model} />)}
             </TabsContent>
-            {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
+            <TabsContent value="competitors" className="stagger space-y-6">
+              {tabChunk("competitors", <SeoCompetitorsTab model={model} />)}
+            </TabsContent>
+            {/* Actions owns Fixes & actions and Promotion. Its scroll margin clears the sticky tab row (40 to 44 px). */}
             <TabsContent
               ref={holdActionsPanel}
               value="actions"
-              className="stagger focus-visible:outline-ring scroll-mt-4 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
+              className="stagger focus-visible:outline-ring scroll-mt-14 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
             >
-              <ChunkBoundary
-                boundaryName="seo-tab"
-                chunks={SEO_TAB_CHUNKS.actions}
-                loading={<SeoTabSkeleton />}
-              >
-                <SeoActions model={model} openPage={openPage} />
-                <SeoHealth model={model} />
-              </ChunkBoundary>
+              {tabChunk(
+                "actions",
+                <SeoActions model={model} onOpenSiteHealth={openSiteHealth} />,
+              )}
+            </TabsContent>
+            {/* Advanced holds the expert sub tabs: Crawl, Speed, Indexing, Pages and Content. */}
+            <TabsContent value="health" className="stagger space-y-6">
+              {tabChunk(
+                "health",
+                <SeoSiteHealthTab
+                  model={model}
+                  openPage={openPage}
+                  jumpTarget={healthJump}
+                  onJumpHandled={() => setHealthJump(null)}
+                />,
+              )}
             </TabsContent>
           </div>
         )}
       </Tabs>
-      {model.data.auditId ? (
+      {model.data.auditId && !inlineChatActive ? (
         <>
           <SeoAskButton model={model} />
           <SeoChatPanel model={model} />

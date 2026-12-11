@@ -2,7 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { SEO_FULL_AUDIT_CREDITS, SEO_MAX_FOCUS_PAGES } from "@sokosumi/utils";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -27,12 +27,11 @@ import {
   seoFocusSite,
   seoPagesByHost,
 } from "./seo-focus-pages-model";
+import { SEO_DIALOG_CONTENT_SELECTOR } from "./seo-scroll-dialog";
 
 type SeoFocusPage = ProjectSeoWorkspace["pages"][number];
 
 const pageName = (page: SeoFocusPage) => page.label || page.url;
-/** The popover opens inside the dialog that holds the picker: a list portaled to the body cannot scroll by touch there. */
-const DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
 
 /** The focus pages of a one-off full audit: chips, a menu of the selected pages by host, and the pages the free check reads. */
 export function SeoFocusPages({
@@ -47,21 +46,52 @@ export function SeoFocusPages({
   onToggle: (pageId: string, checked: boolean) => void;
 }) {
   const t = useTranslations("App.Seo.analysis.focus");
+  const tAnalysis = useTranslations("App.Seo.analysis");
   const format = useFormatter();
   const pickerId = useId();
   const helpId = useId();
   const checkedId = useId();
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const [container, setContainer] = useState<HTMLElement>();
   const trigger = useRef<HTMLButtonElement>(null);
   const chips = useRef<HTMLUListElement>(null);
   const [showChecked, setShowChecked] = useState(false);
   const groups = seoPagesByHost(workspace);
+  const orderedPages = groups.flatMap((group) => group.pages);
+  const maxShortcut = Math.min(orderedPages.length, SEO_MAX_FOCUS_PAGES);
+  const shortcutOf = new Map(
+    orderedPages
+      .slice(0, maxShortcut)
+      .map((page, index) => [page.id, index + 1]),
+  );
   const atLimit = focus.length >= SEO_MAX_FOCUS_PAGES;
   const chosen = focus.flatMap((id) => {
     const page = workspace.pages.find((item) => item.id === id);
     return page ? [page] : [];
   });
+  function handleCommandKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (
+      orderedPages.length <= 1 ||
+      search ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    if (event.key.length !== 1) return;
+    const digit = Number(event.key);
+    if (!Number.isInteger(digit) || digit < 1 || digit > maxShortcut) {
+      return;
+    }
+    const page = orderedPages[digit - 1];
+    if (!page) return;
+    event.preventDefault();
+    const selected = focus.includes(page.id);
+    const disabled = (atLimit && !selected) || (selected && focus.length === 1);
+    if (!disabled) onToggle(page.id, !selected);
+  }
   // Two pages with one name say which site each is on, and their path where the site is the same.
   const nameAmong = (page: SeoFocusPage, pages: readonly SeoFocusPage[]) => {
     const named = pages.filter((item) => pageName(item) === pageName(page));
@@ -82,29 +112,25 @@ export function SeoFocusPages({
     );
     (button && !button.disabled ? button : trigger.current)?.focus();
   }
+  const singleChosen = chosen.length === 1 ? chosen[0] : null;
   return (
-    <div className="space-y-2">
-      <span className="text-sm font-medium" id={`${pickerId}-label`}>
-        {t("label")}
-      </span>
-      <ul ref={chips} className="flex flex-wrap gap-2">
-        {chosen.map((page, index) => (
-          <li
-            key={page.id}
-            title={page.url}
-            className="bg-background text-foreground inline-flex max-w-full items-center rounded-full pl-3 text-sm"
-          >
-            <span className="truncate">{chipName(page)}</span>
-            {/* The last focus page stays: a full audit starts on one. */}
-            <ChipRemoveButton
-              data-page={page.id}
-              aria-label={t("remove", { page: chipName(page) })}
-              disabled={focus.length === 1}
-              onClick={() => remove(index)}
-            />
-          </li>
-        ))}
-      </ul>
+    <div className="bg-muted space-y-2.5 rounded-lg p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="font-medium" id={`${pickerId}-label`}>
+            {t("label")}
+          </span>
+          <span className="text-muted-foreground" aria-hidden="true">
+            ·
+          </span>
+          <span className="text-muted-foreground">
+            {t("count", { count: chosen.length, max: SEO_MAX_FOCUS_PAGES })}
+          </span>
+        </div>
+        <span className="text-muted-foreground text-xs" id={helpId}>
+          {t("creditEach", { credits: SEO_FULL_AUDIT_CREDITS })}
+        </span>
+      </div>
       <span role="status" className="sr-only">
         {chosen.length
           ? t("status", { pages: format.list(chosen.map(chipName)) })
@@ -113,8 +139,9 @@ export function SeoFocusPages({
       <Popover
         open={open}
         onOpenChange={(next) => {
-          const dialog = trigger.current?.closest(DIALOG_CONTENT_SELECTOR);
+          const dialog = trigger.current?.closest(SEO_DIALOG_CONTENT_SELECTOR);
           setContainer(dialog instanceof HTMLElement ? dialog : undefined);
+          if (!next) setSearch("");
           setOpen(next);
         }}
       >
@@ -127,15 +154,34 @@ export function SeoFocusPages({
             // The name says the field and the visible text.
             aria-labelledby={`${pickerId}-label ${pickerId}-choose`}
             aria-describedby={helpId}
-            className="text-muted-foreground w-full min-w-0 justify-between gap-2 font-normal"
+            className={cn(
+              "w-full min-w-0 justify-between gap-2 font-normal",
+              chosen.length ? "text-foreground" : "text-muted-foreground",
+              open && "border-foreground",
+            )}
           >
-            <span className="truncate" id={`${pickerId}-choose`}>
-              {t("choose")}
+            <span
+              className={cn("truncate", chosen.length > 0 && "font-medium")}
+              id={`${pickerId}-choose`}
+              title={singleChosen?.url}
+            >
+              {singleChosen
+                ? chipName(singleChosen)
+                : chosen.length > 1
+                  ? t("selectedCount", { count: chosen.length })
+                  : t("choose")}
             </span>
-            <ChevronsUpDown
-              aria-hidden
-              className="size-4 shrink-0 opacity-50"
-            />
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              {chosen.length > 1 ? (
+                <span className="text-muted-foreground text-xs">
+                  {t("change")}
+                </span>
+              ) : null}
+              <ChevronsUpDown
+                aria-hidden="true"
+                className="text-muted-foreground size-4 shrink-0"
+              />
+            </span>
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -143,14 +189,30 @@ export function SeoFocusPages({
           container={container}
           className="w-(--radix-popover-trigger-width) p-0"
         >
-          <Command label={t("search")}>
-            <CommandInput placeholder={t("search")} />
+          <Command label={t("search")} onKeyDown={handleCommandKeyDown}>
+            <CommandInput
+              placeholder={t("search")}
+              value={search}
+              onValueChange={setSearch}
+            />
             <CommandList>
               <CommandEmpty>{t("empty")}</CommandEmpty>
               {groups.map(({ host, pages }) => (
                 <CommandGroup key={host} heading={host}>
                   {pages.map((page) => {
                     const selected = focus.includes(page.id);
+                    const shortcut = shortcutOf.get(page.id);
+                    const deltaLabel = selected
+                      ? focus.length > 1
+                        ? t("removeCreditsTag", {
+                            credits: SEO_FULL_AUDIT_CREDITS,
+                          })
+                        : t("fullAuditTag")
+                      : atLimit
+                        ? t("limitTag", { max: SEO_MAX_FOCUS_PAGES })
+                        : t("addCreditsTag", {
+                            credits: SEO_FULL_AUDIT_CREDITS,
+                          });
                     return (
                       <CommandItem
                         key={page.id}
@@ -161,13 +223,43 @@ export function SeoFocusPages({
                         }
                         aria-checked={selected}
                         onSelect={() => onToggle(page.id, !selected)}
+                        className="justify-between gap-2"
                       >
-                        <Check
-                          aria-hidden
-                          className={cn("size-4", !selected && "opacity-0")}
-                        />
-                        <span className="truncate">
-                          {nameAmong(page, pages)}
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "inline-flex size-4 shrink-0 items-center justify-center rounded-sm border",
+                              selected
+                                ? "border-foreground bg-foreground text-background"
+                                : "border-input bg-background",
+                            )}
+                          >
+                            {selected ? (
+                              <Check className="text-background size-3" />
+                            ) : null}
+                          </span>
+                          <span
+                            className={cn(
+                              "truncate",
+                              selected && "font-medium",
+                            )}
+                          >
+                            {nameAmong(page, pages)}
+                          </span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs"
+                        >
+                          <span>{deltaLabel}</span>
+                          {!search &&
+                          orderedPages.length > 1 &&
+                          shortcut !== undefined ? (
+                            <kbd className="border-control-border bg-background text-muted-foreground hidden rounded border px-1 font-mono text-xs md:inline-flex">
+                              {shortcut}
+                            </kbd>
+                          ) : null}
                         </span>
                       </CommandItem>
                     );
@@ -175,29 +267,84 @@ export function SeoFocusPages({
                 </CommandGroup>
               ))}
             </CommandList>
-            <p className="text-muted-foreground border-t px-3 py-2 text-xs">
-              {t("limit", { count: SEO_MAX_FOCUS_PAGES })}
-            </p>
+            <div className="bg-senary text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs">
+              <span>
+                {t("uncheckedFree")}
+                {orderedPages.length > 1 ? (
+                  <span className="hidden md:inline">
+                    {"\u00a0·\u00a0"}
+                    {t("shortcutHint", { max: maxShortcut })}
+                  </span>
+                ) : null}
+              </span>
+              <span>
+                {plan.credits > 0
+                  ? `${tAnalysis("approxCredits", { credits: plan.credits })}\u00a0·\u00a0${t(
+                      "selectedCounter",
+                      {
+                        count: chosen.length,
+                        max: SEO_MAX_FOCUS_PAGES,
+                      },
+                    )}`
+                  : t("selectedCounter", {
+                      count: chosen.length,
+                      max: SEO_MAX_FOCUS_PAGES,
+                    })}
+              </span>
+            </div>
           </Command>
         </PopoverContent>
       </Popover>
-      <p className="text-muted-foreground text-sm" id={helpId}>
-        {t("help", { credits: SEO_FULL_AUDIT_CREDITS })}
-      </p>
+      {chosen.length > 1 ? (
+        <ul ref={chips} className="flex flex-wrap gap-1.5">
+          {chosen.map((page, index) => (
+            <li
+              key={page.id}
+              title={page.url}
+              className="border-border bg-background text-foreground inline-flex max-w-full items-center rounded-md border pl-2.5 text-xs font-medium"
+            >
+              <span className="truncate">{chipName(page)}</span>
+              <ChipRemoveButton
+                data-page={page.id}
+                aria-label={t("remove", { page: chipName(page) })}
+                onClick={() => remove(index)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {plan.pageCheckPages.length ? (
-        <div className="text-muted-foreground text-sm">
-          <span>{t("checked", { count: plan.pageCheckPages.length })}</span>
-          {" · "}
-          <button
-            type="button"
-            className="text-foreground underline-offset-4 hover:underline focus-visible:underline"
-            aria-expanded={showChecked}
-            aria-controls={checkedId}
-            onClick={() => setShowChecked((shown) => !shown)}
+        <div className="border-border border-t pt-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">
+              <span className="text-foreground font-medium">
+                {t("additionalLabel")}
+              </span>
+              {"\u00a0·\u00a0"}
+              {t("additionalCount", { count: plan.pageCheckPages.length })}
+            </span>
+            <button
+              type="button"
+              className="text-foreground inline-flex min-h-10 items-center gap-1 -my-2 px-1 font-medium underline-offset-4 hover:underline focus-visible:underline md:my-0 md:min-h-8 md:px-0"
+              aria-expanded={showChecked}
+              aria-controls={checkedId}
+              onClick={() => setShowChecked((shown) => !shown)}
+            >
+              {t(showChecked ? "hide" : "show")}
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  "size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                  showChecked && "rotate-180",
+                )}
+              />
+            </button>
+          </div>
+          <ul
+            id={checkedId}
+            hidden={!showChecked}
+            className="text-muted-foreground mt-2 space-y-1"
           >
-            {t(showChecked ? "hide" : "show")}
-          </button>
-          <ul id={checkedId} hidden={!showChecked} className="mt-1 space-y-1">
             {plan.pageCheckPages.map((page) => (
               <li key={page.id} className="truncate" title={page.url}>
                 {page.url}

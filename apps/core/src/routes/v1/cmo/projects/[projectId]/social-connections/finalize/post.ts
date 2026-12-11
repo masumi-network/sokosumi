@@ -12,6 +12,8 @@ import {
 } from "@/schemas/cmo.schema";
 import { finalizeProjectSocialConnectionRequestSchema } from "@/schemas/project-social-connection.schema";
 import { requireCuso } from "@/services/cmo-cuso.service";
+import { kickCmoProduction } from "@/services/cmo-production.service";
+import { clearDismissedCmoChannel } from "@/services/cmo-strategy.service";
 import { finalizeProjectSocialConnection } from "@/services/project-social-connections.service";
 import { scheduleSocialAccountRefresh } from "@/services/social-account-sync";
 
@@ -53,7 +55,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireFirstPartyUserAuthContext(c.var.authContext);
     const input = c.req.valid("json");
-    const { projectId, workspaceId } = await requireCuso({
+    const { projectId, workspaceId, sokoBotId } = await requireCuso({
       userId,
       projectId: c.req.valid("param").projectId,
     }).catch(rethrow);
@@ -72,6 +74,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         connectionId: connection.id,
         trigger: "connect",
       }).catch(() => undefined);
+      await clearDismissedCmoChannel(projectId, connection.provider).catch(
+        () => undefined,
+      );
+      await kickCmoProduction(sokoBotId);
       return created(c, { state: "connected" as const, choices: [] });
     } catch (error) {
       if (error instanceof SocialAccountChoiceRequiredError) {

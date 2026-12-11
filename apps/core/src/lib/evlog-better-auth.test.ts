@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { errorHandler } from "@/helpers/error-handler";
 import {
   bindCoreRequestContext,
   coreEvlogMiddleware,
@@ -16,6 +17,7 @@ import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
 } from "@/lib/evlog-library-logs";
+import { authMiddleware } from "@/middleware/auth";
 
 const getSessionMock = vi.hoisted(() => vi.fn());
 const authOptions = vi.hoisted(() => ({
@@ -150,6 +152,50 @@ describe("betterAuthEvlogMiddleware", () => {
     expect(captured[0]?.event.auth).toMatchObject({
       identified: true,
     });
+  });
+
+  it.each([
+    { scenario: "impersonation", banned: false, status: 200 },
+    { scenario: "a banned user with a session", banned: true, status: 401 },
+  ])("reuses the session result for $scenario", async ({ banned, status }) => {
+    getSessionMock.mockResolvedValue({
+      user: { id: "target", email: "alice@example.com", banned },
+      session: { id: "session", impersonatedBy: "admin" },
+    });
+
+    const app = createApp(await loadMiddleware());
+    app.onError(errorHandler);
+    app.get("/v1/me", authMiddleware, (c) => c.json({ ok: true }));
+
+    const response = await app.request("/v1/me");
+
+    expect(response.status).toBe(status);
+    expect(getSessionMock).toHaveBeenCalledOnce();
+    expect(captured[0]?.event).toMatchObject({
+      userId: "target",
+      user: { id: "target", email: "a***@example.com" },
+      auth: { identified: true },
+    });
+    expect(captured[0]?.event.impersonation).toEqual(
+      banned ? undefined : { by: "admin", target: "target" },
+    );
+    expect(captured[0]?.event.session).toBeUndefined();
+  });
+
+  it("uses the anonymous lookup result when a session is missing", async () => {
+    getSessionMock.mockResolvedValue(null);
+
+    const app = createApp(await loadMiddleware());
+    app.onError(errorHandler);
+    app.get("/v1/me", authMiddleware, (c) => c.json({ ok: true }));
+
+    const response = await app.request("/v1/me");
+
+    expect(response.status).toBe(401);
+    expect(getSessionMock).toHaveBeenCalledOnce();
+    expect(captured[0]?.event.auth).toMatchObject({ identified: false });
+    expect(captured[0]?.event.userId).toBeUndefined();
+    expect(captured[0]?.event.user).toBeUndefined();
   });
 
   it("skips Better Auth session resolution on /auth routes", async () => {

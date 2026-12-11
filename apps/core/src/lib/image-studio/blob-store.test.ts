@@ -11,7 +11,13 @@ const { getEnvMock, putMock, getMock } = vi.hoisted(() => ({
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 vi.mock("@vercel/blob", () => ({ put: putMock, get: getMock }));
 
-import { readStudioBlobToken, studioGet, studioPut } from "./blob-store";
+import {
+  readStudioBlobToken,
+  studioDelete,
+  studioGet,
+  studioPut,
+  studioRename,
+} from "./blob-store";
 
 describe("the studio store on a local eval run", () => {
   let dir: string;
@@ -52,6 +58,27 @@ describe("the studio store on a local eval run", () => {
         token: readStudioBlobToken(),
       }),
     ).rejects.toThrow(/escapes/);
+  });
+
+  it("moves a streamed stage to the committed pathname in the local store", async () => {
+    const stage = "projects/p/image-studio/j-1.staging/attempt";
+    const committed = "projects/p/image-studio/j-1-abcdef";
+    const token = readStudioBlobToken();
+    const options = {
+      access: "private" as const,
+      token,
+      contentType: "image/png",
+    };
+    const bytes = new Uint8Array([1, 2, 3]);
+
+    await studioPut(stage, new Blob([bytes]).stream(), options);
+    await studioRename(stage, committed, options);
+    const got = await studioGet(committed, options);
+    expect(await new Response(got?.stream).bytes()).toEqual(bytes);
+    expect(got?.blob.contentType).toBe("image/png");
+    expect(await studioGet(stage, options)).toBeNull();
+    await studioDelete(committed, { token });
+    expect(await studioGet(committed, options)).toBeNull();
   });
 
   it("is off on Vercel and when a real private store is configured", () => {

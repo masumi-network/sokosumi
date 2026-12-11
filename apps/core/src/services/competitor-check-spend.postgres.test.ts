@@ -18,7 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 
@@ -52,6 +52,7 @@ vi.mock("@/config/env", async (original) => {
 vi.mock("@/lib/competitors/page-read", async (original) => ({
   ...(await original<typeof import("@/lib/competitors/page-read")>()),
   readCompetitorPage: readers.readCompetitorPage,
+  discoverCompetitorFromHomepage: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/soko-bot/exa", () => ({ searchExa: readers.searchExa }));
 vi.mock("@/lib/competitors/model", () => ({ askCompetitorModel: vi.fn() }));
@@ -342,14 +343,14 @@ async function observe(payer: Payer, now: Date) {
 describe.skipIf(!enabled)(
   "the competitor check's charge, as on origin/main (PostgreSQL)",
   () => {
-    beforeAll(() => {
+    beforeEach(() => {
       readers.readCompetitorPage.mockImplementation(async (url: string) => ({
         url,
         html: "<html></html>",
         lines: Array.from({ length: 12 }, (_unused, index) => `Line ${index}`),
       }));
       readers.searchExa.mockResolvedValue({ results: [], costUsd: 0.007 });
-    }, SETUP_TIMEOUT);
+    });
 
     afterAll(async () => {
       await prisma.project.deleteMany({ where: { id: { in: projectIds } } });

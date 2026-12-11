@@ -7,7 +7,10 @@ import {
   SYSTEM_TURN_ROUTES,
   TASK_SUMMARY_CLIENT_TURN_PREFIX,
 } from "@/lib/soko-bot/system-routes";
-import { INVOLVING_DELEGATION } from "@/lib/soko-bot/task-involvement";
+import {
+  admittedTaskPreprodFilter,
+  INVOLVING_DELEGATION,
+} from "@/lib/soko-bot/task-involvement";
 import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   SokoBotBusyError,
@@ -79,6 +82,19 @@ export async function startTaskSummaryTurn(input: {
     })
   )
     return "covered";
+
+  const { taskWhere } = await admittedTaskPreprodFilter(
+    "task_interest_summary",
+  );
+  if (
+    taskWhere &&
+    !(await prisma.task.findFirst({
+      where: { id: input.task.id, ...taskWhere },
+      select: { id: true },
+    }))
+  ) {
+    return "deferred";
+  }
 
   const gate = await proactiveGate(input.sokoBotId);
   if (!gate.ok) return "deferred";

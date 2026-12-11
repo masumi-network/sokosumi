@@ -9,7 +9,10 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -32,11 +35,17 @@ const DATED_TABS: Partial<
 > = {
   traffic: (data) => data.metrics.length > 0,
   // One check has one date: a date filter can only show it or hide it. Search statistics span many days.
-  rankings: (data) =>
-    (data.keywords.length > 0 || data.competitors.length > 0) &&
+  keywords: (data) =>
+    data.keywords.length > 0 &&
+    (data.observations.length > 1 || data.metrics.length > 0),
+  competitors: (data) =>
+    (data.competitors.length > 0 ||
+      (data.productCompetitors?.length ?? 0) > 0) &&
     (data.observations.length > 1 || data.metrics.length > 0),
   // Statistics syncs alone give the filter nothing worth a control: a routine one is no timeline row, and failures fold into one.
   actions: (data) =>
+    data.timeline.filter((event) => event.kind !== "metrics").length > 1,
+  health: (data) =>
     data.timeline.filter((event) => event.kind !== "metrics").length > 1,
 };
 
@@ -130,16 +139,34 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
         <SelectItem value="all">
           {t("allPagesCount", { count: data.pages.length })}
         </SelectItem>
-        {data.scopes.map((scope) => (
-          <SelectItem key={scope.id} value={`scope:${scope.id}`}>
-            {scope.name}
-          </SelectItem>
-        ))}
-        {data.pages.map((page) => (
-          <SelectItem key={page.id} value={`page:${page.id}`}>
-            <bdi>{page.label || page.url}</bdi>
-          </SelectItem>
-        ))}
+        {/* Labelled groups: a saved selection and a single page read alike in one flat list. */}
+        {/* A rule over each group: "All" always leads, so a group never opens the list. */}
+        {data.scopes.length > 0 && (
+          <>
+            <SelectSeparator className="forced-colors:border-t" />
+            <SelectGroup>
+              <SelectLabel>{t("pages.groups")}</SelectLabel>
+              {data.scopes.map((scope) => (
+                <SelectItem key={scope.id} value={`scope:${scope.id}`}>
+                  {scope.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </>
+        )}
+        {data.pages.length > 0 && (
+          <>
+            <SelectSeparator className="forced-colors:border-t" />
+            <SelectGroup>
+              <SelectLabel>{t("pages.title")}</SelectLabel>
+              {data.pages.map((page) => (
+                <SelectItem key={page.id} value={`page:${page.id}`}>
+                  <bdi>{page.label || page.url}</bdi>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </>
+        )}
       </SelectContent>
     </Select>
   );

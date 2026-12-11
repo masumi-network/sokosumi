@@ -33,12 +33,12 @@ const {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoomUserMember: {
-      findMany: vi.fn().mockResolvedValue([{ userId: "reader" }]),
+      findMany: chatRoomUserMemberFindManyMock,
       findUnique: memberFindUnique,
     },
     sokoBot: {
       findFirst: sokoBotFindFirst,
-      findUnique: vi.fn().mockResolvedValue({ versionId: "v19" }),
+      findUnique: sokoBotFindUniqueMock,
     },
     sokoBotTurn: { findUnique: turnFindUnique },
     chatRoom: { findFirst: roomFindFirst },
@@ -46,7 +46,7 @@ vi.mock("@/lib/db/prisma", () => ({
       update: messageUpdate,
       updateMany: messageUpdate,
       findFirst: messageFindFirst,
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: chatRoomMessageFindUniqueMock,
       create: messageCreate,
     },
     $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
@@ -87,13 +87,13 @@ vi.mock("@/helpers/chat-room-message-realtime", () => ({
 }));
 
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 
 const { persistChatHumanMentionsMock, emitChatMessageNotificationsMock } =
   vi.hoisted(() => ({
-    persistChatHumanMentionsMock: vi.fn().mockResolvedValue([]),
-    emitChatMessageNotificationsMock: vi.fn().mockResolvedValue(undefined),
+    persistChatHumanMentionsMock: vi.fn(),
+    emitChatMessageNotificationsMock: vi.fn(),
   }));
 vi.mock("@/helpers/chat-human-mentions", () => ({
   persistChatHumanMentions: persistChatHumanMentionsMock,
@@ -110,6 +110,18 @@ import {
   postSokoBotOwnerNotice,
   publishSokoBotChatProgress,
 } from "./soko-bot-chat.service";
+
+const {
+  chatRoomUserMemberFindManyMock,
+  sokoBotFindUniqueMock,
+  chatRoomMessageFindUniqueMock,
+  publishChatRoomsChangedMock,
+} = vi.hoisted(() => ({
+  chatRoomUserMemberFindManyMock: vi.fn(),
+  sokoBotFindUniqueMock: vi.fn(),
+  chatRoomMessageFindUniqueMock: vi.fn(),
+  publishChatRoomsChangedMock: vi.fn(),
+}));
 
 function completedTurn(overrides: Record<string, unknown> = {}) {
   return {
@@ -139,6 +151,12 @@ function completedTurn(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  chatRoomUserMemberFindManyMock.mockResolvedValue([{ userId: "reader" }]);
+  sokoBotFindUniqueMock.mockResolvedValue({ versionId: "v19" });
+  chatRoomMessageFindUniqueMock.mockResolvedValue(null);
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
+  persistChatHumanMentionsMock.mockResolvedValue([]);
+  emitChatMessageNotificationsMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   previewCalls.mockResolvedValue([]);
   turnFindUnique.mockResolvedValue(completedTurn());

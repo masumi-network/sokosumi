@@ -2,14 +2,12 @@ import type { ChatRoom } from "@sokosumi/core-client";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchMock, readRouteSessionMock, getWorkspaceAccessMock } = vi.hoisted(
-  () => ({
-    fetchMock: vi.fn(),
-    readRouteSessionMock: vi.fn(),
-    getWorkspaceAccessMock: vi.fn(),
-  }),
-);
+const { fetchMock, readRouteSessionMock } = vi.hoisted(() => ({
+  fetchMock: vi.fn(),
+  readRouteSessionMock: vi.fn(),
+}));
 
+vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
 }));
@@ -18,7 +16,7 @@ vi.mock("@/lib/auth/auth.server", () => ({
   getRequestPath: async () => "/",
 }));
 vi.mock("@/lib/auth/route-session", () => ({
-  readRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
+  readRenderRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
 }));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
@@ -39,9 +37,8 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 }));
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
-    getWorkspaceAccess: () => getWorkspaceAccessMock(),
-    getMyWorkspaces: async () => ({
-      workspaces: [],
+    getRenderWorkspaces: async () => ({
+      workspaces: [{ kind: "personal", organizationId: null }],
       pendingInvitationCount: 0,
     }),
   },
@@ -213,7 +210,6 @@ describe("AuthenticatedAppFrame live chat rooms reader placement", () => {
         },
       },
     });
-    getWorkspaceAccessMock.mockResolvedValue({ gate: "ready" });
 
     const seen: (ChatRoom[] | null)[] = [];
     function Caller() {

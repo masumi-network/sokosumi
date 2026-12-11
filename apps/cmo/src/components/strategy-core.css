@@ -15,7 +15,7 @@
   gap: 4px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .sc-ladder li:nth-child(2) {
@@ -113,7 +113,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
   background: var(--primary);
   color: var(--primary-foreground);
@@ -269,8 +269,8 @@
   gap: 6px;
   height: 44px;
   padding: 0 12px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width) solid var(--field-line);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -287,7 +287,7 @@
 }
 
 /* The wrapper draws the focus ring; forced-colors mode still shows this one. */
-.sc-budget-input input:focus-visible {
+.sc-budget-input input:focus {
   outline: 2px solid transparent;
 }
 
@@ -409,7 +409,7 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 

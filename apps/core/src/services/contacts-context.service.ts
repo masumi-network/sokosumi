@@ -9,9 +9,13 @@ import prisma from "@/lib/db/prisma";
 
 const MAX_KNOWN_BY = 3;
 
-interface MeetingContact {
+export interface MeetingParticipantContact {
   id: string;
+  name: string;
+  kind: string;
   role: string | null;
+  /** Compact Contacts dossier line (role, org, stage, lists, known by, last touchpoint, summary). */
+  line: string | null;
 }
 
 /** An email channel is unique per workspace. A channel match alone does not identify an invitee by name. */
@@ -57,25 +61,52 @@ export function inviteNamesPerson(
   );
 }
 
-/** Add a role and detail link only when Contacts and this invitation identify the same person. */
-export async function confirmedMeetingContacts(
-  workspaceId: string,
-  guests: readonly MailAddress[],
-): Promise<Map<string, MeetingContact>> {
-  const names = new Map(
-    guests.flatMap(({ email, name }) => (name ? [[email, name] as const] : [])),
+/**
+ * Resolves Contacts records for meeting participants by exact workspace email —
+ * including bare email invites that carry no display name. Skips a PERSON match
+ * only when the calendar invitation explicitly names a different person.
+ */
+export async function meetingParticipantContacts(input: {
+  workspaceId: string;
+  guests: readonly MailAddress[];
+  timeZone: string;
+}): Promise<Map<string, MeetingParticipantContact>> {
+  const emails = [
+    ...new Set(input.guests.map(({ email }) => email.toLowerCase())),
+  ];
+  const matches = new Map<string, MeetingParticipantContact>();
+  if (!emails.length) return matches;
+  const inviteNames = new Map(
+    input.guests.map(({ email, name }) => [email.toLowerCase(), name ?? null]),
   );
-  const matches = new Map<string, MeetingContact>();
-  if (!names.size) return matches;
-  const channels = await meetingContactMailboxes(workspaceId, [
-    ...names.keys(),
+  const [channels, lines] = await Promise.all([
+    meetingContactMailboxes(input.workspaceId, emails),
+    contactLinesByEmail({
+      workspaceId: input.workspaceId,
+      emails,
+      timeZone: input.timeZone,
+    }),
   ]);
   for (const { value, contact } of channels) {
-    if (!inviteNamesPerson(names.get(value), contact)) continue;
+    const email = value.toLowerCase();
+    const inviteName = inviteNames.get(email);
+    if (
+      inviteName &&
+      contact.kind === "PERSON" &&
+      !inviteNamesPerson(inviteName, contact)
+    ) {
+      continue;
+    }
     const role = [contact.role, contact.organization]
       .filter(Boolean)
       .join(" @ ");
-    matches.set(value, { id: contact.id, role: role || null });
+    matches.set(email, {
+      id: contact.id,
+      name: contact.name,
+      kind: contact.kind,
+      role: role || null,
+      line: lines.get(email) ?? null,
+    });
   }
   return matches;
 }

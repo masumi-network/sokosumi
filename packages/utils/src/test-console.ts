@@ -80,6 +80,7 @@ function guardState(): ConsoleGuardState {
   const existing = holder[STATE_KEY];
   if (existing) return existing;
 
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   const state = {
     expected: [],
     unexpected: [],
@@ -133,6 +134,7 @@ function guardState(): ConsoleGuardState {
     if (target !== console || !method) {
       return (spyOn as (...args: unknown[]) => unknown)(target, key, ...rest);
     }
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     const spy = vi.fn((...args: unknown[]) =>
       state.guarded[method](...args),
     ) as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -148,6 +150,7 @@ function guardState(): ConsoleGuardState {
       spy[name] = (...args: unknown[]) => {
         state.muted.push(`console.${method}.${name}`);
         // It no longer watches: it is a replacement from here on.
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         state.watching.delete(spy as unknown as ConsoleFn);
         return set(...args);
       };
@@ -158,7 +161,9 @@ function guardState(): ConsoleGuardState {
       }
       return spy;
     };
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     state.watching.add(spy as unknown as ConsoleFn);
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     state.current[method] = spy as unknown as ConsoleFn;
     return spy;
   }) as typeof vi.spyOn;

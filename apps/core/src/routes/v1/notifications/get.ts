@@ -12,10 +12,7 @@ import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
 } from "@/helpers/openapi";
-import {
-  createPaginationMeta,
-  parseCursorPagination,
-} from "@/helpers/pagination";
+import { readCursorPage } from "@/helpers/pagination";
 import {
   deduplicateQueryValues,
   preprocessMultiValueQueryInput,
@@ -27,7 +24,6 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
-import { hasPreprodAccess } from "@/middleware/network-scope";
 import {
   notificationKindSchema,
   notificationListSchema,
@@ -163,7 +159,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const userContext = requireOwnerUserContext(c.var.authContext);
     const queryParams = c.req.valid("query");
-    const { cursor, take } = parseCursorPagination(queryParams);
+    const { cursor } = queryParams;
     if (queryParams.projectId && !queryParams.needsAction) {
       throw badRequest("projectId requires needsAction=true");
     }
@@ -172,13 +168,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     const [where, needsActionIds] = await Promise.all([
-      resolvedNotificationFeedWhere(userContext.userId, queryParams.kind),
+      resolvedNotificationFeedWhere(
+        userContext.userId,
+        queryParams.kind,
+        c.var.authContext,
+      ),
       queryParams.needsAction
         ? findNeedsActionNotificationIds(
             userContext.userId,
             queryParams.projectId,
             {
-              canReadPreprodJobs: () => hasPreprodAccess(c.var.authContext),
+              authContext: c.var.authContext,
               ...(queryParams.exceptWorkspaceTasks && {
                 exceptTasksIn: activeWorkspaceOf(userContext),
               }),
@@ -199,8 +199,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       where.messageKey = { in: [...MENTION_MESSAGE_KEYS] };
     }
 
-    const takePlusOne = take + 1;
-
     const cursorNotification = cursor
       ? await prisma.notification.findFirst({
           where: { AND: [where, { id: cursor }] },
@@ -212,33 +210,26 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("Invalid pagination cursor");
     }
 
-    const [rows, count] = await prisma.$transaction([
-      prisma.notification.findMany({
-        where,
-        take: takePlusOne,
-        ...(cursorNotification
-          ? { cursor: { id: cursorNotification.id }, skip: 1 }
-          : {}),
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      }),
-      prisma.notification.count({ where }),
-    ]);
+    const { data, pagination } = await readCursorPage(queryParams, {
+      readWithTotal: (take) =>
+        prisma.$transaction(
+          [
+            prisma.notification.findMany({
+              where,
+              take,
+              ...(cursorNotification
+                ? { cursor: { id: cursorNotification.id }, skip: 1 }
+                : {}),
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            }),
+            prisma.notification.count({ where }),
+          ],
+          { isolationLevel: "RepeatableRead" },
+        ),
+      mapPage: (rows) =>
+        notificationListSchema.parse(rows.map(mapNotificationToItem)),
+    });
 
-    const hasMore = rows.length === takePlusOne;
-    const pagedRows = rows.slice(0, take);
-    const notificationItems = pagedRows.map(mapNotificationToItem);
-    const paginationMeta = createPaginationMeta(
-      notificationItems,
-      count,
-      take,
-      hasMore,
-      cursor,
-    );
-
-    return ok(
-      c,
-      notificationListSchema.parse(notificationItems),
-      paginationMeta,
-    );
+    return ok(c, data, pagination);
   });
 }

@@ -81,6 +81,7 @@ export function SeoPageChangeDialog({ model }: { model: SeoWorkspaceModel }) {
             </Button>
             <Button
               type="submit"
+              variant="primary"
               disabled={model.pending || !form.workspace.scope.pageIds.length}
             >
               {t("pageChange.title")}

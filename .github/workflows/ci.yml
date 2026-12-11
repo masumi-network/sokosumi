@@ -59,13 +59,17 @@ jobs:
       design-md: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.design-md }}
       # Markdown-only PRs still run the doc-script check.
       ci-config: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci-config }}
+      skip-network-rehearsal: ${{ steps.rehearsal.outputs.skip }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # A pull request checks out a synthetic merge. Its first parent is the base.
+          fetch-depth: 2
 
       - name: Detect JS-relevant changes
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4.0.3
         with:
           # 'every' is required: with the default 'some', the '!' exclusion
           # patterns in js-paths-filter.yml would not exclude anything. The
@@ -77,6 +81,34 @@ jobs:
           # on. Both are empty on pull_request, where the PR diff is used.
           base: ${{ github.event.merge_group.base_sha }}
           ref: ${{ github.event.merge_group.head_sha }}
+
+      - name: Detect Network rehearsal changes
+        id: rehearsal
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        env:
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              git rev-parse --verify --quiet HEAD^2 >/dev/null || exit 0
+              base=HEAD^1
+              ;;
+            merge_group)
+              # The shared detector above fetches the group base if the shallow checkout lacks it.
+              [[ "$(git rev-parse HEAD)" == "$MERGE_GROUP_HEAD_SHA" ]] || exit 0
+              base=$MERGE_GROUP_BASE_SHA
+              ;;
+            *) exit 0 ;;
+          esac
+          # Only a successful diff with no matching changes may skip the suite.
+          # Compare the checked-out tree directly, avoiding the PR files API limit.
+          if [[ -n "$base" ]] && git diff --quiet --no-ext-diff --no-renames "$base" HEAD -- \
+            packages/database packages/utils .nvmrc package.json pnpm-lock.yaml pnpm-workspace.yaml \
+            patches turbo.json .github/actions/setup .github/workflows/ci.yml .github/js-paths-filter.yml \
+            scripts/ci/sample-postgres-locks.sh; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          fi
 
   # One job, not Vitest shards. The organization's plan runs 20 jobs at once
   # across every repository, and three web shards, three Core shards and the
@@ -107,31 +139,43 @@ jobs:
       # CMO rides this leg: a small Next.js app, too small for a job of
       # its own. So does @sokosumi/mcp-ui: its token test compares its
       # fallback tokens with apps/web/src/app/globals.css, and the
-      # `packages` filter skips Web-only changes.
+      # `packages` filter skips Web-only changes. The CMO CLI rides it too.
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
   # them, and a failure in one does not hide the other. Migrations and the
   # drift check come along, on a database that boots during checkout and
   # Setup. Same `core` path filter and draft guard as `Test Core`.
+  # The rehearsal also needs this job when its own diff finds inputs or cannot confirm a skip.
   core-postgres:
     name: Test Core PostgreSQL
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
+    if: >-
+      ${{ !cancelled() && !github.event.pull_request.draft &&
+          (needs.changes.result != 'success' || needs.changes.outputs.core != 'false' ||
+           needs.changes.outputs.skip-network-rehearsal != 'true') }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
+    env: &migrated-db
+      DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+      DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
+      NODE_OPTIONS: --throw-deprecation
     steps:
       # A plain background container, not a `services:` entry: services
       # block the first step for ~23s (image pull plus health checks),
       # while this boots during checkout and Setup.
       - &start-postgres
         name: Start PostgreSQL
+        # Production has no JIT provider. fsync=off: the container is thrown
+        # away after the job. With fsync on, DROP DATABASE's checkpoint must
+        # fsync every file of the databases a suite created (about 63,000
+        # files in the drift suite), which exceeded vitest's 30 s hook timeout.
         run: >-
           nohup docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off -c fsync=off > /tmp/postgres.log 2>&1 &
 
       - *checkout
       - *setup
@@ -154,21 +198,25 @@ jobs:
       # and outbox triggers, which prisma db push does not install.
       - &apply-migrations
         name: Apply migrations to PostgreSQL
-        env: &migrated-db
-          DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
-          DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm prisma:migrate:deploy
 
       # Seconds, so it runs before the PostgreSQL suites. On drift it prints
       # the SQL the next `prisma migrate dev` would generate and exits 2.
       - name: Check Prisma schema matches migrations
-        env: *migrated-db
         run: pnpm prisma:check-drift
 
+      - &sample-postgres-locks
+        name: Sample PostgreSQL locks while tests run
+        run: |
+          nohup bash scripts/ci/sample-postgres-locks.sh "$RUNNER_TEMP/postgres-locks.json" \
+            docker exec -i postgres psql --username user --dbname postgres \
+            > "$RUNNER_TEMP/postgres-lock-sampler.log" 2>&1 < /dev/null &
+
       - name: Test the Network rehearsal harness against PostgreSQL
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.skip-network-rehearsal != 'true' }}
         env:
           NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
-        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts --passWithNoTests=false
+        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts scripts/network-rehearsal/placement-destination.postgres.test.ts scripts/network-rehearsal/placement-bound.postgres.test.ts scripts/network-rehearsal/move-way-back.postgres.test.ts --passWithNoTests=false
 
       # `optInDbExclude` in apps/core/vitest.config.ts keeps every
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
@@ -231,11 +279,26 @@ jobs:
         # No `if: ${{ !cancelled() }}`: this job holds no unit suite whose
         # failure it would have to report past, so a failed migration or drift
         # check stops it here.
-        env: *migrated-db
         run: |
           RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
             --passWithNoTests=false
+
+      - &dump-postgres-locks
+        name: Print live PostgreSQL lock sample and limits
+        if: ${{ failure() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/postgres-locks.json" ]; then
+            echo 'Peak observed PostgreSQL lock count while tests ran:'
+            jq . "$RUNNER_TEMP/postgres-locks.json"
+          else
+            echo 'No PostgreSQL lock sample was captured.'
+            if [ -f "$RUNNER_TEMP/postgres-lock-sampler.log" ]; then
+              cat "$RUNNER_TEMP/postgres-lock-sampler.log"
+            fi
+            docker exec postgres psql -X --username user --dbname postgres \
+              -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
+          fi
 
   # The same PostgreSQL suites on the new layout: one database, its tables in
   # `shared`, `mainnet` and `preprod`, and Core given those three names. Beside
@@ -279,6 +342,8 @@ jobs:
           PG_DUMP: docker exec postgres pg_dump
         run: packages/database/scripts/split-network-layout.sh "postgresql://user:password@localhost:5432/sokosumi"
 
+      - *sample-postgres-locks
+
       # Every file not on the pending list, as `Test Core PostgreSQL` runs
       # them: Vitest's exit code is the verdict.
       - name: Test against PostgreSQL on the split layout
@@ -301,11 +366,17 @@ jobs:
         env: *split-layout
         run: |
           report="$RUNNER_TEMP/split-layout-pending.json"
+          log="$RUNNER_TEMP/split-layout-pending.log"
           rm -f "$report"
           SPLIT_LAYOUT_RUN=pending RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
             --passWithNoTests=false --reporter=default --reporter=json \
-            --outputFile.json="$report" || true
+            --outputFile.json="$report" 2>&1 | tee "$log" || true
+          # A deprecation or an unclassified suite must fail even when
+          # all pending files failed as expected.
+          if grep -Eq 'DeprecationWarning|Unclassified Serializable PostgreSQL suite' "$log"; then
+            exit 1
+          fi
           pnpm --filter core exec tsx scripts/split-layout-pending.mts "$report"
 
       # PREPARE resolves converted SQL against the split schemas without executing it.
@@ -313,6 +384,8 @@ jobs:
         if: ${{ !cancelled() }}
         env: *split-layout
         run: pnpm --filter core exec tsx scripts/prepare-raw-sql.ts
+
+      - *dump-postgres-locks
 
   # One job for the same reason as `web`: the unit suite, behind the same
   # `Setup`. Its PostgreSQL suites, migrations and drift check run beside it
@@ -372,9 +445,35 @@ jobs:
           PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
 
+      - name: Test Network deploy child against PostgreSQL
+        env:
+          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: |
+          test -f packages/database/scripts/network-deploy/child.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/legacy.postgres.test.ts
+          test -f packages/database/scripts/migrate-deploy.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/ledger.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/supervisor.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/recovery.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/bootstrap.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/resolve-move.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/migrate-deploy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts scripts/network-deploy/recovery.postgres.test.ts scripts/network-deploy/bootstrap.postgres.test.ts scripts/network-deploy/resolve-move.postgres.test.ts
+
+      # Migration PRs fail this proof when they add a schema feature the baselines cannot reproduce.
+      - name: Test Network baselines against PostgreSQL
+        env:
+          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+          PSQL: docker exec -i postgres psql
+          PG_DUMP: docker exec postgres pg_dump
+        run: |
+          test -f packages/database/scripts/network-deploy/baseline-generator.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/drift.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/baseline-generator.postgres.test.ts scripts/network-deploy/drift.postgres.test.ts
+
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
-      # branch. On pull_request, HEAD is the PR merge commit. Its first parent
+      # branch. See scripts/ci/migration-order.sh for base selection.
+      # On pull_request, HEAD is the PR merge commit. Its first parent
       # is that base, and it holds every base folder the PR did not remove.
       # A merge group compares with the `main` commit the group was built on.
       # workflow_dispatch has no merge commit, so it compares with the default
@@ -386,22 +485,7 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || ! git rev-parse --verify --quiet "HEAD^2" >/dev/null; then
-              echo "::error::HEAD is not the pull request merge commit $GITHUB_SHA with both parents fetched, so HEAD^1 is not the base branch."
-              exit 1
-            fi
-            base="HEAD^1"
-          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
-            base="$MERGE_GROUP_BASE_SHA"
-          else
-            git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
-            echo "::notice::Compared with origin/$DEFAULT_BRANCH. If this branch is behind it, its newer folders show as removed. Merge it first."
-            base="origin/$DEFAULT_BRANCH"
-          fi
-          MIGRATION_ORDER_BASE_REF="$base" pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/migration-prefix-order.test.ts
+        run: pnpm migration:order
 
   cli:
     name: Test CLI
@@ -425,6 +509,10 @@ jobs:
 
       - name: Lint the CLI
         run: pnpm exec biome check apps/cli
+
+      # CLI-only PRs skip the Biome job, which runs these otherwise.
+      - name: Check repo conventions
+        run: pnpm exec vitest run scripts/ci/__tests__/repo-conventions.test.mjs
 
       # Build and launch the compiled binary: the Build job never runs it, and
       # skips it outright on a CLI-only PR, while the CLI test suite exercises
@@ -561,15 +649,17 @@ jobs:
       # Nested Biome configs and the Grit plugins use repo files. Install the
       # locked root tooling for Biome and Vitest from the npm registry. The
       # setup-biome GitHub Releases download failed for over an hour on 2026-11-08.
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3.2.0
         with:
           install: false
+          node-version-file: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Install root check tools
-        run: pnpm install --filter sokosumi --frozen-lockfile
+      # Type-aware lint resolves imports through each workspace's node_modules.
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Run Biome checks
         run: pnpm check
@@ -579,7 +669,9 @@ jobs:
       - name: Check for sparkle icons
         run: pnpm exec vitest run scripts/ci/__tests__/no-sparkles.test.mjs
 
-      - name: Check direct effect baseline
+      # repo-conventions.test.mjs compares scripts/ci/convention-baseline.json
+      # with the same base ref, so cast, enum and re-export debt only shrinks.
+      - name: Check direct effect and convention baselines
         env:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
@@ -589,6 +681,7 @@ jobs:
               exit 1
             fi
             export EFFECT_BASELINE_BASE_REF="HEAD^1"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ -z "$MERGE_GROUP_BASE_SHA" ]; then
               echo "::error::MERGE_GROUP_BASE_SHA is empty on merge_group."
@@ -596,8 +689,9 @@ jobs:
             fi
             git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
             export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           fi
-          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs
+          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs scripts/ci/__tests__/repo-conventions.test.mjs
 
   typecheck:
     name: Typecheck

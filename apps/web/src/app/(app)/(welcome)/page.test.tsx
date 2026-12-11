@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,13 +8,18 @@ const listRooms = vi.fn();
 const listMessages = vi.fn();
 const listImportantMessages = vi.fn();
 const sokoBotHome = vi.fn();
+const sokoBotHomeFeed = vi.fn();
 const needsYouPanel = vi.fn();
 const sokoBotSetup = vi.fn();
 const getWorkspaceAccess = vi.fn();
 const getActivitySummary = vi.fn(async (_query: { scope: string }) => ({
   awaitingInput: 2,
 }));
-const getActiveOrganizationId = vi.fn(async (): Promise<string | null> => null);
+const getRenderWorkspaces = vi.fn();
+const READY_WORKSPACES = {
+  workspaces: [{ kind: "personal" }],
+  pendingInvitationCount: 0,
+};
 const readNeedsYou = vi.fn(async () => ({
   notifications: [] as unknown[],
   total: 0,
@@ -29,13 +34,20 @@ const redirect = vi.fn((path: string) => {
 });
 
 const connection = vi.fn(async () => {});
-const SESSION = { user: { id: "user-1", name: "Alice Doe" } };
+const SESSION = {
+  user: { id: "user-1", name: "Alice Doe" },
+  session: { activeOrganizationId: null as string | null },
+};
+const ORG_SESSION = { ...SESSION, session: { activeOrganizationId: "org-1" } };
 const getSession = vi.fn(async () => SESSION);
 const getSessionResult = vi.fn(async (): Promise<unknown> => ok(SESSION));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next/server", () => ({ connection: () => connection() }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) => (key: string) =>
     `${namespace}.${key}`,
@@ -58,11 +70,11 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 vi.mock("@/lib/auth/auth.server", () => ({
   getSession: () => getSession(),
-  getSessionResult: () => getSessionResult(),
+  getRenderSessionResult: () => getSessionResult(),
 }));
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
-    getActiveOrganizationId: () => getActiveOrganizationId(),
+    getRenderWorkspaces: () => getRenderWorkspaces(),
     getWorkspaceAccess: () => getWorkspaceAccess(),
   },
 }));
@@ -123,10 +135,35 @@ vi.mock("./components/soko-bot-setup", () => ({
   },
 }));
 vi.mock("./components/soko-bot-home", () => ({
-  SokoBotHome: (props: unknown) => {
+  SokoBotHome: (props: { feed?: React.ReactNode }) => {
     sokoBotHome(props);
-    return <div>bot home</div>;
+    return (
+      <div>
+        bot home
+        {props.feed}
+      </div>
+    );
   },
+  SokoBotHomeFeed: (props: { needsYou?: React.ReactNode }) => {
+    sokoBotHomeFeed(props);
+    return (
+      <div>
+        day
+        {props.needsYou}
+      </div>
+    );
+  },
+}));
+
+vi.mock("@sokosumi/soko-bot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sokosumi/soko-bot")>();
+  return {
+    ...actual,
+    composeSokoBotIntroduction: vi.fn(actual.composeSokoBotIntroduction),
+  };
+});
+vi.mock("@/components/refresh-prefetched-page.client", () => ({
+  RefreshPrefetchedPage: () => <div>refresh</div>,
 }));
 
 import { composeSokoBotIntroduction } from "@sokosumi/soko-bot";
@@ -134,11 +171,16 @@ import { expectConsole } from "@sokosumi/utils/test-console";
 import WelcomePage, { generateMetadata } from "./home-page";
 
 async function renderPage() {
-  render(await WelcomePage({ searchParams: Promise.resolve({}) }));
+  const page = await WelcomePage({ searchParams: Promise.resolve({}) });
+  // The day below the composer streams in: settle it before asserting.
+  await act(async () => {
+    render(page);
+  });
 }
 
 describe("WelcomePage", () => {
   beforeEach(() => {
+    getRenderWorkspaces.mockResolvedValue(READY_WORKSPACES);
     getWorkspaceAccess.mockResolvedValue({ gate: "ready" });
     lastFailure.mockReturnValue(null);
     listRooms.mockResolvedValue({
@@ -189,7 +231,10 @@ describe("WelcomePage", () => {
   });
 
   it("sends an account without a workspace to setup before reading", async () => {
-    getWorkspaceAccess.mockResolvedValue({ gate: "identity-onboarding" });
+    getRenderWorkspaces.mockResolvedValue({
+      workspaces: [],
+      pendingInvitationCount: 0,
+    });
     getMine.mockResolvedValue(null);
 
     await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT /setup");
@@ -208,6 +253,85 @@ describe("WelcomePage", () => {
     expect(sokoBotHome).not.toHaveBeenCalled();
     expect(screen.queryByText("my day")).toBeNull();
     expect(screen.queryByText("needs you")).toBeNull();
+  });
+
+  // The setup screen is the page's largest paint: it waits on the gate and
+  // the bot, not on Home's other reads.
+  it("paints the setup screen while Home's other reads are unanswered", async () => {
+    getMine.mockResolvedValue(null);
+    listRooms.mockReturnValueOnce(new Promise(() => {}));
+    readNeedsYou.mockReturnValueOnce(new Promise(() => {}));
+    getActivitySummary.mockReturnValueOnce(new Promise(() => {}));
+    listImportantMessages.mockReturnValueOnce(new Promise(() => {}));
+
+    await renderPage();
+    expect(screen.getByText("soko bot setup")).toBeTruthy();
+  });
+
+  // The greeting and composer paint before the day below them: its chats,
+  // Tasks and the bot's room are read after the first paint.
+  it("paints the bot's greeting while the day's reads are unanswered", async () => {
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    listImportantMessages.mockReturnValueOnce(new Promise(() => {}));
+    listMessages.mockReturnValueOnce(new Promise(() => {}));
+
+    await renderPage();
+    expect(screen.getByText("bot home")).toBeTruthy();
+    expect(sokoBotHome).toHaveBeenCalledWith(
+      expect.objectContaining({ roomId: "room-1", ownerId: "user-1" }),
+    );
+    expect(sokoBotHomeFeed).not.toHaveBeenCalled();
+  });
+
+  it("keeps the greeting when the day below it fails to render", async () => {
+    expectConsole("error", /^Error: feed down/);
+    expectConsole("error", /^\[soko-bot-home-feed-error-boundary\]/);
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    sokoBotHomeFeed.mockImplementation(() => {
+      throw new Error("feed down");
+    });
+
+    await renderPage();
+
+    expect(screen.getByText("bot home")).toBeTruthy();
+    expect(screen.queryByText(/^day/)).toBeNull();
+    expect(screen.getByText("refresh")).toBeTruthy();
+  });
+
+  it("keeps the greeting and its refresh when the day cannot be read", async () => {
+    expectConsole("error", /^Error: intro down/);
+    expectConsole("error", /^\[soko-bot-home-feed-error-boundary\]/);
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    vi.mocked(composeSokoBotIntroduction).mockImplementationOnce(() => {
+      throw new Error("intro down");
+    });
+
+    await renderPage();
+
+    expect(screen.getByText("bot home")).toBeTruthy();
+    expect(screen.getByText("refresh")).toBeTruthy();
+  });
+
+  it("reads no day for a reader without a bot", async () => {
+    getMine.mockResolvedValue(null);
+    await renderPage();
+    expect(listImportantMessages).not.toHaveBeenCalled();
+    expect(listMessages).not.toHaveBeenCalled();
   });
 
   it("offers the setup when the bot cannot be read", async () => {
@@ -236,7 +360,7 @@ describe("WelcomePage", () => {
   });
 
   it("counts the whole workspace's day in an org", async () => {
-    getActiveOrganizationId.mockResolvedValueOnce("org-1");
+    getSessionResult.mockResolvedValueOnce(ok(ORG_SESSION));
     getMine.mockResolvedValue(null);
     await renderPage();
 
@@ -244,7 +368,7 @@ describe("WelcomePage", () => {
   });
 
   it("passes Needs you's own total from its feed read in an org", async () => {
-    getActiveOrganizationId.mockResolvedValueOnce("org-1");
+    getSessionResult.mockResolvedValueOnce(ok(ORG_SESSION));
     // Summary counts 1 waiting Task in this workspace; Needs you holds 3
     // requests (a Job ask, another workspace's Task): neither is the other.
     getActivitySummary.mockResolvedValueOnce({ awaitingInput: 1 });
@@ -272,7 +396,7 @@ describe("WelcomePage", () => {
 
   it("leaves the requests count out when Needs you fails to load", async () => {
     expectConsole("warn", "Workspace column feed failed");
-    getActiveOrganizationId.mockResolvedValueOnce("org-1");
+    getSessionResult.mockResolvedValueOnce(ok(ORG_SESSION));
     readNeedsYou.mockRejectedValueOnce(new Error("core down"));
     getMine.mockResolvedValue({
       id: "bot-1",
@@ -299,6 +423,13 @@ describe("WelcomePage", () => {
     expect(sokoBotHome).toHaveBeenCalledWith(
       expect.objectContaining({
         roomId: "room-1",
+        summary: { awaitingInput: 2 },
+        myDay: expect.anything(),
+        feed: expect.anything(),
+      }),
+    );
+    expect(sokoBotHomeFeed).toHaveBeenCalledWith(
+      expect.objectContaining({
         chats: [
           expect.objectContaining({
             roomId: "room-1",
@@ -309,7 +440,6 @@ describe("WelcomePage", () => {
         ],
         summary: { awaitingInput: 2 },
         teamTasks: [expect.objectContaining({ name: "Plan my week" })],
-        myDay: expect.anything(),
         needsYou: expect.anything(),
       }),
     );
@@ -330,7 +460,7 @@ describe("WelcomePage", () => {
     });
     await renderPage();
     expect(listMessages).toHaveBeenCalledWith("room-1", { limit: 20 });
-    expect(sokoBotHome).toHaveBeenCalledWith(
+    expect(sokoBotHomeFeed).toHaveBeenCalledWith(
       expect.objectContaining({
         chats: [
           expect.objectContaining({
@@ -375,7 +505,7 @@ describe("WelcomePage", () => {
       ],
     });
     await renderPage();
-    expect(sokoBotHome).toHaveBeenCalledWith(
+    expect(sokoBotHomeFeed).toHaveBeenCalledWith(
       expect.objectContaining({
         chats: [
           expect.objectContaining({
@@ -494,13 +624,11 @@ describe("WelcomePage", () => {
   // A Core blip on the access read must not be kept as "not set up": the
   // click would redirect to setup with nothing to repair it.
   it("reads a failed workspace access again, fresh, instead of keeping it", async () => {
-    getWorkspaceAccess
-      .mockRejectedValueOnce(new Error("Core answered 503"))
-      .mockResolvedValueOnce({ gate: "ready" });
+    getRenderWorkspaces.mockRejectedValueOnce(new Error("Core answered 503"));
     getMine.mockResolvedValue(null);
     await renderPage();
     expect(redirect).not.toHaveBeenCalled();
-    expect(getWorkspaceAccess).toHaveBeenCalledTimes(2);
+    expect(getWorkspaceAccess).toHaveBeenCalledOnce();
     expect(screen.getByText("soko bot setup")).toBeTruthy();
   });
 

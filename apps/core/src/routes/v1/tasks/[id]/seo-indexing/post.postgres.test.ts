@@ -2263,4 +2263,55 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
     expect(sharedView.indexTriage).toBeNull();
     expect(sharedView.findings).toEqual([]);
   });
+
+  it("accepts context-v1 with fullAuditRecovery present and preserves automated and recovery metadata when freezing related pages", async () => {
+    const packet = await approveDiscovery();
+    const recovery = {
+      version: 1,
+      fallbackUsed: true,
+      recoveredUrls: [PAGE_URLS[0]!],
+      unresolvedUrls: [],
+      recoveredLinkCheckUrls: [],
+      unresolvedLinkCheckUrls: [],
+      capturedAt: "2026-12-04T12:00:00.000Z",
+    };
+    const costDetail = {
+      version: 1,
+      gatewayMicroUsd: 1000,
+      directModelMicroUsd: 0,
+      dataForSeoMicroUsd: 500,
+      otherApiMicroUsd: 250,
+    };
+    const chargedAt = "2026-12-04T12:01:00.000Z";
+    await prisma.projectSeoAnalysis.update({
+      where: { taskId },
+      data: {
+        request: {
+          ...packet,
+          automated: true,
+          fullAuditRecovery: recovery,
+          fullAuditCostDetail: costDetail,
+          fullAuditChargedAt: chargedAt,
+        },
+      },
+    });
+    const frozen = await selectPages(["https://example.test/related"]);
+    expect(frozen.status, await frozen.clone().text()).toBe(200);
+    const updated = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+      where: { taskId },
+      select: { request: true },
+    });
+    expect(updated.request).toMatchObject({
+      automated: true,
+      fullAuditRecovery: recovery,
+      fullAuditCostDetail: costDetail,
+      fullAuditChargedAt: chargedAt,
+      relatedIndexingSelection: {
+        version: 1,
+        seedPageUrls: PAGE_URLS,
+        relatedPageUrls: ["https://example.test/related"],
+      },
+    });
+    expect((await receipt()).status).toBe("available");
+  });
 });

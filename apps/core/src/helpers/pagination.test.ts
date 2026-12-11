@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createPaginationMeta } from "./pagination";
+import { createPaginationMeta, hydrateCursorPage } from "./pagination";
 
 describe("createPaginationMeta", () => {
   it("uses the last id for the standard cursor", () => {
@@ -37,4 +37,18 @@ describe("createPaginationMeta", () => {
       nextCursor: "4:second",
     });
   });
+});
+
+it("hydrates retained IDs in selection order and skips missing rows", async () => {
+  const first = { id: "a" };
+  const second = { id: "b" };
+  const third = { id: "c" };
+
+  await expect(
+    hydrateCursorPage(["b", "missing", "a", "c"], async () => [
+      first,
+      second,
+      third,
+    ]),
+  ).resolves.toEqual([second, first, third]);
 });

@@ -232,11 +232,21 @@ export function useOrgPresenceMapSync(
         );
         channel = ably.channels.get(channelName);
 
-        channel.presence.subscribe("enter", upsertMember);
-        channel.presence.subscribe("update", upsertMember);
-        channel.presence.subscribe("present", upsertMember);
-        channel.presence.subscribe("leave", removeMember);
-        channel.presence.subscribe("absent", removeMember);
+        try {
+          await Promise.all([
+            channel.presence.subscribe("enter", upsertMember),
+            channel.presence.subscribe("update", upsertMember),
+            channel.presence.subscribe("present", upsertMember),
+            channel.presence.subscribe("leave", removeMember),
+            channel.presence.subscribe("absent", removeMember),
+          ]);
+        } catch (error) {
+          // Ably registers listeners before attaching and can reattach on its own.
+          if (!cancelled) {
+            console.error("Ably presence.subscribe failed:", error);
+          }
+        }
+        if (cancelled) return;
 
         intervalId = window.setInterval(recompute, RECLASSIFY_TICK_MS);
       }

@@ -17,7 +17,11 @@ import {
   type RhythmScopeBot,
   rhythmTaskScope,
 } from "@/lib/soko-bot/rhythm-task-scope";
-import { confirmedMeetingContacts } from "@/services/contacts-context.service";
+import {
+  type MeetingParticipantContact,
+  meetingParticipantContacts,
+} from "@/services/contacts-context.service";
+import { guestHistoryLines } from "@/services/soko-bot-guest-familiarity.service";
 import {
   activeIntegrationsForBot,
   fetchInboxPage,
@@ -37,7 +41,7 @@ import type {
 } from "@/services/soko-bot-rhythms.service";
 
 const SLOT_MS = 30 * 60 * 1_000;
-const MEETING_GUEST_LIMIT = 6;
+const MEETING_PARTICIPANT_LIMIT = 20;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const MEETING_MAIL_LOOKBACK_DAYS = 365;
 const TITLE_MATCH_LOOKBACK_DAYS = 7;
@@ -279,35 +283,46 @@ function mailboxKey(email: string): string {
   return `${local.replace(/\+.*/, "").replaceAll(".", "")}@gmail.com`;
 }
 
+/** Who is who on the meetings of one window, for the prep and the research. */
+interface MeetingPeople {
+  ownerEmails: Set<string>;
+  ownerMailboxes: Set<string>;
+  memberMailboxes: Set<string>;
+  memberNamesByMailbox: Map<string, string>;
+  ownDomain: string;
+  possibleAliasLocals: Set<string>;
+}
+
+/** Timed meetings with guests in one window, and who is who on them. */
+export interface WindowMeetings {
+  events: MeetingCalendarEvent[];
+  people: MeetingPeople;
+  /** Guests (lowercased) met in the last 30 days; set by the brief. */
+  regulars?: ReadonlySet<string>;
+}
+
 /**
- * External meetings starting 30–60 minutes after this run's half-hour slot.
- * The cron fires every half hour, so the windows tile the day and each
- * meeting is briefed exactly once, retries included.
+ * The timed (not all-day) meetings that start in `[from, to)` and have
+ * guests, or null when there are none.
  */
-export async function meetingPrep(
+export async function meetingsInWindow(
   bot: RhythmBot,
-  slotAt: Date,
-): Promise<RhythmPacket> {
-  const slot = Math.floor(slotAt.getTime() / SLOT_MS) * SLOT_MS;
-  const fetched = await meetingCalendarEvents(
-    bot.id,
-    new Date(slot + SLOT_MS),
-    new Date(slot + 2 * SLOT_MS),
-    10,
-  );
+  from: Date,
+  to: Date,
+  limit: number,
+): Promise<WindowMeetings | null> {
+  const fetched = await meetingCalendarEvents(bot.id, from, to, limit);
   const events = fetched.filter((event) => {
     const start = Date.parse(event.startsAt);
-    return (
-      !event.allDay && start >= slot + SLOT_MS && start < slot + 2 * SLOT_MS
-    );
+    return !event.allDay && start >= from.getTime() && start < to.getTime();
   });
-  if (!events.length) return { lines: [], skip: true };
+  if (!events.length) return null;
   const attendeeEmails = [
     ...new Set(
       events.flatMap((event) => event.guests.map(({ email }) => email)),
     ),
   ];
-  if (!attendeeEmails.length) return { lines: [], skip: true };
+  if (!attendeeEmails.length) return null;
   const exactAttendees = {
     email: { in: attendeeEmails, mode: "insensitive" as const },
   };
@@ -331,11 +346,18 @@ export async function meetingPrep(
         organization: { workspace: { id: bot.workspaceId } },
         user: { emailVerified: true, ...memberAddresses },
       },
-      select: { user: { select: { email: true } } },
+      select: { user: { select: { email: true, name: true } } },
     }),
   ]);
   const memberMailboxes = new Set(
     members.map(({ user }) => mailboxKey(user.email)),
+  );
+  const memberNamesByMailbox = new Map(
+    members.flatMap(({ user }) =>
+      user.name?.trim()
+        ? [[mailboxKey(user.email), user.name.trim()] as const]
+        : [],
+    ),
   );
   const ownerEmails = new Set(fetched.flatMap((event) => event.selfEmails));
   if (owner) ownerEmails.add(owner);
@@ -349,43 +371,184 @@ export async function meetingPrep(
       .map((email) => email.split("@")[0])
       .filter((local) => local?.includes(".")),
   );
+  return {
+    events,
+    people: {
+      ownerEmails,
+      ownerMailboxes,
+      memberMailboxes,
+      memberNamesByMailbox,
+      ownDomain,
+      possibleAliasLocals,
+    },
+  };
+}
+
+/**
+ * An event's guests from outside the team (owner aliases left out), the
+ * teammates on it, and addresses that may be the owner's own.
+ */
+export function meetingGuests(
+  { people }: WindowMeetings,
+  event: MeetingCalendarEvent,
+) {
+  const nonOwner = event.guests.filter(
+    ({ email }) => !people.ownerEmails.has(email),
+  );
+  const outside = nonOwner.filter(
+    ({ email }) =>
+      !people.memberMailboxes.has(mailboxKey(email)) &&
+      (emailDomain(email) !== people.ownDomain ||
+        FREEMAIL_DOMAINS.has(people.ownDomain)),
+  );
+  const unresolved = new Set(
+    outside
+      .filter(({ email }) =>
+        people.possibleAliasLocals.has(email.split("@")[0]),
+      )
+      .map(({ email }) => email),
+  );
+  const external = outside.filter(({ email }) => !unresolved.has(email));
+  const externalEmails = new Set(external.map(({ email }) => email));
+  const team = nonOwner.filter(
+    ({ email }) => !externalEmails.has(email) && !unresolved.has(email),
+  );
+  return { external, team, unresolved };
+}
+
+/**
+ * External meetings starting 30–60 minutes after this run's half-hour slot.
+ * The cron fires every half hour, so the windows tile the day and each
+ * meeting is briefed exactly once, retries included.
+ */
+export async function meetingPrep(
+  bot: RhythmBot,
+  slotAt: Date,
+): Promise<RhythmPacket> {
+  const slot = Math.floor(slotAt.getTime() / SLOT_MS) * SLOT_MS;
+  const meetings = await meetingsInWindow(
+    bot,
+    new Date(slot + SLOT_MS),
+    new Date(slot + 2 * SLOT_MS),
+    10,
+  );
+  if (!meetings) return { lines: [], skip: true };
+  return meetingEvidence(bot, meetings, slotAt);
+}
+
+/**
+ * The prep for each meeting with outside guests: who is coming, Contacts
+ * details, earlier mail before `mailBefore`, and related open Tasks.
+ */
+export async function meetingEvidence(
+  bot: RhythmBot,
+  meetings: WindowMeetings,
+  mailBefore: Date,
+): Promise<RhythmPacket> {
+  const { events } = meetings;
+  const { ownerMailboxes, memberNamesByMailbox } = meetings.people;
+  const slotAt = mailBefore;
   const lines: string[] = [];
   const mailByGuest = new Map<string, MeetingMail[]>();
+
+  function formatParticipantLabel(
+    guest: { email: string; name: string | null },
+    contacts: Map<string, MeetingParticipantContact> | null,
+  ): string {
+    const contact = contacts?.get(guest.email.toLowerCase());
+    const memberName = memberNamesByMailbox.get(mailboxKey(guest.email));
+    const displayName = guest.name ?? contact?.name ?? memberName ?? null;
+    if (!displayName) return guest.email;
+    const label = escapeMarkdownLinkLabel(displayName);
+    const person = contact
+      ? `[${label}](${contactDetailHref(contact.id, bot.workspaceId)})`
+      : label;
+    const role = contact?.role ? ` (${contact.role})` : "";
+    return `${person} <${guest.email}>${role}`;
+  }
+
   for (const event of events) {
-    const outside = event.guests.filter(
-      ({ email }) =>
-        !ownerEmails.has(email) &&
-        !memberMailboxes.has(mailboxKey(email)) &&
-        (emailDomain(email) !== ownDomain || FREEMAIL_DOMAINS.has(ownDomain)),
+    const {
+      external: allExternalGuests,
+      team: teamGuests,
+      unresolved,
+    } = meetingGuests(meetings, event);
+    if (allExternalGuests.length === 0) continue;
+    // A daily or weekly with people the owner sees anyway needs no prep.
+    const { regulars } = meetings;
+    if (
+      regulars &&
+      allExternalGuests.every(({ email }) => regulars.has(email.toLowerCase()))
+    )
+      continue;
+
+    const externalGuests = allExternalGuests.slice(
+      0,
+      MEETING_PARTICIPANT_LIMIT,
     );
-    const possibleAliases = outside.filter(({ email }) =>
-      possibleAliasLocals.has(email.split("@")[0]),
+    const remainingSlots = Math.max(
+      0,
+      MEETING_PARTICIPANT_LIMIT - externalGuests.length,
     );
-    const unresolved = new Set(possibleAliases.map(({ email }) => email));
-    const guests = outside
-      .filter(({ email }) => !unresolved.has(email))
-      .slice(0, MEETING_GUEST_LIMIT);
-    const external = guests.map(({ email }) => email);
-    if (external.length === 0) continue;
+    const listedTeamGuests = teamGuests.slice(0, remainingSlots);
+    const omittedCount =
+      allExternalGuests.length -
+      externalGuests.length +
+      (teamGuests.length - listedTeamGuests.length);
+    const allListedParticipants = [...externalGuests, ...listedTeamGuests];
+
     // Context only: a failed lookup must not cost the meeting its prep.
-    const contacts = await confirmedMeetingContacts(
-      bot.workspaceId,
-      guests,
-    ).catch(() => null);
-    const labels = guests.map(({ email, name }) => {
-      if (!name) return email;
-      const contact = contacts?.get(email);
-      const label = escapeMarkdownLinkLabel(name);
-      const guest = contact
-        ? `[${label}](${contactDetailHref(contact.id, bot.workspaceId)})`
-        : label;
-      const role = contact?.role ? ` (${contact.role})` : "";
-      return `${guest} <${email}>${role}`;
-    });
+    const contacts = await meetingParticipantContacts({
+      workspaceId: bot.workspaceId,
+      guests: allListedParticipants,
+      timeZone: bot.ingestTimezone,
+    }).catch(() => null);
+
+    const externalLabels = externalGuests.map((guest) =>
+      formatParticipantLabel(guest, contacts),
+    );
+    const teamLabels = listedTeamGuests.map((guest) =>
+      formatParticipantLabel(guest, contacts),
+    );
+    const external = externalGuests.map(({ email }) => email);
+
     lines.push(
       `## Meeting ${when(event.startsAt, bot.ingestTimezone)}: ${event.title} [${event.provider}:${event.id}]`,
-      `- From outside: ${labels.join(", ")}`,
+      `- From outside: ${externalLabels.join(", ")}`,
     );
+    if (teamLabels.length > 0) {
+      lines.push(
+        `- Also attending (team): ${teamLabels.join(", ")}${omittedCount > 0 ? ` (+${omittedCount} more)` : ""}`,
+      );
+    } else if (omittedCount > 0) {
+      lines.push(`- Additional participants: +${omittedCount} more`);
+    }
+    const contactNotes = allListedParticipants.flatMap(({ email }) => {
+      const contact = contacts?.get(email.toLowerCase());
+      return contact?.line ? [`  - ${contact.line}`] : [];
+    });
+    if (contactNotes.length > 0) {
+      lines.push("- From Contacts:", ...contactNotes);
+    }
+    const ownerUserId = rhythmTaskScope(bot).ownerUserId;
+    // Without the Contacts lookup every guest would read as a first meeting.
+    if (ownerUserId && contacts) {
+      const contactIdByEmail = new Map(
+        [...contacts].map(([email, contact]) => [email, contact.id]),
+      );
+      // Context only, like the Contacts lookup above.
+      lines.push(
+        ...(await guestHistoryLines({
+          workspaceId: bot.workspaceId,
+          ownerUserId,
+          guests: externalGuests,
+          contactIdByEmail,
+          regulars: meetings.regulars ?? new Set(),
+          now: mailBefore,
+          timeZone: bot.ingestTimezone,
+        }).catch(() => [])),
+      );
+    }
     if (unresolved.size)
       lines.push(
         `- Attendee identity unconfirmed (possible owner address): ${[...unresolved].join(", ")}`,

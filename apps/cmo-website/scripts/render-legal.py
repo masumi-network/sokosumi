@@ -7,8 +7,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / 'public'
-PAGES = ('terms', 'privacy', 'imprint', 'dpa')
+PAGES = ('terms', 'privacy', 'imprint', 'dpa', 'ai-act')
+NAV_LABELS = (
+    ('terms', 'Terms'),
+    ('privacy', 'Privacy'),
+    ('imprint', 'Imprint'),
+    ('dpa', 'DPA'),
+    ('ai-act', 'EU AI Act'),
+)
 COMPANY = json.loads((ROOT / 'legal' / 'company.json').read_text())
+
 
 def representatives() -> str:
     representative = COMPANY['eu_representative']
@@ -72,11 +80,11 @@ def page(name: str) -> str:
     home = (SITE / 'index.html').read_text()
     footer = re.search(r'  <footer\b.*?</footer>', home, re.S).group()
     footer = footer.replace('href="#', 'href="/#')
-    # The legal pages' footer carries the stacked lockup, not the homepage's.
-    footer = re.sub(
-        r'(<a class="brand brand--footer"[^>]*>\s*)<img [^>]*/>',
-        r'\1<img src="/assets/logo/cmo-xyz-lockup-stacked-text-white.svg" alt="" width="1044" height="393" />',
-        footer,
+    nav_links = ''.join(
+        f'<a href="/{slug_name}"'
+        + (' aria-current="page"' if slug_name == name else '')
+        + f'>{label}</a>'
+        for slug_name, label in NAV_LABELS
     )
     return f'''<!DOCTYPE html>
 <html lang="en">
@@ -87,29 +95,42 @@ def page(name: str) -> str:
   <meta name="description" content="{html.escape(title)} for CMO.XYZ, operated by {html.escape(COMPANY["name"])}" />
   <link rel="canonical" href="https://www.cmo.xyz/{name}" />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <meta name="theme-color" content="#ffffff" />
   <meta name="color-scheme" content="light dark" />
   <script src="/legal-theme.js"></script>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/home.css" />
   <link rel="stylesheet" href="/legal.css" />
   <link rel="stylesheet" href="/cookie-consent.css" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="legal-header">
-    <a class="brand" href="/" aria-label="CMO.XYZ home">
-      <img class="brand__light" src="/assets/logo/cmo-xyz-lockup-stacked-text-black.svg" alt="" width="1032" height="393" />
-      <img class="brand__dark" src="/assets/logo/cmo-xyz-lockup-stacked-text-white.svg" alt="" width="1044" height="393" />
-    </a>
-    <nav aria-label="Legal pages"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/imprint">Imprint</a><a href="/dpa">DPA</a></nav>
+    <div class="container legal-header__inner">
+      <a class="brand" href="/" aria-label="CMO.XYZ home">
+        <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+        <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+      </a>
+      <nav class="legal-nav" aria-label="Legal pages">{nav_links}</nav>
+    </div>
   </header>
   <main id="main" class="legal-document">
-    <h1>{html.escape(title)}</h1>
+    <div class="legal-title-row">
+      <h1>{html.escape(title)}</h1>
+      <span class="cuso-stage legal-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso reading" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso reading" />
+      </span>
+    </div>
     <nav class="legal-contents" aria-label="On this page"><h2>On this page</h2>{contents}</nav>
     <article aria-label="{html.escape(title)}">{content}</article>
   </main>
 {footer}
-  <script src="/script.js" defer></script>
-  <script src="/cookie-consent.js" defer></script>
+  <script src="/home.js" defer></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS" defer></script>
 </body>
 </html>
 '''
@@ -135,7 +156,7 @@ def main() -> None:
         else:
             target.parent.mkdir(exist_ok=True)
             target.write_text(output)
-    print('Legal pages match their sources.' if args.check else 'Rendered four legal pages.')
+    print('Legal pages match their sources.' if args.check else f'Rendered {len(PAGES)} legal pages.')
 
 
 if __name__ == '__main__':

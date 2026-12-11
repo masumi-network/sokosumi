@@ -192,9 +192,20 @@ describe("vector settlement", () => {
     putMock.mockImplementation(async (pathname: string) => ({ pathname }));
   });
   it("stores the checked source privately and publishes the rendered PNG as the version", async () => {
-    downloadMediaMock.mockResolvedValue({
-      bytes: Buffer.from(svg),
-      contentType: "image/svg+xml; charset=utf-8",
+    const fal = await vi.importActual<
+      typeof import("@/lib/image-studio/fal-client")
+    >("@/lib/image-studio/fal-client");
+    downloadMediaMock.mockImplementationOnce(fal.downloadMedia);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(svg, {
+          headers: { "content-type": "image/svg+xml; charset=utf-8" },
+        }),
+      ),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
     });
     await settleWithMedia(scope, JOB.id, "https://fal.media/a.svg", {
       width: 99,

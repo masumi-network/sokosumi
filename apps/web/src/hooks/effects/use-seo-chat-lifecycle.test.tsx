@@ -217,4 +217,46 @@ describe("useSeoChatLifecycle", () => {
     ]);
     expect(pendingAttempt.writes).toEqual([null, null, null, null]);
   });
+
+  it("calls the latest onRetire on unmount without retiring on ref-content changes across rerenders", () => {
+    const alive: RefObject<boolean> = { current: false };
+    const controller: RefObject<AbortController | null> = { current: null };
+    const pendingAttempt: RefObject<{
+      fingerprint: string;
+      key: string;
+    } | null> = { current: null };
+    const firstRetire = vi.fn();
+    const latestRetire = vi.fn();
+    const onRetire: RefObject<(() => void) | undefined> = {
+      current: firstRetire,
+    };
+
+    function Probe({ tick: _tick }: { tick: number }) {
+      useSeoChatLifecycle(alive, controller, pendingAttempt, onRetire);
+      return null;
+    }
+
+    const { rerender, unmount } = render(<Probe tick={1} />);
+    const abortController = new AbortController();
+    controller.current = abortController;
+    pendingAttempt.current = { fingerprint: "fp-keep", key: "key-keep" };
+    onRetire.current = latestRetire;
+
+    rerender(<Probe tick={2} />);
+    expect(alive.current).toBe(true);
+    expect(abortController.signal.aborted).toBe(false);
+    expect(pendingAttempt.current).toEqual({
+      fingerprint: "fp-keep",
+      key: "key-keep",
+    });
+    expect(firstRetire).not.toHaveBeenCalled();
+    expect(latestRetire).not.toHaveBeenCalled();
+
+    unmount();
+    expect(alive.current).toBe(false);
+    expect(abortController.signal.aborted).toBe(true);
+    expect(pendingAttempt.current).toBeNull();
+    expect(firstRetire).not.toHaveBeenCalled();
+    expect(latestRetire).toHaveBeenCalledTimes(1);
+  });
 });

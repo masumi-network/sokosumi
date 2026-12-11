@@ -1,21 +1,57 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { NEWSLETTER_EMBED_PATH } from "@/config/document-security-headers";
-import { useCookieBannerChromeLeftPx } from "@/hooks/effects/use-cookie-banner-chrome-left";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
-  openCookieConsentPreferences,
-  useCookieConsentBanner,
-} from "@/hooks/effects/use-cookie-consent-banner";
+  applyConsentMode,
+  CONSENT_CHANGE_EVENT,
+  type ConsentChoice,
+  readConsent,
+  writeConsent,
+} from "@/lib/analytics/consent";
+import {
+  authProductName,
+  buildSignedOAuthQueryFromSearchParams,
+  oauthRequestBrand,
+} from "@/lib/auth/auth.utils";
 import { cn } from "@/lib/utils";
 
 const COOKIE_POLICY_URL = "https://www.sokosumi.com/legal/cookie-policy";
 
 /** Reopen the preferences panel from anywhere (e.g. a footer link). */
+const OPEN_CONSENT_EVENT = "sokosumi:open-consent";
+
+/** Reopen the preferences panel from anywhere (e.g. a footer link). */
 export function openConsentPreferences() {
-  openCookieConsentPreferences();
+  window.dispatchEvent(new Event(OPEN_CONSENT_EVENT));
+}
+
+/** Desktop app chrome reserves a left sidebar; align to that column, not the viewport. */
+export function mainChromeLeftPx(
+  viewportWidth: number,
+  sidebarGapWidth: number | null,
+): number {
+  if (viewportWidth < MOBILE_BREAKPOINT) return 0;
+  return sidebarGapWidth ?? 0;
+}
+
+function getSidebarGap(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("[data-slot=sidebar-gap]");
+}
+
+function subscribeConsent(onStoreChange: () => void): () => void {
+  window.addEventListener(CONSENT_CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(CONSENT_CHANGE_EVENT, onStoreChange);
+}
+
+function getBrowserHasConsent(): boolean {
+  return readConsent() !== null;
 }
 
 /**
@@ -24,21 +60,58 @@ export function openConsentPreferences() {
  * accordingly. The denied-by-default state is set earlier by <ConsentModeInit>,
  * before GTM loads. See apps/web/TRACKING.md.
  */
-export function CookieBanner() {
+export function CookieBanner({
+  initialVisible = false,
+}: {
+  /** The server's read of the consent cookie: true when nobody decided yet. */
+  initialVisible?: boolean;
+}) {
   const t = useTranslations("CookieConsent");
   const pathname = usePathname();
-  const chromeLeftPx = useCookieBannerChromeLeftPx();
-  const {
-    visible,
-    expanded,
-    setExpanded,
-    analytics,
-    setAnalytics,
-    marketing,
-    setMarketing,
-    product,
-    decide,
-  } = useCookieConsentBanner();
+  const searchParams = useSearchParams();
+  const [chromeLeftPx, setChromeLeftPx] = useState(0);
+  const hasBrowserConsent = useSyncExternalStore(
+    subscribeConsent,
+    getBrowserHasConsent,
+    () => !initialVisible,
+  );
+  const [visibleOverride, setVisibleOverride] = useState<boolean | null>(null);
+  const visible = visibleOverride ?? (initialVisible || !hasBrowserConsent);
+  const [expanded, setExpanded] = useState(false);
+  const [analytics, setAnalytics] = useState(false);
+  const [marketing, setMarketing] = useState(false);
+
+  const measureChromeLeft = () => {
+    setChromeLeftPx(
+      mainChromeLeftPx(
+        window.innerWidth,
+        getSidebarGap()?.getBoundingClientRect().width ?? null,
+      ),
+    );
+  };
+  useResizeObserver(getSidebarGap, measureChromeLeft, { immediate: true });
+  useEventListener("window", "resize", measureChromeLeft);
+
+  useEventListener("window", OPEN_CONSENT_EVENT, () => {
+    const current = readConsent();
+    setAnalytics(current?.analytics ?? false);
+    setMarketing(current?.marketing ?? false);
+    setExpanded(true);
+    setVisibleOverride(true);
+  });
+
+  // A sign-in page opened from another product names that product.
+  const oauthQuery = buildSignedOAuthQueryFromSearchParams(searchParams);
+  const product = authProductName(
+    oauthQuery ? oauthRequestBrand(oauthQuery) : undefined,
+  );
+
+  const decide = (choice: Omit<ConsentChoice, "necessary">) => {
+    const stored = writeConsent(choice);
+    applyConsentMode(stored);
+    setVisibleOverride(false);
+    setExpanded(false);
+  };
 
   if (!visible || NEWSLETTER_EMBED_PATH.test(pathname)) return null;
 
@@ -52,7 +125,12 @@ export function CookieBanner() {
       <div className="app-scrollbar bg-background max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-lg border p-5 shadow-lg">
         <p className="text-sm font-medium">{t("title")}</p>
         <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
-          {t("body", { product })}{" "}
+          {/* Collapsed below lg: a full-width paragraph here outsized the
+              sign-in form copy and became the mobile LCP element. "Manage
+              preferences" shows it with each category. */}
+          <span className={cn(!expanded && "hidden lg:inline")}>
+            {t("body", { product })}{" "}
+          </span>
           <a
             href={
               product === "CMO.XYZ"

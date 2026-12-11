@@ -1,147 +1,195 @@
-# PR 2 spec — masumi-job x402 rail
+# PR 2 spec: hire listed x402 agents as Jobs
 
-> **Status:** spec approved (wayfinder ticket 009, 2026-08-11) — **not
-> shipped**. Destination agreed; all three review points accepted as specced.
-> `Job.paymentRail` / `JobX402Payment` remain unimplemented on `main`.
-> Substrate: [ADR 0001](../../adr/0001-x402-evm-payment-rail.md)
-> (Accepted 2026-08-11) — this spec does not restate it; it binds the ADR's
-> decisions to concrete schema, flow, and rollout. All former node unknowns
-> are resolved ([ADR 0001](../../adr/0001-x402-evm-payment-rail.md)).
+> **Status:** implemented by SOKD-588. Substrate:
+> [ADR 0001](../../adr/0001-x402-evm-payment-rail.md).
 
 ## 1. Scope
 
-Core hire APIs can run a paid job on an x402 direct-settlement agent:
-call → 402 → node-pay → replay inside Soko's job pipeline, and the HTTP
-response is the result. Web `/agents` restored Agent catalog browse
-(ADR-0024) but does **not** hire (SOK-805 remainder / app Hire ban).
-Listing is already public `GET /v1/agents`
-(`kind: "x402"`) from PR 1 — PR 2 **hires those listed agents**. Do not
-flip x402 into `buildAvailableAgentWhereClause` (that predicate stays
-Cardano MIP-003). Escrow paths untouched. Shares with PR 1: CAIP-19
-credit keys, dialect normalizer, verify-against-source, the `/x402/pay`
-client, refund policy. Ships **after** PR 1; reuses its helpers.
+Core lets an agent or a person hire an x402 agent that public
+`GET /v1/agents?kind=x402` lists. Core calls the resource, has the node sign
+the payment, replays the call, and records the answer as a Job.
+`buildAvailableAgentWhereClause` stays Cardano MIP-003. Escrow paths are
+unchanged. Web `/agents` does not hire (SOK-805 remainder).
+
+| Route                            | Caller                                                              | Payer                                                      |
+| -------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `POST /v1/agents/{id}/x402-jobs` | A person's API key or session. Coworker keys and Soko Bots get 403. | The key owner, or the org that `X-Organization-Slug` names |
+| `POST /v1/tasks/{id}/x402-jobs`  | A Coworker key or personal Soko Bot that collaborates on the Task.  | The Task owner, or the Task org                            |
+
+The body holds `resource` (https only), `method` (`GET` or `POST`, default
+`POST`), optional `query` and `body`, `idempotencyKey`, `maxCredits`, `name`
+and `projectId`. The Task route takes `agentId` in the body and no
+`projectId`. Without a `name`, Core generates one as for other Jobs. A
+`projectId` must name a Project of the payer's workspace.
+
+On the Task route, any `X-Context-*` header returns 403 for every actor.
+Project and workspace Soko Bots return 403: they have no Task collaboration
+rule yet.
+
+A 200 or 201 answers `{ job, quotedCredits, chargedCredits, httpStatus,
+contentType, result }`. On a repeat, both credit fields hold the stored
+charge, and `httpStatus` and `contentType` are null.
 
 ## 2. Schema
 
-- `Job.paymentRail` enum `CARDANO_ESCROW` (default, backfilled) `| X402` —
-  pinned at job creation from the agent's payment source (ADR decision 2/
-  snapshot-on-job pattern). Migration: add enum + column with default;
-  no data rewrite needed beyond the default.
-- `JobX402Payment` — sibling of `JobPurchase` AND of PR 1's
-  `TaskX402Payment` (two tables by decision). Shared columns by convention:
-  `amount` is a digit `String` (node base units) plus `decimals` from
-  **node-published** ready-pair config, not the agent row — same as shipped
-  `TaskX402Payment`. Also `jobId @unique`, `caip2Network`, `asset`,
-  `payTo`, `paymentIdentifier?`, `status`
-  (`PENDING | VERIFIED | FAILED | REFUNDED` — successful sign is
-  `VERIFIED`, not a terminal record; goodwill refund is
-  `VERIFIED → REFUNDED`), `failureReason?`. The string amount matches the
-  node contract and avoids database integer limits. **Signed-once fields are nullable** —
-  `attemptId?`, `xPaymentHeader?`, sign-lease columns (`signAttemptCount`,
-  `processingAt?`, `signRiskExpiresAt?`), and the phased-settlement group
-  (`payerAddress?`,
-  `payloadNonce?`, `paymentPayloadHash?`, `validBefore?`) fill in only when the
-  node returns a 200, so `PENDING` rows lack them (mirrors the
-  `TaskX402Payment` specified in
-  [ADR 0001](../../adr/0001-x402-evm-payment-rail.md); that table is on
-  `main`). `transactionId @unique` is
-  set at charge and is present from row creation; `refundTransactionId?
-  @unique` is the compensating refund. `@@index([status, validBefore])` supports the
-  future expiry reconciler.
-  - **Sign controls:** `signAttemptCount`, `processingAt?`, and
-    `signRiskExpiresAt?` mirror PR 1. The flow takes a bounded lease before
-    each non-idempotent node call. Operators cannot resolve a PENDING row until
-    its lease and sign-risk window expire.
-  - **Bearer-header handling:** the record stores the exact header name/value
-    needed for protocol-aware replay. Admin and list queries must not select
-    the bearer value. A purge removes it after the authorization expires.
-  - **Record lifecycle:** the `PENDING` row is created in the hire transaction
-    with the credit charge (`transactionId`); the signed tuple + settlement
-    fields fill in on `VERIFIED`.
-  - **Allowed transitions:** `PENDING → VERIFIED` (sign 200);
-    `PENDING → FAILED` (pre-sign refusal, + synchronous refund);
-    `VERIFIED → REFUNDED` (admin goodwill lever);
-    `PENDING → REFUNDED` (administrator resolution after the sign-risk fence,
-    or a future reconciler with complete expiry evidence, `EXPIRED_UNUSED`).
+- `JobType.X402`. An x402 Job has no `agentJobId` from a MIP-003 start, so
+  `agentJobId` is the Job id.
+- `Job.x402IdempotencyKey String? @unique`. The value is
+  `task:<taskId>:<key>`, `org:<organizationId>:<key>` when an Organization
+  pays, or `user:<userId>:<key>`. Two members of one Organization that send
+  the same key get one Job and one debit.
+- No `JobX402Payment` table, no `REFUNDED` status, no sign lease and no stored
+  signed header.
 
-## 3. Job flow
+## 3. Flow
 
-1. **Create** — availability already gates on rail readiness + priced assets
-   (fail closed, as Cardano). Credits debited at hire exactly like escrow
-   jobs; price from the agent's x402 source via CAIP-19 keys, charge floor
-   applies. `paymentRail = X402` pinned; `JobX402Payment` row `PENDING` in
-   the same transaction.
-2. **Call** the agent resource; expect 402. Normalize dialect (PR 1 helper),
-   verify payTo/network/asset against the job's snapshotted source. Convert
-   the 402's native amount to credits (same Price step as PR 1), then
-   compare **credits ≤ the job's charged credits**. Native-vs-credits mix
-   is a bug. PR 1's request `maxCredits` is a per-intent API guard, not a
-   cumulative task budget. Drift → fail the job, refund — provably unpaid,
-   nothing signed.
-3. **Pay** — node `POST /x402/pay` (Soko wallet, `paymentIdentifier` only if
-   advertised). Three outcomes (the taxonomy in ADR 0001 Decision 8 /
-   refund policy):
-   - **Documented pre-sign refusal** (node-owned 400, 402, or 500 with the
-     documented error envelope, no header written) → **provably unpaid** →
-     synchronous refund, record `FAILED`, job fails with a **new failure
-     reason** (there is no `PAYMENT_FAILED` Job status on `main`).
-   - **200 with a usable signed header** → record `VERIFIED` + signed tuple +
-     phased fields; proceed to replay.
-   - **Transport, gateway, timeout, lost, or malformed response** → record
-     **stays `PENDING`**, not refunded inline. The same release must ship an
-     administrator resolve/refund action with audit attribution; malformed
-     responses cannot be delegated to expiry reconciliation because they may
-     omit the nonce or validity evidence that reconciler needs.
-4. **Replay** the original request with `paymentHeader.value` under the exact
-   `paymentHeader.name` returned by Core. 2xx → response is
-   the result; persist, job completes. Non-2xx/timeout after a signed header
-   → job fails, **debit stands** (not provably unpaid — the agent holds a
-   settleable header), admin refund lever only. Record keeps the evidence
-   for the future `EXPIRED_UNUSED` reconciler, which may post-hoc
-   auto-refund if the authorization expires unused.
-5. **No polling, no purchase sync** — the x402 job never enters the escrow
-   sync selectors (`paymentRail` filter added to
-   `buildJobsNeedingPurchaseBackfillWhere` /
-   `buildJobsPendingLocalRefundWhere`
-   so selectors stay provably disjoint per rail).
+1. Auth and payer.
+2. Idempotency lookup. A repeat with the same key returns the existing Job
+   with 200. The same key on another agent returns 409 `x402_job_key_reused`.
+   Then admission, else 429 with nothing charged:
+   - 30 new hires per payer per minute, in Core's Redis counter. Without
+     Redis this budget is off: Core logs a warning and continues, as its
+     other Redis budgets do.
+   - At most 3 hires of one payer and 20 hires in total run at once in one
+     process (`X402_JOB_IN_FLIGHT_PER_PAYER`, `X402_JOB_IN_FLIGHT_TOTAL`).
+     These caps need no Redis. They are per process, so N instances allow N
+     times as many.
+3. Balance floor: the payer must hold at least 1 cent before any outbound
+   call. The registered fixed price is a ceiling (a 402 may ask less), so it
+   is not a floor. Then the unpaid call to the resource through `ssrfSafeFetch`, redirects manual,
+   10 s and 256 KiB. Anything but a 402 returns 422.
+4. Normalize and verify the 402:
+   - the resource must equal a `resource` of one of the agent's payment
+     sources, and the 402's `resource.url`, when present, must match too;
+   - only x402 v2, scheme `exact`, USDC on Base and the trusted EIP-712
+     domain pass.
+5. Price. A fixed demand above the registered price returns 422. Core
+   prices the demand first. A dynamic price without `maxCredits` returns 400
+   `x402_max_credits_required` with `quotedCredits`. A price above
+   `maxCredits` returns 400 with `quotedCredits`.
+6. Balance preflight in a serializable read, with the Task collaboration
+   check again on the Task route. On the Task route each serializable read
+   compares the Task's owner, organization and workspace with the ones read
+   at the start. A change returns 409 `concurrency_conflict` and charges 0.
+7. `payX402` with `TASK_X402_SIGN_REQUEST_TIMEOUT_MS`.
+8. `verifySignedX402` against the narrowed demand.
+9. One serializable transaction. It first locks FOR SHARE, in this order,
+   the Task (Task route), the payer's Organization membership (an
+   Organization payer) and the Project (when sent). Then it repeats the
+   checks of step 6: the payer, the seat, the Project's workspace, the CMO
+   rule and the balance. A Task move or a membership removal that commits
+   before the lock makes the serializable read fail; the retry answers 409
+   or 403 and charges 0. One that starts after the lock waits until the
+   debit commits, so the old payer pays once, before the change. The CMO
+   marker is a Soko Bot row, not a locked row: a CMO change that races the
+   debit falls under serializable order only. Then `spend` with `job_hire` and `in_full`, the
+   Job with `JobType.X402` and an `INITIATED` event whose input holds the
+   request and the verified terms, the idempotency key, and the same
+   `jobCount` and side effects as `createPaidJob`.
+10. Replay the call with the signed header: https only, 60 s and 1 MiB.
+11. Write a `COMPLETED` event with the body, or a `FAILED` event with
+    `{"kind":"replay_failed","httpStatus":<status|null>}`. Before the write,
+    Core replaces exact text copies of the signed header value, the
+    signature and the nonce in the body with `[redacted]` (with or without
+    `0x`, any case, JSON-escaped slashes). An encoded or split copy is not
+    caught. Response headers are never stored. The returned `contentType`
+    is the media type only (`type/subtype`, lowercase, no parameters), or
+    null when the header is not a plain media type or holds a secret.
+    One transaction writes the terminal event. Its first statement locks
+    the Job row. Later statements each get a fresh snapshot: they check for
+    a terminal event, then read the database clock and insert. At 30 s or
+    less before the 5-minute mark, or later, the insert writes `FAILED`
+    `{"kind":"timeout",...}`, never `COMPLETED`.
+    A `COMPLETED` write runs in its own transaction with a 10 s
+    `statement_timeout` and `lock_timeout`, so it commits before the
+    5-minute mark even when it waits after the clock read (for example on
+    a History row in a trigger). A `COMPLETED` write that runs past that
+    bound becomes `FAILED` `{"kind":"timeout",...}`. So a Job a reader saw
+    as `failed` never turns `completed`. A Job that has a terminal event
+    gets no second one. The hire returns the event that was recorded. A
+    2xx body with a NUL character, or a `COMPLETED` write that fails for
+    another reason, becomes `FAILED` `{"kind":"unsupported_result",...}`.
+    The `FAILED` write has the same 10 s bound. If it also runs past the
+    bound, it is not retried: the Job stays `INITIATED` and reads `failed`
+    through the 5-minute rule below. The hire still answers 201 with
+    `failed` `{"kind":"timeout",...}`, the status readers will see.
 
-## 4. Hire already-listed x402 agents
+A Job still `INITIATED` 5 minutes after its creation reads as `failed`: on a
+repeat, on `GET /v1/jobs/{id}` and in History (`compute_history_job_status`).
+The debit stands. Sentry gets fixed kinds and the node's numeric status
+only, never the node's text.
 
-PR 1 already lists x402 on public `GET /v1/agents` via a **separate**
-`kind: "x402"` predicate. PR 2 does **not** reopen that catalog. Hire
-uses an already-listed `kind: "x402"` agent. `buildAvailableAgentWhereClause`
-stays Cardano-only. Fail-closed gates (curation, `exact`, priced assets,
-allowlist, readiness, trusted EIP-712 domain, Soko-key budgets / funded
-Purchasing wallet) remain the PR 1 listing predicate.
+## 4. No refunds
 
-## 5. Refund policy binding (ticket 006)
+| Outcome                                           | Answer                         | Charge            |
+| ------------------------------------------------- | ------------------------------ | ----------------- |
+| Any failure in steps 1 to 6                       | 4xx or 502                     | 0, no Job         |
+| Node refusal                                      | 502 `x402_pay_refused`         | 0, no Job         |
+| Sign timeout, transport error or malformed answer | 502 `x402_pay_outcome_unknown` | 0, no Job         |
+| Signed header fails verification                  | 502 `x402_pay_outcome_unknown` | 0, no Job         |
+| Lost race or shortfall after signing              | The winner's Job, or the error | 0, header dropped |
+| Replay fails after the debit                      | 201, Job `failed`              | Debit stands      |
+| Answer cannot be stored                           | 201, Job `failed`              | Debit stands      |
+| Answer arrives at the 5-minute deadline           | 201, Job `failed` `timeout`    | Debit stands      |
+| Process stops before the terminal event           | Job `failed` after 5 minutes   | Debit stands      |
 
-Auto-refund **only** provably-unpaid: a pre-sign validation failure or a
-documented node refusal. Ambiguous sign outcomes stay PENDING behind the
-sign-risk fence. After a header exists: debit stands; admin lever
-(`JobX402PaymentAction` audit, mirroring PR 1); per-agent failure/refund
-aggregation feeds the same whitelist-disable dashboard. Future: expired-unused
-post-hoc auto-refund via the phased reconciler.
+A dropped header can still be settled by whoever holds it. Core never stores,
+logs or returns it, so only the node and the resource server saw it. Core
+adds no refund lever and no reconciler.
 
-## 6. Rollout
+Two concurrent retries with one key can both have the node sign. Only one
+debits and replays; the other header is dropped and no USDC moves for it
+unless its holder settles it.
 
-- Flag-free, like V2: the rail activates per-agent via availability (readiness
-  - pricing + whitelist). No `paymentRail` rows exist until an x402 agent is
-    hired; binary rollback is clean until the first x402 hire (new enum value
-    on `Job.paymentRail` is the fence — document in PR body).
-- Operator prereqs: X402Network enabled + purchasing wallet funded with native
-  gas and priced token per chain, `ChainIdLimit` covering targets, and either
-  usable key budget or admin access. Preprod = testnets only.
-- Pre-implementation step: refresh pinned OpenAPI snapshots with
-  `pnpm --filter @sokosumi/masumi fetch:specs` (see
-  [`packages/masumi/spec/SPEC_SOURCES.md`](../../../packages/masumi/spec/SPEC_SOURCES.md))
-  — deployed nodes already run the x402 surface.
+**Threat model of the stored answer.** "Core never stores or returns the
+signed header" covers exact copies only. The resource server answers after
+the debit, and it holds the signed header anyway. Core replaces exact text
+copies of the header, its signature and its nonce in the answer. An
+encoded or split copy is stored and returned as it is, so a reader of the
+Job can see an EIP-3009 authorization. That is an accepted residual risk: a
+leaked authorization can only pay `payTo` the debited amount, once, before
+`validBefore`.
 
-## 7. Tests
+## 5. Limits
 
-Unit: rail pinning at creation; drift rejection (step 2); refund branches
-(provably-unpaid vs debit-stands) mutation-tested; selector disjointness per
-rail. Route: hire → 402 → pay → replay happy path against a stubbed client;
-documented node refusal → synchronous refund; ambiguous sign outcome → held
-PENDING; failed replay → no refund + record evidence. One preprod e2e against
-a live testnet x402 agent.
+Request body 64 KiB. Methods `GET` and `POST`. Unpaid call 10 s and 256 KiB.
+Replay 60 s and 1 MiB.
+
+## 6. Operator prerequisites
+
+- A `CreditCost` row for `eip155:8453` USDC
+  with the lowercase CAIP-19 unit
+  `eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913`.
+- The node's `X402Network` for Base enabled, and the Soko key's
+  `ChainIdLimit` covering `eip155:8453`.
+- A funded Purchasing wallet on Base with native gas and USDC that the Soko
+  key can reach.
+- When the Soko key is `usageLimited`, usage credits for
+  `eip155:8453:<USDC address>` (masumi ADR 0016).
+
+## 7. Known limits
+
+- The split database layout refuses x402 hires until ticket 29, because the
+  PR 1 catalog read `findListedX402Agent` uses the shared client.
+- The in-flight caps are per process (step 2). Without Redis only they and
+  the balance floor bound the outbound calls.
+- `GET /v1/jobs?status=FAILED` lists an x402 Job with no terminal event
+  that is older than 5 minutes, as the detail read shows it `failed`. Such a
+  Job matches no other status filter.
+- The CLI and MCP map both routes as `false` (payments).
+
+## 8. Tests
+
+`apps/core/src/services/x402-job.postgres.test.ts` drives both real routes
+against Postgres. It stubs only the node (`payX402`) and the resource HTTP
+(`ssrfSafeFetch`). Cases: each payer with one debit and an idempotent repeat,
+verify drift, node refusal and sign ambiguity, failed replay, a same-key race,
+dynamic price without or above `maxCredits`, and a Coworker key on the person
+route. `x402-job-guards.postgres.test.ts` adds: a NUL answer, an answer that
+echoes the header, signature and nonce, an interrupted hire after 5 minutes,
+a plain http resource, a Soko Bot with an `X-Context-*` header, a payer change
+mid-hire, the hire budget and the balance floor, a name and a Project, what
+reaches Sentry, a Content-Type that carries the header or the nonce, an
+answer at the deadline, one Organization key from two members, and the
+in-flight cap. `x402-job-payer.postgres.test.ts` races the debit with a Task
+move and with a membership removal, in both commit orders.

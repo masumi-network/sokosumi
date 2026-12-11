@@ -31,6 +31,10 @@ export const seoRunSchema = z
     observedAt: dateTimeSchema,
     /** Critical, major and minor findings on the selected pages. Null where the run read only some of them. */
     issues: z.union([z.number().int().nonnegative(), z.null()]),
+    /** Recommended actions on the selected pages in this run. Null where the run read only some of them. */
+    actionsCount: z
+      .union([z.number().int().nonnegative(), z.null()])
+      .optional(),
     /** Seconds from the request to the saved result. Null where no request of this workspace started the run. */
     seconds: z.union([z.number().int().nonnegative(), z.null()]),
     /** The SEO monitor whose scheduled Run made this result. Null for a one-off check. */
@@ -75,7 +79,7 @@ export const seoAnalysisBatchSchema = z
         kind: z.enum(["audit_full", "page_check"]),
         status: seoJobStatusSchema,
         taskId: z.string().nullable(),
-        /** As the active check's: the Task holds the slot, and the check failed or the Task waits for its owner. A Task the reader cannot see counts through a failed check only. */
+        /** As the active check's: the Task is open, and the check failed or the Task waits for its owner. A Task the reader cannot see counts through a failed check only. */
         needsAttention: z.boolean(),
         pageIds: z.array(seoIdSchema),
         /** The focus page of a full audit. Null for the page check. */
@@ -90,15 +94,15 @@ export const seoAnalysisBatchSchema = z
   .openapi("ProjectSeoAnalysisBatch");
 
 /**
- * The check that holds the owner's one check slot, whatever the page and date filters of the read. Core starts no
- * new check while its Task is open, also long after the usual run time. A check whose Task waits for its owner comes
- * first, then a running check before a waiting one, a full audit before another kind, then the newest.
+ * One check in flight for the owner, whatever the page and date filters of the read: its Task is open. It does not
+ * block a check a person starts. A check whose Task waits for its owner comes first, then a running check before a
+ * waiting one, a full audit before another kind, then the newest.
  */
 export const seoActiveCheckSchema = z
   .object({
     analysisId: seoIdSchema,
     kind: seoAnalysisOutputKindSchema,
-    /** `failed`: Core rejected the report, and the open Task still holds the slot. */
+    /** `failed`: Core rejected the report, and its Task is still open. */
     status: z.enum(["requested", "running", "failed"]),
     pageIds: z.array(seoIdSchema),
     createdAt: dateTimeSchema,
@@ -111,6 +115,6 @@ export const seoActiveCheckSchema = z
 
 export const workspaceAnalysisFields = {
   analysisBatches: z.array(seoAnalysisBatchSchema).optional(),
-  /** Null when a new check can start. */
+  /** Null when no check is in flight. */
   activeCheck: z.union([seoActiveCheckSchema, z.null()]).optional(),
 };

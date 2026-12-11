@@ -370,6 +370,7 @@ function applyData(row: TaskSchedule, data: Data): TaskSchedule {
     }
     next[key] = value;
   }
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return next as unknown as TaskSchedule;
 }
 
@@ -434,6 +435,7 @@ const taskSchedule = {
   create: vi.fn(async ({ data }: { data: Data }) => {
     const now = new Date();
     const row = applyData(
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       {
         id: randomUUID(),
         createdAt: now,
@@ -796,6 +798,26 @@ export const taskScheduleTestPrisma = {
       });
       return { count };
     }),
+    updateManyAndReturn: vi.fn(
+      async ({
+        where,
+        data,
+        select,
+      }: {
+        where: Where;
+        data: Data;
+        select?: { workspaceId: true };
+      }) => {
+        const rows = taskScheduleTestDb.tasks.filter((row) =>
+          matchesRow(row, where),
+        );
+        await taskScheduleTestPrisma.task.updateMany({ where, data });
+        return rows.map((row) => {
+          const updated = { ...row, ...data };
+          return select ? { workspaceId: updated.workspaceId } : updated;
+        });
+      },
+    ),
     delete: vi.fn(),
     deleteMany: vi.fn(),
   },

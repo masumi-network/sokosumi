@@ -66,7 +66,7 @@ type DurableRetry = Pick<
   "source" | "classifierVersion" | "classification" | "userMessage"
 >;
 
-// shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+// Schedules are Mainnet's: the admin console and the Calendar read Mainnet's schedule tables.
 function mainnetScope(): NetworkScope {
   return createNetworkScope("mainnet");
 }

@@ -102,6 +102,7 @@ interface MockSocialButtonProps {
   icon?: React.ComponentType<{ size: string | number; color: string }>;
   onClick?: () => void;
   text?: string;
+  children?: React.ReactNode;
 }
 
 function MockSocialButton({
@@ -110,6 +111,7 @@ function MockSocialButton({
   icon: Icon,
   onClick,
   text,
+  children = text,
 }: MockSocialButtonProps) {
   return (
     <button
@@ -119,7 +121,7 @@ function MockSocialButton({
       onClick={onClick}
     >
       {Icon ? <Icon size="26px" color="" /> : null}
-      {text}
+      {children}
     </button>
   );
 }
@@ -142,9 +144,29 @@ function createDeferred<T>() {
 vi.mock("react-social-login-buttons", () => ({
   GoogleLoginButton: MockSocialButton,
   MicrosoftLoginButton: MockSocialButton,
+  XLoginButton: MockSocialButton,
 }));
 
 describe("SocialButtons", () => {
+  it.each(["signIn", "signUp"] as const)(
+    "shows X on %s only when Core configures it",
+    async (eventType) => {
+      const { rerender } = render(<SocialButtons eventType={eventType} />);
+      expect(
+        screen.queryByRole("button", { name: "continue-with-X" }),
+      ).not.toBeInTheDocument();
+      rerender(<SocialButtons eventType={eventType} xSignInEnabled />);
+      const xButton = screen.getByRole("button", { name: "continue-with-X" });
+      const xSvg = xButton.querySelector("svg");
+      expect(xSvg).toHaveAttribute("width", "26px");
+      expect(xSvg).toHaveAttribute("height", "26px");
+      expect(xSvg).toHaveAttribute("viewBox", "-4 -4 32 32");
+      await userEvent.click(xButton);
+      expect(mockSocialSignIn).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "twitter" }),
+      );
+    },
+  );
   beforeEach(() => {
     mockSocialSignIn.mockReset();
     mockSocialSignIn.mockResolvedValue({});
@@ -190,7 +212,8 @@ describe("SocialButtons", () => {
   async function clickGoogleButton() {
     const user = userEvent.setup();
     await user.click(
-      screen.getByRole("button", { name: "continue-with-Google" }),
+      // Marked last used, its name ends in the marker.
+      screen.getByRole("button", { name: /^continue-with-Google/ }),
     );
   }
 
@@ -285,7 +308,7 @@ describe("SocialButtons", () => {
       render(<SocialButtons showPasskey lastUsedMethod={method} />);
 
       const button = screen.getByRole("button", {
-        name: `continue-with-${label}`,
+        name: `continue-with-${label} (last-used)`,
       });
       const important = method === "google" ? "!" : "";
       expect(button).toHaveClass(
@@ -305,57 +328,62 @@ describe("SocialButtons", () => {
     },
   );
 
-  it("shows an inline marker on the matching provider button", () => {
+  it("marks the matching provider on its border, read once in its name", () => {
     render(<SocialButtons lastUsedMethod="google" />);
 
-    const button = screen.getByRole("button", { name: "continue-with-Google" });
-    const lastUsedLabel = screen.getByText("last-used");
-    const badgeContainer = button.parentElement;
+    const button = screen.getByRole("button", {
+      name: "continue-with-Google (last-used)",
+    });
+    const badge = screen.getByText("last-used");
+    const row = badge.parentElement;
 
-    expect(lastUsedLabel).toBeInTheDocument();
-    expect(lastUsedLabel).toHaveClass("self-end");
-    expect(lastUsedLabel).not.toHaveClass("absolute");
-    // The marker sits beside the button, so it fades with it on its own.
-    expect(lastUsedLabel).toHaveClass(
-      "group-has-[:disabled]/provider:opacity-50",
-    );
-    expect(badgeContainer).toHaveClass("group/provider", "relative");
-    expect(badgeContainer).toContainElement(lastUsedLabel);
+    // Out of flow, so the marked row is as tall as the others.
+    expect(badge).toHaveClass("absolute", "-top-2", "right-3");
+    expect(badge).toHaveAttribute("aria-hidden", "true");
+    // Beside the button, so it fades with it on its own.
+    expect(badge).toHaveClass("group-has-[:disabled]/provider:opacity-50");
+    expect(row).toHaveClass("group/provider", "relative");
+    expect(row).toContainElement(button);
+    expect(
+      screen.getByRole("button", { name: "continue-with-Microsoft" }),
+    ).toBeInTheDocument();
   });
 
   it("keeps a loading provider enabled, focusable and ignoring clicks", async () => {
     mockSocialSignIn.mockReturnValue(createDeferred<object>().promise);
     render(<SocialButtons lastUsedMethod="google" />);
-    const google = screen.getByRole("button", { name: "continue-with-Google" });
+    const google = screen.getByRole("button", {
+      name: "continue-with-Google (last-used)",
+    });
 
     await clickGoogleButton();
     await clickGoogleButton();
 
     // Not natively disabled, so it keeps focus, its contrast and its marker's
     // contrast (the marker only fades with a disabled button). The marker sits
-    // on its own row above the button, so the clipped pending bar leaves it
-    // whole.
+    // outside the box the pending bar clips, so it stays whole.
     expect(google).toBeEnabled();
     expect(google.parentElement).toHaveAttribute("aria-busy", "true");
+    expect(google.parentElement).toHaveClass("overflow-hidden");
     expect(mockSocialSignIn).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("last-used")).toBeInTheDocument();
+    expect(google.parentElement).not.toContainElement(
+      screen.getByText("last-used"),
+    );
   });
 
-  it("shows an inline marker on the passkey button", () => {
+  it("marks the passkey on its border, read once in its name", () => {
     render(<SocialButtons showPasskey lastUsedMethod="passkey" />);
 
     const button = screen.getByRole("button", {
-      name: "continue-with-Passkey",
+      name: "continue-with-Passkey (last-used)",
     });
-    const lastUsedLabel = screen.getByText("last-used");
-    const badgeContainer = button.parentElement;
+    const badge = screen.getByText("last-used");
 
-    expect(lastUsedLabel).toBeInTheDocument();
-    expect(lastUsedLabel).toHaveClass("self-end");
-    expect(lastUsedLabel).not.toHaveClass("absolute");
+    expect(badge).toHaveClass("absolute", "-top-2", "right-3");
+    expect(badge).toHaveAttribute("aria-hidden", "true");
     expect(button).toHaveClass("border-border", "bg-muted");
-    expect(badgeContainer).toHaveClass("relative");
-    expect(badgeContainer).toContainElement(lastUsedLabel);
+    expect(button.parentElement).toHaveClass("relative");
+    expect(button.parentElement).toContainElement(badge);
   });
 
   // happy-dom ignores `persisted` in the event init.

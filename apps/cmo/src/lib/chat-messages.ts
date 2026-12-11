@@ -1,4 +1,4 @@
-import type { ChatRoomMessage } from "@sokosumi/core-client";
+import type { ChatRoomMessage, CmoOverview } from "@sokosumi/core-client";
 import { type CmoCompetitorWeek, readCmoCompetitorWeek } from "@sokosumi/utils";
 import { type CusoTrace, traceOf } from "./trace";
 
@@ -14,6 +14,23 @@ export interface CusoMessage {
   turnId?: string | null;
   /** The week's competitor moves, when this is Core's message about them. */
   week?: CmoCompetitorWeek | null;
+  /** The owner's own message on its way, shown before Core has stored it. */
+  sending?: boolean;
+}
+
+/** Where a message to Cuso goes: his room, and who it mentions. */
+export interface CusoRoom {
+  roomId: string;
+  sokoBotId: string;
+  organizationSlug: string | null;
+}
+
+export function cusoRoom(overview: CmoOverview): CusoRoom {
+  return {
+    roomId: overview.roomId,
+    sokoBotId: overview.sokoBotId,
+    organizationSlug: overview.organizationSlug,
+  };
 }
 
 /** The turn a bot's message came from, as Core records it on the message. */

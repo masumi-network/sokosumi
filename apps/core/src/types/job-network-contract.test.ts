@@ -118,6 +118,15 @@ const callers = [
     "mount",
     "job",
   ],
+  [
+    "routes/v1/x402-job-route.ts",
+    "flattenJob",
+    "result.network",
+    "JobSummary",
+    "x402-job.postgres.test.ts",
+    "x402JobResponse",
+    "result.job",
+  ],
 ] as const;
 
 function program(extra?: string, oldProgram?: ts.Program) {
@@ -409,6 +418,7 @@ export function extra(rows: Parameters<typeof renamed>[0][]) { return rows.map(r
         "GET /admin/tasks/{id}",
         "GET /agents/{id}/jobs",
         "POST /agents/{id}/jobs",
+        "POST /agents/{id}/x402-jobs",
         "GET /developer/tasks/{id}",
         "GET /jobs",
         "GET /jobs/{id}",
@@ -425,6 +435,7 @@ export function extra(rows: Parameters<typeof renamed>[0][]) { return rows.map(r
         "POST /tasks/{id}/move",
         "GET /tasks/{id}/jobs",
         "POST /tasks/{id}/jobs",
+        "POST /tasks/{id}/x402-jobs",
       ].sort(),
     );
   });

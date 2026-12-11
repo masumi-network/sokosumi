@@ -483,6 +483,24 @@ export async function handlePolarOrderPaid(
       ),
     );
   }
+  if (order.billing_reason === "subscription_create" && granted === "granted") {
+    const parsedMeta = cmoCheckoutMetadataSchema.safeParse(order.metadata);
+    if (parsedMeta.success) {
+      const recipientUserId = parsedMeta.data.userId;
+      waitUntil(
+        runAsBackgroundWork(() =>
+          import("@/helpers/cmo-waitlist")
+            .then(({ rewardCmoReferrerForPaidOrder }) =>
+              rewardCmoReferrerForPaidOrder({
+                recipientUserId,
+                polarOrderId: order.id,
+              }),
+            )
+            .catch(() => undefined),
+        ),
+      );
+    }
+  }
   if (granted === "refunded") {
     // Polar refunded it before its payment arrived: still the last paid
     // order, marked refunded, so a yearly plan grants no month of it.
@@ -642,6 +660,7 @@ export async function handlePolarOrderRefunded(
               ],
             },
           },
+          orderBy: { id: "asc" },
           select: { id: true },
         })
       : await (async () => {
@@ -655,6 +674,7 @@ export async function handlePolarOrderRefunded(
             FROM ${netTable("mainnet", "credit_bucket")}
             WHERE starts_with("referenceId", ${referencePrefix})
               AND "referenceType" = ANY(CAST(${refundableTypes}::text[] AS ${netType("mainnet", "CreditBucketReferenceType")}[]))
+            ORDER BY id ASC
           `;
         })();
     await writeOff({

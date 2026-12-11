@@ -12,7 +12,7 @@ import { SEO_CONNECTION_PROVIDERS } from "@/schemas/seo-connection.schema";
 import { managesCompany } from "@/services/company.service";
 import { composioEntityId } from "@/services/composio-integration-tools.service";
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
-import { listSokoBotIntegrations } from "@/services/soko-bot-integration-list.service";
+import { listOptionalSokoBotIntegrations } from "@/services/soko-bot-integration-list.service";
 import {
   type HiddenToolkit,
   listSokoBotIntegrationCatalog,
@@ -240,8 +240,9 @@ async function composioAccountLabel(
   }
   if (!value) {
     try {
+      const composio = await getComposio();
       value = identityIn(
-        await getComposio()?.connectedAccounts.get(composioAccountId),
+        await composio?.connectedAccounts.get(composioAccountId),
       );
     } catch {
       value = null;
@@ -310,7 +311,7 @@ export async function listConnections(
   const inWorkspace = { project: { workspaceId } };
   const live = { status: { not: "disconnected" } };
   const [bot, catalog, botRows, seo, social, ads] = await Promise.all([
-    listSokoBotIntegrations(userId, workspaceId),
+    listOptionalSokoBotIntegrations(userId, workspaceId),
     listSokoBotIntegrationCatalog(),
     prisma.sokoBot.findMany({
       where: { workspaceId, archivedAt: null, deletedAt: null },

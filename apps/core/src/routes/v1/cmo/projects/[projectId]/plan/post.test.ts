@@ -592,7 +592,10 @@ describe("POST /v1/cmo/projects/{projectId}/plan", () => {
     "is for owners and admins only, not a %s",
     async (role) => {
       if (role) callerIs(role);
-      else m.prisma.member.findFirst.mockResolvedValue(null);
+      else {
+        m.prisma.member.findFirst.mockResolvedValue(null);
+        m.prisma.sokoBot.findFirst.mockResolvedValue(null);
+      }
 
       const response = await changePlan("scale");
 

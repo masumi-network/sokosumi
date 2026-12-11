@@ -34,7 +34,7 @@ import {
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { listOrganizationChatRoomsAction } from "@/components/chat/organization-chat-list.actions";
 import { useGlobalModalsContext } from "@/components/modals/global-modals-context";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   createTaskLink,
   deleteTaskLink,
@@ -102,6 +102,12 @@ export interface TaskDetailActionsProps {
    */
   taskBlueprint?: TaskScheduleBlueprintPrefill & TaskFormTagPrefill;
   /**
+   * True when the Task is a focused SEO check (`page_check`, `rankings`,
+   * `links`, `audit_lite`). Repeat and Duplicate are disabled because focused
+   * checks must start from their SEO audit or Project workspace.
+   */
+  isFocusedSeoCheck?: boolean;
+  /**
    * "Send to chat": post the Task's link into a chat room. Omitted for
    * private Tasks and read-only views; Core re-checks both at send time and
    * the link never grants access.
@@ -140,6 +146,7 @@ export function useTaskDetailActions({
   taskOwnerId,
   hasAssignedSeat = false,
   taskBlueprint,
+  isFocusedSeoCheck = false,
   sendToChat,
 }: TaskDetailActionsProps) {
   const tDetailActions = useTranslations("App.Tasks.Detail.actions");
@@ -295,7 +302,8 @@ export function useTaskDetailActions({
   // Task, so the menu offers neither.
   const focusedSeoCheck =
     taskBlueprint !== undefined &&
-    hasSeoTaskRequest(taskBlueprint.description, "seo_job");
+    (isFocusedSeoCheck ||
+      hasSeoTaskRequest(taskBlueprint.description, "seo_job"));
   const canRepeat = taskBlueprint !== undefined && !focusedSeoCheck;
   const canDuplicate =
     taskBlueprint !== undefined && newTaskWizard !== null && !focusedSeoCheck;

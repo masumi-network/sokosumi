@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import { test } from 'vitest';
 import source from '../public/cookie-consent.js?raw';
 const key = 'cmo-cookie-consent-v1';
-function browser({ choice, age = 0, gpc = false, analytics = 'G-TEST', geo = { consentRequired: true }, shared, hostname = 'www.cmo.xyz' } = {}) {
+function browser({ choice, age = 0, gpc = false, analytics = 'G-TEST', gtm, geo = { consentRequired: true }, shared, hostname = 'www.cmo.xyz' } = {}) {
   const nodes = [];
   const scripts = [];
   const cookies = [];
@@ -21,7 +21,7 @@ function browser({ choice, age = 0, gpc = false, analytics = 'G-TEST', geo = { c
   };
   const settings = element();
   const document = {
-    currentScript: { dataset: { analytics } },
+    currentScript: { dataset: { analytics, ...(gtm ? { gtm } : {}) } },
     createElement: element,
     querySelectorAll: () => [settings],
     head: { append: (script) => scripts.push(script) },
@@ -207,4 +207,21 @@ test('banner measures rendered height into --cookie-bar-h and clears it on choic
   nodes.findLast((node) => node.dataset.cookieChoice === 'rejected').handlers.click();
   assert.equal(disconnected, true);
   assert.equal(props.has('--cookie-bar-h'), false);
+});
+
+test('GTM loads alongside GA4 only after consent and stays off under GPC or rejection', async () => {
+  const denied = browser({ choice: 'rejected', gtm: 'GTM-TEST' });
+  await settle();
+  assert.equal(denied.scripts.length, 0);
+
+  const gpc = browser({ choice: 'accepted', gpc: true, gtm: 'GTM-TEST' });
+  await settle();
+  assert.equal(gpc.scripts.length, 0);
+
+  const accepted = browser({ choice: 'accepted', gtm: 'GTM-TEST' });
+  await settle();
+  assert.equal(accepted.scripts.length, 2);
+  assert.ok(accepted.scripts.some((s) => s.src.includes('gtag/js?id=G-TEST')));
+  assert.ok(accepted.scripts.some((s) => s.src.includes('gtm.js?id=GTM-TEST')));
+  assert.ok(accepted.window.dataLayer.some((entry) => entry && entry.event === 'gtm.js'));
 });

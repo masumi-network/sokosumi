@@ -61,6 +61,13 @@ describe("CalendarConnections", () => {
     expect(rows[0]).toHaveTextContent("connections.provider.outlook");
   });
 
+  it("leads back to the Calendar from its header", () => {
+    render(<CalendarConnections connections={[GOOGLE]} prefs={PREFS} />);
+    expect(
+      screen.getByRole("link", { name: "connections.back" }),
+    ).toHaveAttribute("href", "/calendar");
+  });
+
   it("starts the connect flow and comes back to this page", async () => {
     render(<CalendarConnections connections={[GOOGLE]} prefs={PREFS} />);
     fireEvent.click(screen.getByTestId("calendar-connect"));

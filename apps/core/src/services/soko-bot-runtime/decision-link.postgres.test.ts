@@ -198,6 +198,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       },
     );
     async function selectPreprodTurn() {
+      await prisma.user.update({
+        where: { id: world.ids.user },
+        data: { preprodEnabled: true },
+      });
       const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
       const saved = await prisma.syncMetadata.findMany({
         where: { key: { in: keys } },
@@ -454,7 +458,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       },
     );
     it.runIf(onSplitLayout)(
-      "keeps a PENDING Preprod hire with a Mainnet reservation at the existing 503",
+      "expires a Preprod hire that has a Mainnet reservation",
       async () => {
         const hire = await world.decision("hire_agent");
         await selectPreprodTurn();
@@ -467,9 +471,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             network: "mainnet",
           },
         });
-        const before = await hire.read();
-        await expect(hire.resolve()).rejects.toMatchObject({ status: 503 });
-        expect(await hire.read()).toEqual(before);
+        await expect(hire.resolve()).rejects.toMatchObject({
+          kind: "soko_bot_network_stale",
+        });
+        expect(await hire.read()).toMatchObject({ status: "EXPIRED" });
         expect(await hire.reservation()).toEqual(row);
         expect(await hire.links()).toEqual([]);
         expect(ssrfSafeFetch).not.toHaveBeenCalled();

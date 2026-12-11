@@ -110,7 +110,8 @@ export async function scheduleChatRoomMessageUnfurls(
     );
     const cards = await snapshotCardImages(
       evalLane
-        ? (await import("@/services/evals/eval-web-world")).evalUnfurlCards(
+        ? // biome-ignore lint/plugin/no-dynamic-import-in-try: Unfurl failures are logged and leave the already-sent message intact.
+          (await import("@/services/evals/eval-web-world")).evalUnfurlCards(
             urlsToScrape,
           )
         : await scrapeUnfurlCards(urlsToScrape),

@@ -1,14 +1,11 @@
 "use client";
 
-import {
-  CalendarDays,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  MessageSquare,
-} from "lucide-react";
-import { useCallback, useRef, useState } from "react";
-import type { LiveMonthGeneration, LiveMonthStage } from "../lib/production";
+import { Check } from "lucide-react";
+import type {
+  LiveMonthGeneration,
+  LiveMonthStage,
+  MonthStatus,
+} from "../lib/production";
 import type { View } from "../lib/views";
 
 const ALL_STAGES: { key: LiveMonthStage; label: string }[] = [
@@ -70,7 +67,11 @@ function StageSteps({
   );
 }
 
-function ProgressTrack({ progress }: { progress: LiveMonthGeneration }) {
+function ProgressTrack({
+  progress,
+}: {
+  progress: Pick<MonthStatus, "percent" | "title">;
+}) {
   if (progress.percent === null) {
     return (
       <span
@@ -95,14 +96,10 @@ function ProgressTrack({ progress }: { progress: LiveMonthGeneration }) {
 }
 
 /**
- * Shared live progress body (header, stage stepper, progress bar, and detail)
- * rendered inside Launch, Today, and Calendar.
+ * Live progress body (header, stage stepper, progress bar, and detail)
+ * rendered inside the Launch success card.
  */
-export function MonthProgressContent({
-  progress,
-}: {
-  progress: LiveMonthGeneration;
-}) {
+function MonthProgressContent({ progress }: { progress: LiveMonthGeneration }) {
   return (
     <div className="live-gen-body">
       <div className="live-gen-head">
@@ -111,7 +108,10 @@ export function MonthProgressContent({
           <b>{progress.title}</b>
         </span>
         {progress.countLabel ? (
-          <span className="live-gen-count num">{progress.countLabel}</span>
+          <span className="live-gen-count num">
+            {progress.countLabel}
+            {progress.parkedNote ? ` (${progress.parkedNote})` : ""}
+          </span>
         ) : null}
       </div>
       <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
@@ -122,8 +122,8 @@ export function MonthProgressContent({
 }
 
 /**
- * Inline live generation status card shown on Launch success and Calendar while
- * Cuso plans or makes the month.
+ * Inline live generation status card shown on Launch success while Cuso plans
+ * or makes the month.
  */
 export function MonthProgressBox({
   progress,
@@ -137,104 +137,62 @@ export function MonthProgressBox({
   );
 }
 
-interface MonthProgressWidgetProps {
-  progress: LiveMonthGeneration;
+/** One line in Today's month card: what the month is doing, then why. */
+export function MonthStatusLine({ status }: { status: MonthStatus }) {
+  return (
+    <p
+      className="month-status"
+      role="status"
+      data-paused={status.stage === "paused" ? "" : undefined}
+    >
+      <span className="live-gen-dot" aria-hidden="true" />
+      <span>
+        <b>{status.title}</b>
+        <span className="muted"> · {status.detail}</span>
+      </span>
+    </p>
+  );
+}
+
+interface MonthProgressStripProps {
+  status: LiveMonthGeneration;
   view: View;
   onOpen: (view: View) => void;
 }
 
 /**
- * Persistent, collapsible live month-generation panel docked top-right
- * inside the app while initial month planning or production is running.
- * Starts collapsed to a compact pill so it never covers page CTAs; one tap expands it.
+ * The month on top of every page but Today while Core makes it, so the owner
+ * sees how far it is. A stopped month stays on Today and in the chat's card:
+ * the owner can do nothing about it, so it does not head every page.
  */
-export function MonthProgressWidget({
-  progress,
+export function MonthProgressStrip({
+  status,
   view,
   onOpen,
-}: MonthProgressWidgetProps) {
-  const [collapsed, setCollapsed] = useState(true);
-  // Restore keyboard focus to the replacement toggle after user-initiated collapse/expand.
-  const restoreFocusRef = useRef(false);
-  const toggleRef = useCallback((node: HTMLButtonElement | null) => {
-    if (node && restoreFocusRef.current) {
-      restoreFocusRef.current = false;
-      node.focus({ preventScroll: true });
-    }
-  }, []);
-  const toggle = () => {
-    restoreFocusRef.current = true;
-    setCollapsed((current) => !current);
-  };
-
-  if (collapsed) {
-    return (
-      <div className="live-gen-wrap" data-view={view}>
-        <button
-          ref={toggleRef}
-          type="button"
-          className="button button-secondary button-small live-gen-pill"
-          aria-expanded={false}
-          onClick={toggle}
-        >
-          <span className="live-gen-dot" aria-hidden="true" />
-          <span className="num" aria-live="polite">
-            {progress.pill}
-          </span>
-          <ChevronDown size={14} aria-hidden="true" />
-        </button>
-      </div>
-    );
-  }
-
+}: MonthProgressStripProps) {
   return (
-    <div className="live-gen-wrap" data-view={view}>
-      <aside className="live-gen" aria-label="Month generation progress">
-        <div className="live-gen-head">
-          <span className="live-gen-title" aria-live="polite">
-            <span className="live-gen-dot" aria-hidden="true" />
-            <b>{progress.title}</b>
+    <div className="month-strip" role="status">
+      <span className="live-gen-dot" aria-hidden="true" />
+      <span className="month-strip-text">
+        <b>{status.title}</b>
+        {status.countLabel ? (
+          <span className="muted num">
+            {" "}
+            · {status.countLabel}
+            {status.parkedNote ? ` (${status.parkedNote})` : ""}
           </span>
-          <button
-            ref={toggleRef}
-            type="button"
-            className="button button-secondary button-small live-gen-toggle"
-            aria-label="Minimize month progress"
-            aria-expanded={true}
-            onClick={toggle}
-          >
-            <ChevronUp size={14} aria-hidden="true" />
-          </button>
-        </div>
-        {progress.countLabel ? (
-          <p className="note num live-gen-count">{progress.countLabel}</p>
         ) : null}
-        <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
-        <ProgressTrack progress={progress} />
-        <p className="note live-gen-detail">{progress.detail}</p>
-        <div className="live-gen-actions">
-          {view !== "calendar" ? (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => onOpen("calendar")}
-            >
-              <CalendarDays size={14} aria-hidden="true" />
-              Calendar
-            </button>
-          ) : null}
-          {view !== "chat" ? (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => onOpen("chat")}
-            >
-              <MessageSquare size={14} aria-hidden="true" />
-              Chat
-            </button>
-          ) : null}
-        </div>
-      </aside>
+      </span>
+      <ProgressTrack progress={status} />
+      {view !== "calendar" ? (
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={() => onOpen("calendar")}
+        >
+          See calendar
+        </button>
+      ) : null}
     </div>
   );
 }

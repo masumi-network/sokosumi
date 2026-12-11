@@ -1,5 +1,4 @@
 import type { GoogleDisplayImageRole } from "@sokosumi/utils";
-import sharp from "sharp";
 
 import {
   GOOGLE_DISPLAY_IMAGE_MAX_BYTES,
@@ -37,6 +36,7 @@ export async function fitDisplayImage(
   mimeType: string,
   role: GoogleDisplayImageRole,
 ): Promise<DisplayImageFit> {
+  const { default: sharp } = await import("sharp");
   const meta = await sharp(bytes)
     .metadata()
     .catch(() => null);

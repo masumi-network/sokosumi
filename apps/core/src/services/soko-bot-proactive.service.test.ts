@@ -47,7 +47,7 @@ vi.mock("@/lib/db/prisma", () => {
     sokoBotMemoryRevision: { findFirst: memoryFindFirstMock },
     sokoBotNudge: {
       findMany: nudgeFindManyMock,
-      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateMany: sokoBotNudgeUpdateManyMock,
     },
     task: { findMany: taskFindManyMock },
     sokoBotSchedule: {
@@ -55,20 +55,20 @@ vi.mock("@/lib/db/prisma", () => {
       create: scheduleCreateMock,
     },
     // No organization: the stand-up has no raise block.
-    workspace: { findUnique: vi.fn().mockResolvedValue(null) },
+    workspace: { findUnique: workspaceFindUniqueMock },
     $transaction: (callback: (tx: unknown) => Promise<unknown>) =>
       callback(client),
   };
   return { default: client };
 });
 vi.mock("@/services/chat-signal-views.service", () => ({
-  listChatOpenLoops: vi.fn().mockResolvedValue([]),
+  listChatOpenLoops: listChatOpenLoopsMock,
 }));
 
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 
 vi.mock("@/services/soko-bot-activity-stats.service", () => ({
-  activityStats: vi.fn().mockResolvedValue(null),
+  activityStats: activityStatsMock,
   activityStatsLines: () => ["## This week in numbers", "- (stats)", ""],
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
@@ -79,8 +79,20 @@ vi.mock("@/services/soko-bot-integrations.service", () => ({
     messages,
 }));
 vi.mock("@/services/contacts-context.service", () => ({
-  calendarPeopleBlock: vi.fn().mockResolvedValue([]),
+  calendarPeopleBlock: calendarPeopleBlockMock,
 }));
+vi.mock(
+  "@/services/soko-bot-meeting-evidence.service",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/services/soko-bot-meeting-evidence.service")
+    >()),
+    meetingsInWindow: meetingsInWindowMock,
+    meetingEvidence: async () => ({
+      lines: ["### 16:00 Pilot kickoff", "- Nina Keller (Acme)"],
+    }),
+  }),
+);
 vi.mock("@/lib/soko-bot/mail-triage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/mail-triage")>()),
   triageMail: triageMailMock,
@@ -95,6 +107,22 @@ import {
   localDayStart,
   proactiveGate,
 } from "./soko-bot-proactive.service";
+
+const {
+  sokoBotNudgeUpdateManyMock,
+  workspaceFindUniqueMock,
+  listChatOpenLoopsMock,
+  activityStatsMock,
+  calendarPeopleBlockMock,
+  meetingsInWindowMock,
+} = vi.hoisted(() => ({
+  meetingsInWindowMock: vi.fn(),
+  sokoBotNudgeUpdateManyMock: vi.fn(),
+  workspaceFindUniqueMock: vi.fn(),
+  listChatOpenLoopsMock: vi.fn(),
+  activityStatsMock: vi.fn(),
+  calendarPeopleBlockMock: vi.fn(),
+}));
 
 describe("isIdleSokoBot", () => {
   const now = new Date("2026-11-25T08:00:00.000Z");
@@ -230,6 +258,11 @@ function whereHasOwnerVisibility(where: unknown, userId: string): boolean {
 }
 
 beforeEach(() => {
+  sokoBotNudgeUpdateManyMock.mockResolvedValue({ count: 0 });
+  workspaceFindUniqueMock.mockResolvedValue(null);
+  listChatOpenLoopsMock.mockResolvedValue([]);
+  activityStatsMock.mockResolvedValue(null);
+  calendarPeopleBlockMock.mockResolvedValue([]);
   vi.clearAllMocks();
   getEnvMock.mockReturnValue({ SOKO_BOT_PROACTIVE_PAUSED: false });
   botFindUniqueOrThrowMock.mockResolvedValue({
@@ -686,5 +719,56 @@ describe("findAttentionItems ownership", () => {
       projectId: "project-1",
     });
     expect(where).not.toHaveProperty("ownerId");
+  });
+});
+
+describe("buildSystemBeatMessage stand-up meeting prep", () => {
+  const beat = () =>
+    buildSystemBeatMessage({
+      bot: {
+        id: ALICE_BOT_ID,
+        userId: ALICE_USER_ID,
+        workspaceId: ALICE_WORKSPACE_ID,
+        ingestTimezone: "Europe/Vienna",
+        followWholeBoard: true,
+      },
+      key: "standup",
+      prompt: "Daily stand-up.",
+      now: new Date("2026-09-16T06:00:00.000Z"),
+    });
+
+  beforeEach(async () => {
+    const integrations = await import(
+      "@/services/soko-bot-integrations.service"
+    );
+    vi.mocked(integrations.activeIntegrationsForBot).mockResolvedValue([]);
+    taskFindManyMock.mockResolvedValue([]);
+    meetingsInWindowMock.mockReset();
+    meetingsInWindowMock.mockResolvedValue({ events: [], people: {} });
+  });
+
+  it("preps the rest of today's meetings when the owner keeps it on", async () => {
+    botFindUniqueMock.mockResolvedValue({ meetingPrepInBrief: true });
+    const { message, meetingPrep } = await beat();
+    expect(message).toContain(
+      "## Meeting prep (today's meetings with outside guests)",
+    );
+    expect(message).toContain("### 16:00 Pilot kickoff");
+    expect(meetingPrep).toBeDefined();
+    // From now to the end of the Vienna day.
+    expect(meetingsInWindowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ALICE_BOT_ID }),
+      new Date("2026-09-16T06:00:00.000Z"),
+      new Date("2026-09-16T22:00:00.000Z"),
+      25,
+    );
+  });
+
+  it("leaves it out when the owner turned it off", async () => {
+    botFindUniqueMock.mockResolvedValue({ meetingPrepInBrief: false });
+    const { message, meetingPrep } = await beat();
+    expect(message).not.toContain("## Meeting prep");
+    expect(meetingPrep).toBeUndefined();
+    expect(meetingsInWindowMock).not.toHaveBeenCalled();
   });
 });

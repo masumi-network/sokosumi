@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
-
-import { AgentsTabs } from "@/components/agents/directory/agents-tabs.client";
+import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
+import { ROUTE_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { OrganizationProductLayout } from "@/lib/auth/organization-product-layout";
 
 export default function AgentsLayout({ children }: { children: ReactNode }) {
   return (
-    <OrganizationProductLayout>
-      <AgentsTabs />
-      {children}
-    </OrganizationProductLayout>
+    <ClientMessageBoundary paths={ROUTE_MESSAGE_PATHS.agents}>
+      <OrganizationProductLayout>{children}</OrganizationProductLayout>
+    </ClientMessageBoundary>
   );
 }

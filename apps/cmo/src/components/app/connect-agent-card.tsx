@@ -1,6 +1,8 @@
 "use client";
 
+import { Plug, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useTimeout } from "../../hooks/effects/use-timeout";
 import { AGENT_NAME } from "../../lib/agent";
 import {
@@ -56,8 +58,11 @@ async function writeClipboard(text: string): Promise<boolean> {
  */
 export function ConnectAgentCard({
   businessName,
+  embedded = false,
 }: {
   businessName?: string | null;
+  /** When true, omits the outer `.card` chrome so it embeds cleanly inside a dialog. */
+  embedded?: boolean;
 }) {
   const [selectedClient, setSelectedClient] =
     useState<McpClientId>("claude-code");
@@ -108,9 +113,9 @@ export function ConnectAgentCard({
     tabRefs.current[nextConfig.id]?.focus();
   }
 
-  return (
-    <section className="card mcp-card">
-      <h3>Connect your agent</h3>
+  const content = (
+    <>
+      {embedded ? null : <h3>Connect your agent</h3>}
       <p className="muted">
         Connect Claude, Cursor, Codex, OpenClaw, or any MCP-compatible agent to
         your {AGENT_NAME} account via {CMO_MCP_ENDPOINT}. Sign in with OAuth
@@ -147,7 +152,7 @@ export function ConnectAgentCard({
               aria-selected={selected}
               aria-controls={`mcp-panel-${config.id}`}
               tabIndex={selected ? 0 : -1}
-              className="button button-secondary button-small"
+              className="chip"
               onClick={() => setSelectedClient(config.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
@@ -205,6 +210,59 @@ export function ConnectAgentCard({
           {copiedKey ? COPIED_STATUS[copiedKey] : ""}
         </span>
       </div>
-    </section>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="mcp-embedded">{content}</div>;
+  }
+
+  return <section className="card mcp-card">{content}</section>;
+}
+
+/**
+ * Modal popup opened from the sidebar navbar CTA explaining how to connect
+ * Claude, Cursor, Codex, OpenClaw, or any MCP agent to Cuso.
+ */
+export function ConnectAgentDialog({
+  businessName,
+  onClose,
+}: {
+  businessName?: string | null;
+  onClose: () => void;
+}) {
+  useEventListener("window", "keydown", (event) => {
+    if (event.key === "Escape") onClose();
+  });
+
+  return (
+    <>
+      <div className="sheet-scrim" aria-hidden="true" onClick={onClose} />
+      <div
+        className="mcp-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mcp-dialog-title"
+      >
+        <div className="share-dialog-head">
+          <span className="share-dialog-pill">
+            <Plug size={14} aria-hidden="true" />
+            MCP Server
+          </span>
+          <button
+            type="button"
+            className="ob-side-close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="mcp-dialog-head">
+          <h2 id="mcp-dialog-title">Connect {AGENT_NAME} to your own agent</h2>
+        </div>
+        <ConnectAgentCard businessName={businessName} embedded />
+      </div>
+    </>
   );
 }

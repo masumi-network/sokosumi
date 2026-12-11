@@ -1,26 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cmoCreditUsageSchema } from "@/schemas/cmo.schema";
 import { adminCmoSpendSchema } from "@/schemas/soko-bot.schema";
 
 const {
   botFindManyMock,
   evalLaneFindManyMock,
   labTurnIdsWhereMock,
+  projectJobChargesSinceMock,
   projectMediaChargesMock,
+  projectMediaUsageSinceMock,
+  projectTaskChargesSinceMock,
   queryRawMock,
   toolCallFindManyMock,
   turnChargesSinceMock,
   userFindManyMock,
 } = vi.hoisted(() => ({
-  botFindManyMock: vi.fn().mockResolvedValue([]),
-  evalLaneFindManyMock: vi
-    .fn()
-    .mockResolvedValue([{ workspaceId: "ws_eval", cusoProjectId: null }]),
-  labTurnIdsWhereMock: vi.fn().mockResolvedValue([]),
-  projectMediaChargesMock: vi.fn().mockResolvedValue([]),
-  queryRawMock: vi.fn().mockResolvedValue([]),
-  toolCallFindManyMock: vi.fn().mockResolvedValue([]),
-  turnChargesSinceMock: vi.fn().mockResolvedValue([]),
-  userFindManyMock: vi.fn().mockResolvedValue([]),
+  botFindManyMock: vi.fn(),
+  evalLaneFindManyMock: vi.fn(),
+  labTurnIdsWhereMock: vi.fn(),
+  projectJobChargesSinceMock: vi.fn(),
+  projectMediaChargesMock: vi.fn(),
+  projectMediaUsageSinceMock: vi.fn(),
+  projectTaskChargesSinceMock: vi.fn(),
+  queryRawMock: vi.fn(),
+  toolCallFindManyMock: vi.fn(),
+  turnChargesSinceMock: vi.fn(),
+  userFindManyMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -41,12 +46,18 @@ vi.mock("@/lib/soko-bot/lab-turns", () => ({
   labTurnIdsWhere: labTurnIdsWhereMock,
 }));
 
-vi.mock("@/lib/credits/commercial-funding", () => ({
+vi.mock("@/lib/credits/commercial-funding", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/credits/commercial-funding")
+  >()),
+  projectJobChargesSince: projectJobChargesSinceMock,
   projectMediaCharges: projectMediaChargesMock,
+  projectMediaUsageSince: projectMediaUsageSinceMock,
+  projectTaskChargesSince: projectTaskChargesSinceMock,
   turnChargesSince: turnChargesSinceMock,
 }));
 
-import { cmoSpend, planChecks } from "./cmo-spend.service";
+import { cmoSpend, planChecks, readCmoCreditUsage } from "./cmo-spend.service";
 
 describe("cmoSpend", () => {
   beforeEach(() => {
@@ -249,5 +260,92 @@ describe("planChecks", () => {
       checked: 0,
       last: null,
     });
+  });
+});
+
+describe("readCmoCreditUsage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    labTurnIdsWhereMock.mockResolvedValue([]);
+    turnChargesSinceMock.mockResolvedValue([]);
+    projectMediaUsageSinceMock.mockResolvedValue([]);
+    projectTaskChargesSinceMock.mockResolvedValue([]);
+    projectJobChargesSinceMock.mockResolvedValue([]);
+  });
+
+  it("summarizes billing-period spend across turns, media, SEO audits, and other work", async () => {
+    const periodStart = new Date("2026-12-01T00:00:00.000Z");
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    turnChargesSinceMock.mockResolvedValue([
+      { sokoBotId: "bot-1", cents: 3_205_000_000_000n }, // 320.5 credits
+    ]);
+    projectMediaUsageSinceMock.mockResolvedValue([
+      {
+        picturesCents: 3_360_000_000_000n, // 336 credits
+        picturesCount: 42n,
+        shortVideosCents: 1_960_000_000_000n, // 196 credits
+        shortVideosCount: 14n,
+        talkingVideosCents: 3_400_000_000_000n, // 340 credits
+        talkingVideosCount: 2n,
+      },
+    ]);
+    projectTaskChargesSinceMock.mockResolvedValue([
+      {
+        seoCents: 7_500_000_000_000n, // 750 credits
+        seoCount: 1n,
+        otherCents: 500_000_000_000n, // 50 credits
+      },
+    ]);
+    projectJobChargesSinceMock.mockResolvedValue([
+      { cents: 250_000_000_000n }, // 25 credits
+    ]);
+
+    const usage = await readCmoCreditUsage({
+      projectId: "project-1",
+      sokoBotId: "bot-1",
+      tier: "growth",
+      periodStart,
+      now,
+    });
+
+    expect(() => cmoCreditUsageSchema.parse(usage)).not.toThrow();
+    expect(usage).toEqual({
+      since: periodStart,
+      period: "billing_period",
+      allowanceCredits: 25_000,
+      usedCredits: 2017.5,
+      writingCredits: 320.5,
+      picturesCredits: 336,
+      picturesCount: 42,
+      shortVideosCredits: 196,
+      shortVideosCount: 14,
+      talkingVideosCredits: 340,
+      talkingVideosCount: 2,
+      seoCredits: 750,
+      seoCount: 1,
+      otherCredits: 75,
+    });
+    expect(projectMediaUsageSinceMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-1",
+      periodStart,
+    );
+  });
+
+  it("falls back to the last 30 days and null allowance without an active subscription", async () => {
+    const now = new Date("2026-12-07T12:00:00.000Z");
+
+    const usage = await readCmoCreditUsage({
+      projectId: "project-1",
+      sokoBotId: "bot-1",
+      tier: null,
+      periodStart: null,
+      now,
+    });
+
+    expect(usage.period).toBe("last_30_days");
+    expect(usage.since).toEqual(new Date("2026-11-07T12:00:00.000Z"));
+    expect(usage.allowanceCredits).toBeNull();
+    expect(usage.usedCredits).toBe(0);
   });
 });

@@ -7,13 +7,34 @@ const h = vi.hoisted(() => ({
   getCmoCatalog: vi.fn(),
   registerCusoForAgent: vi.fn(),
   listCusosForUser: vi.fn(),
+  startCmoOnboarding: vi.fn(),
+  startCmoProductionForProject: vi.fn(),
+  setCmoAdBudget: vi.fn(),
+  setCmoChannelProductionMode: vi.fn(),
+  requireCmoStrategyFitted: vi.fn(),
+  approveMarketingStrategy: vi.fn(),
+  mayApproveMarketingStrategy: vi.fn(),
+  setCmoPresenter: vi.fn(),
+  clearCmoPresenter: vi.fn(),
+  createCmoHumanApprovalLink: vi.fn(),
+  projectFindFirst: vi.fn(),
+  marketingStrategyFindFirst: vi.fn(),
   listUserCmoAgentTokens: vi.fn(),
   revokeUserCmoAgentTokens: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
+  sendCmoMcpChatMessage: vi.fn(),
+  assertCmoMcpPaidForWork: vi.fn(),
   requireCmoMcpCuso: vi.fn(),
   requireCmoMcpOverview: vi.fn(),
   formatCmoMcpStatus: vi.fn(),
   waitForCmoMcpTarget: vi.fn(),
+}));
+
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    project: { findFirst: h.projectFindFirst },
+    marketingStrategy: { findFirst: h.marketingStrategyFindFirst },
+  },
 }));
 
 vi.mock("@/services/cmo-catalog.service", () => ({
@@ -26,6 +47,57 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
   return {
     ...actual,
     listCusosForUser: h.listCusosForUser,
+    startCmoProductionForProject: h.startCmoProductionForProject,
+  };
+});
+
+vi.mock("@/services/cmo-hiring.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/cmo-hiring.service")>();
+  return {
+    ...actual,
+    startCmoOnboarding: h.startCmoOnboarding,
+  };
+});
+
+vi.mock("@/services/cmo-strategy.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/cmo-strategy.service")>();
+  return {
+    ...actual,
+    setCmoAdBudget: h.setCmoAdBudget,
+    setCmoChannelProductionMode: h.setCmoChannelProductionMode,
+    requireCmoStrategyFitted: h.requireCmoStrategyFitted,
+  };
+});
+
+vi.mock("@/services/marketing-strategy.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/marketing-strategy.service")
+    >();
+  return {
+    ...actual,
+    approveMarketingStrategy: h.approveMarketingStrategy,
+    mayApproveMarketingStrategy: h.mayApproveMarketingStrategy,
+  };
+});
+
+vi.mock("@/services/cmo-presenter.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/cmo-presenter.service")>();
+  return {
+    ...actual,
+    setCmoPresenter: h.setCmoPresenter,
+    clearCmoPresenter: h.clearCmoPresenter,
+  };
+});
+
+vi.mock("./callbacks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./callbacks")>();
+  return {
+    ...actual,
+    createCmoHumanApprovalLink: h.createCmoHumanApprovalLink,
   };
 });
 
@@ -43,6 +115,7 @@ vi.mock("./chat", async (importOriginal) => {
   return {
     ...actual,
     listCmoMcpChatHistory: h.listCmoMcpChatHistory,
+    sendCmoMcpChatMessage: h.sendCmoMcpChatMessage,
   };
 });
 
@@ -58,6 +131,7 @@ vi.mock("./status", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./status")>();
   return {
     ...actual,
+    assertCmoMcpPaidForWork: h.assertCmoMcpPaidForWork,
     requireCmoMcpCuso: h.requireCmoMcpCuso,
     requireCmoMcpOverview: h.requireCmoMcpOverview,
     formatCmoMcpStatus: h.formatCmoMcpStatus,
@@ -92,12 +166,14 @@ const PENDING_PAYMENT_CALLER: CmoMcpCaller = {
   accessLevel: "pending_payment",
 };
 
-/** Exact set of 29 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
+/** Exact set of 33 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
 const EXPECTED_TOOL_NAMES = [
+  "cuso_ads_budget",
   "cuso_agent_tokens_list",
   "cuso_agent_tokens_revoke",
   "cuso_billing_portal",
   "cuso_brand_update",
+  "cuso_channel_mode",
   "cuso_chat_history",
   "cuso_chat_send",
   "cuso_competitors_manage",
@@ -106,9 +182,11 @@ const EXPECTED_TOOL_NAMES = [
   "cuso_draft_manage",
   "cuso_get_checkout_link",
   "cuso_get_status",
+  "cuso_hire",
   "cuso_list",
   "cuso_piece_text_read",
   "cuso_plans",
+  "cuso_presenter",
   "cuso_register",
   "cuso_seo_read",
   "cuso_seo_work",
@@ -127,10 +205,16 @@ const EXPECTED_TOOL_NAMES = [
 
 /** Schema-valid minimal inputs for every authenticated CMO.xyz MCP tool. */
 const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
+  cuso_ads_budget: { projectId: PROJECT_ID, monthly: 500, currency: "USD" },
   cuso_agent_tokens_list: {},
   cuso_agent_tokens_revoke: { keyId: "key-self" },
   cuso_billing_portal: { projectId: PROJECT_ID },
   cuso_brand_update: { projectId: PROJECT_ID, action: "confirm" },
+  cuso_channel_mode: {
+    projectId: PROJECT_ID,
+    channel: "linkedin",
+    mode: "manual",
+  },
   cuso_chat_history: { projectId: PROJECT_ID, limit: 10 },
   cuso_chat_send: { projectId: PROJECT_ID, message: "Hello Cuso" },
   cuso_competitors_manage: {
@@ -152,8 +236,10 @@ const AUTHENTICATED_TOOL_SMOKE_ARGS: Record<string, Record<string, unknown>> = {
   },
   cuso_get_checkout_link: { projectId: PROJECT_ID, billingInterval: "month" },
   cuso_get_status: { projectId: PROJECT_ID, section: "overview" },
+  cuso_hire: { websiteUrl: "https://acme.example" },
   cuso_list: {},
   cuso_piece_text_read: { projectId: PROJECT_ID, entryId: "newsletter-w1-6" },
+  cuso_presenter: { projectId: PROJECT_ID, action: "clear" },
   cuso_seo_read: { projectId: PROJECT_ID, view: "overview" },
   cuso_seo_work: { projectId: PROJECT_ID, action: "request_ideas" },
   cuso_strategy_answer_question: {
@@ -370,7 +456,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       ...EXPECTED_TOOL_NAMES,
     ]);
-    expect(tools).toHaveLength(29);
+    expect(tools).toHaveLength(33);
 
     for (const tool of tools) {
       expect(tool.title, `${tool.name} title`).toBeTruthy();
@@ -721,5 +807,289 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(pendingOverviewResource.data.error?.message).toMatch(
       /subscription confirmation/i,
     );
+  });
+
+  it("supports web-parity cuso_hire, first-party CLI direct strategy approval, and Phase 2 onboarding tools while preserving ADR 0077 for external agents", async () => {
+    const firstPartyCliCaller: CmoMcpCaller = {
+      userId: USER_ID,
+      authKind: "oauth",
+      boundProjectId: null,
+      accessLevel: "active",
+      agentKeyId: null,
+      isFirstPartyCli: true,
+      authContext: {
+        actor: "user",
+        userId: USER_ID,
+        organizationId: null,
+        role: "user",
+        authenticationMethod: "oauth",
+      },
+    };
+    const externalOAuthCaller: CmoMcpCaller = {
+      ...firstPartyCliCaller,
+      isFirstPartyCli: false,
+    };
+
+    h.startCmoOnboarding.mockResolvedValue({
+      projectId: PROJECT_ID,
+      businessName: "Acme",
+      websiteUrl: "https://acme.example",
+    });
+    h.requireCmoMcpCuso.mockResolvedValue({
+      projectId: PROJECT_ID,
+      workspaceId: "ws-1",
+      sokoBotId: "bot-1",
+      businessName: "Acme",
+      websiteUrl: "https://acme.example",
+    });
+    h.projectFindFirst.mockResolvedValue({
+      workspace: { id: "ws-1", userId: USER_ID, organizationId: null },
+    });
+    h.marketingStrategyFindFirst.mockResolvedValue({
+      id: STRATEGY_ID,
+      updatedAt: new Date("2026-12-04T12:00:00.000Z"),
+      approvedAt: null,
+    });
+    h.mayApproveMarketingStrategy.mockResolvedValue(true);
+    h.requireCmoStrategyFitted.mockResolvedValue(undefined);
+    h.approveMarketingStrategy.mockResolvedValue({
+      id: STRATEGY_ID,
+      approvedAt: new Date("2026-12-04T12:05:00.000Z"),
+    });
+    h.startCmoProductionForProject.mockResolvedValue(undefined);
+    h.createCmoHumanApprovalLink.mockResolvedValue({
+      approvalUrl: "https://app.cmo.xyz/approve/signed-token",
+      expiresAt: "2026-12-04T13:00:00.000Z",
+    });
+    h.setCmoAdBudget.mockResolvedValue({ turnId: "turn-ads-1", queued: false });
+    h.setCmoChannelProductionMode.mockResolvedValue(undefined);
+    h.setCmoPresenter.mockResolvedValue(undefined);
+    h.clearCmoPresenter.mockResolvedValue(undefined);
+
+    // 1. cuso_hire: OAuth succeeds & normalizes bare domain; agent_token is rejected.
+    const hireOk = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: { name: "cuso_hire", arguments: { websiteUrl: "acme.example" } },
+    });
+    expect(hireOk.data.result?.isError).toBeFalsy();
+    expect(h.startCmoOnboarding).toHaveBeenCalledWith({
+      userId: USER_ID,
+      websiteUrl: "https://acme.example",
+    });
+
+    const hireBlocked = await rpcCall<ToolCallRpcResponse>(
+      ACTIVE_AGENT_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_hire",
+          arguments: { websiteUrl: "acme.example" },
+        },
+      },
+    );
+    expect(hireBlocked.data.result?.isError).toBe(true);
+    expect(
+      JSON.parse(hireBlocked.data.result?.content[0]?.text ?? "{}"),
+    ).toMatchObject({ error: "forbidden" });
+
+    // 2. cuso_strategy_approve Option B: first-party CLI approves directly when confirmDirect=true.
+    const directApprove = await rpcCall<ToolCallRpcResponse>(
+      firstPartyCliCaller,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_strategy_approve",
+          arguments: {
+            projectId: PROJECT_ID,
+            strategyId: STRATEGY_ID,
+            confirmDirect: true,
+          },
+        },
+      },
+    );
+    expect(directApprove.data.result?.isError).toBeFalsy();
+    expect(
+      JSON.parse(directApprove.data.result?.content[0]?.text ?? "{}"),
+    ).toMatchObject({ status: "approved", strategyId: STRATEGY_ID });
+    expect(h.approveMarketingStrategy).toHaveBeenCalledTimes(1);
+    expect(h.startCmoProductionForProject).toHaveBeenCalledWith(PROJECT_ID);
+
+    // 3. External OAuth client & agent token CANNOT bypass ADR 0077 even with confirmDirect=true.
+    for (const untrustedCaller of [externalOAuthCaller, ACTIVE_AGENT_CALLER]) {
+      const linkOnly = await rpcCall<ToolCallRpcResponse>(untrustedCaller, {
+        method: "tools/call",
+        params: {
+          name: "cuso_strategy_approve",
+          arguments: {
+            projectId: PROJECT_ID,
+            strategyId: STRATEGY_ID,
+            confirmDirect: true,
+          },
+        },
+      });
+      expect(linkOnly.data.result?.isError).toBeFalsy();
+      expect(
+        JSON.parse(linkOnly.data.result?.content[0]?.text ?? "{}"),
+      ).toMatchObject({
+        status: "approval_required",
+        approvalUrl: "https://app.cmo.xyz/approve/signed-token",
+      });
+    }
+    expect(h.approveMarketingStrategy).toHaveBeenCalledTimes(1);
+
+    // 4. Phase 2 tools: cuso_ads_budget, cuso_channel_mode, cuso_presenter.
+    const adsRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_ads_budget",
+        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "eur" },
+      },
+    });
+    expect(adsRes.data.result?.isError).toBeFalsy();
+    expect(h.setCmoAdBudget).toHaveBeenCalledWith({
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      monthly: 1000,
+      currency: "EUR",
+    });
+
+    const modeRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_channel_mode",
+        arguments: {
+          projectId: PROJECT_ID,
+          channel: "instagram",
+          mode: "manual",
+        },
+      },
+    });
+    expect(modeRes.data.result?.isError).toBeFalsy();
+    expect(h.setCmoChannelProductionMode).toHaveBeenCalledWith({
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      channel: "instagram",
+      mode: "manual",
+    });
+
+    const presenterNoConsent = await rpcCall<ToolCallRpcResponse>(
+      firstPartyCliCaller,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_presenter",
+          arguments: {
+            projectId: PROJECT_ID,
+            action: "set",
+            photoBase64: Buffer.from("fake-jpg").toString("base64"),
+            consent: false,
+          },
+        },
+      },
+    );
+    expect(presenterNoConsent.data.result?.isError).toBe(true);
+
+    const presenterOk = await rpcCall<ToolCallRpcResponse>(
+      firstPartyCliCaller,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_presenter",
+          arguments: {
+            projectId: PROJECT_ID,
+            action: "set",
+            photoBase64: Buffer.from("fake-jpg").toString("base64"),
+            consent: true,
+          },
+        },
+      },
+    );
+    expect(presenterOk.data.result?.isError).toBeFalsy();
+    expect(h.setCmoPresenter).toHaveBeenCalledTimes(1);
+
+    const presenterClear = await rpcCall<ToolCallRpcResponse>(
+      firstPartyCliCaller,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_presenter",
+          arguments: { projectId: PROJECT_ID, action: "clear" },
+        },
+      },
+    );
+    expect(presenterClear.data.result?.isError).toBeFalsy();
+    expect(h.clearCmoPresenter).toHaveBeenCalledTimes(1);
+
+    // cuso_chat_send: first-party CLI OAuth writes source="cmo_cli", external OAuth keeps source="mcp"
+    h.assertCmoMcpPaidForWork.mockResolvedValue(undefined);
+    h.sendCmoMcpChatMessage.mockResolvedValue({
+      messageId: "msg-chat-1",
+      mentionId: "men-chat-1",
+      roomId: "room-1",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      deduplicated: false,
+    });
+    const cliChat = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_chat_send",
+        arguments: { projectId: PROJECT_ID, message: "Approve post 1" },
+      },
+    });
+    expect(cliChat.data.result?.isError).toBeFalsy();
+    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "cmo_cli" }),
+    );
+
+    const extChat = await rpcCall<ToolCallRpcResponse>(externalOAuthCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_chat_send",
+        arguments: { projectId: PROJECT_ID, message: "Approve post 1" },
+      },
+    });
+    expect(extChat.data.result?.isError).toBeFalsy();
+    expect(h.sendCmoMcpChatMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "mcp" }),
+    );
+  });
+
+  it("maps SokoBotBusyError to conflict with sanitized Cuso wording instead of internal_error", async () => {
+    const { SokoBotBusyError } = await import(
+      "@/services/soko-bot-control-plane.service"
+    );
+    const caller: CmoMcpCaller = {
+      userId: USER_ID,
+      authKind: "oauth",
+      boundProjectId: null,
+      accessLevel: "active",
+      agentKeyId: null,
+      isFirstPartyCli: true,
+      authContext: {
+        actor: "user",
+        userId: USER_ID,
+        organizationId: null,
+        role: "user",
+        authenticationMethod: "oauth",
+      },
+    };
+    h.setCmoAdBudget.mockRejectedValueOnce(
+      new SokoBotBusyError("This Soko Bot has reached its owner's daily limit"),
+    );
+    const res = await rpcCall<ToolCallRpcResponse>(caller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_ads_budget",
+        arguments: { projectId: PROJECT_ID, monthly: 500, currency: "USD" },
+      },
+    });
+    expect(res.data.result?.isError).toBe(true);
+    const body = JSON.parse(res.data.result?.content?.[0]?.text ?? "{}") as {
+      error?: string;
+      message?: string;
+    };
+    expect(body.error).toBe("conflict");
+    expect(body.message).toContain("This Cuso");
+    expect(body.message).not.toMatch(/soko\s*bot/i);
   });
 });

@@ -15,12 +15,19 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { BEARER_USER_SELECT } from "@/middleware/auth-active-user";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
 /** Statements Core's pool sent: the database client decides what a read is. */
-const sent = vi.hoisted(() => ({ statements: 0, detailReads: [] as number[] }));
+const sent = vi.hoisted(() => ({
+  statements: 0,
+  detailReads: [] as number[],
+  capture: false,
+  texts: [] as string[],
+}));
 // Count statements during the real catalog call. Authentication may also read
 // a vendor grant on the first request for a workspace.
 vi.mock("@/lib/agent-catalog/detail", async (load) => {
@@ -54,6 +61,14 @@ vi.mock("@vercel/functions", async (importOriginal) => {
         const query = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           sent.statements += 1;
+          if (sent.capture) {
+            const first = args[0];
+            const text =
+              typeof first === "string"
+                ? first
+                : (first as { text?: string } | undefined)?.text;
+            if (text) sent.texts.push(text);
+          }
           return query(...args);
         };
       });
@@ -66,6 +81,11 @@ vi.mock("@vercel/functions", async (importOriginal) => {
 vi.unmock("@/lib/db/prisma");
 vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
+}));
+const rateLimitRedis = vi.hoisted(() => vi.fn((): unknown => null));
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: rateLimitRedis,
 }));
 vi.mock("@/clients/stripe.client", async (importOriginal) => {
   const actual =
@@ -112,12 +132,14 @@ const MANY_REQUESTS = 30_000;
 const BROWSER = "https://app.sokosumi.com";
 
 /** Core's modules as a fresh start in this environment loads them. */
-async function load(env: Record<string, string>) {
+async function load(env: Record<string, string | undefined>) {
   delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
   vi.resetModules();
   vi.unstubAllEnvs();
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
   const fixture = await import("@/test-fixtures/core-session");
+  const { getEnv } = await import("@/config/env");
+  const { isPreprodOn } = await import("@/lib/network");
   const { default: prisma } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
   // The product's own creation path, so a fixture workspace has its Files
@@ -127,6 +149,8 @@ async function load(env: Record<string, string>) {
   );
   return {
     fixture,
+    getEnv,
+    isPreprodOn,
     prisma,
     createNetworkScope,
     createPersonalWorkspace,
@@ -147,6 +171,7 @@ async function call(
   loaded: Loaded,
   path: string,
   headers: Record<string, string>,
+  expectedKeyNetwork: "mainnet" | "preprod" = "mainnet",
 ): Promise<Answer> {
   const before = sent.statements;
   const detailCalls = sent.detailReads.length;
@@ -154,7 +179,13 @@ async function call(
     headers: { origin: ORIGIN, ...headers },
   });
   if (response.status === 403 && path.startsWith("/v1/agents/")) {
-    expect(sent.detailReads.slice(detailCalls)).toEqual([0]);
+    const refusedAtAuth =
+      !loaded.isPreprodOn() &&
+      loaded.getEnv().configuredNetwork !== "Preprod" &&
+      expectedKeyNetwork === "preprod";
+    expect(sent.detailReads.slice(detailCalls)).toEqual(
+      refusedAtAuth ? [] : [0],
+    );
   }
   const text = await response.text();
   while (background.length > 0) {
@@ -458,9 +489,9 @@ const BEARER_PATH_READS: Record<string, number> = {
   "/v1/users/me": 6,
   "/v1/users/{id}/workspaces": 11,
   "/v1/users/{id}/organizations": 7,
-  "/v1/tasks": 28,
-  "/v1/chats/rooms": 15,
-  "/v1/notifications": 10,
+  "/v1/tasks": 7,
+  "/v1/chats/rooms": 6,
+  "/v1/notifications": 11,
   "/auth/get-session": 0,
   "/auth/organization/list": 0,
   "/v1/agents": 15,
@@ -480,7 +511,7 @@ afterAll(async () => {
   await Promise.all(pools.map((pool) => pool.end()));
 });
 
-describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
+describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
   "X-Sokosumi-Network on a deployment with NETWORK=%s, Preprod off",
   (deploymentNetwork) => {
     let loaded: Loaded;
@@ -492,8 +523,8 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
     let optedIn: { id: string; cookie: string };
     let plain: { id: string; cookie: string };
     const oauthClientIds: string[] = [];
-    /** The admin's keys and token, each as the headers that send it. */
-    let bearers: [string, Record<string, string>][];
+    /** The admin's keys and token, each as the headers that send it and its expected Network. */
+    let bearers: [string, Record<string, string>, "mainnet" | "preprod"][];
 
     async function person(name: string, role?: string) {
       const user = await loaded.fixture.createPasswordUser(name, role);
@@ -539,23 +570,30 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
         catalog = await seedCatalogAgent(loaded.createNetworkScope("mainnet"), {
           name: agentName,
         });
-        // Rows as each kind of key has its prefix: older than ticket 11, minted
-        // by it, and one made with `soko_preprod_` before ticket 11 refused a
-        // caller's prefix. While Preprod is off the prefix is not read.
+        // Stored API keys for each prefix fixture (`null`, `soko_mainnet_`,
+        // `soko_preprod_custom_`, `soko_preprod_`): while Preprod is switched
+        // off, only an exact `soko_preprod_` key is refused with 403
+        // `preprod_off` unless the deployment is configured as Preprod.
         bearers = [];
-        for (const [name, prefix] of [
-          ["an old key", null],
-          ["a soko_mainnet_ key", "soko_mainnet_"],
-          ["a key stored as soko_preprod_", "soko_preprod_"],
+        for (const [name, prefix, expectedNetwork] of [
+          ["an old key", null, "mainnet"],
+          ["a soko_mainnet_ key", "soko_mainnet_", "mainnet"],
+          ["a soko_preprod_custom_ key", "soko_preprod_custom_", "mainnet"],
+          ["a key stored as soko_preprod_", "soko_preprod_", "preprod"],
         ] as const) {
           const key = await loaded.fixture.createApiKey(admin.id, prefix);
-          bearers.push([name, { authorization: `Bearer ${key}` }]);
+          bearers.push([
+            name,
+            { authorization: `Bearer ${key}` },
+            expectedNetwork,
+          ]);
         }
         const oauth = await loaded.fixture.createOAuthToken(admin.id);
         oauthClientIds.push(oauth.clientId);
         bearers.push([
           "an OAuth token",
           { authorization: `Bearer ${oauth.token}` },
+          "mainnet",
         ]);
       })();
       return setup;
@@ -588,10 +626,14 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
      * The first reads of a path can write once (an Organization's missing
      * workspace row; the Task list's second read), so counts start after two.
      */
-    async function warm(path: string, cookie: string | Record<string, string>) {
+    async function warm(
+      path: string,
+      cookie: string | Record<string, string>,
+      expectedKeyNetwork: "mainnet" | "preprod" = "mainnet",
+    ) {
       const headers = typeof cookie === "string" ? { cookie } : cookie;
-      await call(loaded, path, headers);
-      await call(loaded, path, headers);
+      await call(loaded, path, headers, expectedKeyNetwork);
+      await call(loaded, path, headers, expectedKeyNetwork);
     }
 
     /** Routes that serve shared data, each read by a session. */
@@ -623,6 +665,13 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
       ];
     }
 
+    const refusedPreprodKey = (expectedNetwork: "mainnet" | "preprod") =>
+      deploymentNetwork !== "Preprod" && expectedNetwork === "preprod";
+    const preprodOffBody = expect.objectContaining({
+      kind: "preprod_off",
+      message: "Preprod is switched off",
+    });
+
     it("reads for a Mainnet request what it read before this ticket", {
       timeout: MANY_REQUESTS,
     }, async () => {
@@ -644,17 +693,30 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
       }
       // The admin's keys and token, counted the same way on origin/main at
       // d8da3ca70, before ticket 21: the key's Network costs no read.
-      for (const [name, credential] of bearers) {
-        await warm("/v1/users/me", credential);
+      for (const [name, credential, expectedNetwork] of bearers) {
+        await warm("/v1/users/me", credential, expectedNetwork);
         for (const headers of [{}, { [HEADER]: "mainnet" }] as Record<
           string,
           string
         >[]) {
-          const answer = await call(loaded, "/v1/users/me", {
-            ...credential,
-            ...headers,
-          });
-          expect([name, answer.statements]).toEqual([name, BEARER_READS]);
+          const answer = await call(
+            loaded,
+            "/v1/users/me",
+            {
+              ...credential,
+              ...headers,
+            },
+            expectedNetwork,
+          );
+          if (refusedPreprodKey(expectedNetwork)) {
+            expect([name, answer.status, answer.body]).toEqual([
+              name,
+              403,
+              preprodOffBody,
+            ]);
+          } else {
+            expect([name, answer.statements]).toEqual([name, BEARER_READS]);
+          }
         }
       }
     });
@@ -672,22 +734,40 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
       }
     });
 
-    it("answers a key or token without the header as with mainnet, and every key as an old one", {
+    it("answers a key or token without the header as with mainnet, refusing soko_preprod_ unless the deployment is configured as Preprod", {
       timeout: MANY_REQUESTS,
     }, async () => {
       for (const path of fixedPaths(admin.id)) {
         let oldKey: Answer | undefined;
-        for (const [name, credential] of bearers) {
-          await warm(path, credential);
-          const none = await call(loaded, path, credential);
-          const mainnet = await call(loaded, path, {
-            ...credential,
-            [HEADER]: "mainnet",
-          });
+        for (const [name, credential, expectedNetwork] of bearers) {
+          await warm(path, credential, expectedNetwork);
+          const none = await call(loaded, path, credential, expectedNetwork);
+          const mainnet = await call(
+            loaded,
+            path,
+            {
+              ...credential,
+              [HEADER]: "mainnet",
+            },
+            expectedNetwork,
+          );
           expect([name, path, mainnet]).toEqual([name, path, none]);
           // The token too: it answers as the key of the same person.
           oldKey ??= none;
-          expect([name, path, none]).toEqual([name, path, oldKey]);
+          if (
+            refusedPreprodKey(expectedNetwork) &&
+            path.startsWith("/v1/") &&
+            path !== "/v1/agents"
+          ) {
+            expect([name, path, none.status, none.body]).toEqual([
+              name,
+              path,
+              403,
+              preprodOffBody,
+            ]);
+          } else {
+            expect([name, path, none]).toEqual([name, path, oldKey]);
+          }
         }
         const pinned = path
           .replace(admin.id, "{id}")
@@ -723,14 +803,27 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
           expect([path, preprod]).toEqual([path, none]);
         }
       }
-      for (const [name, credential] of bearers) {
+      for (const [name, credential, expectedNetwork] of bearers) {
         for (const path of sharedPaths(admin.id)) {
-          await warm(path, credential);
-          const none = await call(loaded, path, credential);
-          const preprod = await call(loaded, path, {
-            ...credential,
-            [HEADER]: "preprod",
-          });
+          await warm(path, credential, expectedNetwork);
+          const none = await call(loaded, path, credential, expectedNetwork);
+          const preprod = await call(
+            loaded,
+            path,
+            {
+              ...credential,
+              [HEADER]: "preprod",
+            },
+            expectedNetwork,
+          );
+          if (refusedPreprodKey(expectedNetwork) && path.startsWith("/v1/")) {
+            expect([name, path, preprod.status, preprod.body]).toEqual([
+              name,
+              path,
+              403,
+              preprodOffBody,
+            ]);
+          }
           expect([name, path, preprod]).toEqual([name, path, none]);
         }
       }
@@ -767,16 +860,21 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
           ]);
         }
       }
-      for (const [name, credential] of bearers) {
+      for (const [name, credential, expectedNetwork] of bearers) {
         for (const path of [
           "/v1/agents",
           "/v1/credit-costs",
           `/v1/agents/${catalog.agentId}`,
         ]) {
-          const answer = await call(loaded, path, {
-            ...credential,
-            [HEADER]: "preprod",
-          });
+          const answer = await call(
+            loaded,
+            path,
+            {
+              ...credential,
+              [HEADER]: "preprod",
+            },
+            expectedNetwork,
+          );
           expect([name, path, answer.status, answer.body]).toEqual([
             name,
             path,
@@ -839,7 +937,7 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
         });
       const before = {
         "/v1/agents":
-          "Content-Type,Authorization,X-Request-Id,X-Organization-Slug,X-Context-User-Id,X-Context-Organization-Id,x-sokosumi-web-build-version",
+          "Content-Type,Authorization,If-Match,X-Request-Id,X-Organization-Slug,X-Context-User-Id,X-Context-Organization-Id,x-sokosumi-web-build-version",
         "/auth/get-session": "Content-Type,Authorization,x-captcha-response",
         // The newsletter sign-up has a CORS config of its own.
         "/v1/public/newsletters/fixture/subscribe": "Content-Type",
@@ -855,6 +953,85 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
         );
       }
     });
+
+    it.skipIf(deploymentNetwork === "Preprod")(
+      "refuses a Preprod API key without reading past user verification or touching the throttle store",
+      async () => {
+        const preprodEntry = bearers.find(
+          ([, , expectedNetwork]) => expectedNetwork === "preprod",
+        );
+        if (!preprodEntry) throw new Error("Missing Preprod bearer fixture");
+        const [, preprodBearer, preprodExpectedNetwork] = preprodEntry;
+        const preprodKeyRow = await loaded.prisma.apikey.findFirstOrThrow({
+          where: { referenceId: admin.id, prefix: "soko_preprod_" },
+        });
+        await loaded.prisma.apikey.update({
+          where: { id: preprodKeyRow.id },
+          data: {
+            rateLimitEnabled: true,
+            rateLimitMax: 100,
+            rateLimitTimeWindow: 60_000,
+          },
+        });
+        const rateLimitEval = vi.fn(async () => 0);
+        rateLimitRedis.mockReset();
+        rateLimitRedis.mockReturnValue({
+          status: "ready",
+          eval: rateLimitEval,
+        });
+        const originalFindUnique = loaded.prisma.user.findUnique.bind(
+          loaded.prisma.user,
+        );
+        let afterActiveUserLookup: number | undefined;
+        const userSpy = vi
+          .spyOn(loaded.prisma.user, "findUnique")
+          .mockImplementation(((args) =>
+            originalFindUnique(args).finally(() => {
+              afterActiveUserLookup ??= sent.texts.length;
+            })) as typeof originalFindUnique);
+        sent.texts.length = 0;
+        sent.capture = true;
+        try {
+          const refused = await call(
+            loaded,
+            "/v1/users/me",
+            preprodBearer,
+            preprodExpectedNetwork,
+          );
+          expect(refused).toMatchObject({
+            status: 403,
+            body: { kind: "preprod_off", message: "Preprod is switched off" },
+          });
+          expect(userSpy).toHaveBeenCalledWith({
+            where: { id: admin.id },
+            select: BEARER_USER_SELECT,
+          });
+          expect(afterActiveUserLookup).toBeGreaterThan(0);
+          expect(sent.texts.slice(afterActiveUserLookup)).toEqual([]);
+          expect(rateLimitRedis).not.toHaveBeenCalled();
+          expect(rateLimitEval).not.toHaveBeenCalled();
+          const inspected = await networkStatementInspector()(
+            { texts: [...sent.texts], clients: [], statements: [] },
+            "mainnet",
+          );
+          const touchedTables = inspected
+            .flatMap((entry) => [...entry.reads, ...entry.writes])
+            .map((relation) => relation.slice(relation.indexOf(".") + 1));
+          expect(touchedTables.length).toBeGreaterThan(0);
+          expect(
+            touchedTables.every(
+              (table) => table === "apikey" || table === "user",
+            ),
+          ).toBe(true);
+        } finally {
+          sent.capture = false;
+          sent.texts.length = 0;
+          userSpy.mockRestore();
+          rateLimitRedis.mockReset();
+          rateLimitRedis.mockReturnValue(null);
+        }
+      },
+    );
   },
 );
 
@@ -2024,4 +2201,57 @@ describe.runIf(enabled && onSplitLayout)(
       ]);
     });
   },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "refuses a Preprod API key with 403 preprod_off on shared, Network and public routes unless the deployment is configured as Preprod when Masumi configuration disables Preprod",
+  async () => {
+    expectCoreLog(
+      "warn",
+      "Preprod is disabled because its Masumi configuration is incomplete",
+    );
+    const loaded = await load({
+      NETWORK: "Mainnet",
+      NETWORK_PREPROD_ENABLED: "true",
+      NODE_ENV: "production",
+      SOKO_BOT_RUNTIME_ADAPTER: "in-process",
+      PREPROD_REGISTRY_API_KEY: "",
+    });
+    const user = await loaded.fixture.createPasswordUser(
+      "Masumi disabled key owner",
+      "admin",
+    );
+    try {
+      await loaded.createPersonalWorkspace(user.id);
+      const preprodKey = {
+        authorization: `Bearer ${await loaded.fixture.createApiKey(user.id, "soko_preprod_")}`,
+      };
+      const mainnetKey = {
+        authorization: `Bearer ${await loaded.fixture.createApiKey(user.id, "soko_mainnet_")}`,
+      };
+      for (const path of ["/v1/users/me", "/v1/credit-costs", "/v1/agents"]) {
+        const refused = await call(loaded, path, preprodKey, "preprod");
+        expect([path, refused.status, refused.body]).toEqual([
+          path,
+          403,
+          expect.objectContaining({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          }),
+        ]);
+      }
+      for (const path of ["/v1/users/me", "/v1/agents"]) {
+        expect((await call(loaded, path, mainnetKey)).status).toBe(200);
+      }
+    } finally {
+      await loaded.prisma.apikey.deleteMany({
+        where: { referenceId: user.id },
+      });
+      await loaded.prisma.subscription.deleteMany({
+        where: { referenceId: user.id },
+      });
+      await loaded.prisma.user.deleteMany({ where: { id: user.id } });
+    }
+  },
+  MANY_REQUESTS,
 );

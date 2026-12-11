@@ -9,7 +9,7 @@ import { stripVTControlCharacters } from "node:util";
 /** Prisma: "Can't reach database server". */
 const DATABASE_UNREACHABLE_CODE = "P1001";
 /** How the CLI prints it; a migration name or SQL text does not match. */
-const DATABASE_UNREACHABLE_LINE = `Error: ${DATABASE_UNREACHABLE_CODE}:`;
+const DATABASE_UNREACHABLE_LINE = /^Error: P1001(?::|\r?$)/m;
 
 /** Wait before each further attempt. Its length is the number of retries. */
 export const MIGRATE_DEPLOY_RETRY_DELAYS_MS: readonly number[] = [
@@ -23,29 +23,31 @@ export interface MigrateDeployRun {
   output: string;
 }
 
-export interface MigrateDeployRetryOptions {
-  run: () => Promise<MigrateDeployRun>;
+export interface MigrateDeployRetryOptions<
+  Run extends MigrateDeployRun = MigrateDeployRun,
+> {
+  isRetryable?: (run: Run) => boolean | Promise<boolean>;
+  run: () => Promise<Run>;
   wait: (ms: number) => Promise<void>;
   log: (message: string) => void;
   delaysMs?: readonly number[];
 }
 
 /** Runs the migration until it settles; resolves to the last exit code. */
-export async function migrateDeployWithRetry({
+export async function migrateDeployWithRetry<Run extends MigrateDeployRun>({
   run,
   wait,
   log,
   delaysMs = MIGRATE_DEPLOY_RETRY_DELAYS_MS,
-}: MigrateDeployRetryOptions): Promise<number> {
+  // With FORCE_COLOR or a TTY the CLI puts colour codes inside the line.
+  isRetryable = ({ output }) =>
+    DATABASE_UNREACHABLE_LINE.test(stripVTControlCharacters(output)),
+}: MigrateDeployRetryOptions<Run>): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
-    const { code, output } = await run();
+    const result = await run();
+    const { code } = result;
     const delayMs = delaysMs[attempt];
-    if (
-      code === 0 ||
-      delayMs === undefined ||
-      // With FORCE_COLOR or a TTY the CLI puts colour codes inside the line.
-      !stripVTControlCharacters(output).includes(DATABASE_UNREACHABLE_LINE)
-    ) {
+    if (code === 0 || delayMs === undefined || !(await isRetryable(result))) {
       return code;
     }
     log(

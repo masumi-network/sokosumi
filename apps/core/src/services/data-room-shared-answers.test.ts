@@ -6,8 +6,8 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
 vi.mock("@/lib/data-room-visibility", () => ({
-  canSeeDataRoom: vi.fn().mockResolvedValue(true),
-  hiddenDataRoomFolders: vi.fn().mockResolvedValue([]),
+  canSeeDataRoom: canSeeDataRoomMock,
+  hiddenDataRoomFolders: hiddenDataRoomFoldersMock,
 }));
 const files = vi.hoisted(() => ({ listDataRoomFiles: vi.fn() }));
 vi.mock("@/services/data-room-files.service", () => files);
@@ -33,6 +33,11 @@ import {
   answerDataRoomQuestion,
   listViewerDataRoomQuestions,
 } from "./data-room-members.service";
+
+const { canSeeDataRoomMock, hiddenDataRoomFoldersMock } = vi.hoisted(() => ({
+  canSeeDataRoomMock: vi.fn(),
+  hiddenDataRoomFoldersMock: vi.fn(),
+}));
 
 const store = {
   workspaceId: "ws_1",
@@ -70,6 +75,8 @@ function question(
 }
 
 beforeEach(() => {
+  canSeeDataRoomMock.mockResolvedValue(true);
+  hiddenDataRoomFoldersMock.mockResolvedValue([]);
   vi.clearAllMocks();
   db.dataRoom.findFirst.mockResolvedValue({
     ...room,

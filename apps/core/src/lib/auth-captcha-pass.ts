@@ -1,5 +1,8 @@
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
+
+import prisma from "@/lib/db/prisma";
 
 /**
  * A captcha pass lets the sign-in code sent right after the email step skip a
@@ -45,13 +48,21 @@ export async function issueCaptchaPass(
 }
 
 /** Whether `pass` was issued for `email`, using it up either way. */
-export async function consumeCaptchaPass(
-  context: VerificationStore,
-  pass: string,
-  email: string,
-) {
-  const row = await context.internalAdapter.consumeVerificationValue(
-    captchaPassIdentifier(pass.slice(CAPTCHA_PASS_PREFIX.length)),
+export async function consumeCaptchaPass(pass: string, email: string) {
+  const identifier = captchaPassIdentifier(
+    pass.slice(CAPTCHA_PASS_PREFIX.length),
   );
-  return row?.value === email.toLowerCase();
+  const [row] = await prisma.$queryRaw<{ value: string; expiresAt: Date }[]>`
+    WITH consumed AS (
+      DELETE FROM ${sharedTable("verification")}
+      WHERE identifier = ${identifier}
+      RETURNING value, "expiresAt", "createdAt"
+    )
+    SELECT value, "expiresAt" FROM consumed ORDER BY "createdAt" DESC LIMIT 1
+  `;
+  return (
+    row !== undefined &&
+    row.expiresAt.getTime() >= Date.now() &&
+    row.value === email.toLowerCase()
+  );
 }

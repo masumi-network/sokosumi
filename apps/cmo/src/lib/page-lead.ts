@@ -9,7 +9,7 @@ import { connectedNetworks } from "./calendar";
 import { planningLine } from "./production";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
-import { dayIn, monthEntries, monthProgress, waitingByNetwork } from "./today";
+import { dayIn, monthMade, waitingByNetwork } from "./today";
 import { type TrendPlatform, trendPlatformLabel } from "./trends";
 import type { View } from "./views";
 
@@ -103,7 +103,7 @@ function calendarTitle(overview: CmoOverview): string {
   // The examples are not the month: say what is being planned.
   const planning = planningLine(overview.production);
   if (planning) return planning;
-  const total = monthProgress(monthEntries(overview)).total;
+  const { total } = monthMade(overview);
   if (total > 0) return `${count(total, "post", "posts")} this month.`;
   if (strategyApproved(overview)) return "Your month is being made.";
   return overview.strategy
@@ -326,8 +326,8 @@ export function trendsLead(data: {
   if (data.breakoutsCount > 0) {
     const line =
       data.risingCount > 0
-        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across multiple accounts right now.`
-        : `Repeatable formats from your market, ready for ${AGENT_NAME} to adapt for your business.`;
+        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across networks and in your market right now.`
+        : `Repeatable formats working across networks and in your market, ready for ${AGENT_NAME} to adapt for your business.`;
     return {
       kicker: scope,
       title: `${count(data.breakoutsCount, "breakout post", "breakout posts")} right now.`,

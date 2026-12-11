@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useId, useRef, useState, useTransition } from "react";
 
 const MAX_SIDE = 1600;
-const PHOTO_TYPES = "image/jpeg,image/png,image/webp,image/heic";
+const PHOTO_TYPES = "image/jpeg,image/png,image/webp";
 
 /** The photo as a base64 JPEG no larger than MAX_SIDE, so the upload stays small. */
 async function shrink(file: File): Promise<string> {
@@ -27,6 +27,8 @@ async function shrink(file: File): Promise<string> {
 interface PresenterCardProps {
   /** The owner already gave a photo with consent. */
   initiallySet: boolean;
+  /** True when rendered inside a Settings card that already carries its own box. */
+  embedded?: boolean;
   onSet: (photo: string) => Promise<{ error: string | null }>;
   onClear: () => Promise<{ error: string | null }>;
 }
@@ -38,6 +40,7 @@ interface PresenterCardProps {
  */
 export function PresenterCard({
   initiallySet,
+  embedded = false,
   onSet,
   onClear,
 }: PresenterCardProps) {
@@ -78,7 +81,7 @@ export function PresenterCard({
   }
 
   return (
-    <div className="card ob-presenter">
+    <div className={embedded ? "ob-presenter" : "card ob-presenter"}>
       <p className="ob-network-name">Want to be the face of your videos?</p>
       {set ? (
         <>

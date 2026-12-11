@@ -16,6 +16,9 @@ vi.mock("next-intl", () => ({
       "Presence.online": "Online",
       "Presence.afk": "Away",
       "Presence.offline": "Offline",
+      online: "Online",
+      afk: "Away",
+      offline: "Offline",
     };
     return labels[key] ?? key;
   },
@@ -24,7 +27,7 @@ vi.mock("next-intl", () => ({
   }),
 }));
 
-vi.mock("@/hooks/effects/use-clipboard", () => ({
+vi.mock("@/hooks/use-clipboard", () => ({
   copyTextWithToast: (...args: unknown[]) => copyTextWithToastMock(...args),
 }));
 

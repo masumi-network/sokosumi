@@ -10,13 +10,14 @@ import placement from "../../prisma/network-tables.json" with { type: "json" };
 const databaseDir = fileURLToPath(new URL("../..", import.meta.url));
 
 /** Keep Prisma and libpq diagnostics (which can include the connection URL) out of test output. */
-function run(program: string, args: string[], url: URL, input?: Buffer) {
+export function run(program: string, args: string[], url: URL, input?: Buffer) {
   const result = spawnSync(program, args, {
     cwd: databaseDir,
     env: {
       ...process.env,
       DATABASE_URL: url.href,
       DATABASE_URL_UNPOOLED: url.href,
+      NETWORK_DEPLOY_TARGET: url.href,
       PGHOSTADDR: "127.0.0.1",
       PSQL: "psql",
       PG_DUMP: "pg_dump",
@@ -128,7 +129,7 @@ export async function instant(db: Client): Promise<Date> {
 export class ReplayFixture {
   private readonly owned: string[] = [];
   constructor(
-    private readonly admin: Client,
+    readonly admin: Client,
     private readonly endpoint: URL,
   ) {}
 
@@ -149,7 +150,7 @@ export class ReplayFixture {
     return new ReplayFixture(await connect(url), url);
   }
 
-  private async create(template = "template0") {
+  async create(template = "template0") {
     const name = `seed_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
     await this.admin.query(
       `CREATE DATABASE ${ident(name)} TEMPLATE ${ident(template)}`,

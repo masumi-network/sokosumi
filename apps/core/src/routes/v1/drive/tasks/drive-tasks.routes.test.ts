@@ -9,6 +9,18 @@ import mountRenameFolder from "../folders/rename";
 import mountCopy from "./copy";
 import mountGet from "./get";
 
+const {
+  hasGrantedWorkspaceAccessMock,
+  buildCoworkerTaskListAccessFilterMock,
+  getWorkspaceGrantMock,
+  isGrantDeniedOrRevokedMock,
+} = vi.hoisted(() => ({
+  hasGrantedWorkspaceAccessMock: vi.fn(),
+  buildCoworkerTaskListAccessFilterMock: vi.fn(),
+  getWorkspaceGrantMock: vi.fn(),
+  isGrantDeniedOrRevokedMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -47,6 +59,7 @@ const {
   prismaTaskCountMock,
   prismaProjectFindFirstMock,
   prismaProjectFindManyMock,
+  prismaFileProjectLinkFindManyMock,
   prismaMemberFindUniqueMock,
   prismaQueryRawMock,
   requireTaskReadForRouteVarsMock,
@@ -69,6 +82,7 @@ const {
   prismaTaskCountMock: vi.fn(),
   prismaProjectFindFirstMock: vi.fn(),
   prismaProjectFindManyMock: vi.fn(),
+  prismaFileProjectLinkFindManyMock: vi.fn(),
   prismaMemberFindUniqueMock: vi.fn(),
   prismaQueryRawMock: vi.fn(),
   requireTaskReadForRouteVarsMock: vi.fn(),
@@ -106,6 +120,9 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: prismaProjectFindFirstMock,
       findMany: prismaProjectFindManyMock,
     },
+    fileProjectLink: {
+      findMany: prismaFileProjectLinkFindManyMock,
+    },
     member: {
       findUnique: prismaMemberFindUniqueMock,
     },
@@ -130,14 +147,10 @@ vi.mock("@/helpers/drive-file-access", async (importOriginal) => {
 });
 
 vi.mock("@/helpers/vendor-grants", () => ({
-  hasGrantedWorkspaceAccess: vi.fn().mockResolvedValue(false),
-  buildCoworkerTaskListAccessFilter: vi.fn().mockReturnValue({}),
-  getWorkspaceGrant: vi.fn().mockResolvedValue({
-    id: "grant_123",
-    status: "GRANTED",
-    permission: "WORKSPACE",
-  }),
-  isGrantDeniedOrRevoked: vi.fn().mockReturnValue(false),
+  hasGrantedWorkspaceAccess: hasGrantedWorkspaceAccessMock,
+  buildCoworkerTaskListAccessFilter: buildCoworkerTaskListAccessFilterMock,
+  getWorkspaceGrant: getWorkspaceGrantMock,
+  isGrantDeniedOrRevoked: isGrantDeniedOrRevokedMock,
 }));
 
 vi.mock("@sokosumi/net", async (importOriginal) => ({
@@ -288,10 +301,22 @@ function createMoveFileApp(
   return app;
 }
 
+beforeEach(() => {
+  hasGrantedWorkspaceAccessMock.mockResolvedValue(false);
+  buildCoworkerTaskListAccessFilterMock.mockReturnValue({});
+  getWorkspaceGrantMock.mockResolvedValue({
+    id: "grant_123",
+    status: "GRANTED",
+    permission: "WORKSPACE",
+  });
+  isGrantDeniedOrRevokedMock.mockReturnValue(false);
+});
+
 describe("Drive Tasks Routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requireTaskReadForRouteVarsMock.mockResolvedValue(undefined);
+    prismaFileProjectLinkFindManyMock.mockResolvedValue([]);
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
       userId: "user_123",
@@ -1122,6 +1147,38 @@ describe("Drive Tasks Routes", () => {
           type: "no-project",
           id: "null",
         });
+      });
+
+      it("includes projects that only have confirmed Drive uploads linked to them", async () => {
+        prismaTaskGroupByMock.mockResolvedValue([]);
+        prismaFileProjectLinkFindManyMock.mockResolvedValue([
+          {
+            projectId: "prj_drive_only",
+            resource: { updatedAt: new Date("2026-04-01T15:30:00.000Z") },
+          },
+        ]);
+        prismaProjectFindManyMock.mockResolvedValue([
+          {
+            id: "prj_drive_only",
+            name: "Upload Only Project",
+            tasks: [],
+          },
+        ]);
+        prismaTaskCountMock.mockResolvedValue(0);
+
+        const app = createDriveTasksApp();
+        const res = await app.request("http://localhost/?scope=me");
+
+        expect(res.status).toBe(200);
+        const json = await res.json();
+        expect(json.data).toEqual([
+          {
+            type: "project",
+            id: "prj_drive_only",
+            name: "Upload Only Project",
+            latestFileUpdatedAt: "2026-04-01T15:30:00.000Z",
+          },
+        ]);
       });
     });
 

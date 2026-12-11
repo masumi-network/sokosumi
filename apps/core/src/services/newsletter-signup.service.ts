@@ -4,10 +4,6 @@ import type {
   NewsletterSubscriber,
   Prisma,
 } from "@sokosumi/database";
-import {
-  renderNewsletterConfirmationEmail,
-  renderNewsletterEmail,
-} from "@sokosumi/email";
 import { HTTPException } from "hono/http-exception";
 
 import {
@@ -328,6 +324,7 @@ async function newsletterConfirmationEmail(
     newsletterId: newsletter.id,
     subscriberId: subscriber.id,
   });
+  const { renderNewsletterConfirmationEmail } = await import("@sokosumi/email");
   const rendered = await renderNewsletterConfirmationEmail({
     newsletter: {
       ...newsletter,
@@ -448,6 +445,8 @@ export async function confirmNewsletterSubscriber(
           newsletterId: newsletter.id,
           subscriberId: subscriber.id,
         });
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block releases the welcome lease even when the import fails.
+        const { renderNewsletterEmail } = await import("@sokosumi/email");
         const rendered = await renderNewsletterEmail({
           newsletter: {
             ...newsletter,

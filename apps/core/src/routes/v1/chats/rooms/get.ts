@@ -8,7 +8,9 @@ import { resolveMemberOrganizationById } from "@/helpers/organization";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import {
   createPaginationMeta,
+  hydrateCursorPage,
   parseCursorPagination,
+  readCursorPage,
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
@@ -87,39 +89,37 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const userContext = requireUserAuthContext(c.var.authContext);
     const queryParams = c.req.valid("query");
     const { kind, status } = queryParams;
-    const { cursor, take } = parseCursorPagination(queryParams);
-    const takePlusOne = take + 1;
     const organizationId = userContext.organizationId;
 
-    let organizationRole: string | null = null;
-    if (organizationId) {
-      const membership = await resolveMemberOrganizationById({
-        id: organizationId,
-        userId: userContext.userId,
-        tx: prisma,
-      });
-      organizationRole = membership.role;
-    }
+    const userId = userContext.userId;
+    // Slug-selected requests still run the route's organization and membership checks.
+    const organizationMembership =
+      userContext.activeOrganizationMembership ??
+      (organizationId
+        ? resolveMemberOrganizationById({
+            id: organizationId,
+            userId,
+            tx: prisma,
+          })
+        : null);
 
     // Active: membership of caller AND (active-org rooms ∪ guest rooms ∪
     // Personal Directs ∪ org-less matched channels). No active org:
     // org-less Directs (incl. AI 1:1s) ∪ guest rooms ∪ matched-channel memberships.
     // Archived rooms are always org channels, so personal workspace returns
     // empty for status=archived. Archived list is OWNER/ADMIN only.
-    const canManageAnyArchived =
-      organizationRole != null && isOrganizationOwnerOrAdmin(organizationRole);
-    if (
-      (!organizationId && status === "archived") ||
-      (status === "archived" && !canManageAnyArchived)
-    ) {
-      return ok(
-        c,
-        z.array(chatRoomSchema).parse([]),
-        createPaginationMeta([], 0, take, false, cursor),
-      );
+    if (status === "archived") {
+      const membership = await organizationMembership;
+      if (!membership || !isOrganizationOwnerOrAdmin(membership.role)) {
+        const { cursor, take } = parseCursorPagination(queryParams);
+        return ok(
+          c,
+          z.array(chatRoomSchema).parse([]),
+          createPaginationMeta([], 0, take, false, cursor),
+        );
+      }
     }
 
-    const userId = userContext.userId;
     const where =
       status === "archived"
         ? {
@@ -138,36 +138,42 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ...membershipVisibleActiveRoomWhere(organizationId),
           };
 
-    const [rows, count] = await Promise.all([
-      prisma.chatRoom.findMany({
-        where,
-        take: takePlusOne,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        include: chatRoomInclude,
-        // `id` breaks ties so the cursor walk is a total order; `updatedAt`
-        // alone is not unique and would drop or repeat rows across pages.
-        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-      }),
-      prisma.chatRoom.count({ where }),
-    ]);
+    const { data, pagination } = await readCursorPage(queryParams, {
+      read: async (take, cursor) => {
+        const [rows] = await Promise.all([
+          prisma.chatRoom.findMany({
+            where,
+            take,
+            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+            select: { id: true },
+            // Message writes advance the stored timestamp used by both pagination
+            // and room read responses.
+            // `id` breaks ties so the cursor walk is a total order; `updatedAt`
+            // alone is not unique and would drop or repeat rows across pages.
+            orderBy: [
+              { updatedAt: "desc" },
+              { createdAt: "desc" },
+              { id: "desc" },
+            ],
+          }),
+          organizationMembership,
+        ]);
+        return rows;
+      },
+      count: () => prisma.chatRoom.count({ where }),
+      mapPage: async (page) => {
+        const rooms = await hydrateCursorPage(
+          page.map(({ id }) => id),
+          (ids) =>
+            prisma.chatRoom.findMany({
+              where: { AND: [where, { id: { in: ids } }] },
+              include: chatRoomInclude,
+            }),
+        );
+        return mapSidebarRooms(rooms, userId, organizationId);
+      },
+    });
 
-    const hasMore = rows.length === takePlusOne;
-    const rooms = rows.slice(0, take);
-
-    // Message writes advance the stored timestamp used by both pagination
-    // and room read responses.
-    const paginationMeta = createPaginationMeta(
-      rooms,
-      count,
-      take,
-      hasMore,
-      cursor,
-    );
-
-    return ok(
-      c,
-      await mapSidebarRooms(rooms, userId, organizationId),
-      paginationMeta,
-    );
+    return ok(c, data, pagination);
   });
 }

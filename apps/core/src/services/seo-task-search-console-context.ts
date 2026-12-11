@@ -14,6 +14,7 @@ import {
   requireCoworkerAuthContext,
 } from "@/middleware/auth";
 import type { SeoActor } from "@/schemas/project-seo.schema";
+import type { SeoConnectionProvider } from "@/schemas/seo-connection.schema";
 import {
   type seoAuditSearchConsoleAccessSchema,
   storedSeoAuditSearchConsoleSchema,
@@ -23,14 +24,16 @@ import { integrationFixtureMode } from "./composio-integration-tools.service";
 import { canReadPrivateSeoMetrics, sha256 } from "./project-seo-store";
 import {
   connectionVersion,
-  lockSeoSearchConsoleIntegration,
+  lockSeoStatisticsIntegration,
   type SeoStatisticsIntegration,
   seoConnectionKey,
 } from "./seo-connections.service";
 import { requireSeoTaskAuditContext } from "./seo-task-audit-context";
 
 type Access = z.infer<typeof seoAuditSearchConsoleAccessSchema>;
-type State = Pick<SeoTaskSearchConsoleStatus, "status" | "reason"> & {
+type State = {
+  status: SeoTaskSearchConsoleStatus["status"];
+  reason?: "not_connected" | "reconnect" | "limited_audit" | "unavailable";
   expiresAt: string | null;
   integration: SeoStatisticsIntegration | null;
 };
@@ -57,8 +60,23 @@ async function searchConsoleState(
 ): Promise<State> {
   if (access === undefined) return notConnected("not_connected");
   if (access === null) return notConnected("limited_audit");
+  return frozenConnectionState(
+    actor,
+    "search_console",
+    access.connectionVersion,
+    tx,
+  );
+}
+
+/** The state of the frozen account of one provider. A newer account never serves an older audit. */
+export async function frozenConnectionState(
+  actor: SeoActor,
+  provider: SeoConnectionProvider,
+  frozenVersion: string,
+  tx: Prisma.TransactionClient,
+): Promise<State> {
   if (
-    !getComposio() ||
+    !(await getComposio()) ||
     integrationFixtureMode() ||
     !(await canReadPrivateSeoMetrics(actor, tx))
   )
@@ -68,16 +86,16 @@ async function searchConsoleState(
       expiresAt: null,
       integration: null,
     };
-  const current = await lockSeoSearchConsoleIntegration(actor, tx).catch(
+  const current = await lockSeoStatisticsIntegration(actor, provider, tx).catch(
     (error: unknown) => {
       // More than one inherited account needs an explicit native choice.
       if (error instanceof HTTPException && error.status === 409) return null;
       throw error;
     },
   );
-  if (current && connectionVersion(current) === access.connectionVersion)
+  if (current && connectionVersion(current) === frozenVersion)
     return { status: "CONNECTED", expiresAt: null, integration: current };
-  const key = seoConnectionKey(actor, "search_console");
+  const key = seoConnectionKey(actor, provider);
   const row = await tx.seoConnection.findUnique({
     where: { workspaceId_userId_provider: key },
     select: { status: true, revision: true },
@@ -109,15 +127,16 @@ async function searchConsoleState(
 }
 
 /**
- * Lock and recheck the configured SEO worker, the assigned Task, its approved
- * full audit and the frozen Search Console account. Caller assertions only
- * narrow the Task. They never select an owner, account or property.
+ * Lock and recheck the configured SEO worker, the assigned Task and its
+ * approved full audit. Caller assertions only narrow the Task. They never
+ * select an owner, account or property.
  */
-export async function requireSeoTaskSearchConsoleContext(
+export async function requireSeoWorkerTaskAudit(
   auth: AuthenticationContext,
   taskId: string,
   expected: SeoTaskSearchConsoleExpected | null,
   tx: Prisma.TransactionClient,
+  refusal: string,
 ) {
   const coworker = requireCoworkerAuthContext(auth);
   // Refuse every other caller before a Task row can confirm that the id exists.
@@ -125,7 +144,7 @@ export async function requireSeoTaskSearchConsoleContext(
     coworker.context ||
     getSeoAnalysisExecution().executor?.coworkerId !== coworker.coworkerId
   )
-    throw forbidden("Only the configured SEO worker can read Search Console");
+    throw forbidden(refusal);
   const row = await tx.task.findUnique({
     where: { id: taskId },
     select: { ownerId: true, organizationId: true, workspaceId: true },
@@ -134,17 +153,23 @@ export async function requireSeoTaskSearchConsoleContext(
   const { ownerId } = row;
   if (!ownerId) throw notFound("This Task has no approved full SEO audit");
   if (!isConfiguredSeoExecutor(coworker, { ...row, ownerId }))
-    throw forbidden("Only the configured SEO worker can read Search Console");
+    throw forbidden(refusal);
   const context = {
     ownerId: expected ? expected.ownerId : ownerId,
     organizationId: expected ? expected.organizationId : row.organizationId,
     workspaceId: row.workspaceId,
   };
   const audit = await requireSeoTaskAuditContext(auth, taskId, context, tx);
-  const { searchConsoleAccess: access } =
-    storedSeoAuditSearchConsoleSchema.parse(audit.analysis.request);
-  const state = await searchConsoleState(audit.actor, access, tx);
-  const fingerprint = sha256(
+  return { audit, context };
+}
+
+/** The read fingerprint: any change to the Task, audit or connection state between two checks refuses the reply. */
+export function seoTaskReadFingerprint(
+  taskId: string,
+  { audit, context }: Awaited<ReturnType<typeof requireSeoWorkerTaskAudit>>,
+  state: { status: string; integration: SeoStatisticsIntegration | null },
+) {
+  return sha256(
     JSON.stringify({
       taskId,
       context,
@@ -160,6 +185,31 @@ export async function requireSeoTaskSearchConsoleContext(
         : null,
     }),
   );
+}
+
+/**
+ * Lock and recheck the configured SEO worker, the assigned Task, its approved
+ * full audit and the frozen Search Console account. Caller assertions only
+ * narrow the Task. They never select an owner, account or property.
+ */
+export async function requireSeoTaskSearchConsoleContext(
+  auth: AuthenticationContext,
+  taskId: string,
+  expected: SeoTaskSearchConsoleExpected | null,
+  tx: Prisma.TransactionClient,
+) {
+  const gate = await requireSeoWorkerTaskAudit(
+    auth,
+    taskId,
+    expected,
+    tx,
+    "Only the configured SEO worker can read Search Console",
+  );
+  const { audit, context } = gate;
+  const { searchConsoleAccess: access } =
+    storedSeoAuditSearchConsoleSchema.parse(audit.analysis.request);
+  const state = await searchConsoleState(audit.actor, access, tx);
+  const fingerprint = seoTaskReadFingerprint(taskId, gate, state);
   return { ...audit, context, access, ...state, fingerprint };
 }
 

@@ -42,23 +42,22 @@ async function resolveOrganizationFromSlug(
 }
 
 /**
- * Reports whether the user is still a member of the organization.
+ * Reports whether the user is still a member of the organization by returning
+ * their member ID and role.
  */
-async function hasOrganizationMembership(
+async function findOrganizationMembership(
   organizationId: string,
   userId: string,
-): Promise<boolean> {
-  const membership = await prisma.member.findUnique({
+) {
+  return await prisma.member.findUnique({
     where: {
       userId_organizationId: {
         userId,
         organizationId,
       },
     },
-    select: { id: true },
+    select: { id: true, role: true },
   });
-
-  return membership !== null;
 }
 
 /**
@@ -90,6 +89,7 @@ async function switchSessionToPersonalWorkspace(
   staleOrganizationId: string,
 ): Promise<void> {
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The session repair reports errors and the request can continue in the personal workspace.
     const { auth } = await import("@/lib/auth");
 
     const stored = await auth.api.getSession({
@@ -141,18 +141,24 @@ export const organizationContextMiddleware = createMiddleware<AuthEnv>(
 
     if (isAuthenticated && isUserAuthContext(authContext)) {
       if (authContext.organizationId) {
-        const stillAMember = await hasOrganizationMembership(
+        const membership = await findOrganizationMembership(
           authContext.organizationId,
           authContext.userId,
         );
 
-        if (!stillAMember) {
+        if (membership) {
+          c.set("authContext", {
+            ...authContext,
+            activeOrganizationMembership: membership,
+          });
+        } else {
           await switchSessionToPersonalWorkspace(c, authContext.organizationId);
           setAuthContext(c, {
             isAuthenticated,
             authContext: {
               ...authContext,
               organizationId: null,
+              activeOrganizationMembership: undefined,
             },
           });
         }

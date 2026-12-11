@@ -10,7 +10,7 @@ import { Suspense } from "react";
 import { AnalyticsUserId } from "@/components/analytics/analytics-user-id";
 import { ClientAnalytics } from "@/components/analytics/client-analytics";
 import { ConsentModeInit } from "@/components/analytics/consent-mode-init";
-import { CookieBanner } from "@/components/analytics/cookie-banner";
+import { CookieBannerGate } from "@/components/analytics/cookie-banner-gate";
 import { GoogleTags } from "@/components/analytics/google-tags";
 import { TelemetryBoundary } from "@/components/analytics/telemetry-boundary";
 import { DeploymentRefreshHandler } from "@/components/deployment-refresh-handler";
@@ -87,7 +87,7 @@ export default function RootLayout({
             <Suspense fallback={<div className="bg-background min-h-dvh" />}>
               <RootIntlTree>
                 <NavigationProgress>{children}</NavigationProgress>
-                {analyticsEnabled && <CookieBanner />}
+                {analyticsEnabled && <CookieBannerGate />}
               </RootIntlTree>
             </Suspense>
           </ThemeProvider>

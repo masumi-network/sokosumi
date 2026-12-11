@@ -14,6 +14,8 @@ import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 
 import mountMarkChatRoomRead from "./post";
 
+const chatRoomPinnedMessageGroupByMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -66,7 +68,7 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRawUnsafe: queryRawUnsafeMock,
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
-    chatRoomPinnedMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
   },
 }));
 
@@ -112,8 +114,8 @@ const tx = {
     findMany: notificationFindManyMock,
   },
   chatRoomMessage: { findMany: messageFindManyMock },
-  chatRoomUserMention: { findMany: vi.fn().mockResolvedValue([]) },
-  chatRoomMention: { findMany: vi.fn().mockResolvedValue([]) },
+  chatRoomUserMention: { findMany: vi.fn() },
+  chatRoomMention: { findMany: vi.fn() },
   chatRoomThreadReadState: {
     findMany: threadReadFindManyMock,
     upsert: threadReadUpsertMock,
@@ -214,6 +216,9 @@ function answerThreadReplies(
 }
 
 beforeEach(() => {
+  tx.chatRoomUserMention.findMany.mockResolvedValue([]);
+  tx.chatRoomMention.findMany.mockResolvedValue([]);
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
   vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   roomFindFirstMock.mockResolvedValue(room());

@@ -75,6 +75,7 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
     "This month",
     "This week",
     "Needs you",
+    "More channels planned",
     "Comments",
   ]);
   const needs = [...container.querySelectorAll(".needs-row b")].map(
@@ -130,26 +131,57 @@ it("keeps a full week short: per network counts, three posts a day, the rest on 
     expect(day.querySelectorAll(".week-post").length).toBeLessThanOrEqual(3);
   }
 
-  await act(async () => more?.click());
-  expect(wednesday.querySelectorAll(".week-post")).toHaveLength(6);
-  expect(wednesday.querySelector(".week-more")).toBeNull();
+  const panel = container.querySelector(".week-panel");
+  // Today stands open from the start.
+  expect(panel?.hasAttribute("data-picked")).toBe(true);
   expect(
-    wednesday.querySelector(".week-date")?.getAttribute("aria-expanded"),
+    container
+      .querySelector(".week-today .week-date")
+      ?.getAttribute("aria-expanded"),
   ).toBe("true");
+
+  await act(async () => more?.click());
+  // The day opens in the panel under the week; its column keeps three.
+  expect(wednesday.querySelectorAll(".week-post")).toHaveLength(3);
+  expect(wednesday.querySelector(".week-more")).toBeNull();
+  expect(panel?.hasAttribute("data-picked")).toBe(true);
+  expect(panel?.querySelectorAll(".week-post")).toHaveLength(6);
+  const date = wednesday.querySelector<HTMLButtonElement>(".week-date");
+  expect(date?.getAttribute("aria-expanded")).toBe("true");
+  expect(date?.getAttribute("aria-controls")).toBe(panel?.id);
   // The phone shows the day picked, today until then.
   expect(wednesday.hasAttribute("data-shown")).toBe(true);
   expect(
     container.querySelector(".week-today")?.hasAttribute("data-shown"),
   ).toBe(false);
+
+  await act(async () =>
+    panel
+      ?.querySelector<HTMLButtonElement>('[aria-label="Close day"]')
+      ?.click(),
+  );
+  expect(panel?.hasAttribute("data-picked")).toBe(false);
+  expect(date?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(date);
 });
 
-it("opens a post of the week on the Calendar in one tap", async () => {
+it("previews a post of the week on Today, and hands it on to the Calendar", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   const post = container.querySelector<HTMLButtonElement>(
     ".week-today .week-post",
   );
   expect(post).not.toBeNull();
   await act(async () => post?.click());
+  // The sheet opens over Today; the page stays.
+  expect(container.querySelector(".nav a.active")?.textContent).toContain(
+    "Today",
+  );
+  const sheet = container.querySelector("[role=dialog]");
+  expect(sheet).not.toBeNull();
+  const onward = sheet?.querySelector<HTMLButtonElement>(
+    '[aria-label="Open in Calendar"]',
+  );
+  await act(async () => onward?.click());
   expect(container.querySelector(".nav a.active")?.textContent).toBe(
     "Calendar",
   );
@@ -249,6 +281,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
@@ -268,17 +301,14 @@ it("shows the full live creation card inside This month and updates empty upcomi
   );
   const monthCard = container.querySelector(".today-month");
   expect(monthCard).not.toBeNull();
-  expect(monthCard?.textContent).toContain(
+  const planning = monthCard?.querySelector(".month-status[role='status']");
+  expect(planning?.textContent).toContain(
     "Planning your month, topic by topic",
   );
-  expect(monthCard?.textContent).toContain("At least 196 posts");
-  expect(monthCard?.textContent).toContain("Plan");
-  expect(monthCard?.textContent).toContain("Write");
-  expect(monthCard?.textContent).toContain("Visuals");
-  expect(monthCard?.textContent).toContain("Schedule");
-  const planBar = monthCard?.querySelector('[role="progressbar"]');
-  expect(planBar).not.toBeNull();
-  expect(planBar?.hasAttribute("aria-valuenow")).toBe(false);
+  expect(planning?.textContent).toContain("at least 196 posts");
+  // One line says it: no stage steps and no second bar.
+  expect(monthCard?.querySelector(".live-gen-stages")).toBeNull();
+  expect(monthCard?.querySelector('[role="progressbar"]')).toBeNull();
   expect(monthCard?.querySelector(".month")).toBeNull();
 
   const weekStates = [...container.querySelectorAll(".week-day")].map(
@@ -294,7 +324,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
     "Being planned",
   ]);
 
-  // 2. Writing / media / scheduling stages show determinate progress, stepper, and MonthBar once entries exist.
+  // 2. Writing / media / scheduling stages show the month bar and one status line.
   const stages = [
     {
       name: "writing",
@@ -307,8 +337,6 @@ it("shows the full live creation card inside This month and updates empty upcomi
         needPictures: 4,
       },
       title: "Writing your posts",
-      count: "0 of 10 ready",
-      hasVisuals: true,
     },
     {
       name: "media",
@@ -321,8 +349,6 @@ it("shows the full live creation card inside This month and updates empty upcomi
         needPictures: 4,
       },
       title: "Making visuals and videos",
-      count: "4 of 10 ready",
-      hasVisuals: true,
     },
     {
       name: "scheduling",
@@ -335,8 +361,6 @@ it("shows the full live creation card inside This month and updates empty upcomi
         needPictures: 0,
       },
       title: "Scheduling your posts",
-      count: "6 of 10 ready",
-      hasVisuals: false,
     },
   ];
   for (const stageCase of stages) {
@@ -344,6 +368,9 @@ it("shows the full live creation card inside This month and updates empty upcomi
       ...cmoStrategy.calendar[0]!,
       id: `p-${stageCase.name}`,
       date: "2026-11-11",
+      // Written, its video still being made.
+      channel: "instagram",
+      format: "talking_video",
     };
     const runningOverview = cmoOverview({
       ...approved,
@@ -367,17 +394,15 @@ it("shows the full live creation card inside This month and updates empty upcomi
       ),
     );
     const liveCard = container.querySelector(".today-month");
-    expect(liveCard?.textContent).toContain(stageCase.title);
-    expect(liveCard?.textContent).toContain(stageCase.count);
-    expect(
-      liveCard
-        ?.querySelector('[role="progressbar"]')
-        ?.getAttribute("aria-valuenow"),
-    ).toBeTruthy();
-    expect(liveCard?.textContent?.includes("Visuals")).toBe(
-      stageCase.hasVisuals,
+    expect(liveCard?.querySelector(".month-status")?.textContent).toContain(
+      stageCase.title,
     );
-    expect(liveCard?.querySelector(".month")).not.toBeNull();
+    expect(liveCard?.querySelector('[role="progressbar"]')).toBeNull();
+    // While the month is made, the bar counts the posts ready, not out.
+    expect(liveCard?.querySelector(".month-lead")?.textContent).toMatch(
+      /^\d+of 1 post ready$/,
+    );
+    expect(liveCard?.querySelector(".month-planned-live")).not.toBeNull();
 
     const emptyWeekLabels = [...container.querySelectorAll(".week-day")]
       .filter((day) => day.hasAttribute("data-empty"))

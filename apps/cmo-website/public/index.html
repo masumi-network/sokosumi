@@ -3,35 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CMO.XYZ | AI CMO & Autonomous Marketing Agent</title>
-  <meta name="description" content="Meet Cuso, your AI Chief Marketing Officer. Put your social media, Google Ads, and SEO on autopilot with autonomous marketing execution." />
+  <title>CMO.XYZ | Your AI CMO. Marketing for busy founders.</title>
+  <meta name="description" content="Meet Cuso, your AI Chief Marketing Officer. Drop your website and Cuso builds your plan, creates daily posts and short videos, runs Search Ads, and audits SEO every week." />
   <meta name="theme-color" content="#ffffff" />
   <meta name="color-scheme" content="light dark" />
-  <script>
-    // Before paint: the saved choice, else the system's.
-    (function () {
-      var saved;
-      try { saved = localStorage.getItem("theme"); } catch (e) {}
-      var dark = saved === "dark" || saved === "light" ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
-      // Cuso walks in unless the visitor asked for less motion; until then the hero keeps his still.
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        document.documentElement.classList.add("cuso-anim");
-        // If script.js never brings him in, show the still after all.
-        setTimeout(function () { if (!document.querySelector(".cuso__fig")) document.documentElement.classList.remove("cuso-anim"); }, 4000);
-      }
-    })();
-  </script>
+  <meta name="mcp-server" content="https://mcp.cmo.xyz" />
+  <script src="/legal-theme.js"></script>
   <link rel="canonical" href="https://www.cmo.xyz/" />
   <link rel="alternate" type="text/plain" title="Agent instructions (llms.txt)" href="/llms.txt" />
+  <link rel="mcp-server" href="https://mcp.cmo.xyz" />
   <link rel="icon" href="/assets/favicon.ico" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="apple-touch-icon" href="/assets/apple-icon.png" />
-  <!-- Open Graph / social preview -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="CMO.XYZ" />
-  <meta property="og:title" content="CMO.XYZ | Meet Cuso, your AI CMO" />
-  <meta property="og:description" content="Meet Cuso, your AI Chief Marketing Officer. Put your social media, Google Ads, and SEO on autopilot with autonomous marketing execution." />
+  <meta property="og:title" content="CMO.XYZ | Your AI CMO. Marketing for busy founders." />
+  <meta property="og:description" content="Meet Cuso, your AI Chief Marketing Officer. Drop your website and Cuso plans, creates, publishes, and improves your marketing every week." />
   <meta property="og:url" content="https://www.cmo.xyz/" />
   <meta property="og:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
   <meta property="og:image:width" content="1200" />
@@ -43,387 +30,478 @@
   <meta property="og:video:height" content="630" />
   <meta property="og:video" content="https://www.cmo.xyz/assets/og-video.webm?v=4" />
   <meta property="og:video:secure_url" content="https://www.cmo.xyz/assets/og-video.webm?v=4" />
-  <meta property="og:video:type" content="video/webm" />
-  <meta property="og:video:width" content="1200" />
-  <meta property="og:video:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="CMO.XYZ | Meet Cuso, your AI CMO" />
-  <meta name="twitter:description" content="Meet Cuso, your AI Chief Marketing Officer. Put your social media, Google Ads, and SEO on autopilot with autonomous marketing execution." />
+  <meta name="twitter:title" content="CMO.XYZ | Your AI CMO. Marketing for busy founders." />
+  <meta name="twitter:description" content="Meet Cuso, your AI Chief Marketing Officer. Put your social media, Google Ads, and SEO on autopilot." />
   <meta name="twitter:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
-  <link rel="preload" href="/assets/fonts/mori-semibold.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="/assets/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/home.css" />
   <link rel="stylesheet" href="/cookie-consent.css" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="nav">
-    <div class="nav__bar">
-      <a class="brand" href="#top" aria-label="CMO.XYZ home">
-        <img class="brand__light" src="/assets/logo/cmo-xyz-lockup-stacked-text-black.svg" alt="" width="1032" height="393" />
-        <img class="brand__dark" src="/assets/logo/cmo-xyz-lockup-stacked-text-white.svg" alt="" width="1044" height="393" />
+  <header class="container">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="/" aria-label="CMO.XYZ home">
+        <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+        <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
       </a>
-      <nav class="nav__links" aria-label="Main">
-        <a href="/connect">Connect to your agent</a>
-        <a href="#pricing">Pricing</a>
-      </nav>
-      <div class="nav__actions">
-        <a class="btn btn--accent" href="#waitlist" data-cta="nav">Join the waitlist</a>
+      <div class="nav-actions">
+        <a class="nav-login" href="/cli" data-cta="nav_cli">CLI</a>
+        <a class="nav-login" href="/pricing" data-cta="nav_pricing">Pricing</a>
+        <a class="nav-login" href="https://app.cmo.xyz/login" data-cta="nav_login">Log in</a>
       </div>
-    </div>
+    </nav>
   </header>
 
   <main id="main">
-    <div class="fold">
-    <section class="hero">
-      <div class="hero__text">
-        <h1>Marketing, on autopilot.</h1>
-        <p class="lead">
-          Cuso is your AI CMO. He runs social media, Google Ads and SEO
-          for your small business. You get a month of posts, made and
-          posted for you.
-        </p>
-        <div class="waitlist-wrap">
-          <form class="waitlist" id="waitlist" action="/api/waitlist" method="POST" data-waitlist data-endpoint="/api/waitlist" novalidate>
-            <div class="waitlist__fields">
-              <div class="waitlist__field waitlist__field--email">
-                <label class="sr-only" for="hero-waitlist-email">Email address</label>
-                <input class="waitlist__input" id="hero-waitlist-email" type="email" name="email" required placeholder="Enter your email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" data-error="hero-waitlist-msg" />
-              </div>
-              <div class="waitlist__field waitlist__field--url">
-                <label class="sr-only" for="hero-waitlist-url">Website (optional)</label>
-                <input class="waitlist__input waitlist__input--url" id="hero-waitlist-url" type="text" inputmode="url" name="website" placeholder="yourcompany.com (optional)" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" data-error="hero-waitlist-msg" />
-              </div>
-            </div>
-            <button class="btn btn--accent waitlist__btn" type="submit" data-cta="hero">Join the waitlist</button>
-          </form>
-          <p class="waitlist__msg" id="hero-waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+    <!-- 1. HERO -->
+    <section class="hero container">
+      <h1 class="display hero-h1">
+        <span class="headline-row">
+          <span>Your&nbsp;</span><span class="hl" id="hl">AI CMO.<span class="hl-bg" id="hlBg"></span></span><span class="painter" id="painter" role="button" tabindex="0" aria-label="Play Cuso animation"><video class="cuso-vid is-active" id="heroCusoIdle" muted playsinline loop preload="auto" aria-hidden="true"><source src="/assets/cuso/anim/cuso-idle.mov" type='video/mp4; codecs="hvc1"' /><source src="/assets/cuso/anim/cuso-idle.webm" type="video/webm" /></video><video class="cuso-vid" id="heroCusoFlip" muted playsinline preload="none" aria-hidden="true"><source src="/assets/cuso/anim/cuso-backflip.mov" type='video/mp4; codecs="hvc1"' /><source src="/assets/cuso/anim/cuso-backflip.webm" type="video/webm" /></video><img class="cuso-fallback pose--light" src="/assets/cuso/friendly-gs.svg" alt="" aria-hidden="true" /><img class="cuso-fallback pose--dark" src="/assets/cuso/friendly-gs-dark.svg" alt="" aria-hidden="true" /><span class="cuso-speech" id="heroCusoSpeech" aria-hidden="true"><span class="cuso-speech__pill">Hi, I'm Cuso.</span></span><span class="cuso-fan" id="heroCusoFan" aria-hidden="true"><span class="cuso-fan__orb cuso-fan__orb--1"><span class="cuso-fan__inner"><svg viewBox="0 0 24 24" width="16" height="16"><defs><linearGradient id="ig-fan" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#feda75"/><stop offset="45%" stop-color="#d62976"/><stop offset="100%" stop-color="#4f5bd5"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#ig-fan)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.9"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.9"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span></span><span class="cuso-fan__orb cuso-fan__orb--2"><span class="cuso-fan__inner"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="#ff0000" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.2 31.2 0 0 0 0 12a31.2 31.2 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.2 31.2 0 0 0 24 12a31.2 31.2 0 0 0-.5-5.8Z"/><path fill="#fff" d="M9.6 15.6V8.4L15.8 12l-6.2 3.6Z"/></svg></span></span><span class="cuso-fan__orb cuso-fan__orb--3"><span class="cuso-fan__inner"><svg viewBox="0 32 448 448" width="16" height="16"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg></span></span><span class="cuso-fan__orb cuso-fan__orb--4"><span class="cuso-fan__inner"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></span></span></span></span>
+        </span>
+        <span class="h1-line2">Marketing for busy founders.</span>
+      </h1>
+
+      <p class="hero-lead">Drop your website. Cuso builds your plan, creates daily posts and videos, runs Search Ads, and audits SEO every week.</p>
+
+      <aside class="ref-invite" id="refInviteCard" hidden aria-label="Friend invitation">
+        <div class="ref-invite__art">
+          <img class="ref-invite__thumb" id="refInviteImg" src="/assets/cuso/cards/friendly.jpg" alt="Cuso card" width="96" height="96" />
+          <span class="ref-invite__rarity" id="refInviteRarity" hidden>CUSO CARD</span>
         </div>
-        <p class="hero__note">Early access is rolling out now. One email when your spot opens.</p>
+        <div class="ref-invite__body">
+          <div class="ref-invite__eyebrow">
+            <span class="ref-invite__pill">Special invite</span>
+            <span class="ref-invite__code" id="refInviteCodeLabel">Mutual spot boost active</span>
+          </div>
+          <h2 class="ref-invite__title" id="refInviteTitle">A founder friend invited you to skip ahead.</h2>
+          <p class="ref-invite__copy" id="refInviteCopy">Join with this invite link and both of you move up the waitlist automatically, plus you open your own Cuso card pack.</p>
+          <div class="ref-invite__perks">
+            <span class="ref-perk"><strong>You jump +25 spots</strong> on signup</span>
+            <span class="ref-perk"><strong>Your friend jumps +25 spots</strong> too</span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="waitlist-wrap">
+        <form id="waitlist" class="hero-form" data-waitlist data-endpoint="/api/waitlist" novalidate>
+          <label class="sr-only" for="hero-email">Work email</label>
+          <input class="cmo-input" id="hero-email" name="email" type="email" autocomplete="email" placeholder="Work email" data-error="hero-waitlist-msg" required />
+          <label class="sr-only" for="hero-url">Website URL (optional)</label>
+          <input class="cmo-input" id="hero-url" name="website" type="text" inputmode="url" autocomplete="url" placeholder="Website URL (optional)" data-error="hero-waitlist-msg" />
+          <button class="cmo-btn" id="heroSubmitBtn" type="submit">Join the waitlist</button>
+        </form>
+        <p id="hero-waitlist-msg" class="waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
       </div>
-      <div class="hero__art">
-        <button class="cuso" type="button" data-cuso aria-label="Cuso, the CMO.XYZ mascot. Press him to see him react.">
-          <span class="cuso__shadow" aria-hidden="true"></span>
-          <img class="on-light cuso__still" src="/assets/cuso/friendly.svg" alt="" width="1986" height="2048" />
-          <img class="on-dark cuso__still" src="/assets/cuso/friendly-white-outline.svg" alt="" width="1989" height="2048" />
+
+      <div class="wl-stats">
+        <span class="dot-green" aria-hidden="true"></span>
+        <span><strong id="wlCount">412</strong> on the waitlist</span>
+        <span class="wl-sep" aria-hidden="true">·</span>
+        <span><strong>30,000+</strong> posts already created</span>
+      </div>
+
+      <div class="logos-5x2" id="platformGrid" aria-label="Platforms Cuso automates">
+        <button class="logo-pill" type="button" data-platform="LinkedIn" data-desc="Founder and company Page posts, multi-slide carousels, visuals, and comment replies.">
+          <svg viewBox="0 32 448 448" width="19" height="19" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#ffffff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg>
+          <span>LinkedIn</span>
         </button>
-        <p class="sticker proof"><b>30,000+</b> posts made by CMO.XYZ</p>
-        <span class="pill sticker sticker--top">&#10003; Posted for you</span>
-        <span class="pill pill--ink sticker sticker--bottom">&#10003; Writes like you</span>
+        <button class="logo-pill" type="button" data-platform="X" data-desc="Daily sharp posts, threads, branded visuals, trend reactions, and comment replies.">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg>
+          <span>X</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="Instagram" data-desc="Feed posts, multi-slide carousels, and short-form Reels with captions and music.">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><defs><radialGradient id="ig-h" cx="7.2" cy="25.7" r="30.7" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd600"/><stop offset="0.25" stop-color="#ff7a00"/><stop offset="0.5" stop-color="#ff0069"/><stop offset="0.75" stop-color="#d300c5"/><stop offset="1" stop-color="#7638fa"/></radialGradient></defs><rect width="24" height="24" rx="6" fill="url(#ig-h)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#ffffff"/></svg>
+          <span>Instagram</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="Facebook" data-desc="Page posts, branded visuals, and short-form Reels scheduled directly to your Page.">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#ffffff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg>
+          <span>Facebook</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="TikTok" data-desc="Presenter videos, product tours, and photo slideshows with hooks, captions, and music.">
+          <svg viewBox="-1 -1 26 26" width="19" height="19" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
+          <span>TikTok</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="YouTube" data-desc="YouTube Shorts with hooks, captions, music, product B-roll, and branded end cards.">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#ffffff" d="M9.545 15.568V8.432L15.818 12z"/></svg>
+          <span>YouTube</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="Google Ads" data-desc="High-intent Search campaigns with keywords, headlines, landing copy, and budget caps.">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg>
+          <span>Google Ads</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="Meta Ads" data-desc="Tracks competitor Meta ads and surfaces breakout creative angles to adapt for your brand.">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg>
+          <span>Meta Ads</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="SEO · GEO · AEO" data-desc="Weekly site audits, Search Console ranking and AI-answer gaps, before/after page fixes, and full SEO, GEO, and AEO articles.">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+          <span>SEO · GEO · AEO</span>
+        </button>
+        <button class="logo-pill" type="button" data-platform="Analytics" data-desc="Connects Google Analytics and Search Console for weekly traffic and experiment reviews.">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="16.5" y="2.5" width="4.5" height="19" rx="2.25" fill="#f9ab00"/><rect x="9.75" y="9" width="4.5" height="12.5" rx="2.25" fill="#e37400"/><circle cx="5.25" cy="19.25" r="2.25" fill="#e37400"/></svg>
+          <span>Analytics</span>
+        </button>
       </div>
+      <div class="platform-detail" id="platformDetail" aria-live="polite"></div>
     </section>
 
-    <div class="marquee" role="img" aria-label="What Cuso runs: X, LinkedIn, Instagram, Facebook, YouTube, TikTok, Google Ads, SEO">
-      <div class="marquee__track" aria-hidden="true">
-        <span>X</span><i>&bull;</i><span>LinkedIn</span><i>&bull;</i><span>Instagram</span><i>&bull;</i><span>Facebook</span><i>&bull;</i><span>YouTube</span><i>&bull;</i><span>TikTok</span><i>&bull;</i><span>Google Ads</span><i>&bull;</i><span>SEO</span><i>&bull;</i>
-        <span>X</span><i>&bull;</i><span>LinkedIn</span><i>&bull;</i><span>Instagram</span><i>&bull;</i><span>Facebook</span><i>&bull;</i><span>YouTube</span><i>&bull;</i><span>TikTok</span><i>&bull;</i><span>Google Ads</span><i>&bull;</i><span>SEO</span><i>&bull;</i>
+    <!-- 2. ONE CALM SCREEN -->
+    <section class="section container">
+      <div class="sec-head">
+        <h2 class="display">One calm screen.</h2>
+        <p>Instead of juggling ten tabs and an agency, Cuso prepares your whole week in one place.</p>
       </div>
-    </div>
-    </div>
-
-    <section class="month" id="month">
-      <div class="head">
-        <h2>All of your marketing. Done.</h2>
-        <p>How a month with Cuso goes.</p>
-      </div>
-
-      <ol class="steps">
-        <li class="step reveal">
-          <div class="step__text">
-            <p class="step__when"><span class="step__num">01</span> First</p>
-            <h3>He learns your business</h3>
-            <p>Give him your website. He reads it and writes like you.</p>
-          </div>
-          <div class="step__show">
-            <div class="panel brain">
-              <p class="panel__label">What Cuso knows about you <span class="status">Example</span></p>
-              <ul class="checks">
-                <li>Website read</li>
-                <li>Products listed</li>
-                <li>Audience found</li>
-                <li>Competitors checked</li>
-                <li>Past posts read</li>
-              </ul>
+      <div class="u-tray">
+        <div class="glance-grid">
+          <div class="u-card u-card--strong card-stack">
+            <div>
+              <div class="card-top-row">
+                <span class="card-kicker">1 · Brand Brain</span>
+                <span class="card-meta">2 min setup</span>
+              </div>
+              <div class="card-title">Reads your site automatically</div>
+              <p class="card-copy">Extracts voice, buyers, offer, colors, and rivals from a single URL.</p>
             </div>
-            <img class="on-light step__cuso step__cuso--right" src="/assets/cuso/researching.svg" alt="" width="1916" height="2048" loading="lazy" decoding="async" />
-            <img class="on-dark step__cuso step__cuso--right" src="/assets/cuso/researching-white-outline.svg" alt="" width="1923" height="2048" loading="lazy" decoding="async" />
+            <div class="card-foot-row">
+              <div class="card-stats">
+                <div><strong>16 sections</strong> mapped</div>
+                <div>Competitors tracked</div>
+              </div>
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso researching" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso researching" />
+              </span>
+            </div>
           </div>
-        </li>
 
-        <li class="step step--flip reveal">
-          <div class="step__text">
-            <p class="step__when"><span class="step__num">02</span> Then</p>
-            <h3>He writes your strategy</h3>
-            <p>Your strategy maps your channels, topics and first example posts. Nothing goes out until you say yes.</p>
-          </div>
-          <div class="step__show">
-            <div class="panel plan">
-              <p class="panel__label">The goal <span class="status">Example</span></p>
-              <p class="plan__goal">Get tea lovers nearby to try the new Smoky Oolong.</p>
-              <dl class="facts">
-                <div><dt>Who</dt><dd>Tea drinkers in the city</dd></div>
-                <div><dt>The offer</dt><dd>Smoky Oolong, new this month</dd></div>
-                <div><dt>Where</dt><dd>Instagram, X, LinkedIn, Google</dd></div>
-                <div><dt>This month</dt><dd>A post every day</dd></div>
-              </dl>
-              <div class="plan__actions" aria-hidden="true">
-                <span class="chip">Ask for a change</span>
-                <span class="chip chip--accent">Approve strategy</span>
+          <div class="u-card u-card--active">
+            <div class="card-top-row" style="margin-bottom:0;">
+              <span class="card-kicker">2 · This week's plan</span>
+              <span class="card-meta"><span class="dot-amber" aria-hidden="true"></span>2 posts to approve</span>
+            </div>
+            <div class="cal-mini">
+              <div class="cal-day cal-day--today">
+                <div class="cal-day-num">Thu <strong>19</strong></div>
+                <div class="cal-post">
+                  <div class="cal-post-top">
+                    <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg>
+                    <span>10:30</span>
+                  </div>
+                  <strong>Why manual reporting kills momentum</strong>
+                </div>
+                <div class="cal-post">
+                  <div class="cal-post-top">
+                    <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect width="24" height="24" rx="6" fill="url(#ig-h)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/></svg>
+                    <span>15:00</span>
+                  </div>
+                  <strong>3-slide carousel</strong>
+                </div>
+              </div>
+              <div class="cal-day">
+                <div class="cal-day-num">Fri <strong>20</strong></div>
+                <div class="cal-post cal-post--needs">
+                  <div class="cal-post-top">
+                    <svg viewBox="0 32 448 448" width="12" height="12" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg>
+                    <span>09:10 · Needs you</span>
+                  </div>
+                  <strong>Founder teardown: Q4 launch</strong>
+                </div>
+                <div class="cal-post">
+                  <div class="cal-post-top">
+                    <svg viewBox="-1 -1 26 26" width="12" height="12" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
+                    <span>17:00</span>
+                  </div>
+                  <strong>20s product demo</strong>
+                </div>
+              </div>
+              <div class="cal-day">
+                <div class="cal-day-num">Sat <strong>21</strong></div>
+                <div class="cal-post">
+                  <div class="cal-post-top">
+                    <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg>
+                    <span>Active</span>
+                  </div>
+                  <strong>Search · High-intent terms</strong>
+                </div>
+                <div class="cal-post">
+                  <div class="cal-post-top">
+                    <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg>
+                    <span>11:00</span>
+                  </div>
+                  <strong>YouTube Short</strong>
+                </div>
               </div>
             </div>
-            <img class="on-light step__cuso step__cuso--left" src="/assets/cuso/thinking.svg" alt="" width="1598" height="2048" loading="lazy" decoding="async" />
-            <img class="on-dark step__cuso step__cuso--left" src="/assets/cuso/thinking-white-outline.svg" alt="" width="1625" height="2048" loading="lazy" decoding="async" />
           </div>
-        </li>
 
-        <li class="step step--band reveal">
-          <div class="step__text">
-            <p class="step__when"><span class="step__num">03</span> Once you say yes <span class="status">Example</span></p>
-            <h3>He makes it all</h3>
-            <p>Every post, picture, video and ad. He uses the style and images from your website and adds his own graphics.</p>
-          </div>
-          <div class="feed" tabindex="0" role="group" aria-label="Example posts and an ad made by Cuso">
-            <article class="post">
-              <header><span class="post__mark" aria-hidden="true">M&amp;K</span><b>Moss &amp; Kettle</b><span class="tag">X</span></header>
-              <p>New in the shop: Smoky Oolong. Roasted slow. Tastes like a campfire in a cup. In store and online from Monday.</p>
-              <div class="post__img post__img--wide" aria-hidden="true"><span>Smoky<br />Oolong</span></div>
-            </article>
-            <article class="post">
-              <header><span class="post__mark" aria-hidden="true">M&amp;K</span><b>Moss &amp; Kettle</b><span class="tag">LinkedIn</span></header>
-              <p>We started Moss &amp; Kettle with one rule: tea should be easy.</p>
-              <p>So every tin now comes with a one line brewing guide. No scales. No timers. No fuss.</p>
-            </article>
-            <article class="post">
-              <header><span class="post__mark" aria-hidden="true">M&amp;K</span><b>Moss &amp; Kettle</b><span class="tag">Instagram</span></header>
-              <div class="post__img post__img--ink" aria-hidden="true"><span>Brew it<br />in 3 min</span></div>
-              <p>Smoky Oolong, the easy way. One spoon, hot water, three minutes.</p>
-            </article>
-            <article class="post post--ad">
-              <header><b>Sponsored</b><span class="tag">Google Ads</span></header>
-              <p class="post__url">mossandkettle.example</p>
-              <p class="post__headline">Loose Leaf Tea, Made Easy</p>
-              <p>Small batch teas with a one line brewing guide. Order online today.</p>
-            </article>
-          </div>
-        </li>
-
-        <li class="step reveal">
-          <div class="step__text">
-            <p class="step__when"><span class="step__num">04</span> Every day</p>
-            <h3>He posts it</h3>
-            <p>It all goes out on time. Want a change? Just tell him.</p>
-          </div>
-          <div class="step__show">
-            <div class="panel week">
-              <p class="panel__label">Week 1 <span class="status">Example</span></p>
-              <ul class="rows">
-                <li><span class="rows__when">Mon 9:00</span><span class="tag">X</span><b>Smoky Oolong is here</b><span class="status status--done">Published</span></li>
-                <li><span class="rows__when">Tue 12:00</span><span class="tag">LinkedIn</span><b>Why we print brewing guides</b><span class="status status--done">Published</span></li>
-                <li><span class="rows__when">Wed 18:00</span><span class="tag">Instagram</span><b>Brew it in 3 minutes</b><span class="status">Scheduled</span></li>
-                <li><span class="rows__when">Thu 8:00</span><span class="tag">YouTube</span><b>60s Smoky Oolong pour</b><span class="status">Scheduled</span></li>
-                <li class="rows__skipped"><span class="rows__when">Fri 10:00</span><span class="tag">Facebook</span><b>Friday tasting</b><span class="status status--off">Skipped</span></li>
-              </ul>
-              <div class="chat">
-                <p class="chat__you">We are closed on Friday. Skip that post.</p>
-                <p class="chat__cuso">Done. Friday's post is skipped.</p>
+          <div class="u-card u-card--strong card-stack">
+            <div>
+              <div class="card-top-row">
+                <span class="card-kicker">3 · Weekly loop</span>
+                <span class="card-meta"><span class="dot-green" aria-hidden="true"></span>On it</span>
+              </div>
+              <div class="card-title">Measures &amp; adapts every week</div>
+              <div class="loop-list">
+                <div class="loop-item">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="16.5" y="2.5" width="4.5" height="19" rx="2.25" fill="#f9ab00"/><rect x="9.75" y="9" width="4.5" height="12.5" rx="2.25" fill="#e37400"/><circle cx="5.25" cy="19.25" r="2.25" fill="#e37400"/></svg>
+                  <span>Traffic &amp; experiment review</span>
+                </div>
+                <div class="loop-item">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+                  <span>Weekly SEO, GEO &amp; AEO audit &amp; fixes</span>
+                </div>
+                <div class="loop-item">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg>
+                  <span>Competitor ad &amp; trend radar</span>
+                </div>
               </div>
             </div>
-            <img class="on-light step__cuso step__cuso--right step__cuso--wide" src="/assets/cuso/correct.svg" alt="" width="2048" height="1979" loading="lazy" decoding="async" />
-            <img class="on-dark step__cuso step__cuso--right step__cuso--wide" src="/assets/cuso/correct-white-outline.svg" alt="" width="2048" height="1983" loading="lazy" decoding="async" />
-          </div>
-        </li>
-
-        <li class="step step--flip reveal">
-          <div class="step__text">
-            <p class="step__when"><span class="step__num">05</span> Every Monday</p>
-            <h3>He does more of what works</h3>
-            <p>He checks the numbers and does more of what worked. Each month he writes the next one.</p>
-          </div>
-          <div class="step__show">
-            <div class="panel review">
-              <p class="panel__label">Monday check <span class="status">Example</span></p>
-              <dl class="review__list">
-                <div><dt>Worked</dt><dd>The Smoky Oolong launch posts</dd></div>
-                <div><dt>Did not</dt><dd>Long text posts on X</dd></div>
-                <div><dt>Change</dt><dd>More short videos this week</dd></div>
-              </dl>
+            <div style="display:flex;justify-content:flex-end;">
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-watch.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-watch.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/watching-gs.svg" alt="Cuso watching" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/watching-gs-dark.svg" alt="Cuso watching" />
+              </span>
             </div>
           </div>
-        </li>
-      </ol>
-    </section>
-
-    <section class="pricing" id="pricing">
-      <div class="head">
-        <h2>The marketing hire you can afford.</h2>
-        <p>A head of marketing, for the price of a tool.</p>
-      </div>
-      <div class="pricing__grid">
-        <div class="promise reveal">
-          <p class="promise__big">Early access opens soon.</p>
-          <p>Join the waitlist and add your website. When your spot opens, Cuso shows you a strategy and your first example posts before you subscribe.</p>
-          <img class="promise__logo" src="/assets/logo/cmo-xyz-lockup-block-white.svg" alt="" width="1318" height="624" loading="lazy" decoding="async" />
-          <a class="btn btn--accent" href="#waitlist" data-cta="pricing">Join the waitlist</a>
-        </div>
-        <ul class="tiers">
-          <li class="tier">
-            <p class="tier__name">Starter</p>
-            <p class="tier__price">$200<span>/mo</span></p>
-            <h3>About 360 posts a month on six networks.</h3>
-            <p class="tier__meta">$2,000 if you pay yearly.</p>
-          </li>
-          <li class="tier">
-            <p class="tier__name">Growth</p>
-            <p class="tier__price">$500<span>/mo</span></p>
-            <h3>About 530 posts a month on six networks.</h3>
-            <p class="tier__meta">$5,000 if you pay yearly.</p>
-          </li>
-          <li class="tier">
-            <p class="tier__name">Scale</p>
-            <p class="tier__price">$1,000<span>/mo</span></p>
-            <h3>About 900 posts a month on six networks.</h3>
-            <p class="tier__meta">$10,000 if you pay yearly.</p>
-          </li>
-        </ul>
-      </div>
-      <p class="pricing__foot">
-        Every plan covers social media, Google Ads and SEO. Pay yearly, get two months free.
-        Not happy in the first 14 days? Full refund. Cancel any time. Ad spend is extra, and you set the budget. Need a bigger plan?
-        <a href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="pricing_call">Schedule a call</a>.
-      </p>
-    </section>
-
-    <section class="faq" id="faq">
-      <div class="faq__side">
-        <h2>Questions</h2>
-        <img class="faq__logo" src="/assets/logo/cmo-xyz-lockup-framed-clear-black.svg" alt="" width="900" height="842" loading="lazy" decoding="async" />
-      </div>
-      <div class="faq__list">
-        <details>
-          <summary>What does it cost to start?</summary>
-          <p>It is free to start. You see your strategy and first example posts before you pay. Plans start at $200 a month.</p>
-        </details>
-        <details>
-          <summary>Does it sound like AI?</summary>
-          <p>No. Cuso reads your site and your past marketing. Then he writes like you. If a post sounds off, tell him. He fixes it.</p>
-        </details>
-        <details>
-          <summary>Do I approve posts?</summary>
-          <p>You review your strategy and first example posts before you subscribe. Nothing goes out before you say yes. Once Cuso makes the month, you can edit, pause or undo any post. Just tell him.</p>
-        </details>
-        <details>
-          <summary>Who decides the ad budget?</summary>
-          <p>You do. Cuso spends only what you set.</p>
-        </details>
-        <details>
-          <summary>Does he use my own photos?</summary>
-          <p>Yes. Cuso uses the style and images from your website. He makes his own graphics on top.</p>
-        </details>
-        <details>
-          <summary>Can I cancel?</summary>
-          <p>Yes, any time. Not happy in the first 14 days? Full refund. After that, your plan runs until the end of the month or year you paid for.</p>
-        </details>
-        <details>
-          <summary>What do I need to start?</summary>
-          <p>Your website and your goals. Before he posts, you connect the social accounts he should use.</p>
-        </details>
-        <details>
-          <summary>Can I ask for something extra?</summary>
-          <p>Yes. A post for today. A quick announcement. Tell Cuso. He does it and updates the month.</p>
-        </details>
-      </div>
-    </section>
-
-    <section class="founder">
-      <img class="founder__photo reveal" src="/assets/patrick-tobler.webp" alt="Patrick Tobler" width="520" height="520" loading="lazy" decoding="async" />
-      <figure class="founder__note">
-        <blockquote>
-          <p>We built Cuso for businesses that need marketing and have no one to do it. We run our own marketing on him too.</p>
-        </blockquote>
-        <figcaption>
-          <span><b>Patrick Tobler</b>, CEO, CMO.XYZ</span>
-          <a href="mailto:business@utxo.ag">Questions? Write to me.</a>
-        </figcaption>
-      </figure>
-    </section>
-
-    <section class="mcp-callout" aria-labelledby="mcp-callout-title">
-      <div class="mcp-callout__card reveal">
-        <div class="mcp-callout__text">
-          <h2 id="mcp-callout-title">Built for AI agents too.</h2>
-          <p>Run Cuso straight from Claude, Cursor, or Codex over MCP once your early-access spot opens.</p>
-        </div>
-        <div class="mcp-callout__actions">
-          <a class="btn btn--accent" href="/connect" data-cta="home_connect_agent">Explore MCP</a>
         </div>
       </div>
     </section>
 
-    <section class="final">
-      <div class="final__card reveal">
-        <img class="on-light brand-primary" src="/assets/logo/cmo-xyz-lockup-mascot-top-outline-black.svg" alt="CMO.XYZ" width="947" height="621" loading="lazy" decoding="async" />
-        <img class="on-dark brand-primary" src="/assets/logo/cmo-xyz-lockup-mascot-top-white.svg" alt="CMO.XYZ" width="911" height="603" loading="lazy" decoding="async" />
-        <h2>Get early access.</h2>
-        <p class="final__line">He does the marketing. You run the business.</p>
-        <div class="waitlist-wrap">
-          <form class="waitlist waitlist--center" action="/api/waitlist" method="POST" data-waitlist data-endpoint="/api/waitlist" novalidate>
-            <div class="waitlist__fields">
-              <div class="waitlist__field waitlist__field--email">
-                <label class="sr-only" for="final-waitlist-email">Email address</label>
-                <input class="waitlist__input" id="final-waitlist-email" type="email" name="email" required placeholder="Enter your email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" data-error="final-waitlist-msg" />
+    <!-- 3. WHAT CUSO RUNS -->
+    <section class="section container">
+      <div class="sec-head">
+        <h2 class="display">What Cuso runs.</h2>
+        <p>Connect your accounts once. Cuso handles the daily grind across social, search, and paid.</p>
+      </div>
+      <div class="matrix-grid">
+        <div class="matrix-card">
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 32 448 448" width="20" height="20"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><rect width="24" height="24" rx="6" fill="url(#ig-h)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#fff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="-1 -1 26 26" width="20" height="20"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="21" height="21"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg></span>
+          </div>
+          <div>
+            <h3>Social posts, visuals &amp; short videos</h3>
+            <p>Writes channel-native copy, generates on-brand graphics and short-form videos, schedules every post, and helps handle comments.</p>
+          </div>
+        </div>
+
+        <div class="matrix-card">
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="21" height="21"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
+          </div>
+          <div>
+            <h3>Paid search &amp; Meta Ads</h3>
+            <p>Proposes Google Search campaigns with keywords, headlines, and budgets for your OK, while tracking rival Meta ads and breakout formats.</p>
+          </div>
+        </div>
+
+        <div class="matrix-card">
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="16.5" y="2.5" width="4.5" height="19" rx="2.25" fill="#f9ab00"/><rect x="9.75" y="9" width="4.5" height="12.5" rx="2.25" fill="#e37400"/><circle cx="5.25" cy="19.25" r="2.25" fill="#e37400"/></svg></span>
+          </div>
+          <div>
+            <h3>SEO, GEO &amp; AEO audits, articles &amp; real analytics</h3>
+            <p>Connects Search Console and Google Analytics to spot search and AI-answer gaps, draft full SEO, GEO, and AEO articles, track shipped fixes, and report real clicks.</p>
+          </div>
+        </div>
+
+        <div class="matrix-card matrix-card--row">
+          <div>
+            <h3>You steer, Cuso executes</h3>
+            <p>Approve posts in seconds, steer strategy in plain English chat, or revert any plan change with a single click. Paid spend always waits for you.</p>
+          </div>
+          <span class="cuso-stage cuso-stage--md" data-cuso-video>
+            <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+              <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+              <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+            </video>
+            <img class="cuso-stage__fallback pose--light" src="/assets/cuso/correct-gs.svg" alt="Cuso checkmark" />
+            <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso checkmark" />
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3b. CONNECT TO YOUR OWN AGENT (INTERACTIVE CUSO STAGE) -->
+    <section class="section container">
+      <div class="sec-head">
+        <h2 class="display">Connect your AI CMO to your own agent.</h2>
+        <p>Already use Claude Code, Meta Muse, Hermes, or OpenClaw every day? Connect Cuso via MCP and let your agent run your marketing with him.</p>
+      </div>
+      <div class="u-tray">
+        <div class="agent-stage" data-agent-stage>
+          <div class="agent-col">
+            <button class="agent-tile is-active" type="button" data-agent="claude">
+              <span class="agent-tile__left">
+                <span class="agent-icon agent-icon--claude"><img src="/assets/agents/claude.svg" alt="" /></span>
+                <span>Claude Code</span>
+              </span>
+              <span class="agent-tile__ping" aria-hidden="true"></span>
+            </button>
+            <button class="agent-tile" type="button" data-agent="hermes">
+              <span class="agent-tile__left">
+                <span class="agent-icon agent-icon--invert"><img src="/assets/agents/hermes.svg" alt="" /></span>
+                <span>Hermes</span>
+              </span>
+              <span class="agent-tile__ping" aria-hidden="true"></span>
+            </button>
+            <button class="agent-tile" type="button" data-agent="grok">
+              <span class="agent-tile__left">
+                <span class="agent-icon agent-icon--invert"><img src="/assets/agents/grok.svg" alt="" /></span>
+                <span>Grok Bot</span>
+              </span>
+              <span class="agent-tile__ping" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <div class="agent-hub">
+            <span class="cuso-stage cuso-stage--hub cuso-stage--multi" id="agentCusoStage" data-cuso-multi>
+              <video class="cuso-stage__vid is-active" data-pose="idea" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-idea.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-idea.webm" type="video/webm" />
+              </video>
+              <video class="cuso-stage__vid" data-pose="researching" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+              </video>
+              <video class="cuso-stage__vid" data-pose="watching" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-watch.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-watch.webm" type="video/webm" />
+              </video>
+              <video class="cuso-stage__vid" data-pose="correct" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+              </video>
+              <img class="cuso-stage__fallback agent-hub__cuso" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" width="112" height="112" />
+            </span>
+            <div class="agent-hub__chat">
+              <div class="agent-msg agent-msg--from">
+                <div class="agent-msg__who" id="agentFromWho">Claude Code</div>
+                <div class="agent-msg__text" id="agentFromText">"Draft next week's LinkedIn launch posts for v2.4."</div>
               </div>
-              <div class="waitlist__field waitlist__field--url">
-                <label class="sr-only" for="final-waitlist-url">Website (optional)</label>
-                <input class="waitlist__input waitlist__input--url" id="final-waitlist-url" type="text" inputmode="url" name="website" placeholder="yourcompany.com (optional)" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" data-error="final-waitlist-msg" />
+              <div class="agent-msg agent-msg--cuso">
+                <div class="agent-msg__who">Cuso · AI CMO</div>
+                <div class="agent-msg__text" id="agentCusoReply">"Done. 4 on-brand drafts are queued in your calendar for your OK."</div>
               </div>
             </div>
-            <button class="btn btn--accent waitlist__btn" type="submit" data-cta="final">Join the waitlist</button>
-          </form>
-          <p class="waitlist__msg" id="final-waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="agent-col">
+            <button class="agent-tile" type="button" data-agent="openclaw">
+              <span class="agent-tile__left">
+                <span class="agent-icon agent-icon--claw"><img src="/assets/agents/openclaw.svg" alt="" /></span>
+                <span>OpenClaw</span>
+              </span>
+              <span class="agent-tile__ping" aria-hidden="true"></span>
+            </button>
+            <button class="agent-tile" type="button" data-agent="metamuse">
+              <span class="agent-tile__left">
+                <span class="agent-icon agent-icon--meta" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
+                <span>Meta Muse</span>
+              </span>
+              <span class="agent-tile__ping" aria-hidden="true"></span>
+            </button>
+            <button class="agent-tile" type="button" data-agent="codex">
+              <span class="agent-tile__left">
+                <span class="agent-icon agent-icon--invert"><img src="/assets/agents/openai.svg" alt="" /></span>
+                <span>Codex</span>
+              </span>
+              <span class="agent-tile__ping" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
-        <div class="final__actions">
-          <a class="btn" href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="final_call">Schedule a call</a>
+        <div class="agent-stage-foot">
+          <span style="display:inline-flex;align-items:center;gap:7px;">
+            <img class="mcp-inline-icon" src="/assets/agents/mcp.svg" alt="" width="15" height="15" />
+            <span>Works with any MCP-compatible agent. Click any agent to see Cuso in action.</span>
+          </span>
+          <a href="/cli" data-cta="home_agent_cli">Explore the CLI &amp; MCP →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. CLOSING WAITLIST BAND -->
+    <section class="closing-section container">
+      <div class="closing-band">
+        <span class="cuso-stage cuso-stage--lg" data-cuso-video>
+          <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+            <source src="/assets/cuso/anim/cuso-point.mov" type='video/mp4; codecs="hvc1"' />
+            <source src="/assets/cuso/anim/cuso-point.webm" type="video/webm" />
+          </video>
+          <img class="cuso-stage__fallback pose--light" src="/assets/cuso/pointing-gs.svg" alt="Cuso pointing" />
+          <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
+        </span>
+        <div>
+          <h2 class="display">Get early access to CMO.XYZ</h2>
+          <p class="closing-sub">We onboard new companies in small weekly batches so every Cuso launches cleanly.</p>
+          <div class="waitlist-wrap">
+            <form class="closing-form" data-waitlist data-endpoint="/api/waitlist" novalidate>
+              <label class="sr-only" for="closing-email">Work email</label>
+              <input class="cmo-input" id="closing-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" data-error="closing-waitlist-msg" required />
+              <button class="cmo-btn" type="submit">Join the waitlist</button>
+            </form>
+            <p id="closing-waitlist-msg" class="waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <div class="footer__top">
-      <a class="brand brand--footer" href="#top" aria-label="CMO.XYZ home">
-        <img src="/assets/logo/cmo-xyz-dela-iris.svg" alt="" width="820" height="106" />
-      </a>
-      <nav class="footer__links" aria-label="Legal">
-        <a href="/connect">Connect to your agent</a>
-        <a href="/terms">Terms</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/imprint">Imprint</a>
-        <a href="/dpa">DPA</a>
-        <a href="mailto:business@utxo.ag">Contact</a>
-        <button class="cookie-settings" type="button" data-cookie-settings>
-          <svg class="privacy-icon" width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><path fill="#fff" d="M7 .5h8l-3.6 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="#06f" d="M15 .5h8a6.5 6.5 0 0 1 0 13h-11.6z"/><path fill="none" stroke="#06f" d="M7 .5h16a6.5 6.5 0 0 1 0 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="none" stroke="#06f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m4.6 7.1 2.1 2.1 3.8-4.3"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="m17.6 4.6 4.6 4.8m0-4.8-4.6 4.8"/></svg>
-          Your Privacy Choices
-        </button>
-      </nav>
-    </div>
-    <div class="footer__disclosures">
-      <div class="foot-ai"><img src="/assets/ai-generated.png" alt="AI-generated content mark" width="32" height="32" loading="lazy" /><p>Some of the content on this site is AI generated.</p></div>
-      <a class="foot-pref" href="https://www.google.com/preferences/source?q=cmo.xyz" target="_blank" rel="noreferrer">
-            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4c-.2 1.2-.9 2.3-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4z"/><path fill="currentColor" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6C4.8 19.8 8.1 22 12 22z"/><path fill="currentColor" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1C2.4 8.8 2 10.4 2 12s.4 3.2 1.1 4.6L6.4 14z"/><path fill="currentColor" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8.1 2 4.8 4.2 3.1 7.4L6.4 10c.8-2.3 3-4.1 5.6-4.1z"/></svg>
-            Add as preferred source
-          </a>
-    </div>
-    <div class="footer__bottom">
-      <p class="footer__imprint">&copy; 2026 Sumico, Inc.</p>
-      <button class="pill theme-toggle" type="button" data-theme-toggle>Theme: System</button>
+    <div class="container">
+      <div class="footer__top">
+        <a class="brand brand--footer" href="/" aria-label="CMO.XYZ home">
+          <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+          <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="/cli">CLI</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/imprint">Imprint</a>
+          <a href="/dpa">DPA</a>
+          <a href="/ai-act">EU AI Act</a>
+          <a href="mailto:business@utxo.ag">Contact</a>
+          <button class="cookie-settings" type="button" data-cookie-settings>
+            <svg class="privacy-icon" width="26" height="12" viewBox="0 0 30 14" aria-hidden="true"><path fill="#fff" d="M7 .5h8l-3.6 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="#06f" d="M15 .5h8a6.5 6.5 0 0 1 0 13h-11.6z"/><path fill="none" stroke="#06f" d="M7 .5h16a6.5 6.5 0 0 1 0 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="none" stroke="#06f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m4.6 7.1 2.1 2.1 3.8-4.3"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="m17.6 4.6 4.6 4.8m0-4.8-4.6 4.8"/></svg>
+            Your Privacy Choices
+          </button>
+        </nav>
+      </div>
+      <div class="footer__bottom">
+        <div class="footer__meta">
+          <span>&copy; 2026 Sumico, Inc.</span>
+          <span class="foot-ai">
+            <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
+            <span>Some content on this site is AI generated.</span>
+          </span>
+        </div>
+        <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>
+      </div>
     </div>
   </footer>
 
-
-  <script src="/script.js" defer></script>
+  <script src="/home.js" defer></script>
   <script src="/waitlist.js" defer></script>
   <script src="/analytics.js" defer></script>
-  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" defer></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS" defer></script>
 </body>
 </html>

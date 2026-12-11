@@ -4,7 +4,6 @@ import {
   planShortVideo,
   planTalkingVideoEdit,
   readingTimings,
-  TIKTOK_SAFE_AREA,
   talkingVideoCaptionAccent,
   talkingVideoEditArgs,
   talkingVideoSubtitles,
@@ -168,8 +167,8 @@ describe("talkingVideoSubtitles", () => {
         vertical: 1010,
       },
     ]);
-    expect(1920 - 690).toBeLessThanOrEqual(TIKTOK_SAFE_AREA.bottom);
-    expect(290).toBeGreaterThanOrEqual(TIKTOK_SAFE_AREA.top);
+    expect(1920 - 690).toBeLessThanOrEqual(VIDEO_LAYOUTS["9:16"].safe.bottom);
+    expect(290).toBeGreaterThanOrEqual(VIDEO_LAYOUTS["9:16"].safe.top);
   });
 
   it("colours the spoken word and shows the hook line for the first seconds", () => {

@@ -1,7 +1,6 @@
 import { AnnouncedFeature } from "@sokosumi/core-client";
 import {
   Binoculars,
-  Bot,
   BotMessageSquare,
   Building2,
   CalendarDays,
@@ -48,22 +47,32 @@ interface MenuItemConfig {
 
 /** The headings the nav's destinations sit under, in the order they show. */
 export const NAV_GROUPS = [
-  { id: "work", Icon: Bot },
+  { id: "work", Icon: ListTodo },
   { id: "calendar", Icon: CalendarDays },
   { id: "records", Icon: FolderArchive },
   { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
 ] as const;
 
-type NavGroup = (typeof NAV_GROUPS)[number]["id"];
+export type NavGroup = (typeof NAV_GROUPS)[number]["id"];
+export type NavSubGroup = "create" | "publish" | "research";
 
 /** A page the nav leads to. Each one says which heading it sits under. */
 interface NavDestination extends MenuItemConfig {
   group: NavGroup;
+  /** Optional sub-group heading within the section (e.g. Marketing). */
+  subGroup?: NavSubGroup;
+  /** Render a divider above this row when preceded by another visible row. */
+  dividerBefore?: true;
   /** Current only on its own path: a section's overview, whose siblings sit under it. */
   exact?: true;
   /** Left off the phone sheet, which reaches the page another way. */
   desktopOnly?: true;
+  /**
+   * Only on the phone sheet. On desktop the rail icon opens the page and the
+   * column holds the page's own controls, so a row would repeat the rail.
+   */
+  mobileOnly?: true;
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
@@ -80,18 +89,6 @@ interface NavDestination extends MenuItemConfig {
 export const AGENTS_ROUTE = "/agents";
 
 export const NAV_DESTINATIONS = [
-  // Your own Soko Bot's settings. Its tabs lead on to the team's Agents
-  // page (and that page holds the marketplace), so the row is current on both
-  // (docs/adr/0091-connections-tab.md).
-  {
-    key: "soko-bot",
-    href: SOKO_BOT_ROUTE,
-    alsoActiveOn: [AGENTS_ROUTE, SOKO_BOTS_ROUTE],
-    labelKey: "sokoBotNav",
-    Icon: BotMessageSquare,
-    feature: AnnouncedFeature.SOKO_BOTS,
-    group: "work",
-  },
   {
     key: "task-manager",
     href: "/tasks",
@@ -110,6 +107,26 @@ export const NAV_DESTINATIONS = [
     group: "work",
     prefetchContent: true,
   },
+  // The team's bots, coworkers and the marketplace; a shared bot's console
+  // opens from here too.
+  {
+    key: "agents",
+    href: AGENTS_ROUTE,
+    alsoActiveOn: [SOKO_BOTS_ROUTE],
+    labelKey: "agentsNav",
+    Icon: Users,
+    group: "work",
+    dividerBefore: true,
+  },
+  // Your own Soko Bot's settings.
+  {
+    key: "soko-bot",
+    href: SOKO_BOT_ROUTE,
+    labelKey: "sokoBotNav",
+    Icon: BotMessageSquare,
+    feature: AnnouncedFeature.SOKO_BOTS,
+    group: "work",
+  },
   // Every account that can be connected, and which features read it.
   {
     key: "connections",
@@ -117,9 +134,12 @@ export const NAV_DESTINATIONS = [
     labelKey: "connections",
     Icon: Plug,
     group: "work",
+    dividerBefore: true,
   },
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
-  // the views are a switch in its toolbar, its filters sit under this row.
+  // the views are a switch in its toolbar, its filters fill the desktop
+  // column. On desktop the rail icon opens it and "Manage" under Calendars
+  // opens the connections, so both rows are the phone sheet's only.
   {
     key: "calendar",
     href: "/calendar",
@@ -127,6 +147,7 @@ export const NAV_DESTINATIONS = [
     Icon: CalendarRange,
     group: "calendar",
     exact: true,
+    mobileOnly: true,
     prefetchContent: true,
   },
   {
@@ -136,13 +157,15 @@ export const NAV_DESTINATIONS = [
     Icon: Link2,
     group: "calendar",
     exact: true,
+    mobileOnly: true,
   },
-  // Workspace-wide like Files, so it is not scoped to the reader's project.
+  // Mobile also keeps Files on the You page account surface.
   {
-    key: "contacts",
-    href: "/contacts",
-    labelKey: "contacts",
-    Icon: Users,
+    key: "drive",
+    href: "/drive",
+    labelKey: "drive",
+    Icon: HardDrive,
+    feature: AnnouncedFeature.DRIVE,
     group: "records",
   },
   // Workspace-wide like Files and Contacts; opened from here, not from Files.
@@ -151,6 +174,14 @@ export const NAV_DESTINATIONS = [
     href: "/tables",
     labelKey: "tables",
     Icon: Table2,
+    group: "records",
+  },
+  // Workspace-wide like Files, so it is not scoped to the reader's project.
+  {
+    key: "contacts",
+    href: "/contacts",
+    labelKey: "contacts",
+    Icon: Users,
     group: "records",
   },
   // Scoped by `?projectId=` like the rows above it, so `hrefFor` carries the
@@ -162,6 +193,7 @@ export const NAV_DESTINATIONS = [
     Icon: ImagePlus,
     feature: AnnouncedFeature.CONTENT_STUDIO,
     group: "marketing",
+    subGroup: "create",
     prefetchContent: true,
   },
   // Talking videos, scoped by `?projectId=` like the studio beside it.
@@ -171,6 +203,7 @@ export const NAV_DESTINATIONS = [
     labelKey: "tiktokStudio",
     Icon: Clapperboard,
     group: "marketing",
+    subGroup: "create",
     prefetchContent: true,
   },
   // Social scheduling is public and follows the studio's project scope.
@@ -181,15 +214,17 @@ export const NAV_DESTINATIONS = [
     Icon: Share2,
     feature: AnnouncedFeature.SOCIAL,
     group: "marketing",
+    subGroup: "publish",
     prefetchContent: true,
   },
   {
-    key: "seo",
-    href: "/seo",
-    labelKey: "seo",
-    Icon: SearchCheck,
+    key: "newsletter",
+    href: "/newsletter",
+    labelKey: "newsletter",
+    Icon: Mail,
     group: "marketing",
-    prefetchContent: true,
+    subGroup: "publish",
+    requiresNewsletter: true,
   },
   {
     key: "ads",
@@ -198,6 +233,16 @@ export const NAV_DESTINATIONS = [
     Icon: Megaphone,
     feature: AnnouncedFeature.SOCIAL,
     group: "marketing",
+    subGroup: "publish",
+    prefetchContent: true,
+  },
+  {
+    key: "seo",
+    href: "/seo",
+    labelKey: "seo",
+    Icon: SearchCheck,
+    group: "marketing",
+    subGroup: "research",
     prefetchContent: true,
   },
   // A project's competitors and its weekly check, scoped like Ads.
@@ -207,23 +252,7 @@ export const NAV_DESTINATIONS = [
     labelKey: "competitors",
     Icon: Binoculars,
     group: "marketing",
-  },
-  {
-    key: "newsletter",
-    href: "/newsletter",
-    labelKey: "newsletter",
-    Icon: Mail,
-    group: "marketing",
-    requiresNewsletter: true,
-  },
-  // Mobile also keeps Files on the You page account surface.
-  {
-    key: "drive",
-    href: "/drive",
-    labelKey: "drive",
-    Icon: HardDrive,
-    feature: AnnouncedFeature.DRIVE,
-    group: "records",
+    subGroup: "research",
   },
   // The organization's own records (docs/adr/0088-company-tab.md). The
   // overview is current on its own path only; every other row sits under it.
@@ -236,13 +265,6 @@ export const NAV_DESTINATIONS = [
     exact: true,
   },
   {
-    key: "company-data-rooms",
-    href: "/company/data-rooms",
-    labelKey: "companyDataRooms",
-    Icon: LockKeyhole,
-    group: "company",
-  },
-  {
     key: "company-team",
     href: "/company/team",
     labelKey: "companyTeam",
@@ -250,10 +272,25 @@ export const NAV_DESTINATIONS = [
     group: "company",
   },
   {
+    key: "company-profile",
+    href: "/company/profile",
+    labelKey: "companyProfile",
+    Icon: ScrollText,
+    group: "company",
+    requiresCompanyManage: true,
+  },
+  {
     key: "company-holidays",
     href: "/company/holidays",
     labelKey: "companyHolidays",
     Icon: CalendarOff,
+    group: "company",
+  },
+  {
+    key: "company-data-rooms",
+    href: "/company/data-rooms",
+    labelKey: "companyDataRooms",
+    Icon: LockKeyhole,
     group: "company",
   },
   {
@@ -264,14 +301,6 @@ export const NAV_DESTINATIONS = [
     group: "company",
     requiresCompanyManage: true,
   },
-  {
-    key: "company-profile",
-    href: "/company/profile",
-    labelKey: "companyProfile",
-    Icon: ScrollText,
-    group: "company",
-    requiresCompanyManage: true,
-  },
 ] as const satisfies readonly NavDestination[];
 
 export type SidebarDestination = NavDestination &
@@ -279,7 +308,84 @@ export type SidebarDestination = NavDestination &
 
 export type SidebarSection = NavGroup | "chats";
 
-export function sidebarSection(pathname: string): SidebarSection | null {
+export interface SidebarDestinationAccess {
+  newsletterEnabled?: boolean;
+  companyManage?: boolean;
+}
+
+const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
+
+export function visibleSidebarDestinations(
+  { newsletterEnabled, companyManage }: SidebarDestinationAccess,
+  isMobile = false,
+): SidebarDestination[] {
+  return destinations.filter(
+    (destination) =>
+      !(isMobile && destination.desktopOnly) &&
+      (isMobile || !destination.mobileOnly) &&
+      (newsletterEnabled || !destination.requiresNewsletter) &&
+      (companyManage || !destination.requiresCompanyManage),
+  );
+}
+
+/** Whether the page belongs to this destination's row. */
+export function destinationIsActive(
+  { href, exact, query, defaultForHref, alsoActiveOn }: SidebarDestination,
+  pathname: string,
+  searchParams: Pick<URLSearchParams, "get">,
+): boolean {
+  // A query row is one view of its page, so a child path is another row.
+  const onPath =
+    exact || query ? pathname === href : isPathActive(pathname, href);
+  const viaOtherPath =
+    alsoActiveOn?.some((path) => isPathActive(pathname, path)) ?? false;
+  // A row with a query is one view of a shared page: current only for its view.
+  return (
+    viaOtherPath ||
+    (onPath &&
+      (!query ||
+        Object.entries(query).every(
+          ([key, value]) =>
+            searchParams.get(key) === value ||
+            (defaultForHref === true && searchParams.get(key) === null),
+        )))
+  );
+}
+
+export function destinationTarget(
+  { href, query, hash }: SidebarDestination,
+  hrefFor: (href: string) => string,
+): string {
+  const scoped = hrefFor(href);
+  return `${
+    query
+      ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+      : scoped
+  }${hash ? `#${hash}` : ""}`;
+}
+
+export function resolveSidebarDestination(
+  visible: readonly SidebarDestination[],
+  group: NavGroup,
+  remembered: string | null,
+): SidebarDestination | undefined {
+  return (
+    visible.find(
+      (destination) =>
+        destination.group === group && destination.key === remembered,
+    ) ?? visible.find((destination) => destination.group === group)
+  );
+}
+
+/**
+ * The section the reader was last in. A Document opens from Files, a project,
+ * a job or a chat and has no section of its own, so it keeps whichever one
+ * they came from (Records when nothing came before it, as on a pasted link).
+ * Browser only: on the server this would be shared between readers.
+ */
+let lastSection: SidebarSection = "records";
+
+function sectionOf(pathname: string): SidebarSection | null {
   if (pathname === "/") return "chats";
   if (isPathActive(pathname, "/chat")) return "chats";
   // The bot's console and the team's Agents page are pages of Agents, not of
@@ -293,5 +399,22 @@ export function sidebarSection(pathname: string): SidebarSection | null {
   return (
     NAV_DESTINATIONS.find(({ href }) => isPathActive(pathname, href))?.group ??
     null
+  );
+}
+
+export function sidebarSection(pathname: string): SidebarSection | null {
+  if (isPathActive(pathname, "/documents")) {
+    return typeof window === "undefined" ? "records" : lastSection;
+  }
+  const section = sectionOf(pathname);
+  if (section && typeof window !== "undefined") lastSection = section;
+  return section;
+}
+
+/** Whether a Document is open under the Files row (it came from Records). */
+export function documentOpenFromFiles(pathname: string): boolean {
+  return (
+    isPathActive(pathname, "/documents") &&
+    sidebarSection(pathname) === "records"
   );
 }

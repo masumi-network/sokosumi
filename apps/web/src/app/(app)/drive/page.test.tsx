@@ -31,7 +31,7 @@ const useIsMobileMock = vi.fn(() => false);
 
 let searchParams = new URLSearchParams();
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => useIsMobileMock(),
   useIsMobileMedia: () => useIsMobileMock(),
   MOBILE_BREAKPOINT: 768,
@@ -171,19 +171,28 @@ vi.mock("@/lib/utils/drive-file-list.client", async (importOriginal) => {
 });
 
 const fetchWorkspaceFoldersMock = vi.fn();
-const fetchWorkspaceLabelsMock = vi.fn().mockResolvedValue([]);
+const fetchWorkspaceLabelsMock = vi.fn();
+const fetchFileSearchPageMock = vi.fn();
+const useSelectedScopeProjectMock = vi.fn();
 
 vi.mock("@/lib/utils/file-search.client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/lib/utils/file-search.client")>();
   return {
     ...actual,
+    fetchFileSearchPage: (...args: unknown[]) =>
+      fetchFileSearchPageMock(...args),
     fetchWorkspaceFolders: (...args: unknown[]) =>
       fetchWorkspaceFoldersMock(...args),
     fetchWorkspaceLabels: (...args: unknown[]) =>
       fetchWorkspaceLabelsMock(...args),
   };
 });
+
+vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
+  useSelectedScopeProject: (...args: unknown[]) =>
+    useSelectedScopeProjectMock(...args),
+}));
 
 const fetchDataRoomsMock = vi.fn();
 const fetchDataRoomMock = vi.fn();
@@ -479,6 +488,23 @@ function listedStore() {
   return options;
 }
 
+beforeEach(() => {
+  fetchWorkspaceLabelsMock.mockResolvedValue([]);
+  fetchDataRoomsMock.mockResolvedValue([]);
+  fetchWorkspaceFoldersMock.mockResolvedValue([]);
+  fetchFileSearchPageMock.mockResolvedValue({
+    items: [],
+    search: {
+      hasMore: false,
+      nextCursor: null,
+      truncated: false,
+      totalEstimate: 0,
+      catalogIncomplete: false,
+    },
+  });
+  useSelectedScopeProjectMock.mockReturnValue(null);
+});
+
 describe("DrivePage workspace remount", () => {
   beforeEach(() => {
     queryClient = createDriveQueryClient();
@@ -504,8 +530,6 @@ describe("DrivePage workspace remount", () => {
     });
 
     listDriveItemsMock.mockResolvedValue([reportsFolder()]);
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
     patchDriveFoldersRenameMock.mockResolvedValue({});
     getUsersByIdOrganizationsMock.mockResolvedValue({
       data: {
@@ -1545,8 +1569,6 @@ describe("DrivePage recents view", () => {
 
   it("opens browse for legacy folder links without view=browse", async () => {
     searchParams = new URLSearchParams("folder=Reports");
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
 
     renderDrive();
 
@@ -1563,8 +1585,6 @@ describe("DrivePage recents view", () => {
 
   it("switches to browse when the browse tab is selected", async () => {
     const user = userEvent.setup();
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
 
     renderDrive();
 
@@ -2271,8 +2291,6 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
     pushMock.mockReset();
     useSessionMock.mockReset();
     listDriveItemsMock.mockReset();
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
     listDataTablesMock.mockReset();
     fetchDriveTasksPageMock.mockReset();
     fetchDriveRecentsPageMock.mockReset();
@@ -2460,8 +2478,6 @@ describe("one catalog, not two", () => {
     pushMock.mockReset();
     useSessionMock.mockReset();
     listDriveItemsMock.mockReset();
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
     fetchDataRoomMock.mockReset();
     getUsersByIdOrganizationsMock.mockReset();
     fetchDriveTasksPageMock.mockReset();
@@ -3305,6 +3321,133 @@ describe("one catalog, not two", () => {
         expect(toast.error).toHaveBeenCalledWith("uploadError", undefined);
       });
       expect(fetchDataRoomsMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Project folder uploads and document creation", () => {
+    beforeEach(() => {
+      queryClient = createDriveQueryClient();
+      searchParams = new URLSearchParams("view=tasks&projectId=proj-1");
+      replaceMock.mockReset();
+      pushMock.mockReset();
+      useSessionMock.mockReturnValue(sessionFor(null));
+      listDriveItemsMock.mockResolvedValue([]);
+      uploadDriveFileMock.mockReset();
+      fetchDriveTasksPageMock.mockResolvedValue({
+        items: [],
+        nextCursor: null,
+        selectedProject: { id: "proj-1", name: "Launch Q4" },
+      });
+    });
+
+    it("renders confirmed project Drive files and opens Markdown documents in /documents", async () => {
+      fetchFileSearchPageMock.mockResolvedValue({
+        items: [
+          {
+            id: "doc-123",
+            displayName: "Strategy.md",
+            mimeType: "text/markdown",
+            sizeBytes: 512,
+            sourceKind: "DRIVE_UPLOAD",
+            pathname: "drive/users/user_1/Strategy.md",
+            updatedAt: new Date("2026-12-03T10:00:00.000Z"),
+            extractionState: "READY",
+            extractionCoverage: 1,
+            contentRevision: 1,
+            metadataRevision: 1,
+            tags: [],
+            rejectedTags: [],
+            category: null,
+            projects: [],
+            snippet: null,
+          },
+        ],
+        search: {
+          hasMore: false,
+          nextCursor: null,
+          truncated: false,
+          totalEstimate: 1,
+          catalogIncomplete: false,
+        },
+      });
+
+      const user = userEvent.setup();
+      renderDrive();
+
+      const docRow = await screen.findByRole("button", { name: "Strategy.md" });
+      await user.click(docRow);
+
+      expect(pushMock).toHaveBeenCalledWith("/documents/doc-123");
+    });
+
+    it("creates a new Markdown document linked to the open project folder", async () => {
+      uploadDriveFileMock.mockResolvedValue({
+        pathname: "drive/users/user_1/Untitled.md",
+        fileUrl: "https://blob.example/Untitled.md",
+        resourceId: "new-doc-1",
+      });
+
+      const user = userEvent.setup();
+      renderDrive();
+
+      const buttons = await screen.findAllByRole("button", {
+        name: "newDocument",
+      });
+      await user.click(buttons[0]!);
+
+      await waitFor(() => {
+        expect(uploadDriveFileMock).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "Untitled.md" }),
+          expect.objectContaining({
+            scope: "me",
+            projectId: "proj-1",
+          }),
+        );
+      });
+      expect(pushMock).toHaveBeenCalledWith("/documents/new-doc-1");
+    });
+
+    it("uploads picked files with the open project folder's projectId", async () => {
+      uploadDriveFileMock.mockResolvedValue({
+        pathname: "drive/users/user_1/brief.pdf",
+        fileUrl: "https://blob.example/brief.pdf",
+        resourceId: "file-1",
+      });
+
+      renderDrive();
+      await screen.findAllByRole("button", { name: "uploadButton" });
+
+      const input = document.getElementById("file-upload") as HTMLInputElement;
+      const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+      fireEvent.change(input, { target: { files: [file] } });
+
+      await waitFor(() => {
+        expect(uploadDriveFileMock).toHaveBeenCalledWith(
+          file,
+          expect.objectContaining({
+            scope: "me",
+            projectId: "proj-1",
+          }),
+        );
+      });
+    });
+
+    it("hides upload and document creation controls for read-only CMO projects", async () => {
+      useSelectedScopeProjectMock.mockReturnValue({
+        id: "proj-1",
+        name: "CMO Brand",
+        cmo: true,
+      });
+
+      renderDrive();
+      await screen.findByText("tasksEmptyTitle");
+
+      expect(
+        screen.queryByRole("button", { name: "newDocument" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "uploadButton" }),
+      ).not.toBeInTheDocument();
     });
   });
 });
