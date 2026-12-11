@@ -161,7 +161,6 @@ describe("sendCusoEmailAsks", () => {
       select: { id: true },
     });
     const { payload, options } = sent();
-    const messageId = `<cuso-ask.${THREAD_ID}@reply.sokosumi.com>`;
     expect(payload).toMatchObject({
       from: "Cuso <cuso@sokosumi.com>",
       to: "user-ada@acme.com",
@@ -170,11 +169,10 @@ describe("sendCusoEmailAsks", () => {
         secret: REPLY_SECRET,
       }),
       subject: "Your strategy for Harbor Bikes is ready",
-      headers: {
-        "Message-ID": messageId,
-        "Auto-Submitted": "auto-generated",
-      },
+      headers: { "Auto-Submitted": "auto-generated" },
     });
+    // Resend replaces any Message-ID Core sets; the signed Reply-To routes replies.
+    expect(payload.headers).not.toHaveProperty("Message-ID");
     expect(payload.html).toContain(
       'href="https://app.cmo.example/strategy?project=project-harbor"',
     );
@@ -185,7 +183,7 @@ describe("sendCusoEmailAsks", () => {
         threadId: THREAD_ID,
         direction: "OUT",
         providerEmailId: "re_out_1",
-        messageIdHeader: messageId,
+        messageIdHeader: null,
         fromAddress: "cuso@sokosumi.com",
         status: "SENT",
       },
