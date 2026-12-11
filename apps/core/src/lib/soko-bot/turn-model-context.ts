@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { databaseNow } from "@/lib/db/database-now";
 import { withTurnSkills } from "@/services/chat-message-skills.service";
+import { withX402ResearchNote } from "@/services/soko-bot-runtime/x402-lookup-first";
 import { withActiveBackgroundRuns } from "./active-background-runs";
 import { cmoReplyLanguageFor } from "./cmo-reply-language";
 import { evaluationContext } from "./evaluation-dispatch";
@@ -236,9 +237,12 @@ export async function modelUserMessage(
       : `${turn.preamble}\n\n${TURN_PROMPT_DELIMITER}\n\n`
     : "";
   if (turn.meetingPrep) return `${preamble}${message}`;
-  const asked = await withActiveBackgroundRuns(
+  const asked = await withX402ResearchNote(
     turn.turnId,
-    await withTurnSkills(turn.turnId, message),
+    await withActiveBackgroundRuns(
+      turn.turnId,
+      await withTurnSkills(turn.turnId, message),
+    ),
   );
   const text = !turn.planLoop
     ? asked

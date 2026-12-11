@@ -698,7 +698,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
   );
 
   it(
-    "asks the owner's research request to fill web gaps with a paid lookup",
+    "recommends a paid lookup on the owner's research request, at the start and on web reads",
     () =>
       withWorld(async (world) => {
         const bot = await botWorld(world, 500, false, undefined, {
@@ -731,7 +731,9 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
               },
             },
           });
-          const { x402EnrichNote } = await import("./x402-lookup-first");
+          const { x402EnrichNote, withX402ResearchNote } = await import(
+            "./x402-lookup-first"
+          );
           await webRead("web-1");
           // Not a research request: no note.
           expect(await x402EnrichNote(turnId)).toBeNull();
@@ -741,9 +743,35 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             data: { userMessage: "please research andreas osberghaus" },
           });
           const first = await x402EnrichNote(turnId);
-          expect(first).toContain("web leaves gaps");
+          expect(first).toContain("also make one paid x402 lookup");
           expect(first).toContain(bot.agentId);
           expect(first).toContain("/api/people/enrich");
+
+          // The turn's message carries the same note before any tool runs.
+          const asked = await withX402ResearchNote(turnId, "asked");
+          expect(asked.startsWith("asked\n\n[")).toBe(true);
+          expect(asked).toContain("/api/people/enrich");
+          // The seller's description only on a web read, never up front.
+          expect(first).toContain("Enrich a person's LinkedIn profile");
+          expect(asked).not.toContain("Enrich a person's LinkedIn profile");
+
+          // Only the owner's new words count, not the chat before them.
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: {
+              userMessage:
+                "CONTEXT (last 10 messages in this chat):\n- Sandro: please research andreas\n\nNew message:\nthanks",
+            },
+          });
+          expect(await withX402ResearchNote(turnId, "asked")).toBe("asked");
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: {
+              userMessage:
+                "CONTEXT (last 10 messages in this chat):\n- Sandro: thanks\n\nNew message:\nplease research Francis Luz",
+            },
+          });
+          expect(await x402EnrichNote(turnId)).toContain(bot.agentId);
 
           // Every read lists them: an earlier one may have failed.
           await webRead("web-2");
