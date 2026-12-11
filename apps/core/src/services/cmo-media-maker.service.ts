@@ -374,6 +374,82 @@ export function cmoVisualLookWords(visual: string): string[] {
   return LOOK_WORDS.flatMap((pattern) => visual.match(pattern)?.[0] ?? []);
 }
 
+const NEGATIVE_LOOK_CLAUSE =
+  /[,;.]?\s*\b(?:no|avoid|without any|without|do not|don't|never)\b(?:\s+[\w'-]+){0,6}\s+(?:text|words?|labels?|prices?|logos?|lettering|captions?|interface|numbers?|screens?)(?:\s*(?:,|or|and)\s*(?:no\s+)?(?:[\w'-]+\s+){0,3}(?:text|words?|labels?|prices?|logos?|lettering|captions?|interface|numbers?|screens?))*/gi;
+
+const MEDIUM_OF_PREFIX =
+  /(?:\b(?:an?|the)\s+)?(?:(?:clean|simple|flat|bold|modern|modernist|minimalist|editorial|vintage|retro|swiss|crisp|sharp|warm|muted|monochrome|sepia|duotone|isotype|flat graphic)\s+)*\b(?:illustrat\w+|lithograph\w*|woodcut|woodblock|wood engraving|engraving|etching|screen ?print\w*|silkscreen|letterpress|gouache|watercolou?r|halftone|risograph|diagrams?|infographic\w*|pictograms?|icons?)\s+of\s+/gi;
+
+const LOOK_PHRASE_PATTERNS: readonly RegExp[] = [
+  /\bin (?:a|an|the) (?:[\w'-]+\s+){0,3}style\b/gi,
+  /\bin the manner of [^,.;]+/gi,
+  /\bwith (?:a |an )?(?:[\w'-]+\s+){0,2}(?:palette|colou?r scheme|brand colou?rs?|neutral tones?|warm tones?|line ?work)\b/gi,
+  /\bon (?:a |an )?(?:cream|light|aged|off-white|textured|kraft|old|white) (?:paper|canvas|ground|background)\b/gi,
+  /\bwith (?:dark|black|green|one|two|single|bright) inks?\b/gi,
+];
+
+const SANITIZED_SCENE_MIN_LENGTH = 12;
+
+/**
+ * Strips stray look/medium words and "no text / no numbers" clauses from a
+ * styled picture's scene description before saving, while leaving pure
+ * style-only descriptions untouched so `cmoSceneVisualProblem` still refuses
+ * empty scenes.
+ */
+export function sanitizeCmoSceneVisual(visual: string): string {
+  if (cmoVisualLookWords(visual).length === 0) return visual;
+
+  const startedUpper = /^[A-Z]/.test(visual.trim());
+  let cleaned = visual
+    .replace(/\([^)]*\)/g, (match) =>
+      cmoVisualLookWords(match).length > 0 ? "" : match,
+    )
+    .replace(NEGATIVE_LOOK_CLAUSE, "")
+    .replace(/[,;.]\s*\bavoid\b[^.;]*/gi, "")
+    .replace(MEDIUM_OF_PREFIX, "");
+
+  for (const pattern of LOOK_PHRASE_PATTERNS) {
+    cleaned = cleaned.replace(pattern, "");
+  }
+  for (const pattern of LOOK_WORDS) {
+    cleaned = cleaned.replace(new RegExp(pattern.source, "gi"), "");
+  }
+
+  cleaned = cleaned
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
+    .replace(/[,;:]\s*\./g, ".")
+    .replace(/^\s*[,;:.–—-]+\s*/, "")
+    .replace(/\s*[,;:]\s*$/, "");
+
+  for (let i = 0; i < 3; i++) {
+    const next = cleaned.replace(
+      /(?:,\s*|\s+)\b(?:with|in|on|of|and|or|a|an|the)\s*([.;]?)$/i,
+      "$1",
+    );
+    if (next === cleaned) break;
+    cleaned = next.trim();
+  }
+
+  cleaned = cleaned
+    .replace(/[,;:]\s*\./g, ".")
+    .replace(/[,;:]\s*$/, "")
+    .trim();
+
+  if (startedUpper && /^[a-z]/.test(cleaned)) {
+    cleaned = cleaned[0]!.toUpperCase() + cleaned.slice(1);
+  }
+
+  if (
+    cleaned.length < SANITIZED_SCENE_MIN_LENGTH ||
+    cmoVisualLookWords(cleaned).length > 0
+  ) {
+    return visual;
+  }
+  return cleaned;
+}
+
 /**
  * Why styled visuals cannot be saved by a cmo-v9 Cuso, or null: a styled
  * picture's look comes from its print, so its visual is the scene alone.

@@ -92,6 +92,7 @@ const table: DataTable = {
       position: 0,
       width: null,
       wrap: null,
+      defaultValue: null,
     },
   ],
   views: [],

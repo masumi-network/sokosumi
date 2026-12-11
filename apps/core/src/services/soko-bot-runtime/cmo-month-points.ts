@@ -460,7 +460,7 @@ export async function assignCmoPoints(input: {
     maxOutputTokens: 12_000,
     abortSignal: AbortSignal.timeout(input.timeoutMs),
     telemetry: modelCallTelemetryFor("cmo-month-writer"),
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   const answer = pointsSchema.parse(result.output);
   return {
     claims: cmoCapPoints({

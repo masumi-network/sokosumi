@@ -1096,7 +1096,7 @@ export async function answer(
       maxOutputTokens: 32_000,
       abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
       telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
       .append(
         runtimeEvent("step.completed", {

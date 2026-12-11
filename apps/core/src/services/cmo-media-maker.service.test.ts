@@ -237,6 +237,7 @@ import {
   cmoStyleInks,
   cmoStylePrompt,
   cmoVisualKey,
+  cmoVisualLookWords,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
   listCmoMediaJobs,
@@ -244,6 +245,7 @@ import {
   logoForPicture,
   PLACED_SCREEN_NOTE,
   REFERENCE_STYLE_MODELS,
+  sanitizeCmoSceneVisual,
   withStyleRetryFeedback,
 } from "./cmo-media-maker.service";
 
@@ -3398,6 +3400,48 @@ describe("a cmo-v11 picture", () => {
           createdAt,
         },
       ]);
+    });
+  });
+
+  describe("sanitizeCmoSceneVisual", () => {
+    it("leaves clean scene descriptions untouched", () => {
+      const clean =
+        "A founder sitting at a wooden workbench holding a brass key";
+      expect(sanitizeCmoSceneVisual(clean)).toBe(clean);
+    });
+
+    it("strips stray look adjectives and negative text/number clauses while keeping the scene", () => {
+      const cases: [string, string][] = [
+        [
+          "Editorial wide shot of a founder staring at a blank whiteboard covered in half-erased arrows, no numbers, no axis labels.",
+          "Wide shot of a founder staring at a blank whiteboard covered in half-erased arrows.",
+        ],
+        [
+          "A sunlit workshop table with a brass compass next to an open leather notebook (no text, no logos).",
+          "A sunlit workshop table with a brass compass next to an open leather notebook.",
+        ],
+        [
+          "A clean minimalist editorial illustration of two hands passing a brass key",
+          "Two hands passing a brass key",
+        ],
+        [
+          "A split-screen desk: tangled cables on the left, one braided cord on the right; avoid cluttered screens or UI text.",
+          "A split-screen desk: tangled cables on the left, one braided cord on the right.",
+        ],
+      ];
+
+      for (const [input, expected] of cases) {
+        const cleaned = sanitizeCmoSceneVisual(input);
+        expect(cleaned).toBe(expected);
+        expect(cmoVisualLookWords(cleaned)).toEqual([]);
+      }
+    });
+
+    it("keeps style-only visuals untouched so cmoSceneVisualProblem still rejects empty scenes", () => {
+      const styleOnly =
+        "Minimalist vintage lithograph on cream paper, dark ink, no text";
+      expect(sanitizeCmoSceneVisual(styleOnly)).toBe(styleOnly);
+      expect(cmoVisualLookWords(styleOnly).length).toBeGreaterThan(0);
     });
   });
 });

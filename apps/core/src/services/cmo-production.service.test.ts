@@ -2577,20 +2577,20 @@ describe("a picture that fails on every visual", () => {
 describe("the month the plan bought", () => {
   /** Four X posts a day for two days, and a talking video shown on YouTube too. */
   const month = [
-    ...["2026-11-10", "2026-11-11"].flatMap((date) =>
+    ...["2026-11-05", "2026-11-06"].flatMap((date) =>
       ["a", "b", "c", "d"].map((slot) =>
         post({ id: `x-${date}-${slot}`, date, channel: "x", format: "post" }),
       ),
     ),
     post({
       id: "v1",
-      date: "2026-11-12",
+      date: "2026-11-07",
       channel: "instagram",
       format: "talking_video",
     }),
     post({
       id: "v1@youtube",
-      date: "2026-11-12",
+      date: "2026-11-07",
       channel: "youtube",
       format: "talking_video",
       videoOf: "v1",
@@ -2609,17 +2609,17 @@ describe("the month the plan bought", () => {
     const { status, pieces } = await read("starter");
     expect(status.level).toBe("steady");
     expect(pieces.map((piece) => piece.id)).toEqual([
-      "x-2026-11-10-a",
-      "x-2026-11-10-b",
-      "x-2026-11-10-c",
-      "x-2026-11-11-a",
-      "x-2026-11-11-b",
-      "x-2026-11-11-c",
+      "x-2026-11-05-a",
+      "x-2026-11-05-b",
+      "x-2026-11-05-c",
+      "x-2026-11-06-a",
+      "x-2026-11-06-b",
+      "x-2026-11-06-c",
       "v1",
       "v1@youtube",
     ]);
     expect(status.total).toBe(8);
-    expect(status.beyondPlan).toEqual(["x-2026-11-10-d", "x-2026-11-11-d"]);
+    expect(status.beyondPlan).toEqual(["x-2026-11-05-d", "x-2026-11-06-d"]);
   });
 
   it("makes more of the same month on Growth, and all of it on Scale", async () => {
@@ -3053,5 +3053,70 @@ describe("connected-only production and parked placeholders", () => {
         connected,
       ),
     ).toBe(false);
+  });
+});
+
+describe("rolling 7-day production horizon", () => {
+  it("generates only today through today + 7 days and queues Day 8+ in upcomingForHorizon", async () => {
+    const pieces = [
+      post({ id: "day-0", channel: "x", date: "2026-11-02" }),
+      post({ id: "day-7", channel: "x", date: "2026-11-09" }),
+      post({ id: "day-8", channel: "x", date: "2026-11-10" }),
+      post({ id: "day-15", channel: "x", date: "2026-11-17" }),
+      post({ id: "ig-day-15", channel: "instagram", date: "2026-11-17" }),
+    ];
+    const read = await readCmoProduction(cuso(pieces), {
+      connected: new Set(["x"]),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(read.pieces.map((p) => p.id)).toEqual(["day-0", "day-7"]);
+    expect(read.status.total).toBe(2);
+    expect(read.status.horizonDays).toBe(7);
+    expect(read.status.horizonUntil).toBe("2026-11-09");
+    expect(read.status.upcomingForHorizon).toEqual(["day-8", "day-15"]);
+    // Unconnected channels remain parked across the full month.
+    expect(read.status.parkedForChannel).toEqual(["ig-day-15"]);
+  });
+
+  it("automatically pulls Day +8 into active when the clock advances by one day", async () => {
+    const pieces = [
+      post({ id: "day-7", channel: "x", date: "2026-11-09" }),
+      post({ id: "day-8", channel: "x", date: "2026-11-10" }),
+      post({ id: "day-9", channel: "x", date: "2026-11-11" }),
+    ];
+    const nextDay = new Date("2026-11-03T08:00:00Z");
+    const read = await readCmoProduction(cuso(pieces), {
+      connected: new Set(["x"]),
+      subscribed: true,
+      now: nextDay,
+    });
+    expect(read.pieces.map((p) => p.id)).toEqual(["day-7", "day-8"]);
+    expect(read.status.horizonUntil).toBe("2026-11-10");
+    expect(read.status.upcomingForHorizon).toEqual(["day-9"]);
+  });
+
+  it("keeps already-started Day 8+ pieces active and lets forceActiveIds pull one forward", () => {
+    const pieces = [
+      piece({
+        id: "started-day-12",
+        channel: "x",
+        date: "2026-11-14",
+        status: "draft",
+        draft: "Already written.",
+      }),
+      piece({ id: "forced-day-15", channel: "x", date: "2026-11-17" }),
+      piece({ id: "later-day-20", channel: "x", date: "2026-11-22" }),
+    ];
+    const result = cmoPartitionProductionPieces(pieces, new Set(["x"]), {
+      horizonUntil: "2026-11-09",
+      forceActiveIds: new Set(["forced-day-15"]),
+    });
+    expect(result.active.map((p) => p.id)).toEqual([
+      "started-day-12",
+      "forced-day-15",
+    ]);
+    expect(result.upcoming.map((p) => p.id)).toEqual(["later-day-20"]);
+    expect(result.parked).toEqual([]);
   });
 });

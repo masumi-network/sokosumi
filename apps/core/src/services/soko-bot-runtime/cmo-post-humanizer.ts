@@ -365,7 +365,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       output: Output.object({ schema: cmoHumanizedBatchSchema }),
       maxOutputTokens: 12_000,
       abortSignal: AbortSignal.timeout(timeoutMs),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
 
     if (options.onCall) {
       await options.onCall(call);

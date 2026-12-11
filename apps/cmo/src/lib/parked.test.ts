@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import { cmoOverview } from "../test-fixtures/cmo";
 import {
   dismissedChannelSet,
+  generatesOnDate,
+  isDailyReactiveEntry,
   isDismissedIdea,
+  nextRollingBatch,
   parkedByChannel,
   parkedEntryIds,
   parkedPostsNote,
+  upcomingEntryIds,
+  upcomingHorizonNote,
 } from "./parked";
 import { monthEntries, monthMade } from "./today";
 
@@ -172,5 +177,61 @@ describe("parked channels and active month counts", () => {
         }),
       ),
     ).toBeNull();
+  });
+
+  it("computes rolling 7-day horizon dates, next batch, and daily reactive badges", () => {
+    expect(generatesOnDate("2026-12-20", 7)).toBe("2026-12-13");
+    const rolling = cmoOverview({
+      ...base,
+      approvedStrategy: {
+        ...base.approvedStrategy!,
+        calendar: [
+          ...calendar,
+          {
+            id: "li-future-1",
+            date: "2026-11-22",
+            time: "09:00",
+            channel: "linkedin",
+            format: "post",
+            title: "Future LinkedIn post",
+            status: "idea" as const,
+          },
+          {
+            id: "li-future-2",
+            date: "2026-11-22",
+            time: "14:00",
+            channel: "linkedin",
+            format: "post",
+            title: "Second future post",
+            status: "idea" as const,
+          },
+        ],
+      },
+      production: {
+        ...base.production,
+        upcomingForHorizon: ["li-future-1", "li-future-2"],
+        horizonDays: 7,
+        horizonUntil: "2026-11-17",
+      },
+    });
+    expect(upcomingEntryIds(rolling)).toEqual(
+      new Set(["li-future-1", "li-future-2"]),
+    );
+    expect(nextRollingBatch(rolling)).toEqual({
+      postDate: "2026-11-22",
+      generatesOn: "2026-11-15",
+      count: 2,
+      totalUpcoming: 2,
+    });
+    expect(upcomingHorizonNote(rolling)).toBe(
+      "2 more planned for this month, generated automatically 7 days ahead",
+    );
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        angle: "trend_adapted",
+      }),
+    ).toBe(true);
+    expect(isDailyReactiveEntry(calendar[0]!)).toBe(false);
   });
 });

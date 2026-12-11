@@ -1269,7 +1269,7 @@ export async function resolveCmoStoryBank(input: {
       output: Output.object({ schema: cmoStoryBankOutputSchema }),
       maxOutputTokens: CMO_STORY_BANK_MAX_OUTPUT_TOKENS,
       abortSignal: AbortSignal.timeout(timeoutMs),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
 
     const usage = gatewayCallUsage(call as never);
     const costUsd =

@@ -133,6 +133,10 @@ export interface CmoAppActions
     entryId: string,
     feedback?: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  /** Pulls a planned Day 8+ calendar piece into immediate production. */
+  generateEntry?: (
+    entryId: string,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** The 28-day Results ROI summary (social stats + cached Search Console). */
   loadResults?: () => Promise<CmoResults | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
@@ -985,6 +989,17 @@ export function CmoApp({
                                 entryId,
                                 feedback,
                               );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      onGenerateEntry={
+                        actions.generateEntry
+                          ? async (entryId) => {
+                              const result =
+                                await actions.generateEntry?.(entryId);
                               if (result?.overview)
                                 setOverview(result.overview);
                               return result?.error ?? null;
