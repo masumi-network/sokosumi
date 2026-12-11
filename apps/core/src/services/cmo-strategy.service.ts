@@ -3502,4 +3502,48 @@ export async function regenerateCmoCalendarMedia(
   return { regenVersion: nextRegen, affectedEntryIds: groupIds };
 }
 
+/**
+ * Pulls a planned Day 8+ calendar entry (and its shared-video parent, if any)
+ * into immediate production so the owner does not have to wait for the rolling
+ * 7-day window.
+ */
+export async function generateCmoCalendarEntry(
+  input: CusoTarget & { entryId: string },
+): Promise<{ queued: boolean; affectedEntryIds: string[] }> {
+  const cuso = await requireCuso(input);
+  const approved = await approvedMarketingStrategy(cuso.projectId);
+  const plan = parseMarketingPlan(approved?.plan);
+  if (!approved || !plan) {
+    throw new CmoNotFoundError("No approved strategy yet");
+  }
+  const posts = await listMarketingStrategyPosts(approved);
+  const liveCalendar = withSocialPostCalendar(plan, posts).calendar;
+  const postByPlanEntryId = new Map<string, (typeof posts)[number]>();
+  for (const post of posts) {
+    if (!post.entryId || post.entry.videoOf) continue;
+    if (!postByPlanEntryId.has(post.entryId) || post.status !== "CANCELED") {
+      postByPlanEntryId.set(post.entryId, post);
+    }
+  }
+  const target =
+    liveCalendar.find((entry) => entry.id === input.entryId) ??
+    postByPlanEntryId.get(input.entryId)?.entry;
+  if (!target) {
+    throw new CmoNotFoundError("This piece is not in the strategy");
+  }
+  if (target.status === "published") {
+    throw new CmoConflictError("This post already went out");
+  }
+  if (target.status === "skipped") {
+    throw new CmoConflictError("A paused post cannot be generated");
+  }
+  const affected = new Set<string>([target.id]);
+  if (target.videoOf) affected.add(target.videoOf);
+  const affectedEntryIds = [...affected];
+  await startCmoProduction(cuso.sokoBotId, {
+    onlyForEntryIds: affectedEntryIds,
+  });
+  return { queued: true, affectedEntryIds };
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

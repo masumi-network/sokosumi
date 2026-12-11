@@ -6,7 +6,9 @@ import {
   seoIndexTriageSchema,
 } from "@/schemas/project-seo.schema";
 import {
+  auditIndexActions,
   indexAuditFindings,
+  laterIndexingInspected,
   newestIndexTriage,
   withIndexIssueCounts,
 } from "./project-seo-index-projection";
@@ -529,5 +531,239 @@ describe("private SEO indexing projection", () => {
         to: "2026-11-17",
       }).findings,
     ).toEqual([]);
+  });
+
+  describe("the SEO bot's issue rating", () => {
+    const rating = {
+      code: "notIndexed",
+      title: "Google has not indexed this page",
+      action: "Get this page indexed by Google",
+      severity: "critical",
+      effort: "medium",
+      expectedEffect: "The page can appear in Google search.",
+    } as const;
+    function rated(pageUrl = PAGE, issue: object = rating) {
+      const observation = row();
+      observation.payload = {
+        ...(observation.payload as object),
+        auditPageUrl: PAGE,
+        assessments: [
+          {
+            pageUrl,
+            status: "issue",
+            report: true,
+            reason: "Google has not indexed this accessible page.",
+            suggestedFix: "Request a new inspection.",
+            evidence: [
+              "Google URL Inspection: NEUTRAL; URL is unknown to Google.",
+            ],
+            issue,
+          },
+        ],
+      };
+      return observation;
+    }
+
+    it("shows the bot's title and severity and offers its Action on the audit's finding", () => {
+      const audit = auditRow();
+      const result = indexAuditFindings(
+        [rated()],
+        [audit],
+        new Set([PAGE]),
+        {},
+      );
+      expect(result.findings).toMatchObject([
+        { title: rating.title, severity: "critical", observationId: audit.id },
+      ]);
+      expect(result.actions).toMatchObject([
+        {
+          observationId: audit.id,
+          pageUrl: PAGE,
+          findingIds: [result.findings[0]!.id],
+          title: rating.action,
+          why: "Google has not indexed this accessible page. Request a new inspection.",
+          effort: "medium",
+          expectedEffect: rating.expectedEffect,
+          kind: "fix",
+          status: "recommended",
+          taskId: null,
+        },
+      ]);
+      expect(result.actions[0]!.id).toMatch(/^google-index:[a-f0-9]{16}$/);
+      expect(auditIndexActions(audit, rated())).toEqual(
+        result.actions.map((action) => ({ action, inspectedUrl: PAGE })),
+      );
+    });
+
+    it("keeps the earlier label and offers no Action for an assessment without a rating", () => {
+      const result = indexAuditFindings(
+        [issueRow()],
+        [auditRow()],
+        new Set([PAGE]),
+        {},
+      );
+      expect(result.findings).toMatchObject([
+        { title: "Google Search Console indexing", severity: "major" },
+      ]);
+      expect(result.actions).toEqual([]);
+    });
+
+    it("names the related URL the Action fixes and files it under the audited page", () => {
+      const audit = auditRow();
+      (audit.payload as { pageUrls: string[] }).pageUrls = [PAGE];
+      const [action] = indexAuditFindings(
+        [rated(OTHER)],
+        [audit],
+        new Set([PAGE]),
+        {},
+      ).actions;
+      expect(action).toMatchObject({ pageUrl: PAGE });
+      expect(action!.why.startsWith(`${OTHER}: `)).toBe(true);
+      expect(auditIndexActions(audit, rated(OTHER))).toMatchObject([
+        { inspectedUrl: OTHER },
+      ]);
+    });
+
+    it.each([
+      ["still has the issue", true, 1],
+      ["finds no issue any more", false, 0],
+    ])(
+      "offers only the newer audit's fix of a related URL two audits inspect, when the newer %s",
+      (_, stillIssue, count) => {
+        const shared = "https://example.com/shared";
+        const newerTriage = rated(shared);
+        if (!stillIssue)
+          (newerTriage.payload as { assessments: object[] }).assessments = [
+            {
+              pageUrl: shared,
+              status: "indexed",
+              report: false,
+              reason: "Google indexed this page.",
+              suggestedFix: null,
+              evidence: [],
+            },
+          ];
+        const newer = auditRow();
+        (newer.payload as { pageUrls: string[] }).pageUrls = [PAGE];
+        const older = auditRow();
+        older.sourceTaskId = "task_2";
+        (older.payload as { pageUrls: string[] }).pageUrls = [OTHER];
+        const olderTriage = rated(shared);
+        olderTriage.sourceTaskId = "task_2";
+        olderTriage.payload = {
+          ...(olderTriage.payload as object),
+          taskId: "task_2",
+          auditPageUrl: OTHER,
+        };
+        const result = indexAuditFindings(
+          [newerTriage, olderTriage],
+          [newer, older],
+          new Set([PAGE, OTHER]),
+          {},
+        );
+        expect(result.actions).toHaveLength(count);
+        if (count)
+          expect(result.actions[0]).toMatchObject({
+            observationId: newer.id,
+            pageUrl: PAGE,
+          });
+      },
+    );
+
+    it("lets a Task be filed only while no later indexing result inspected its URL", () => {
+      const later = (pageUrl: string, taskId = "task_2") => {
+        const triage = rated(pageUrl);
+        triage.sourceTaskId = taskId;
+        triage.payload = { ...(triage.payload as object), taskId };
+        return triage;
+      };
+      expect(laterIndexingInspected([], OTHER)).toBe(false);
+      expect(laterIndexingInspected([later(PAGE)], OTHER)).toBe(false);
+      expect(laterIndexingInspected([later(PAGE), later(OTHER)], OTHER)).toBe(
+        true,
+      );
+      expect(
+        laterIndexingInspected([later("https://EXAMPLE.com/related")], OTHER),
+      ).toBe(true);
+      // A row whose payload names another Task is not that Task's result.
+      const forged = later(OTHER);
+      forged.sourceTaskId = "task_3";
+      expect(laterIndexingInspected([forged], OTHER)).toBe(false);
+    });
+
+    it("gives another fault on the same URL its own Action, without the first fault's Task", () => {
+      const audit = auditRow();
+      const notIndexed = indexAuditFindings(
+        [rated()],
+        [audit],
+        new Set([PAGE]),
+        {},
+      ).actions[0]!;
+      const canonical = { ...rating, code: "canonical" };
+      const actionTasks = [
+        {
+          id: randomUUID(),
+          projectId: audit.projectId,
+          auditId: null,
+          observationId: randomUUID(),
+          actionId: notIndexed.id,
+          taskId: "task_done",
+          idempotencyKey: randomUUID(),
+          createdAt: new Date(CHECKED_AT),
+        },
+      ];
+      const [action] = indexAuditFindings(
+        [rated(PAGE, canonical)],
+        [audit],
+        new Set([PAGE]),
+        {},
+        { actionTasks, taskStatuses: new Map([["task_done", "COMPLETED"]]) },
+      ).actions;
+      expect(action!.id).not.toBe(notIndexed.id);
+      expect(action).toMatchObject({ taskId: null, status: "recommended" });
+    });
+
+    it("carries a Task of the same URL's fix from an earlier audit, on the current finding", () => {
+      const audit = auditRow();
+      const id = indexAuditFindings([rated()], [audit], new Set([PAGE]), {})
+        .actions[0]!.id;
+      const link = (taskId: string, createdAt: string) => ({
+        id: randomUUID(),
+        projectId: audit.projectId,
+        auditId: null,
+        observationId: randomUUID(),
+        actionId: id,
+        taskId,
+        idempotencyKey: randomUUID(),
+        createdAt: new Date(createdAt),
+      });
+      const actionTasks = [
+        link("task_old", "2026-11-01T00:00:00Z"),
+        link("task_new", "2026-11-10T00:00:00Z"),
+      ];
+      const project = (status: string) =>
+        indexAuditFindings(
+          [rated()],
+          [audit],
+          new Set([PAGE]),
+          {},
+          {
+            actionTasks,
+            taskStatuses: new Map([
+              ["task_old", "COMPLETED"],
+              ["task_new", status],
+            ]),
+          },
+        ).actions[0];
+      expect(project("READY")).toMatchObject({
+        taskId: "task_new",
+        status: "task_created",
+        observationId: audit.id,
+      });
+      expect(project("COMPLETED")).toMatchObject({
+        taskId: "task_new",
+        status: "implemented",
+      });
+    });
   });
 });

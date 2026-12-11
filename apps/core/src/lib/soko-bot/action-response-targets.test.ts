@@ -22,4 +22,18 @@ describe("actionLabel", () => {
       }),
     ).toBe("Updated mail");
   });
+
+  it("never says Enriched when Enrich filled nothing or research ran", () => {
+    const enrich = (result: unknown) =>
+      actionLabel({ capability: "enrich_contact", result });
+    expect(enrich({ filled: ["role"], credits: 1, sourceUrl: null })).toBe(
+      "Enriched contact",
+    );
+    expect(enrich({ filled: [], credits: 0, sourceUrl: null })).toBe(
+      "Checked contact",
+    );
+    expect(
+      enrich({ profile: { name: "Pat" }, enrich: { filled: [] }, x402: null }),
+    ).toBe("Researched contact");
+  });
 });

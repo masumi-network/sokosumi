@@ -206,7 +206,7 @@ it("opens Keywords on Ideas with a handoff strip when seasonal research is the o
   // Full seasonal brief now lives inside Actions' Content & seasonal moves section.
   function ActionsHarness() {
     const model = useSeoWorkspace(workspace);
-    return <SeoActions model={model} openPage={vi.fn()} />;
+    return <SeoActions model={model} />;
   }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -539,7 +539,7 @@ describe("Saved keyword edits", () => {
     },
   );
 
-  it("names a keyword's page as the Pages card does: its own name, else the address after the site", () => {
+  it("names a keyword's page by its own name, else the address after the site", () => {
     const { workspace, pricingPage } = savedKeywordWorkspace();
     workspace.scope.pageIds = workspace.pages.map((page) => page.id);
     // An Audit saves no site: its primary page stands for it.
@@ -560,7 +560,7 @@ describe("Saved keyword edits", () => {
       },
     );
     renderWorkspace(workspace);
-    // The page is text under the keyword, by the name the Pages card gives it: one page, one name on a tab.
+    // The page is text under the keyword, by its own name: one page, one name on a tab.
     expect(screen.getByText("Pricing")).toBeVisible();
     expect(screen.getByText("Home")).toBeVisible();
     expect(screen.queryByText("/pricing")).toBeNull();
@@ -1207,7 +1207,7 @@ describe("Keywords after a check", () => {
       .map((name) => name.closest("td")?.textContent);
     // Two rows with one name: the page tells them apart, the primary page too.
     expect(cells).toHaveLength(2);
-    // Each page by the name the Pages card gives it ("Home", "Guides"), not by its path.
+    // Each page by its own name ("Home", "Guides"), not by its path.
     expect(cells.filter((text) => text?.includes("Home"))).toHaveLength(1);
     expect(cells.filter((text) => text?.includes("Guides"))).toHaveLength(1);
     expect(cells.filter((text) => text?.includes("/guides"))).toHaveLength(0);

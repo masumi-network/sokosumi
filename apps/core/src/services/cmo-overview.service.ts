@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   type CmoVideoSettings,
@@ -229,6 +230,8 @@ export interface CmoOverview {
   mailingListSize: number;
   /** Comments Cuso answered or left for the owner in the last few days. */
   comments: Awaited<ReturnType<typeof recentHandledSocialComments>>;
+  /** Total handled comments (replied or left for the owner) across all time. */
+  commentsTotal?: number;
   /** This person is in Sokosumi's Ads beta, so CMO offers ad connections. */
   /** Cuso's CMO plan (ADR 0068) and what his Project can spend. */
   billing: CmoBilling & {
@@ -291,6 +294,26 @@ export interface CmoUpdatesResult {
   nextCursor: string | null;
   nextCursorId: string | null;
   updatesRevision: string;
+}
+
+export interface CmoHandledComment {
+  id: string;
+  network: string;
+  status: "replied" | "owner";
+  author: string | null;
+  text: string;
+  reply: string | null;
+  note: string | null;
+  handledAt: string;
+  postUrl: string | null;
+}
+
+export interface CmoCommentsResult {
+  comments: CmoHandledComment[];
+  total: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+  networks: string[];
 }
 
 /**
@@ -542,6 +565,7 @@ export async function getCmoOverview(
     mailingListSize,
     measurement,
     comments,
+    commentsTotal,
     postGroups,
     calendar,
     calendarRevision,
@@ -580,6 +604,7 @@ export async function getCmoOverview(
       ),
     ),
     limit(() => recentHandledSocialComments(cuso.projectId, now)),
+    limit(() => countHandledSocialComments(cuso.projectId)),
     limit(() =>
       prisma.socialPost.groupBy({
         by: ["status"],
@@ -802,6 +827,7 @@ export async function getCmoOverview(
     production: production.status,
     mailingListSize,
     comments,
+    commentsTotal: Math.max(commentsTotal, comments.length),
     billing: {
       ...billing,
       availableCredits: credits.spendable,
@@ -1019,6 +1045,149 @@ export async function recentHandledSocialComments(
   }));
 }
 
+const CMO_COMMENTS_DEFAULT_LIMIT = 50;
+const CMO_COMMENTS_MAX_LIMIT = 100;
+const CMO_COMMENT_CURSOR_RE =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+export function formatCmoCommentCursor(handledAt: Date, id: string): string {
+  return `${handledAt.toISOString()}_${id}`;
+}
+
+export function parseCmoCommentCursor(
+  cursor: string,
+): { handledAt: Date; id: string } | null {
+  const match = CMO_COMMENT_CURSOR_RE.exec(cursor.trim());
+  if (!match) return null;
+  const timestamp = Date.parse(match[1]);
+  if (!Number.isFinite(timestamp)) return null;
+  return { handledAt: new Date(timestamp), id: match[2] };
+}
+
+/** Total handled comments (replied or left for the owner) across all time. */
+export async function countHandledSocialComments(
+  projectId: string,
+): Promise<number> {
+  if (typeof prisma.socialComment?.count !== "function") return 0;
+  return prisma.socialComment.count({
+    where: {
+      projectId,
+      status: { in: ["REPLIED", "OWNER"] },
+      handledAt: { not: null },
+    },
+  });
+}
+
+/**
+ * Paginated handled comments (replied or left for the owner) across all time
+ * and all connected networks, newest first.
+ */
+export async function listHandledSocialComments(
+  projectId: string,
+  options: {
+    limit?: number;
+    cursor?: string;
+    network?: string;
+    status?: "replied" | "owner";
+  } = {},
+  now: Date = new Date(),
+): Promise<CmoCommentsResult> {
+  const limitCount = Math.min(
+    Math.max(options.limit ?? CMO_COMMENTS_DEFAULT_LIMIT, 1),
+    CMO_COMMENTS_MAX_LIMIT,
+  );
+  const normalizedNetwork = options.network?.trim().toLowerCase() || undefined;
+  const parsedCursor = options.cursor
+    ? parseCmoCommentCursor(options.cursor)
+    : null;
+  const statusFilter: Prisma.SocialCommentWhereInput["status"] =
+    options.status === "replied"
+      ? "REPLIED"
+      : options.status === "owner"
+        ? "OWNER"
+        : { in: ["REPLIED", "OWNER"] };
+
+  const baseWhere: Prisma.SocialCommentWhereInput = {
+    projectId,
+    status: statusFilter,
+    handledAt: { not: null },
+    ...(normalizedNetwork ? { provider: normalizedNetwork } : {}),
+  };
+
+  const pageWhere: Prisma.SocialCommentWhereInput = parsedCursor
+    ? {
+        ...baseWhere,
+        OR: [
+          { handledAt: { lt: parsedCursor.handledAt } },
+          {
+            handledAt: parsedCursor.handledAt,
+            id: { lt: parsedCursor.id },
+          },
+        ],
+      }
+    : baseWhere;
+
+  const findManyArgs = {
+    where: pageWhere,
+    orderBy: [{ handledAt: "desc" as const }, { id: "desc" as const }],
+    take: limitCount + 1,
+    select: {
+      id: true,
+      provider: true,
+      status: true,
+      authorName: true,
+      text: true,
+      reply: true,
+      note: true,
+      handledAt: true,
+      socialPost: {
+        select: {
+          publishedUrl: true,
+        },
+      },
+    },
+  } satisfies Prisma.SocialCommentFindManyArgs;
+
+  const [rows, total, networkGroups] = await Promise.all([
+    prisma.socialComment.findMany(findManyArgs),
+    prisma.socialComment.count({ where: baseWhere }),
+    prisma.socialComment.groupBy({
+      by: ["provider"],
+      where: {
+        projectId,
+        status: { in: ["REPLIED", "OWNER"] },
+        handledAt: { not: null },
+      },
+    }),
+  ]);
+
+  const hasMore = rows.length > limitCount;
+  const page = hasMore ? rows.slice(0, limitCount) : rows;
+  const last = page.at(-1);
+
+  return {
+    comments: page.map((row) => ({
+      id: row.id,
+      network: row.provider,
+      status:
+        row.status === "REPLIED" ? ("replied" as const) : ("owner" as const),
+      author: row.authorName,
+      text: row.text,
+      reply: row.reply,
+      note: row.note,
+      handledAt: (row.handledAt ?? now).toISOString(),
+      postUrl: row.socialPost.publishedUrl,
+    })),
+    total,
+    hasMore,
+    nextCursor:
+      hasMore && last?.handledAt
+        ? formatCmoCommentCursor(last.handledAt, last.id)
+        : null,
+    networks: networkGroups.map((group) => group.provider).sort(),
+  };
+}
+
 const CMO_CALENDAR_REVISION_TIME_BUCKET_MS = 5 * 60 * 1_000;
 const CMO_PRODUCTION_GRACE_MS = 30 * 60 * 1_000;
 
@@ -1218,6 +1387,7 @@ export async function getCmoOverviewShell(
     mailingListSize,
     measurement,
     comments,
+    commentsTotal,
     postGroups,
     calendarRevision,
     updatesRevision,
@@ -1253,6 +1423,7 @@ export async function getCmoOverviewShell(
       ),
     ),
     limit(() => recentHandledSocialComments(cuso.projectId, now)),
+    limit(() => countHandledSocialComments(cuso.projectId)),
     limit(() =>
       prisma.socialPost.groupBy({
         by: ["status"],
@@ -1398,6 +1569,7 @@ export async function getCmoOverviewShell(
     measurement,
     mailingListSize,
     comments,
+    commentsTotal: Math.max(commentsTotal, comments.length),
     billing: {
       ...billing,
       availableCredits: credits.spendable,
@@ -1696,6 +1868,24 @@ export async function getCmoUpdates(
     nextCursorId: hasMore && last ? last.id : null,
     updatesRevision,
   };
+}
+
+/** Paginated handled social comments across all connected networks. */
+export async function getCmoComments(
+  target: CusoTarget,
+  options: {
+    limit?: number;
+    cursor?: string;
+    network?: string;
+    status?: "replied" | "owner";
+  } = {},
+  now: Date = new Date(),
+): Promise<CmoCommentsResult | null> {
+  const found = await findCusoOverviewForMember(target);
+  if (!found) return null;
+  const { cuso, bot } = found;
+  if (!bot.sharedRoomId) return null;
+  return listHandledSocialComments(cuso.projectId, options, now);
 }
 
 /** On-demand onboarding brand research media (screenshots, sections, pictures, site index). */

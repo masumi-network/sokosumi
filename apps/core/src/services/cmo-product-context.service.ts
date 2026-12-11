@@ -104,6 +104,8 @@ export interface LoadedCmoProductContext {
   pathsByPieceId: Map<string, string[]>;
   /** Normalized site path -> full raw note text read from Drive. */
   noteTextByPath: Map<string, string>;
+  /** Industry research item IDs rejected by Pass A Story Bank. */
+  rejectedSourceIds?: ReadonlySet<string>;
 }
 
 function normalizeWhitespace(text: string): string {
@@ -589,13 +591,23 @@ export async function loadCmoProductContextForBatch(input: {
       persistedStoryBankSchema,
     ).catch(() => null);
 
+    const rejectedSourceIds =
+      bankRecord?.data.rejectedSourceIds &&
+      bankRecord.data.rejectedSourceIds.length > 0
+        ? new Set(
+            bankRecord.data.rejectedSourceIds.map((id) => id.toLowerCase()),
+          )
+        : undefined;
+
     const pathsByPieceId = mapPiecesToSitePaths(
       input.pieces,
       input.sitePages,
       bankRecord?.data ?? null,
       input.entryIdOf,
     );
-    if (pathsByPieceId.size === 0) return empty;
+    if (pathsByPieceId.size === 0) {
+      return rejectedSourceIds ? { ...empty, rejectedSourceIds } : empty;
+    }
 
     // Rank unique needed paths by frequency across the batch; cap at `maxPages`.
     const counts = new Map<string, number>();
@@ -625,7 +637,11 @@ export async function loadCmoProductContextForBatch(input: {
       .slice(0, maxPages);
 
     if (targets.length === 0) {
-      return { pathsByPieceId, noteTextByPath: new Map() };
+      return {
+        pathsByPieceId,
+        noteTextByPath: new Map(),
+        ...(rejectedSourceIds ? { rejectedSourceIds } : {}),
+      };
     }
 
     const fileIdToPath = new Map(
@@ -646,7 +662,11 @@ export async function loadCmoProductContextForBatch(input: {
       }
     }
 
-    return { pathsByPieceId, noteTextByPath };
+    return {
+      pathsByPieceId,
+      noteTextByPath,
+      ...(rejectedSourceIds ? { rejectedSourceIds } : {}),
+    };
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;

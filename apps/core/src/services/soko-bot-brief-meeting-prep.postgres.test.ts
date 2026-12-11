@@ -614,7 +614,9 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
     // Enrich and two searches, 1 credit each, from a 20-credit budget.
     expect(found.creditsSpent).toBe(3);
     expect(found.x402).toEqual(
-      (await x402EnabledFor(workspaceId)) ? { maxCredits: 17 } : null,
+      (await x402EnabledFor(workspaceId))
+        ? { maxCredits: 17, resources: [] }
+        : null,
     );
 
     // Asked again minutes later: the searches are not paid twice.
@@ -627,9 +629,16 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
     // One budget across both calls: the x402 allowance does not reset.
     expect(again.x402).toEqual(
       (await x402EnabledFor(workspaceId))
-        ? { maxCredits: 17 - again.creditsSpent }
+        ? { maxCredits: 17 - again.creditsSpent, resources: [] }
         : null,
     );
+    // A turn that cannot pay gets no offer it cannot follow.
+    const unpaid = await researchPersonForOwner(actor as never, id, {
+      deps: scripted(),
+      search: webSearch,
+      x402: false,
+    });
+    expect(unpaid.x402).toBeNull();
   });
 
   it("does nothing on Preprod, with the switch off, or in an eval lane", async () => {

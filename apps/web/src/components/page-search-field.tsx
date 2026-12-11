@@ -57,9 +57,12 @@ export function PageSearchField({
   return (
     <div
       className={cn(
-        "@container/page-search relative w-full min-w-0 sm:max-w-sm",
-        inHeader &&
-          "min-w-[min(9rem,100%)] flex-1 basis-36 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none",
+        "@container/page-search relative w-full min-w-0",
+        // In a toolbar the field fills the row until the toolbar reaches its
+        // header size, so it starts on the content edge on a tablet.
+        inHeader
+          ? "min-w-[min(9rem,100%)] flex-1 basis-36 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none"
+          : "sm:max-w-sm",
         className,
       )}
     >

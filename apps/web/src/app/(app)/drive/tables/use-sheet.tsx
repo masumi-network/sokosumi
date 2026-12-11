@@ -1,10 +1,11 @@
 "use client";
 import type { TableColumn, TableRow } from "@sokosumi/core-client";
+import { validateTableValues } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { type RefObject, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { chunkBody } from "./sheet-batch";
+import { chunkBody, MAX_BATCH } from "./sheet-batch";
 import { parseTsv, serializeTsv } from "./sheet-clipboard";
 import { detectColumnType } from "./sheet-columns";
 import { fillSeries } from "./sheet-fill";
@@ -175,7 +176,7 @@ export function useSheet({
     }, slot);
   }
 
-  /** Applies cell values; one request, so all or none. */
+  /** Applies cell values; one request, so all or none. False when nothing changed. */
   function apply(
     changes: Change[],
     inserts: Record<string, Value>[] = [],
@@ -207,7 +208,7 @@ export function useSheet({
     const ids = inserts.map(() => crypto.randomUUID());
     for (const id of ids)
       step.push({ rowId: id, columnId: null, before: true, after: false });
-    if (!patch.size && !inserts.length) return;
+    if (!patch.size && !inserts.length) return false;
     write(
       {
         ...(patch.size && { patch: [...patch.values()] }),
@@ -221,6 +222,7 @@ export function useSheet({
       "sheet",
       before,
     );
+    return true;
   }
 
   function revert(direction: "undo" | "redo") {
@@ -287,6 +289,11 @@ export function useSheet({
     try {
       const one = tsv.length === 1 && tsv[0].length === 1;
       const height = one ? at.r1 - at.r0 + 1 : tsv.length;
+      // One request, so History, Undo and a retry each see the whole paste.
+      if (height > MAX_BATCH) {
+        toast(t("pasteTooBig", { count: MAX_BATCH }));
+        return;
+      }
       const width = one ? at.c1 - at.c0 + 1 : tsv[0].length;
       // Pasting wider than the table adds columns, typed from what was pasted.
       const fresh: TableColumn[] = [];
@@ -302,6 +309,24 @@ export function useSheet({
       const changes: Change[] = [];
       const inserts: Record<string, Value>[] = [];
       let cut = false;
+      let skipped = 0;
+      // A value that doesn't fit its column, or that Core would refuse, is
+      // left out, never guessed.
+      const parse = (c: number, cell: string) => {
+        try {
+          const value = parseTableInput(cols[c], cell);
+          const column = {
+            ...cols[c],
+            options: cols[c].options ?? [],
+            description: "",
+          };
+          validateTableValues([column], { [column.id]: value }, {});
+          return { value };
+        } catch {
+          skipped++;
+          return null;
+        }
+      };
       for (let i = 0; i < height; i++) {
         const r = at.r0 + i;
         const added: Record<string, Value> = {};
@@ -310,25 +335,30 @@ export function useSheet({
           const cell = (one ? tsv[0][0] : tsv[i][j]) ?? "";
           if (cols[c].type === "last_updated") continue;
           if (r < rows.length) {
-            if (writable(r, c))
-              changes.push({ r, c, value: parseTableInput(cols[c], cell) });
+            const parsed = writable(r, c) && parse(c, cell);
+            if (parsed) changes.push({ r, c, value: parsed.value });
           } else if (!hasMore) {
-            const value = parseTableInput(cols[c], cell);
-            if (value !== null) added[cols[c].id] = value;
+            const value = parse(c, cell)?.value;
+            if (value != null) added[cols[c].id] = value;
           } else cut = true;
         }
         if (r >= rows.length && !hasMore) inserts.push(added);
       }
       if (cut) toast(t("pageLimit"));
-      apply(
+      const done = inserts.length
+        ? t("added", { count: inserts.length })
+        : t("updated", { count: changes.length });
+      // One toast, so what was left out sits next to Undo, not behind it.
+      const left = skipped ? t("pasteSkipped", { count: skipped }) : "";
+      const wrote = apply(
         changes,
         inserts,
-        inserts.length
-          ? t("added", { count: inserts.length })
-          : t("updated", { count: changes.length }),
+        left ? `${done}. ${left}` : done,
         cols,
         fresh.length ? () => addColumns(fresh) : undefined,
       );
+      // Nothing else changed, so no toast with Undo carries the note.
+      if (!wrote && left) toast(left);
     } catch (error) {
       toast.error(tableError(error, te));
     }
@@ -428,6 +458,8 @@ export function useSheet({
     if (readOnly) return;
     const at = sel?.focus.row ?? rows.length - 1;
     const id = crypto.randomUUID();
+    // Only the control that asked (New row) hands focus back to the grid.
+    const from = document.activeElement;
     const prior =
       where === "end"
         ? rows[rows.length - 1]
@@ -462,6 +494,9 @@ export function useSheet({
       const index =
         where === "end" ? rows.length : where === "above" ? at : at + 1;
       select(cellSelection({ row: index, col: sel?.focus.col ?? 0 }));
+      // So Ctrl+V after New row pastes into the new row, unless the person
+      // has moved on while it was saved.
+      if (document.activeElement === from) refocus();
       // The toast undoes this row only while it is still the newest step.
       if (label)
         toast(label, {

@@ -6,11 +6,11 @@ import {
   SEO_STATISTICS_KEYWORD_SERIES_UNAVAILABLE_NOTE,
   SEO_STATISTICS_QUERY_ROWS_ANONYMIZED_NOTE,
   SEO_STATISTICS_QUERY_ROWS_UNAVAILABLE_NOTE,
+  seoSearchTypeHasQueries,
   seoStatisticsKeywordRowsCutNote,
   seoStatisticsKeywordsLeftOutNote,
   seoStatisticsQueryRowsCutNote,
 } from "@sokosumi/utils";
-
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { auditClickHistoryFromSearchAnalytics } from "@/lib/seo/audit-click-history";
@@ -70,7 +70,6 @@ import {
   type SyncProjectSeoStatistics,
   syncProjectSeoStatisticsSchema,
 } from "@/schemas/project-seo-statistics.schema";
-import { seoSearchTypeHasQueries } from "@/schemas/project-seo-traffic.schema";
 import type { ComposioIntegrationAccount } from "@/services/composio-integration-tools.service";
 import {
   listIntegrationTools,

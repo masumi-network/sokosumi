@@ -7,14 +7,12 @@ import { createError } from "evlog";
 import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 
 import { masumiClients } from "@/clients/masumi";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
 import { conflict } from "@/helpers/error";
 import { masumiPaymentWritesAllowed } from "@/helpers/mainnet-masumi-payment";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
 import { chargesCredits } from "@/lib/credits/policy";
-import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  refund,
-} from "@/lib/credits/refund";
+import { refund } from "@/lib/credits/refund";
 import {
   assertMainnetScope,
   type NetworkDb,
@@ -70,7 +68,8 @@ interface CreateTaskPaymentClaimInput {
  */
 function claimDb(scope: NetworkScope): NetworkDb {
   return networkUsesSharedSchema()
-    ? (prisma as unknown as NetworkDb)
+    ? // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
+      (prisma as unknown as NetworkDb)
     : scope.networkDb;
 }
 
@@ -459,6 +458,7 @@ export async function refundFailedTaskPaymentClaim(
           scope.netTransactionOnce(
             async (tx) => {
               await fence.stamp(tx);
+              // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
               return work(tx as unknown as Prisma.TransactionClient);
             },
             { timeout: 5_000 },
@@ -469,6 +469,7 @@ export async function refundFailedTaskPaymentClaim(
         : // The claim, its debit and its consumptions are all the Network's.
           // One attempt with Prisma's default timeout, as on today's layout.
           scope.netTransactionOnce(
+            // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
             (tx) => work(tx as unknown as Prisma.TransactionClient),
             { timeout: 5_000 },
           );

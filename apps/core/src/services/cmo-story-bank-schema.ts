@@ -83,6 +83,8 @@ export const persistedStoryBankSchema = z.object({
   slotAssignments: z
     .record(z.string(), persistedSlotAssignmentSchema)
     .default({}),
+  /** Opaque industry item IDs rejected by Pass A so downstream planning/writing never re-introduces them. */
+  rejectedSourceIds: z.array(z.string()).default([]),
 });
 export type PersistedStoryBank = z.infer<typeof persistedStoryBankSchema>;
 

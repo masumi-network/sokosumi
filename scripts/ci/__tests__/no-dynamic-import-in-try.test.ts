@@ -20,6 +20,7 @@ it("flags unsafe dynamic imports in Core", () => {
     mkdirSync(join(fixture, "biome-plugins"));
     for (const path of [
       "biome.jsonc",
+      "biome-plugins/no-double-cast.grit",
       "apps/core/biome.json",
       "biome-plugins/core-test-route-imports.grit",
       "biome-plugins/no-dynamic-import-in-try.grit",

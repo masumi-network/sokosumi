@@ -588,6 +588,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       messages: [{ role: "user", content: prompt }],
       maxRetries: 0,
       timeout: ROOM_COWORKER_STREAM_TIMEOUT,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       providerOptions: {
         sokosumi: providerOptions,
       } as unknown as Parameters<typeof streamText>[0]["providerOptions"],

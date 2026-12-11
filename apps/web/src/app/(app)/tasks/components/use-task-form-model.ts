@@ -215,6 +215,11 @@ export function useTaskFormModel(
     if (fromTask) {
       return fromTask;
     }
+    // A form opened Private (a meeting follow-up) starts unassigned: the first
+    // option can be a teammate, which would publish owner-only details.
+    if (initialValues?.visibility === "PRIVATE") {
+      return "";
+    }
     const elenaCoworker = coworkerOptions.find(
       (option) =>
         option.slug.trim().toLowerCase() === "elena" ||
@@ -228,6 +233,7 @@ export function useTaskFormModel(
     initialValues?.assigneeId,
     initialValues?.assigneeSokoBotId,
     initialValues?.assigneeUserId,
+    initialValues?.visibility,
   ]);
 
   const knownSokoBotId = useMemo(
@@ -264,6 +270,13 @@ export function useTaskFormModel(
     setPickedRunAt(null);
   }
   const runAt = !coworkerTouched && !isDefaultAgent ? null : pickedRunAt;
+  // The status the form opened with. A refresh can change
+  // `initialValues.status` under a mounted form that still shows this one.
+  const [openedStatus] = useState(initialValues?.status);
+  // Set by the status picker and the Run at controls, which also set the
+  // status. A pick back to the opened status is still a choice, and it must
+  // win over a change made elsewhere.
+  const [statusPicked, setStatusPicked] = useState(false);
   const [pickedStatus, setPickedStatus] = useState<TaskStatus>(() => {
     if (initialValues?.status !== undefined) {
       return initialValues.status;
@@ -414,6 +427,7 @@ export function useTaskFormModel(
 
   const handleStatusSelect = useCallback((value: TaskStatus) => {
     setStatusTouched(true);
+    setStatusPicked(true);
     setPickedStatus(value);
     // A Run at only exists on a Queued Task; leaving Queued drops it.
     if (value !== TaskStatus.QUEUED) {
@@ -575,9 +589,13 @@ export function useTaskFormModel(
       isQueuedSelectable,
     ],
   );
-  // While a copy is Private, other people cannot be picked: picking one must
-  // not publish it. Turning Private off first is the explicit choice.
-  const blocksOtherPeople = isCopy && canCreatePrivateTask && isPrivate;
+  // While a copy, or any form its caller opened Private (a meeting follow-up
+  // with owner-only notes), is Private, other people cannot be picked: picking
+  // one must not publish it. Turning Private off first is the explicit choice.
+  const openedPrivate =
+    mode === "create" && initialValues?.visibility === "PRIVATE";
+  const blocksOtherPeople =
+    (isCopy || openedPrivate) && canCreatePrivateTask && isPrivate;
   const showPrivateControl =
     mode === "create" &&
     canCreatePrivateTask &&
@@ -612,11 +630,13 @@ export function useTaskFormModel(
 
   function handleRunAtApply(value: string) {
     setPickedRunAt(value);
+    setStatusPicked(true);
     setPickedStatus(TaskStatus.QUEUED);
   }
 
   function handleRunAtClear() {
     setPickedRunAt(null);
+    setStatusPicked(true);
     // Removing the time on a saved Task must not start it: like Core's
     // PATCH, it goes back to Draft. A new Task takes the usual default.
     setPickedStatus(
@@ -701,8 +721,11 @@ export function useTaskFormModel(
     setIsCreateProjectModalOpen,
     createProjectQuery,
     assigneeId,
+    coworkerTouched,
     runAt,
     status,
+    openedStatus,
+    statusPicked,
     isRunAtModalOpen,
     setIsRunAtModalOpen,
     isSubmitting,

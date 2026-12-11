@@ -118,19 +118,36 @@ function angleWeightsFor(
     if (voiceProfile === "formal") {
       return { founder_pov: 40, contrarian: 25, myth_buster: 20, receipt: 15 };
     }
+    if (approach === "entertainment") {
+      return voiceProfile === "bold"
+        ? {
+            industry_humor: 45,
+            relatable_hook: 25,
+            contrarian: 15,
+            founder_pov: 15,
+          }
+        : {
+            industry_humor: 35,
+            relatable_hook: 25,
+            founder_pov: 20,
+            contrarian: 20,
+          };
+    }
     if (voiceProfile === "bold") {
       return {
-        relatable_hook: 35,
-        contrarian: 25,
-        founder_pov: 25,
+        relatable_hook: 25,
+        industry_humor: 20,
+        contrarian: 20,
+        founder_pov: 20,
         myth_buster: 15,
       };
     }
     return {
-      founder_pov: 30,
+      founder_pov: 25,
       relatable_hook: 25,
-      contrarian: 25,
-      myth_buster: 20,
+      industry_humor: 15,
+      contrarian: 20,
+      myth_buster: 15,
     };
   }
   if (net === "newsletter") {
@@ -148,20 +165,22 @@ function angleWeightsFor(
     }
     if (voiceProfile === "bold") {
       return {
-        contrarian: 25,
-        relatable_hook: 20,
-        teardown: 20,
-        myth_buster: 15,
-        receipt: 10,
-        founder_pov: 10,
+        contrarian: 19,
+        industry_humor: 18,
+        relatable_hook: 16,
+        teardown: 16,
+        myth_buster: 13,
+        receipt: 9,
+        founder_pov: 9,
       };
     }
     return {
-      teardown: 22,
-      contrarian: 20,
-      myth_buster: 18,
-      receipt: 16,
-      founder_pov: 14,
+      teardown: 19,
+      contrarian: 17,
+      myth_buster: 15,
+      industry_humor: 14,
+      receipt: 13,
+      founder_pov: 12,
       relatable_hook: 10,
     };
   }
@@ -177,20 +196,23 @@ function angleWeightsFor(
   }
   if (voiceProfile === "bold") {
     return {
-      contrarian: 25,
-      founder_pov: 25,
-      teardown: 22,
-      receipt: 14,
-      myth_buster: 8,
+      contrarian: 21,
+      founder_pov: 20,
+      teardown: 19,
+      industry_humor: 15,
+      receipt: 12,
+      myth_buster: 7,
       relatable_hook: 6,
     };
   }
   return {
-    teardown: 26,
-    founder_pov: 22,
-    contrarian: 20,
-    receipt: 18,
-    myth_buster: 14,
+    teardown: 23,
+    founder_pov: 19,
+    receipt: 15,
+    contrarian: 13,
+    industry_humor: 12,
+    myth_buster: 10,
+    relatable_hook: 8,
   };
 }
 

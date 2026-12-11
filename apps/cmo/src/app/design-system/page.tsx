@@ -4,9 +4,10 @@ import "./design-system.css";
 import {
   type CusoArt,
   CusoAvatar,
+  CusoPicture,
   type Pose as CusoPose,
-  cusoArt,
 } from "../../components/cuso";
+import { CusoVideo } from "../../components/cuso-video";
 import { type Lockup, Logo } from "../../components/logo";
 import { StatusDisc } from "../../components/status";
 import { AGENT_NAME } from "../../lib/agent";
@@ -109,8 +110,13 @@ const ART: CusoArt[] = [
   "friendly",
   "pointing",
   "thinking",
-  "correct",
   "researching",
+  "watching",
+  "idea",
+  "writing",
+  "creating",
+  "correct",
+  "confused",
 ];
 
 const POSES: Pose[] = [
@@ -340,7 +346,7 @@ function Board({ scheme }: BoardProps) {
         <ul className="ds-scenes">
           {ART.map((art) => (
             <li key={art}>
-              <img src={cusoArt(art)} alt="" width={160} height={160} />
+              <CusoPicture art={art} size={160} />
             </li>
           ))}
         </ul>
@@ -348,12 +354,12 @@ function Board({ scheme }: BoardProps) {
 
       <Section title="Hero stage">
         <div className="ds-stage">
-          <img
-            className="ds-stage-art"
-            src={cusoArt("walking")}
+          <CusoVideo
+            clip="walk"
+            fallback="walking"
             alt="Cuso walking"
-            width={200}
-            height={200}
+            fluid
+            className="ds-stage-art"
           />
           <span className="ob-tilt ob-tilt-a">Reads your site</span>
           <span className="ob-tilt ob-tilt-b">Writes the month</span>

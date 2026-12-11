@@ -1,5 +1,9 @@
 "use client";
 
+import type {
+  LoadCommentsOptions,
+  LoadCommentsResult,
+} from "../../app/cmo-actions";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
@@ -59,6 +63,7 @@ import {
 } from "./cards";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
+import { ConnectAgentDialog } from "./connect-agent-card";
 import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
@@ -114,6 +119,8 @@ export interface CmoAppActions
     messages?: CusoMessage[];
     work?: ChatWork[];
   }>;
+  /** Paginated handled comments across all connected channels. */
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
   loadChatWorkText: (id: string) => Promise<string | null>;
   /** All the rows of a table Cuso made or filled. */
@@ -131,6 +138,10 @@ export interface CmoAppActions
   regenerateVisual?: (
     entryId: string,
     feedback?: string,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  /** Pulls a planned Day 8+ calendar piece into immediate production. */
+  generateEntry?: (
+    entryId: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** The 28-day Results ROI summary (social stats + cached Search Console). */
   loadResults?: () => Promise<CmoResults | null>;
@@ -711,6 +722,7 @@ export function CmoApp({
   };
 
   const [shareOpen, setShareOpen] = useState(false);
+  const [connectAgentOpen, setConnectAgentOpen] = useState(false);
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
   const [referralLoading, setReferralLoading] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
@@ -758,6 +770,7 @@ export function CmoApp({
           image={image}
           signOut={actions.signOut}
           onShare={openShare}
+          onConnectAgent={() => setConnectAgentOpen(true)}
         />
 
         <main
@@ -904,6 +917,7 @@ export function CmoApp({
                       open={go}
                       openEntry={openOnCalendar}
                       loadText={actions.loadPieceText}
+                      loadComments={actions.loadComments}
                       onConnectChannel={async (channel) => {
                         const key = channel.toLowerCase();
                         if (isSocialProvider(key)) {
@@ -984,6 +998,17 @@ export function CmoApp({
                                 entryId,
                                 feedback,
                               );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      onGenerateEntry={
+                        actions.generateEntry
+                          ? async (entryId) => {
+                              const result =
+                                await actions.generateEntry?.(entryId);
                               if (result?.overview)
                                 setOverview(result.overview);
                               return result?.error ?? null;
@@ -1163,6 +1188,12 @@ export function CmoApp({
             error={referralError}
             onRetry={() => void fetchReferral()}
             onClose={() => setShareOpen(false)}
+          />
+        ) : null}
+        {connectAgentOpen ? (
+          <ConnectAgentDialog
+            businessName={overview.businessName}
+            onClose={() => setConnectAgentOpen(false)}
           />
         ) : null}
         {upgrade ? (
