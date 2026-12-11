@@ -45,6 +45,7 @@ interface Email {
   authentication: null;
   attachmentCount: number;
   receivedAt: string;
+  direction?: "inbound" | "outbound";
 }
 
 const m = vi.hoisted(() => ({
@@ -118,6 +119,9 @@ vi.mock("@/lib/db/prisma", () => {
     sokoBotId: row.sokoBotId,
     state: row.state,
     choiceEmailId: row.choiceEmailId,
+    user: {
+      email: row.userId === USER_ID ? "ada@acme.com" : `${row.userId}@acme.com`,
+    },
   });
   const matches = (row: ThreadRow, where: Record<string, unknown>) =>
     Object.entries(where).every(
@@ -279,7 +283,7 @@ beforeEach(() => {
   m.listThreadEmails.mockImplementation(async () =>
     [...m.emails.values()].map((value) => ({
       id: value.id,
-      direction: "inbound",
+      direction: value.direction ?? "inbound",
       receivedAt: value.receivedAt,
     })),
   );
@@ -344,6 +348,17 @@ describe("an email from a member", () => {
 
     expect(m.threads[0]).toMatchObject({ sokoBotId: BOT_A, state: "ROUTED" });
     expect(m.post).toHaveBeenCalledOnce();
+  });
+
+  it("marks a stranger's reply-all in a member's thread, with no refusal", async () => {
+    thread({ userId: "user-bob" });
+    m.user = null;
+
+    await handleCusoInboundEmail(receive(email("e2")), CONFIG);
+
+    expect(labels()).toEqual([["other-sender"]]);
+    expect(m.claimFixedReply).not.toHaveBeenCalled();
+    expect(m.sendFixedReply).not.toHaveBeenCalled();
   });
 
   it("answers mail from anyone else in the thread with a label only", async () => {
@@ -521,6 +536,7 @@ describe("the business choice", () => {
   it("routes the thread on an answer and posts what it held, never the answer", async () => {
     thread({ state: "NEEDS_CHOICE", sokoBotId: null });
     receive(email("e1"));
+    receive(email("question", { direction: "outbound" }));
     receive(email("e2", { text: "And the newsletter?" }));
     m.posted.add("email:e2");
     const answer = receive(email("e3", { text: "2" }));
@@ -539,6 +555,26 @@ describe("the business choice", () => {
     );
     expect(m.post.mock.calls.map(([, value]) => value.id)).toEqual(["e1"]);
     expect(m.sendFixedReply).not.toHaveBeenCalled();
+    expect(m.listThreadEmails).toHaveBeenCalledOnce();
+  });
+
+  it("holds a retry of the thread's first email that names a business", async () => {
+    thread({ state: "NEEDS_CHOICE", sokoBotId: null });
+
+    await handleCusoInboundEmail(
+      receive(email("e1", { text: "Acme" })),
+      CONFIG,
+    );
+
+    expect(m.threads[0]).toMatchObject({
+      state: "NEEDS_CHOICE",
+      choiceEmailId: null,
+    });
+    expect(labels()).toEqual([["needs-choice"]]);
+    expect(m.sendFixedReply).toHaveBeenCalledWith(
+      { kind: "choose_business", userId: USER_ID },
+      expect.objectContaining({ emailId: "e1" }),
+    );
   });
 
   it("runs the same list again on a retry of the answer", async () => {
@@ -549,11 +585,17 @@ describe("the business choice", () => {
     await handleCusoInboundEmail(answer, CONFIG);
 
     expect(m.post.mock.calls.map(([, value]) => value.id)).toEqual(["e1"]);
+    expect(m.unlabelThread).toHaveBeenCalledWith(
+      CUSO_INBOX_ID,
+      RESEND_THREAD_ID,
+      "needs-choice",
+    );
   });
 
   it("skips a held email that no longer passes its checks", async () => {
     thread({ state: "NEEDS_CHOICE", sokoBotId: null });
     receive(email("e1", { headers: { Precedence: "bulk" } }));
+    receive(email("question", { direction: "outbound" }));
     const answer = receive(email("e2", { text: "Acme" }));
 
     await handleCusoInboundEmail(answer, CONFIG);

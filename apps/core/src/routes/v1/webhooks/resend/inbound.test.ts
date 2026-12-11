@@ -178,6 +178,43 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     expect(m.handle).not.toHaveBeenCalled();
   });
 
+  it("handles the last attempt without a claim when Redis cannot answer", async () => {
+    m.redisDown = true;
+
+    const response = await app().request(
+      URL,
+      signedRequest(
+        inboxEmailReceivedEvent(
+          {},
+          new Date(Date.now() - 25 * 3_600_000).toISOString(),
+        ),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(m.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ lastAttempt: true }),
+      expect.anything(),
+    );
+  });
+
+  it("leaves the last attempt to a delivery still running", async () => {
+    m.deliveries.set("msg_inbound", "running");
+
+    const response = await app().request(
+      URL,
+      signedRequest(
+        inboxEmailReceivedEvent(
+          {},
+          new Date(Date.now() - 25 * 3_600_000).toISOString(),
+        ),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
   it("marks an event over a day old as Resend's last attempt", async () => {
     await app().request(
       URL,
@@ -233,16 +270,16 @@ describe("POST /v1/webhooks/resend/inbound", () => {
   });
 
   it("ignores another inbox, an outbound email and other events", async () => {
-    for (const body of [
+    for (const [index, body] of [
       inboxEmailReceivedEvent({ inbox_id: "another-inbox" }),
       inboxEmailReceivedEvent({
         email: { id: RECEIVED_EMAIL_ID, direction: "outbound" },
       }),
       { type: "email.received", created_at: "x", data: {} },
-    ]) {
+    ].entries()) {
       const response = await app().request(
         URL,
-        signedRequest(body, { id: `msg_${Math.random()}` }),
+        signedRequest(body, { id: `msg_ignored_${index}` }),
       );
       expect(response.status).toBe(200);
     }

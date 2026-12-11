@@ -1,6 +1,9 @@
+import type { Prisma } from "@sokosumi/database";
+
 import {
   downloadReceivedEmailRaw,
   getReceivedEmail,
+  type InboxThreadEmail,
   listInboxThreadEmails,
   type ReceivedEmail,
 } from "@/clients/email.client";
@@ -95,15 +98,12 @@ const THREAD_SELECT = {
   sokoBotId: true,
   state: true,
   choiceEmailId: true,
-} as const;
+  user: { select: { email: true } },
+} as const satisfies Prisma.CusoEmailThreadSelect;
 
-type ThreadRow = {
-  id: string;
-  userId: string;
-  sokoBotId: string | null;
-  state: "ROUTED" | "NEEDS_CHOICE";
-  choiceEmailId: string | null;
-};
+type ThreadRow = Prisma.CusoEmailThreadGetPayload<{
+  select: typeof THREAD_SELECT;
+}>;
 
 /**
  * Handles one email to Cuso inside the webhook request (ADR 0094): checks
@@ -184,10 +184,21 @@ async function processEmail(
   config: CusoEmailConfig,
 ): Promise<Outcome> {
   const email = await getReceivedEmail(event.emailId);
-  const checked = await checkEmail(email, config, event.lastAttempt);
-  if ("label" in checked) return dropEmail(event, checked);
-
   let row = await findThread(event);
+  const checked = await checkEmail(email, config, event.lastAttempt);
+  if ("label" in checked) {
+    // Only the thread's member gets answers: a colleague's reply-all to it
+    // is marked, never refused (ADR 0094).
+    const otherSender =
+      row !== null &&
+      !checked.label.startsWith("dropped-") &&
+      checked.sender !== row.user.email;
+    return dropEmail(
+      event,
+      otherSender ? { label: "other-sender", sender: checked.sender } : checked,
+    );
+  }
+
   if (!row && header(email, "in-reply-to"))
     row = await threadOfAnsweredAsk(event);
   if (row && row.userId !== checked.userId)
@@ -213,8 +224,10 @@ async function processEmail(
     sokoBotId: route.sokoBotId,
     emailId: event.emailId,
   });
-  if (limited)
+  if (limited) {
+    tryUseLogger()?.set({ cusoEmail: { rateLimitBudget: limited } });
     return dropEmail(event, { label: "rate-limited", sender: checked.sender });
+  }
 
   const answersQuestion = row?.state === "NEEDS_CHOICE";
   if (!row) {
@@ -231,16 +244,21 @@ async function processEmail(
     });
     row = await requireThread(row.id);
   }
+  // A row another email of a new thread made first may be someone else's.
   if (row.userId !== checked.userId)
     return dropEmail(event, { label: "other-sender", sender: checked.sender });
 
   if (row.state === "ROUTED") {
-    if (row.choiceEmailId === event.emailId)
+    if (row.choiceEmailId === event.emailId) {
+      // A retry of the answer: the first attempt may have stopped before
+      // the label came off.
+      await unlabelThread(event.inboxId, event.threadId, "needs-choice");
       return {
         outcome: "chose",
         threadId: row.id,
         posted: await postHeldEmails(event, config, row),
       };
+    }
     return postEmail(row.id, email);
   }
   if (answersQuestion)
@@ -444,7 +462,7 @@ async function threadOfAnsweredAsk(
 async function createThread(
   event: CusoInboundEvent,
   userId: string,
-  route: { state: "ROUTED" | "NEEDS_CHOICE"; sokoBotId: string | null },
+  route: Pick<ThreadRow, "state" | "sokoBotId">,
 ): Promise<ThreadRow> {
   try {
     return await prisma.cusoEmailThread.create({
@@ -536,6 +554,18 @@ async function chooseBusiness(
   );
   if (!picked)
     return holdEmail(event, row, email, checked, { firstQuestion: false });
+  // An answer comes after a question. The thread's first email, retried
+  // after its question failed, may name a business but is a message.
+  const emails = await listInboxThreadEmails(event.inboxId, event.threadId);
+  const received = emails.find((item) => item.id === event.emailId);
+  const asked = emails.some(
+    (item) =>
+      item.direction === "outbound" &&
+      received !== undefined &&
+      item.receivedAt < received.receivedAt,
+  );
+  if (!asked)
+    return holdEmail(event, row, email, checked, { firstQuestion: true });
   const { count } = await prisma.cusoEmailThread.updateMany({
     where: { id: row.id, state: "NEEDS_CHOICE" },
     data: {
@@ -550,7 +580,12 @@ async function chooseBusiness(
   return {
     outcome: "chose",
     threadId: row.id,
-    posted: await postHeldEmails(event, config, await requireThread(row.id)),
+    posted: await postHeldEmails(
+      event,
+      config,
+      await requireThread(row.id),
+      emails,
+    ),
   };
 }
 
@@ -563,9 +598,12 @@ async function postHeldEmails(
   event: CusoInboundEvent,
   config: CusoEmailConfig,
   row: ThreadRow,
+  listed?: InboxThreadEmail[],
 ): Promise<number> {
   if (!row.sokoBotId) return 0;
-  const emails = (await listInboxThreadEmails(event.inboxId, event.threadId))
+  const emails = (
+    listed ?? (await listInboxThreadEmails(event.inboxId, event.threadId))
+  )
     .filter(
       (email) =>
         email.direction === "inbound" && email.id !== row.choiceEmailId,

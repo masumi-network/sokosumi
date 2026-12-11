@@ -113,7 +113,12 @@ app.openapi(route, async (c) => {
     operation: "cuso_email_inbound",
     cusoEmail: { emailId: data.email_id, resendThreadId: data.thread_id },
   };
+  const lastAttempt =
+    Date.now() - Date.parse(createdAt) > LAST_ATTEMPT_AFTER_MS;
   const claim = await claimDelivery(svixId).catch((error: unknown) => {
+    // The last attempt goes on without a claim: it ends labelled gave-up
+    // at worst, never silent (ADR 0094).
+    if (lastAttempt) return "unclaimed" as const;
     recordCoreWarning(
       context,
       {
@@ -127,6 +132,8 @@ app.openapi(route, async (c) => {
   });
   if (claim === "done") return ok(c, { received: true });
   if (claim === "running") {
+    // The running delivery settles the email; Resend stops after this one.
+    if (lastAttempt) return ok(c, { received: true });
     recordCoreWarning(context, {
       message: "An email to Cuso is still being handled",
       why: "Resend retried the event while an earlier delivery still runs",
@@ -140,23 +147,24 @@ app.openapi(route, async (c) => {
       inboxId: data.inbox_id,
       threadId: data.thread_id,
       emailId: data.email_id,
-      lastAttempt: Date.now() - Date.parse(createdAt) > LAST_ATTEMPT_AFTER_MS,
+      lastAttempt,
     },
     config,
   );
   // Done for 48 hours; a retry or a give-up lets the event run again.
   const settle = result === "done" ? finishDelivery : releaseDelivery;
-  await settle(svixId).catch((error: unknown) =>
-    recordCoreWarning(
-      context,
-      {
-        message: "Could not record how an email to Cuso ended",
-        why: "Redis did not answer",
-        fix: "None needed: the claim expires in minutes, and handling an email again posts and replies once.",
-      },
-      { failure: messageSafeErrorFields(error) },
-    ),
-  );
+  if (claim === "claimed")
+    await settle(svixId).catch((error: unknown) =>
+      recordCoreWarning(
+        context,
+        {
+          message: "Could not record how an email to Cuso ended",
+          why: "Redis did not answer",
+          fix: "None needed: the claim expires in minutes, and handling an email again posts and replies once.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      ),
+    );
   if (result === "retry") retryLater();
   return ok(c, { received: true });
 });
