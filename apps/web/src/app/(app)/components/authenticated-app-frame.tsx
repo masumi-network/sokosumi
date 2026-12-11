@@ -205,6 +205,7 @@ export default async function AuthenticatedAppFrame({
                   <NewTaskWizardProvider>
                     <HistorySearchDialogProvider
                       activeOrganizationId={activeOrganizationId}
+                      currentUserId={session.user.id}
                     >
                       <AuthenticatedRoomCache
                         currentUserId={session.user.id}

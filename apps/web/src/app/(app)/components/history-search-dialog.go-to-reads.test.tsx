@@ -89,6 +89,10 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 const SCOPE = { userId: "user-1", organizationId: "org-1" };
@@ -132,6 +136,7 @@ function renderDialog() {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />
     </QueryClientProvider>,
