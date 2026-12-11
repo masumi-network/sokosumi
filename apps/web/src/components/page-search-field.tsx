@@ -2,7 +2,7 @@
 
 import { SearchIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ComponentProps, useRef } from "react";
+import { type ComponentProps, type RefObject, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -34,6 +34,8 @@ interface PageSearchFieldProps
   inHeader?: boolean;
   clearLabel?: string;
   inputClassName?: string;
+  /** The page's own handle on this field, for clearing it from elsewhere. */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }
 
 export function PageSearchField({
@@ -44,11 +46,13 @@ export function PageSearchField({
   className,
   clearLabel,
   inputClassName,
+  inputRef,
   onKeyDown,
   ...props
 }: PageSearchFieldProps) {
   const t = useTranslations("App.PageSearch");
-  const ref = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const ref = inputRef ?? ownRef;
   usePageSearchShortcut(ref);
   function clear() {
     onValueChange("");

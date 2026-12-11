@@ -10,11 +10,18 @@ export const PageListSearchContext = createContext<{
   query: string;
   /** A deep link can open the page with a search already filled in. */
   setQuery?: (value: string) => void;
+  /** Empties the page's field and puts focus back in it. */
+  clear?: () => void;
   register: (hits: number, hasMore: boolean) => () => void;
 } | null>(null);
 
 export function usePageSearchQuery() {
   return useContext(PageListSearchContext)?.query.trim() ?? "";
+}
+
+/** Clears the page's own search field, or undefined outside a searchable page. */
+export function usePageSearchClear() {
+  return useContext(PageListSearchContext)?.clear;
 }
 
 /** Lists under one dashboard share its field. Outside the page they keep their normal contents. */

@@ -168,7 +168,7 @@ function WaitingTaskAnswer({
   const onTask = (
     <Link
       href={taskHref(task)}
-      onClick={onNavigate}
+      onNavigate={onNavigate}
       className="text-foreground underline underline-offset-2"
     >
       {t("questionOnTask")}
@@ -299,7 +299,7 @@ function WaitingTaskRow({
         <Link
           ref={link}
           href={taskHref(task)}
-          onClick={onNavigate}
+          onNavigate={onNavigate}
           className="hover:bg-accent focus-visible:ring-ring flex min-w-0 flex-1 items-start gap-3 p-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset"
         >
           <span
@@ -433,7 +433,7 @@ export function NotificationWaitingTasks({
         {data.count > data.tasks.length ? (
           <Link
             href="/tasks?scope=workspace"
-            onClick={onNavigate}
+            onNavigate={onNavigate}
             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded-sm text-sm outline-none focus-visible:ring-2"
           >
             {t("showAll")}

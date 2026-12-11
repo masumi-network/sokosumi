@@ -77,7 +77,7 @@ export function NotificationPanelContent({
           size="sm"
           className="text-muted-foreground hover:text-foreground w-full"
         >
-          <Link href="/notifications" onClick={onClose}>
+          <Link href="/notifications" onNavigate={onClose}>
             {t("viewAll")}
           </Link>
         </Button>

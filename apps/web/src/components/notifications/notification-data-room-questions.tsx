@@ -120,7 +120,7 @@ export function NotificationDataRoomQuestions({
           <li key={question.id}>
             <Link
               href={dataRoomQuestionHref(question)}
-              onClick={onNavigate}
+              onNavigate={onNavigate}
               className="hover:bg-accent focus-visible:ring-ring flex items-start gap-3 p-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset"
             >
               <span

@@ -3,7 +3,7 @@
 import { Bell } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CornerCountBadge } from "@/components/common/corner-count-badge";
 import {
   Popover,
@@ -32,6 +32,7 @@ export function HeaderNotificationBell() {
   const isMobile = useIsMobile();
   const [isOpen, setIsOpen] = useState(false);
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+  const closedToNavigate = useRef(false);
   const hasAccountNotice = notice !== null;
   const indicator = getNotificationIndicator(
     unreadCount,
@@ -42,7 +43,11 @@ export function HeaderNotificationBell() {
   // Reading a row is the reader's move, not the panel's. Closing the bell
   // writes nothing: each row carries its own mark read control, and the
   // header still offers mark all as read.
+  // Every child that closes the panel does it on the way to another page.
+  // Focus then stays out of the header: back on the bell, it opened the
+  // tooltip over the page the reader had asked for, on Mark all read.
   function closeBell() {
+    closedToNavigate.current = true;
     setIsOpen(false);
   }
 
@@ -150,6 +155,13 @@ export function HeaderNotificationBell() {
           event.preventDefault();
           if (event.currentTarget instanceof HTMLElement) {
             event.currentTarget.focus();
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          // Escape and a click outside still hand focus back to the bell.
+          if (closedToNavigate.current) {
+            closedToNavigate.current = false;
+            event.preventDefault();
           }
         }}
       >
