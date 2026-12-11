@@ -235,7 +235,6 @@ function ParkedChannelsCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (channels.length === 0) return null;
-  const total = channels.reduce((sum, item) => sum + item.count, 0);
 
   async function handleConnect(channel: string) {
     if (busy) return;
@@ -273,10 +272,6 @@ function ParkedChannelsCard({
     <section className="card today-parked" aria-labelledby="today-parked">
       <div className="today-section-head">
         <h2 id="today-parked">More channels planned</h2>
-        <span className="note num">
-          {total === 1 ? "1 post" : `${total} posts`} · no credits spent until
-          connected
-        </span>
       </div>
       <p className="note">
         Connect a channel whenever you are ready and {AGENT_NAME} generates its
