@@ -8,6 +8,7 @@ import {
   normalizeDriveFolderPath,
   resolveUserUploadContentType,
 } from "@sokosumi/utils";
+import { requireTaskReadForWorkspace } from "@/helpers/access-control";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import {
   requireOrganizationDriveFileUploadAccess,
@@ -23,6 +24,7 @@ import {
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import { createBlobUploadGrant } from "@/lib/blob-upload-grant";
+import prisma from "@/lib/db/prisma";
 import { driveExists, driveHasAny, driveWriteStore } from "@/lib/drive-blob";
 import {
   type OpenAPIHonoWithAuth,
@@ -160,6 +162,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
       await requireNotCmoProject(body.projectId, workspace.workspaceId);
     }
+    if (body.sourceTaskId) {
+      await requireTaskReadForWorkspace(
+        workspace,
+        body.sourceTaskId,
+        prisma,
+        userContext.userId,
+      );
+    }
 
     const store = await driveWriteStore(pathname);
     const grant = await createBlobUploadGrant({
@@ -188,6 +198,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       displayName,
       mimeType: resolvedContentType,
       sizeBytes: body.size,
+      ...(body.sourceTaskId ? { sourceTaskId: body.sourceTaskId } : {}),
     });
 
     const session = {

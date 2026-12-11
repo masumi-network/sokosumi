@@ -2353,6 +2353,14 @@
           "failed": "No se pudo guardar la tabla. Inténtalo de nuevo.",
           "tooLarge": "Esta tabla es demasiado grande para guardarla. Una tabla admite hasta 100 columnas, nombres de columna de hasta 100 caracteres, celdas de hasta 20.000 caracteres y filas de hasta 1 MB de texto. Acorta las celdas o filas más largas e inténtalo de nuevo."
         },
+        "saveDocument": {
+          "save": "Guardar como documento",
+          "open": "Abrir documento",
+          "source": "Guardado desde la tarea {link} el {date}.",
+          "saved": "“{name}” guardado en Archivos.",
+          "exists": "“{name}” ya está en Archivos.",
+          "failed": "No se pudo guardar el documento. Inténtalo de nuevo."
+        },
         "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…"
       },
       "NewTask": {
