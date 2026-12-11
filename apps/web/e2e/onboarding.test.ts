@@ -568,6 +568,14 @@ for (const { name, ...viewport } of PROJECTS) {
           1,
           `${BOT} is listed once on the Chats list`,
         );
+        // Turned to a tablet, the phone-only Chats list goes Home instead of
+        // leaving an empty page.
+        await page.setViewportSize({ width: 768, height: 1024 });
+        await page.waitForURL((url) => url.pathname === "/chat");
+        await page
+          .getByRole("main")
+          .getByRole("heading", { level: 1 })
+          .waitFor();
       } else {
         // The phone's Chats address on a wide screen (a shared link) goes
         // Home, where the sidebar holds the list, not to an empty page.
