@@ -282,6 +282,8 @@ const partial = z
           ...ESTIMATE_KEYS,
           editorial: true,
           ideaRank: true,
+          recommendation: true,
+          contentPlan: true,
         }),
       )
       .max(5000),

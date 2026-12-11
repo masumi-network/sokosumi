@@ -487,6 +487,54 @@ describe("public SEO report trust boundary", () => {
     ).not.toHaveProperty("editorial");
   });
 
+  it("keeps the SEO bot's idea decision and content plan through import and the stored re-parse, and drops one it cannot read", () => {
+    const fixture = legacyReport();
+    const idea = fixture.keywordOpportunities.list[0];
+    const recommendation = { recommended: false, reason: "rankUnknown" };
+    const contentPlan = { gap: true, related: ["supporting idea"] };
+    const report = parsePublicSeoArtifact({
+      ...fixture,
+      keywordOpportunities: {
+        list: [
+          { ...idea, recommendation, contentPlan },
+          {
+            ...idea,
+            keyword: "future reason",
+            recommendation: { recommended: false, reason: "someday" },
+            contentPlan: { gap: false, related: ["a", "b", "c"] },
+          },
+        ],
+      },
+      rankingData: {
+        ...fixture.rankingData,
+        gaps: [{ keyword: "gap term", bestVolume: 480, recommendation }],
+      },
+    });
+    const row = (keyword: string, source: string) =>
+      report.keywords.find(
+        (item) => item.keyword === keyword && item.source === source,
+      );
+    expect(row(idea.keyword, "opportunity")).toMatchObject({
+      recommendation,
+      contentPlan,
+    });
+    expect(row("gap term", "gap")).toMatchObject({ recommendation });
+    expect(row("gap term", "gap")).not.toHaveProperty("contentPlan");
+    expect(row("future reason", "opportunity")).not.toHaveProperty(
+      "recommendation",
+    );
+    expect(row("future reason", "opportunity")).not.toHaveProperty(
+      "contentPlan",
+    );
+    expect(publicSeoPayloadSchema.parse(report)).toStrictEqual(report);
+    const before = parsePublicSeoArtifact(fixture);
+    expect(
+      before.keywords.some(
+        (item) => "recommendation" in item || "contentPlan" in item,
+      ),
+    ).toBe(false);
+  });
+
   it("keeps a keyword's conversion estimate and feature, and imports the report without a value it cannot read", () => {
     const fixture = legacyReport();
     const estimate = {

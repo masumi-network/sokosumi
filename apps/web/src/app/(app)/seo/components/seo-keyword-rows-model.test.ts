@@ -702,3 +702,35 @@ it("groups content ideas by audited offer and intent and requires a same-audit c
   expect(plans.find((p) => !p.gap)?.idea.keyword).toBe("battery capacity");
   expect(plans.some((p) => p.idea.keyword === "unrelated product")).toBe(false);
 });
+
+it("leads content plans with the ideas the SEO bot marks, and shows none for a side it leaves out", () => {
+  const recommendation = { recommended: false, reason: "medium" as const };
+  const base = row({
+    source: "opportunity",
+    observationId: "judged",
+    feature: "Battery condition",
+    volume: 1000,
+    conversion: "high",
+    intent: "informational",
+    recommendation,
+  });
+  const groups = keywordGroups([
+    // The rule here would lead with it; the SEO bot marks another idea.
+    { ...base, keyword: "first by order" },
+    {
+      ...base,
+      keyword: "bot lead",
+      contentPlan: { gap: false, related: ["first by order"] },
+    },
+    // A gap the rule here would plan for; the SEO bot marks no gap plan.
+    { ...base, keyword: "gap idea" },
+    { ...base, keyword: "gap idea", source: "gap", recommendation: undefined },
+  ]).ideas;
+  expect(
+    contentPlanningIdeas(groups).map((plan) => [
+      plan.idea.keyword,
+      plan.gap,
+      plan.related,
+    ]),
+  ).toEqual([["bot lead", false, ["first by order"]]]);
+});

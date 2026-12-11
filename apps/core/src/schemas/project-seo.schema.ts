@@ -74,6 +74,10 @@ import {
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
 import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "./seo-idea-decision.schema";
 import { seoLandingEngagementChange } from "./seo-landing-engagement.schema";
 import {
   hasValidSeoLightAuditScope,
@@ -434,6 +438,10 @@ export const seoKeywordSchema = z
     volume: z.number().nullable(),
     editorial: seoEditorialKeywordSchema.optional(),
     ideaRank: seoIdeaRankSchema,
+    /** The SEO bot's decision on an idea (gap or opportunity row); absent on other rows and in a Report from before. */
+    recommendation: seoIdeaRecommendationSchema.optional(),
+    /** Set by the SEO bot on the opportunity row that leads a content plan; absent otherwise. */
+    contentPlan: seoContentPlanSchema.optional(),
     /** DataForSEO keyword difficulty, 0 to 100: how hard a top 10 place is, from the link profiles of the top 10. */
     difficulty: z.number().nullable(),
     /**

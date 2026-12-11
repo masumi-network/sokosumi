@@ -10,6 +10,10 @@ import {
 } from "@/schemas/project-seo-action.schema";
 import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
 import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "@/schemas/seo-idea-decision.schema";
 import { difficulty, storedEstimate } from "./project-seo-report-keywords";
 
 /** The stored rows of an SEO report: findings, keywords, competitors and actions. */
@@ -38,6 +42,8 @@ export const keyword = source.extend({
   intent: text.nullable().optional(),
   editorial: seoEditorialKeywordSchema.optional(),
   ideaRank: seoIdeaRankSchema,
+  recommendation: seoIdeaRecommendationSchema.optional(),
+  contentPlan: seoContentPlanSchema.optional(),
   ...storedEstimate,
   source: text.optional(),
 });
