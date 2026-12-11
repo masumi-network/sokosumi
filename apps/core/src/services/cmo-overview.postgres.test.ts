@@ -322,6 +322,14 @@ describe.skipIf(!db)("CMO overview SQL readers against PostgreSQL", () => {
     const edited = await readCmoUpdatesRevision(botId, db);
     expect(edited).not.toBe(attached);
     expect(await readCmoUpdatesRevision(botId, db)).toBe(edited);
+
+    // A post call's result is not read, but changing it still moves the
+    // token through the call's updatedAt.
+    await db.sokoBotToolCall.updateMany({
+      where: { turnId: turn.id, toolCallId: "create-post" },
+      data: { result: { post: { id: post.id, text: "Edited draft" } } },
+    });
+    expect(await readCmoUpdatesRevision(botId, db)).not.toBe(edited);
   });
 
   it("reads Cuso, org slug, and role in one query for members and refuses strangers", async () => {
