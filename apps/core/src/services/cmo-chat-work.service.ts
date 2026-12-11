@@ -10,6 +10,7 @@ import {
   jobWithTransaction,
 } from "@sokosumi/database/types/job";
 import { SokosumiJobStatus } from "@sokosumi/utils";
+import pTimeout from "p-timeout";
 import { z } from "zod";
 import { digestJob, plainExcerpt } from "@/helpers/job-digest";
 import {
@@ -18,6 +19,8 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { publicDriveUrl } from "@/lib/drive-blob";
+import { tryUseLiveLogger } from "@/lib/evlog";
+import { getRedisClient } from "@/lib/redis";
 import type { CmoChatSeoSuggestion } from "@/schemas/cmo.schema";
 import {
   type CmoChatPerson,
@@ -237,12 +240,60 @@ function hiredJobId(call: WorkCall): string | null {
 
 /** Public addresses never change, so each is looked up once per process. */
 const urlByPathname = new Map<string, string>();
+/**
+ * And shared between instances: a lookup is a Blob `head()`, which Vercel
+ * answers from iad1, and every new instance paid it again for each item the
+ * chat polls. The expiry only bounds what Redis keeps: an address does not go
+ * stale, so the per-process copy keeps none (as before).
+ */
+const SHARED_URL_SECONDS = 60 * 60;
+const SHARED_URL_TIMEOUT_MS = 250;
 
-async function publicUrl(pathname: string): Promise<string | null> {
+/** Where each address of one chat-work read came from, for its wide event. */
+interface UrlSources {
+  process: number;
+  shared: number;
+  blob: number;
+  missing: number;
+}
+
+function sharedUrlKey(pathname: string) {
+  return `cmo:chat-work:url:${pathname}`;
+}
+
+async function publicUrl(
+  pathname: string,
+  sources: UrlSources,
+): Promise<string | null> {
   const known = urlByPathname.get(pathname);
-  if (known) return known;
+  if (known) {
+    sources.process += 1;
+    return known;
+  }
+  const redis = getRedisClient();
+  const shared = redis
+    ? await pTimeout(redis.get(sharedUrlKey(pathname)), {
+        milliseconds: SHARED_URL_TIMEOUT_MS,
+        fallback: () => null,
+      }).catch(() => null)
+    : null;
+  if (shared) {
+    sources.shared += 1;
+    urlByPathname.set(pathname, shared);
+    return shared;
+  }
+  sources.blob += 1;
   const url = await publicDriveUrl(pathname).catch(() => null);
-  if (url) urlByPathname.set(pathname, url);
+  if (!url) {
+    sources.missing += 1;
+    return null;
+  }
+  urlByPathname.set(pathname, url);
+  if (redis)
+    await pTimeout(
+      redis.set(sharedUrlKey(pathname), url, "EX", SHARED_URL_SECONDS),
+      { milliseconds: SHARED_URL_TIMEOUT_MS, fallback: () => null },
+    ).catch(() => null);
   return url;
 }
 
@@ -490,6 +541,7 @@ export async function listCmoChatWork(
     firstCallOf.has(call.targetId) &&
     firstCallOf.get(call.targetId) !== call.id;
 
+  const urls: UrlSources = { process: 0, shared: 0, blob: 0, missing: 0 };
   const items = await Promise.all(
     calls.map(async (call): Promise<CmoChatWorkItem | null> => {
       const base = {
@@ -554,7 +606,7 @@ export async function listCmoChatWork(
         const file = files.find((item) => item.id === call.targetId);
         // A file the owner deleted since is no longer theirs to open.
         if (!file || repeats(call)) return null;
-        const url = await publicUrl(file.sourceId);
+        const url = await publicUrl(file.sourceId, urls);
         return {
           ...base,
           ...NOT_HANDED,
@@ -570,7 +622,7 @@ export async function listCmoChatWork(
         const file = files.find((item) => item.id === saved?.id);
         // A voice-over the owner deleted since is no longer theirs to hear.
         if (!saved || !file) return null;
-        const url = await publicUrl(file.sourceId);
+        const url = await publicUrl(file.sourceId, urls);
         const words = spokenSchema.safeParse(call.input);
         return {
           ...base,
@@ -603,7 +655,7 @@ export async function listCmoChatWork(
               jobId: job.id,
             }).catch(() => null)
           : null;
-      const url = file ? await publicUrl(file.pathname) : null;
+      const url = file ? await publicUrl(file.pathname, urls) : null;
       return {
         ...base,
         ...NOT_HANDED,
@@ -615,6 +667,7 @@ export async function listCmoChatWork(
       };
     }),
   );
+  tryUseLiveLogger()?.set({ cmoChatWork: { calls: calls.length, urls } });
   return [
     ...items.filter((item): item is CmoChatWorkItem => item !== null),
     ...records,

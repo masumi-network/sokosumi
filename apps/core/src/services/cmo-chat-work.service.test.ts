@@ -33,6 +33,22 @@ const {
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
 vi.mock("@/lib/drive-blob", () => ({ publicDriveUrl: publicUrl }));
+const shared = vi.hoisted(() => ({
+  store: new Map<string, string>(),
+  on: false,
+}));
+vi.mock("@/lib/redis", () => ({
+  getRedisClient: () =>
+    shared.on
+      ? {
+          get: async (key: string) => shared.store.get(key) ?? null,
+          set: async (key: string, value: string) => {
+            shared.store.set(key, value);
+            return "OK";
+          },
+        }
+      : null,
+}));
 vi.mock("@/services/cmo-cuso.service", () => ({
   requireCuso: cuso,
   CmoNotFoundError: class CmoNotFoundError extends Error {},
@@ -217,7 +233,11 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  shared.on = false;
+  shared.store.clear();
+});
 
 describe("listCmoChatWork", () => {
   it("reads only this Cuso's finished tool calls", async () => {
@@ -532,6 +552,34 @@ describe("listCmoChatWork", () => {
         readable: true,
       },
     ]);
+  });
+
+  it("takes a file's address another instance looked up, and shares one it looked up", async () => {
+    shared.on = true;
+    shared.store.set(
+      "cmo:chat-work:url:drive/known.md",
+      "https://blob/known-elsewhere",
+    );
+    db.sokoBotToolCall.findMany.mockResolvedValue([
+      call("known", "upload_file", { targetId: "file-known" }),
+      call("fresh", "upload_file", { targetId: "file-fresh" }),
+    ]);
+    liveResources.mockResolvedValue([
+      { id: "file-known", displayName: "a.md", sourceId: "drive/known.md" },
+      { id: "file-fresh", displayName: "b.md", sourceId: "drive/fresh.md" },
+    ]);
+
+    const items = await listCmoChatWork(target);
+
+    expect(items.map((item) => item.url)).toEqual([
+      "https://blob/known-elsewhere",
+      "https://blob/drive/fresh.md",
+    ]);
+    expect(publicUrl).toHaveBeenCalledTimes(1);
+    expect(publicUrl).toHaveBeenCalledWith("drive/fresh.md");
+    expect(shared.store.get("cmo:chat-work:url:drive/fresh.md")).toBe(
+      "https://blob/drive/fresh.md",
+    );
   });
 
   it("runs tool calls, chat records, and SEO work subsystems in parallel", async () => {
