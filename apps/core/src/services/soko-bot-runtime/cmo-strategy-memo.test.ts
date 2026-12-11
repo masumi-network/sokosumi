@@ -1,4 +1,7 @@
-import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 import {
   CMO_HUMAN_POST_CRAFT_GUIDE,
@@ -6,12 +9,17 @@ import {
   cmoWriterSystem,
 } from "./cmo-month-writer";
 import {
+  CMO_STRATEGIST_SYSTEM,
+  CMO_STRATEGY_CRITIC_SYSTEM,
   CMO_STRATEGY_MEMO_MIN_BUDGET_MS,
   distillCmoStrategyDossier,
   extractCmoOwnerDirectives,
   generateCmoStrategyMemo,
 } from "./cmo-strategy-memo";
-import { cmoStrategyStepPrompt } from "./cmo-strategy-step";
+import {
+  cmoStrategyStepPrompt,
+  cmoStrategyStepSystem,
+} from "./cmo-strategy-step";
 
 vi.mock("@/lib/evlog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/evlog")>();
@@ -169,6 +177,43 @@ describe("distillCmoStrategyDossier", () => {
     expect(dossier).not.toContain("giantCardDump");
     expect(dossier.length).toBeLessThan(3_000);
   });
+
+  it("reads context.business fallback and context.industryResearch with a ~3.5 KB budget", () => {
+    const dossier = distillCmoStrategyDossier({
+      business: {
+        name: "NMKR",
+        websiteUrl: "https://www.nmkr.io",
+      },
+      industryResearch: {
+        industry: "Token launches and digital collectibles",
+        buyer: "Web3 founders and brand teams",
+        topics: [
+          {
+            name: "Creator Launch Playbooks",
+            why: "How top launches build demand before mint day",
+            itemIds: ["i1", "i2"],
+          },
+          {
+            name: "Enterprise Tokenization",
+            why: "Real-world brand and RWA adoption models",
+            itemIds: ["i3"],
+          },
+        ],
+        items: Array.from({ length: 24 }, (_, i) => ({
+          id: `i${i + 1}`,
+          text: `i${i + 1} · trend · 2026-12-01 · Industry signal ${i + 1} with concrete buyer lessons and verified market data.`,
+        })).map((entry) => entry.text),
+      },
+    });
+
+    expect(dossier).toContain("Name: NMKR | Website: https://www.nmkr.io");
+    expect(dossier).toContain("### Industry Research");
+    expect(dossier).toContain("Creator Launch Playbooks");
+    expect(dossier).toContain("Enterprise Tokenization");
+    expect(dossier).toContain("i1 · trend");
+    // Stays bounded near the ~3.5 KB industry budget rather than dumping everything unbounded.
+    expect(dossier.length).toBeLessThan(4_200);
+  });
 });
 
 describe("generateCmoStrategyMemo", () => {
@@ -275,6 +320,17 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
       "## Finalized Strategic Memo (COMPILE FAITHFULLY)",
     );
     expect(prompt).toContain("Cuso launches itself in public.");
+  });
+
+  it("instructs Stage 1/2/3 to keep durable editorial pillar altitude and keep research IDs strictly in sourceIds", () => {
+    expect(CMO_STRATEGIST_SYSTEM).toContain("support/billing QA checklists");
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Pillar Altitude Test");
+
+    const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v31"));
+    expect(system).toContain("Strategic Pillar Altitude:");
+    expect(system).toContain("Research ID Provenance:");
+    expect(system).toContain("pillars[].sourceIds");
+    expect(system).toContain("calendar[].sourceIds");
   });
 });
 

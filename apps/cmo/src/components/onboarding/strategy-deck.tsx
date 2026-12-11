@@ -3,6 +3,7 @@
 import "./strategy-deck.css";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { stripCmoInternalIds } from "@sokosumi/utils";
 import { ArrowLeft, ArrowRight, Users } from "lucide-react";
 import { type KeyboardEvent, useMemo, useState } from "react";
 import { channelLabel } from "../../lib/calendar";
@@ -650,23 +651,28 @@ export function StrategyDeck({
                   </div>
                 ) : null}
                 <ul className="ob-deck-pillars">
-                  {pillars.map((pillar, index) => (
-                    <li key={pillar.name} className="ob-deck-pillar">
-                      <div className="ob-deck-pillar-head">
-                        <span
-                          className={`ob-deck-mix-dot fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
-                          aria-hidden="true"
-                        />
-                        <strong>{pillar.name}</strong>
-                        <span className="ob-small muted num">
-                          {pillar.share}%
-                        </span>
-                      </div>
-                      {pillar.why ? (
-                        <span className="ob-small muted">{pillar.why}</span>
-                      ) : null}
-                    </li>
-                  ))}
+                  {pillars.map((pillar, index) => {
+                    const cleanWhy = pillar.why
+                      ? stripCmoInternalIds(pillar.why)
+                      : "";
+                    return (
+                      <li key={pillar.name} className="ob-deck-pillar">
+                        <div className="ob-deck-pillar-head">
+                          <span
+                            className={`ob-deck-mix-dot fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
+                            aria-hidden="true"
+                          />
+                          <strong>{pillar.name}</strong>
+                          <span className="ob-small muted num">
+                            {pillar.share}%
+                          </span>
+                        </div>
+                        {cleanWhy ? (
+                          <span className="ob-small muted">{cleanWhy}</span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ) : null}
@@ -868,10 +874,12 @@ export function StrategyDeck({
                           ) : null}
                         </span>
                         <span className="ob-deck-example-title">
-                          {entry.title}
+                          {stripCmoInternalIds(entry.title)}
                         </span>
                         {entry.hook ? (
-                          <span className="ob-small muted">{entry.hook}</span>
+                          <span className="ob-small muted">
+                            {stripCmoInternalIds(entry.hook)}
+                          </span>
                         ) : null}
                       </>
                     );

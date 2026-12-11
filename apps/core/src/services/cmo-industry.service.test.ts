@@ -174,7 +174,7 @@ describe("the research as Cuso reads it", () => {
     ],
   };
 
-  it("gives each item its id, date and source in one line", () => {
+  it("gives each item its id, date and source in one line with structured topics", () => {
     expect(cmoIndustryContext(research)).toEqual({
       researchedAt: "2026-11-23",
       industry: "Token launches on Cardano",
@@ -182,7 +182,13 @@ describe("the research as Cuso reads it", () => {
       items: [
         "i1 · news · 2026-11-10 · Cardano fees fell. (source: News, https://news.example/a)",
       ],
-      topics: ["Launch costs: What a launch costs (i1)"],
+      topics: [
+        {
+          name: "Launch costs",
+          why: "What a launch costs",
+          itemIds: ["i1"],
+        },
+      ],
     });
     expect(cmoIndustryNote(research)).toContain(
       "- i1 (2026-11-10): Cardano fees fell. [News](https://news.example/a)",
@@ -275,6 +281,8 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("buyer_debates");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("practical_craft");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("stats_benchmarks");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("strategic buyer outcomes");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("support-FAQ troubleshooting");
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "Keep only items that touch the buyer's day-to-day job",
     );
@@ -284,9 +292,12 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "unsupported platform, chain, or ecosystem",
     );
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
+      "chain-agnostic buyer, creator, and brand strategy insights",
+    );
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).not.toContain("Write in English.");
     expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain("At most four searches");
-    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(5);
+    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(6);
   });
 
   it("numbers a gap round's results on from the first, each canonical address once", () => {
@@ -479,7 +490,13 @@ describe("localized deep multi-angle industry pool", () => {
       ],
     });
     expect(ctx.items).toHaveLength(24);
-    expect(ctx.topics).toEqual(["Visible topic: Has sliced items (i1)"]);
+    expect(ctx.topics).toEqual([
+      {
+        name: "Visible topic",
+        why: "Has sliced items",
+        itemIds: ["i1"],
+      },
+    ]);
   });
 
   it("avoids false non-English locale detection on English brands, supports English on local ccTLDs, Unicode markers, and BCP-47 paths", () => {

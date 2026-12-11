@@ -1,4 +1,4 @@
-import { withoutSokosumiLinks } from "@sokosumi/utils";
+import { stripCmoInternalIds, withoutSokosumiLinks } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import {
   cmoStrategyShareUrl,
@@ -82,6 +82,8 @@ export async function readSharedCmoStrategy(token: string) {
   const parsedBrain = parseBrandBrain(row.project.brandBrain?.body);
   const webOrigin = getEnv().WEB_APP_BASE_URL || "https://app.sokosumi.com";
   const cleanText = (text: string) => withoutSokosumiLinks(text, webOrigin);
+  const cleanFounderCopy = (text: string) =>
+    stripCmoInternalIds(cleanText(text));
   const websiteUrl = row.project.websiteUrl ?? "";
   const businessName =
     (websiteUrl ? cmoBusinessNameFromUrl(websiteUrl) : "") ||
@@ -103,6 +105,30 @@ export async function readSharedCmoStrategy(token: string) {
     strategy: {
       ...parsedPlan,
       summary: cleanText(parsedPlan.summary),
+      pillars: parsedPlan.pillars.map((pillar) => {
+        const cleanedWhy = pillar.why ? cleanFounderCopy(pillar.why) : "";
+        return {
+          ...pillar,
+          ...(cleanedWhy ? { why: cleanedWhy } : { why: undefined }),
+        };
+      }),
+      calendar: parsedPlan.calendar.map((entry) => {
+        const cleanedBrief = entry.brief ? cleanFounderCopy(entry.brief) : "";
+        const cleanedWhy = entry.why ? cleanFounderCopy(entry.why) : "";
+        return {
+          ...entry,
+          ...(entry.brief !== undefined
+            ? cleanedBrief
+              ? { brief: cleanedBrief }
+              : { brief: undefined }
+            : {}),
+          ...(entry.why !== undefined
+            ? cleanedWhy
+              ? { why: cleanedWhy }
+              : { why: undefined }
+            : {}),
+        };
+      }),
     },
   };
 }
